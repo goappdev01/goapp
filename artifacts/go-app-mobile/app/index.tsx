@@ -16345,7 +16345,7 @@ export default function HomeScreen() {
                       styles.goText,
                       modeOpen && styles.goTextChoose,
                       {
-                        color: landingTheme?.coreText ?? "#ffffff",
+                        color: landingTheme?.variant === "confianza" && !modeOpen && !rutasMode && !marketplaceCheckout ? "#FFD700" : landingTheme?.coreText ?? "#ffffff",
                         // V1 FIX · El texto interno del GO ("GO" / "ELIGE")
                         // se escala proporcionalmente con uiScaleFactor para
                         // que quepa cómodo cuando uiScale === "small"
