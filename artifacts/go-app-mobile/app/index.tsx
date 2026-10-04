@@ -82,6 +82,10 @@ import { HumanityScreen } from "@/components/HumanityScreen";
 import { ResiduosPanel } from "@/components/ResiduosPanel";
 import { PerfilPanel } from "@/components/perfil/PerfilPanel";
 import { HerramientasPanel } from "@/components/herramientas/HerramientasPanel";
+import { LandingActionSurface } from "@/components/landing/LandingActionSurface";
+import { LandingSatelliteSurface } from "@/components/landing/LandingSatelliteSurface";
+import { useLandingVisualVariant } from "@/hooks/useLandingVisualVariant";
+import { getLandingVisualTheme, getOrbitVisualSurface, getCoreVisualGradient, type LandingVisualTheme } from "@/components/landing/landingVisualThemes";
 import {
   LoginRegisterPanel,
   type AccountRole,
@@ -1879,6 +1883,7 @@ function PremiumOrbitBtn({
   fillLogo = false,
   logoScale,
   flat = false,
+  visualTheme,
 }: {
   color: string;
   selected: boolean;
@@ -1906,6 +1911,7 @@ function PremiumOrbitBtn({
   fillLogo?: boolean;
   logoScale?: number;
   flat?: boolean;
+  visualTheme?: LandingVisualTheme;
 }) {
   const { t } = useLanguage();
   const pressAnim = React.useRef(new Animated.Value(1)).current;
@@ -1950,14 +1956,15 @@ function PremiumOrbitBtn({
       }
     : undefined;
 
-  const gradColors: [string, string, string, string] = [
+  const visualSurface = getOrbitVisualSurface(visualTheme, color, selected);
+  const gradColors: [string, string, string, string] = visualSurface?.colors ?? [
     _orbitLighten(color, 0.28),
     _orbitLighten(color, 0.06),
     _orbitDarken(color, 0.14),
     _orbitDarken(color, 0.32),
   ];
-  const iconColor  = flat ? color : "#ffffff";
-  const labelColor = flat ? color : (labelColorProp ?? "#ffffff");
+  const iconColor  = flat ? color : (visualSurface?.icon ?? "#ffffff");
+  const labelColor = flat ? color : (visualSurface?.label ?? labelColorProp ?? "#ffffff");
 
   // Auto-scale font for long labels so words never break across lines.
   // Only the specific orbit that has a long word shrinks — others stay normal.
@@ -1987,10 +1994,10 @@ function PremiumOrbitBtn({
           : [{ scale: pressAnim }],
         opacity: dimmed ? 0.22 : 1,
         shadowColor: "#000",
-        shadowOpacity: 0.45,
-        shadowRadius: 10,
+        shadowOpacity: visualTheme?.shadowOpacity ?? 0.45,
+        shadowRadius: visualTheme?.shadowRadius ?? 10,
         shadowOffset: { width: 0, height: 0 },
-        elevation: 8,
+        elevation: visualTheme ? 0 : 8,
       }}
     >
       {/* Colored glow */}
@@ -2001,7 +2008,7 @@ function PremiumOrbitBtn({
           left: -3, right: -3, top: -3, bottom: -3,
           borderRadius: 999,
           shadowColor: color,
-          shadowOpacity: dimmed ? 0 : selected ? 0.90 : 0.65,
+          shadowOpacity: dimmed ? 0 : visualTheme ? visualTheme.glowOpacity : selected ? 0.90 : 0.65,
           shadowRadius:  selected ? 18 : 13,
           shadowOffset: { width: 0, height: 0 },
           elevation: 0,
@@ -2048,9 +2055,12 @@ function PremiumOrbitBtn({
           borderRadius: 999,
           overflow: "hidden",
           borderWidth: selected ? 2.5 : 1.5,
-          borderColor: flat ? color : (selected ? color : "rgba(255,255,255,0.22)"),
+          borderColor: visualTheme ? "transparent" : visualSurface?.border ?? (flat ? color : (selected ? color : "rgba(255,255,255,0.22)")),
         }}
       >
+        {visualTheme ? (
+          <LandingActionSurface theme={visualTheme} icon={icon} label={label} size={size} color={color} selected={selected} />
+        ) : (<>
         {flat ? (
           <View
             style={{
@@ -2300,6 +2310,7 @@ function PremiumOrbitBtn({
             }}
           />
         )}
+        </>)}
       </TouchableOpacity>
 
       {/* Universal hint — shows during LP hold, max 3 uses */}
@@ -2584,6 +2595,7 @@ function GoDeepSpaceUpper() {
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const { t, lang, locale, setLang } = useLanguage();
+  const { landingVariant, setLandingVariant } = useLandingVisualVariant();
 
   const localizeLabel = (label: string): string => {
     const map: Record<string, string> = {
@@ -13202,6 +13214,13 @@ export default function HomeScreen() {
     ];
   };
 
+  // The experiment only paints the main Landing. Shared orbits in routes,
+  // commercial layers, IA and other panels retain their original appearance.
+  const landingTheme = !anyOverlayOpen && !voiceActive && !rutasMode
+    && orbitSecondLevel === null && !reservasOrbitalOpen && !marketplaceCheckout
+    ? getLandingVisualTheme(landingVariant)
+    : undefined;
+
   if (!authBootstrapComplete || !modeLoaded) {
     return (
       <View style={{ flex: 1, backgroundColor: "#F7F6F2", alignItems: "center", justifyContent: "center" }}>
@@ -13213,7 +13232,7 @@ export default function HomeScreen() {
 
   return (
     <GestureDetector gesture={universalSwipeGesture}>
-    <View style={[styles.root, { paddingTop }]}>
+    <View style={[styles.root, { paddingTop }, landingTheme && { backgroundColor: landingTheme.background }]}>
       {/* Status bar — dark-content sobre paneles claros, light sobre el fondo oscuro GO */}
       <StatusBar
         style={
@@ -13228,23 +13247,23 @@ export default function HomeScreen() {
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
         <Image
           source={EARTH_BG}
-          style={StyleSheet.absoluteFill}
+          style={[StyleSheet.absoluteFill, landingTheme && { opacity: landingTheme.earthOpacity }]}
           resizeMode="cover"
         />
       </View>
       {/* Dark veil — preserves button readability, keeps cinematic depth */}
       <View
-        style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(2,4,12,0.51)" }]}
+        style={[StyleSheet.absoluteFill, { backgroundColor: landingTheme?.veil ?? "rgba(2,4,12,0.51)" }]}
         pointerEvents="none"
       />
       {/* Cinematic blue-black overlay — reduces background competition, restores GO as protagonist */}
       <View
-        style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(3,6,22,0.12)" }]}
+        style={[StyleSheet.absoluteFill, { backgroundColor: landingTheme?.tint ?? "rgba(3,6,22,0.12)" }]}
         pointerEvents="none"
       />
       {/* Top-edge fade — softens transition to status bar */}
       <LinearGradient
-        colors={["rgba(2,4,12,0.72)", "transparent"]}
+        colors={[landingTheme?.topFade ?? "rgba(2,4,12,0.72)", "transparent"]}
         start={{ x: 0.5, y: 0 }}
         end={{ x: 0.5, y: 0.22 }}
         style={StyleSheet.absoluteFill}
@@ -13252,14 +13271,18 @@ export default function HomeScreen() {
       />
       {/* Bottom-edge fade — anchors the orbit in deep space */}
       <LinearGradient
-        colors={["transparent", "rgba(2,4,12,0.55)"]}
+        colors={["transparent", landingTheme?.bottomFade ?? "rgba(2,4,12,0.55)"]}
         start={{ x: 0.5, y: 0.72 }}
         end={{ x: 0.5, y: 1 }}
         style={StyleSheet.absoluteFill}
         pointerEvents="none"
       />
       {/* Deep space upper layer — paz, profundidad, silencio */}
-      <GoDeepSpaceUpper />
+      {landingTheme ? (
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: landingTheme.spaceOpacity }]}>
+          <GoDeepSpaceUpper />
+        </View>
+      ) : <GoDeepSpaceUpper />}
       {/* TEST COLOR FONDO — overlay de prueba de color para Landing */}
       {!!screenBgColors.landing && (
         <View
@@ -16148,10 +16171,10 @@ export default function HomeScreen() {
               ],
               // Black drop-shadow for elevation depth (same as PremiumOrbitBtn)
               shadowColor: "#000",
-              shadowOpacity: voiceActive ? 0 : 0.45,
-              shadowRadius: 10,
+              shadowOpacity: voiceActive ? 0 : landingTheme?.shadowOpacity ?? 0.45,
+              shadowRadius: landingTheme?.shadowRadius ?? 10,
               shadowOffset: { width: 0, height: 4 },
-              elevation: voiceActive ? 0 : 8,
+              elevation: landingTheme ? 0 : voiceActive ? 0 : 8,
               // V1: GO siempre visible, sin dimming de aprendizaje.
               opacity: 1,
             }}
@@ -16165,7 +16188,7 @@ export default function HomeScreen() {
                   left: -3, right: -3, top: -3, bottom: -3,
                   borderRadius: 999,
                   shadowColor: goButtonColor,
-                  shadowOpacity: 0.65,
+                  shadowOpacity: landingTheme?.glowOpacity ?? 0.65,
                   shadowRadius: 13,
                   shadowOffset: { width: 0, height: 0 },
                   elevation: 0,
@@ -16237,7 +16260,7 @@ export default function HomeScreen() {
                       shadowOffset: { width: 0, height: 0 },
                       elevation: 0,
                       borderWidth: 2,
-                      borderColor: "#ffffff",
+                      borderColor: landingTheme ? "transparent" : "#ffffff",
                     },
               ]}
             >
@@ -16269,8 +16292,11 @@ export default function HomeScreen() {
                 <>
                   {/* Gradient + overhead highlight — same visual system as PremiumOrbitBtn */}
                   {(() => {
+                    if (landingTheme) return (
+                      <View pointerEvents="none" style={{ position: "absolute", width: goSize * 0.76, height: goSize * 0.64, borderRadius: landingTheme.variant === "profesional" ? 18 : 8, backgroundColor: getCoreVisualGradient(landingTheme, goButtonColor)[1], borderWidth: 1, borderColor: landingTheme.coreBorder, alignSelf: "center" }} />
+                    );
                     const _ckColor = marketplaceCheckout?.brand.color ?? goButtonColor;
-                    const gc: [string, string, string] = [
+                    const gc: [string, string, string] = landingTheme ? getCoreVisualGradient(landingTheme, _ckColor) : [
                       _orbitLighten(_ckColor, 0.28),
                       _ckColor,
                       _orbitDarken(_ckColor, 0.32),
@@ -16319,7 +16345,7 @@ export default function HomeScreen() {
                       styles.goText,
                       modeOpen && styles.goTextChoose,
                       {
-                        color: "#ffffff",
+                        color: landingTheme?.coreText ?? "#ffffff",
                         // V1 FIX · El texto interno del GO ("GO" / "ELIGE")
                         // se escala proporcionalmente con uiScaleFactor para
                         // que quepa cómodo cuando uiScale === "small"
@@ -16630,6 +16656,7 @@ export default function HomeScreen() {
                   >
                     <PremiumOrbitBtn
                       color={it.color}
+                      visualTheme={landingTheme}
                       selected={selected}
                       dimmed={dimmed}
                       onPress={() => {
@@ -16684,6 +16711,7 @@ export default function HomeScreen() {
                   >
                     <PremiumOrbitBtn
                       color="#9ca3af"
+                      visualTheme={landingTheme}
                       selected={otroSelected}
                       dimmed={categorySelected}
                       onPress={() => {
@@ -17468,6 +17496,7 @@ export default function HomeScreen() {
                     ? satCtxAnim.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] })
                     : 1;
 
+                  const satelliteTheme = !ctxReplace && !isNoteStep && !isEmpresaSetupStep && !memActive && !activeSatCtx ? landingTheme : undefined;
                   const borderColor = ctxReplace
                     ? "rgba(255,255,255,0.65)"
                     : isNoteStep
@@ -17478,6 +17507,7 @@ export default function HomeScreen() {
                     ? "#C9A84C"
                     : rutasMode
                     ? "rgba(255,255,255,0.52)"
+                    : satelliteTheme ? satelliteTheme.satelliteBorder
                     : s.contextLayer
                     ? "rgba(255,255,255,0.28)"
                     : "rgba(255,255,255,0.22)";
@@ -17490,11 +17520,11 @@ export default function HomeScreen() {
                     ? "rgba(30,110,80,0.18)"
                     : memActive
                     ? "rgba(201,168,76,0.14)"
-                    : "#080810";
+                    : satelliteTheme?.satelliteBackground ?? "#080810";
 
                   const shadowColor  = isNoteStep ? "#b89cff" : isEmpresaSetupStep ? "#3DC88C" : memActive ? "#C9A84C" : rutasMode ? "#a5f3fc" : "#ffffff";
-                  const shadowOpacity = ctxReplace ? 0.60 : isNoteStep ? 0.90 : isEmpresaSetupStep ? 0.85 : memActive ? 0.80 : rutasMode ? 0.55 : 0.32;
-                  const shadowRadius  = ctxReplace ? 16   : isNoteStep ? 20   : isEmpresaSetupStep ? 20   : memActive ? 18   : rutasMode ? 12 : 7;
+                  const shadowOpacity = ctxReplace ? 0.60 : isNoteStep ? 0.90 : isEmpresaSetupStep ? 0.85 : memActive ? 0.80 : rutasMode ? 0.55 : satelliteTheme?.shadowOpacity ?? 0.32;
+                  const shadowRadius  = ctxReplace ? 16   : isNoteStep ? 20   : isEmpresaSetupStep ? 20   : memActive ? 18   : rutasMode ? 12 : satelliteTheme?.shadowRadius ?? 7;
 
                   const _incSat = () => {
                     setSatUseCounts(prev => {
@@ -17771,20 +17801,22 @@ export default function HomeScreen() {
                             width: microSz,
                             height: microSz,
                             borderRadius: microSz / 2,
-                            backgroundColor: (isContactBtn || isCalendarBtn) ? "transparent" : bgColor,
+                            backgroundColor: satelliteTheme ? "transparent" : (isContactBtn || isCalendarBtn) ? "transparent" : bgColor,
                             borderWidth: ctxReplace ? 1.8 : memActive ? 1.6 : s.contextLayer ? 1.4 : 1.2,
-                            borderColor,
+                            borderColor: satelliteTheme ? "transparent" : borderColor,
                             alignItems: "center",
                             justifyContent: "center",
                             shadowColor,
-                            shadowOpacity,
+                            shadowOpacity: satelliteTheme ? 0 : shadowOpacity,
                             shadowRadius,
                             shadowOffset: { width: 0, height: 0 },
-                            elevation: ctxReplace ? 10 : memActive ? 8 : 6,
+                            elevation: satelliteTheme ? 0 : ctxReplace ? 10 : memActive ? 8 : 6,
                             overflow: "hidden",
                           }}
                         >
-                          {isContactBtn ? (
+                          {satelliteTheme ? (
+                            <LandingSatelliteSurface theme={satelliteTheme} icon={displayIcon} label={displayLabel ?? ""} size={microSz} />
+                          ) : isContactBtn ? (
                             <LinearGradient
                               colors={["rgba(50,50,95,1)", "rgba(22,22,52,1)", "rgba(10,10,28,1)", "rgba(3,3,12,1)"]}
                               start={{ x: 0.5, y: 0 }}
@@ -19418,6 +19450,8 @@ export default function HomeScreen() {
       />
 
       <HerramientasPanel
+        landingVariant={landingVariant}
+        onLandingVariantChange={setLandingVariant}
         visible={optionsOpen}
         onClose={() => { commitUserPhone(); setOptionsOpen(false); }}
         handedness={handedness}
@@ -26390,8 +26424,8 @@ export default function HomeScreen() {
             borderRadius: orbitBtnSize / 2,
             zIndex: 9990,
             shadowColor: "#1d6fa8",
-            shadowOpacity: 0.55,
-            shadowRadius: 14,
+            shadowOpacity: landingTheme?.shadowOpacity ?? 0.55,
+            shadowRadius: landingTheme?.shadowRadius ?? 14,
             shadowOffset: { width: 0, height: 0 },
             elevation: 12,
             alignItems: "center",
@@ -26408,7 +26442,7 @@ export default function HomeScreen() {
               height: orbitBtnSize + 10,
               borderRadius: (orbitBtnSize + 10) / 2,
               borderWidth: 1.2,
-              borderColor: "rgba(80,180,255,0.28)",
+              borderColor: landingTheme?.humanityRing ?? "rgba(80,180,255,0.28)",
             }}
           />
           {/* Cinematic Earth globe — photorealistic satellite image */}
@@ -26418,7 +26452,7 @@ export default function HomeScreen() {
             borderRadius: orbitBtnSize / 2,
             overflow: "hidden",
             borderWidth: 1,
-            borderColor: "rgba(100,200,255,0.30)",
+            borderColor: landingTheme?.humanityRing ?? "rgba(100,200,255,0.30)",
           }}>
             <Image
               source={require("../assets/images/humanity_globe.png")}
@@ -26433,7 +26467,7 @@ export default function HomeScreen() {
                 top: 0, left: 0, right: 0, bottom: 0,
                 borderRadius: orbitBtnSize / 2,
                 borderWidth: Math.round(orbitBtnSize * 0.055),
-                borderColor: "rgba(80,180,255,0.22)",
+                borderColor: landingTheme?.humanityLimb ?? "rgba(80,180,255,0.22)",
               }}
             />
           </View>

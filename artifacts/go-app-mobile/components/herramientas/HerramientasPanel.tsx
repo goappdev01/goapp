@@ -11,6 +11,8 @@ import {
   Dimensions,
 } from "react-native";
 import { GoDevPanel } from "@/components/dev/GoDevPanel";
+import { LandingVariantSelector } from "@/components/landing/LandingVariantSelector";
+import type { LandingVisualVariant } from "@/components/landing/landingVariant";
 import { DraggableFAB } from "../DraggableFAB";
 import { LinearGradient } from "expo-linear-gradient";
 import { Feather } from "@expo/vector-icons";
@@ -32,6 +34,8 @@ const GOLD_BDR= "rgba(196,136,58,0.35)";
 interface HerramientasPanelProps {
   visible: boolean;
   onClose: () => void;
+  landingVariant: LandingVisualVariant;
+  onLandingVariantChange: (value: LandingVisualVariant) => void;
   handedness: "left" | "right";
   toggleHandedness: () => void;
   uiScale: "compacto" | "estandar" | "grande";
@@ -67,6 +71,7 @@ interface HerramientasPanelProps {
 
 export function HerramientasPanel({
   visible, onClose,
+  landingVariant, onLandingVariantChange,
   handedness, toggleHandedness,
   uiScale, setUiScale,
   userGoPhoneDraft, setUserGoPhoneDraft,
@@ -159,6 +164,13 @@ export function HerramientasPanel({
           contentContainerStyle={{ paddingBottom: contentPadBottom }}
           keyboardShouldPersistTaps="handled"
         >
+          {__DEV__ && (
+            <LandingVariantSelector
+              value={landingVariant}
+              onChange={onLandingVariantChange}
+              onPreview={onClose}
+            />
+          )}
 
           {/* ══════════════════════════════════════════════════════════
               1 · PERSONALIZACIÓN
