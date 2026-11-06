@@ -21,6 +21,8 @@ import { ListadosSwipeHint } from "@/components/ListadosSwipeHint";
 import { listHistoryBucket } from "@/lib/listadosHistory";
 import { completionDecision } from "@/lib/goActionCompletion";
 import { useListadosHistory } from "@/hooks/useListadosHistory";
+import { collectListEntries, currentListEntry } from "@/lib/listadosEntries";
+import { useBusinessBookings } from "@/hooks/useBusinessBookings";
 import { useActionCompletion } from "@/hooks/useActionCompletion";
 import { LandingActionCompletion, completionFrame, completionPanelFrame, LANDING_COMPLETION_PANEL_GAP, type CompletionFrame } from "@/components/landing/LandingActionCompletion";
 import { ownedCompletionEntry, completionEligible, completionSchedule, mergeCompletionEntries, type CompletionEntry } from "@/lib/goActionCompletion";
@@ -3556,6 +3558,12 @@ function HomeScreenContent() {
   const completionIdentity = useAssistantZoneScope();
   const [personalGoLog, setGoLog] = useGoLog(completionIdentity.ready ? completionIdentity.scope : null);
   const customerBookings=useCustomerBookings(demoBookingRepository,goView.loaded && goView.view==="USER" && !adminAccess.checking && (!adminAccess.isOwner || ownerDemo.loaded));
+  const { config: bCfg, loaded: bizLoaded, updateConfig: updateBizCfg } = useBusinessConfig();
+  const listBusinessBookings=useBusinessBookings(bCfg.businessId,goView.view==="BUSINESS"&&businessAccess.allowed&&!adminAccess.isOwner&&!adminAccess.checking);
+  const listDemoSnapshot=useSyncExternalStore(ownerDemo.demo?.subscribe??(()=>()=>{}),()=>ownerDemo.demo?.getSnapshot(),()=>undefined);
+  const listSourceEntries=collectListEntries({personal:personalGoLog.filter(canReadBoardTask),customer:customerBookings.entries,business:listBusinessBookings.entries,demo:listDemoSnapshot?.entries,
+    scope:completionIdentity.ready?completionIdentity.scope:null,view:goView.view,businessId:goView.isBusinessPreview?ownerDemo.config?.businessId:bCfg.businessId});
+  const listSourceRef=useRef(listSourceEntries);listSourceRef.current=listSourceEntries;
   const completionEntries=useMemo(()=>mergeCustomerBookingEntries(personalGoLog,customerBookings.entries,goView.view==="USER").filter(entry=>canReadBoardTask(entry)&&!isArchivedNote(entry)&&noteDocument(entry)?.destination!=="go"&&(!noteDocument(entry)||completionIdentity.ready&&!!completionIdentity.scope&&noteInScope(entry,completionIdentity.scope))),[personalGoLog,customerBookings.entries,goView.view,adminAccess.allowed,adminAccess.checking,completionIdentity.ready,completionIdentity.scope?.userId,completionIdentity.scope?.context]);
   const actionCompletion = useActionCompletion(completionEntries);
   const listHistory = useListadosHistory(completionIdentity.ready ? completionIdentity.scope : null);
@@ -3579,7 +3587,6 @@ function HomeScreenContent() {
 
 
   // ── EMPRESA GO ───────────────────────────────────────────────────────────
-  const { config: bCfg, loaded: bizLoaded, updateConfig: updateBizCfg } = useBusinessConfig();
   const [empresaOpen, setEmpresaOpenState] = useState(false);
   const setEmpresaOpen = (open: boolean) => {
     if (open && goView.isOwner && !goView.isBusinessPreview) { openOwnerContextSelector(); return; }
@@ -12484,7 +12491,7 @@ function HomeScreenContent() {
     const scope = noteIdentity.scope;
     const archive = noteIdentity.ready && scope ? personalGoLog.filter(entry =>
       isArchivedNote(entry) && noteInScope(entry, scope) && canReadBoardTask(entry) && !actionCompletion.isDiscarded(entry)) : [];
-    const entries = mergeCompletionEntries([...goLog, ...archive], actionCompletion.candidates);
+    const entries = mergeCompletionEntries([...listSourceEntries, ...archive], []);
 
     return entries.filter(entry => {
       if (actionCompletion.isDiscarded?.(entry) && listFilter !== "papelera") return false;
@@ -12513,7 +12520,7 @@ function HomeScreenContent() {
       if (listTypeFilter === "GO") return type === "GO" || type === "WHATSAPP";
       return listTypeFilter === "todos" || type === listTypeFilter;
     });
-  }, [listOpen, noteIdentity.ready, noteIdentity.scope, personalGoLog, goLog, actionCompletion.candidates, actionCompletion.status,
+  }, [listOpen, noteIdentity.ready, noteIdentity.scope, personalGoLog, goLog, listSourceEntries, actionCompletion.candidates, actionCompletion.status,
     actionCompletion.isDiscarded, actionCompletion.doc, actionCompletion.now, listHistory.days, listArchiveSection, listFilter, customerBookings.entries, isBusinessMode, isUserMode, listActivityFilter, listCallsOpen, listTypeFilter]);
 
   const listItemCount = listFilter === "papelera" ? Math.min(filteredListEntries.length, TRASH_DISPLAY_LIMIT) : filteredListEntries.length;
@@ -13674,7 +13681,7 @@ function HomeScreenContent() {
   const canResolveEntry=(entry:GoEntry)=>!!actionCompletion.scope&&actionCompletion.active(actionCompletion.scope)&&ownedCompletionEntry(entry,actionCompletion.scope)&&completionEligible(entry);
   const resolveEntry=(entry:GoEntry,status:"done"|"pending"|"discard",current?:()=>GoEntry|undefined)=>{
     if(!canResolveEntry(entry))return;
-    const read=current??(()=>goLog.find(e=>e.id===entry.id));
+    const read=current??(()=>currentListEntry(listSourceRef.current,entry));
     if(status==="discard"){
       Alert.alert(lang==="en"?"Delete my card":"Eliminar mi ficha",lang==="en"?"Hide only your personal card? This does not cancel the reservation or remove anyone else's record.":"¿Ocultar solo tu ficha personal? No se cancela la reserva ni se elimina la ficha de otros participantes.",[
         {text:lang==="en"?"Back":"Volver",style:"cancel"},
@@ -14430,7 +14437,7 @@ function HomeScreenContent() {
         }}
       />);
   const renderEntryMessageScreen = (entry: GoEntry) => messageEntryId === entry.id ? messagesScreen : null;
-  const listBookingDetail = calBookingDetailEntry ? goLog.find(entry => entry.id === calBookingDetailEntry.id && entryIsReservation(entry)) : undefined;
+  const listBookingDetail = calBookingDetailEntry ? currentListEntry(listSourceEntries,calBookingDetailEntry) : undefined;
 
   return (
     <>
@@ -21748,7 +21755,7 @@ function HomeScreenContent() {
         dragToClose
         compactHeader
         minimized={listMinimized}
-        title={lang==="en"?"GO · TASKS · BOOKINGS · NOTES":"GO · TAREAS · RESERVAS · NOTAS"}
+        title={listFilter==="reservas"?"RESERVAS":lang==="en"?"GO · TASKS · BOOKINGS · NOTES":"GO · TAREAS · RESERVAS · NOTAS"}
         protectBrand
         paddingBottom={quickCreateKbVisible ? 0 : paddingBottom + 4}
         containerBg={screenBgColors.listados || undefined}
@@ -22682,7 +22689,7 @@ function HomeScreenContent() {
                     testID={"list-entry-card-"+g.id}
                     onPress={() => {
                       if(openListSavedNote(g))return;
-                      if (entryIsReservation(g)) {
+                      if (!isEditableListNote(g)) {
                         Haptics.selectionAsync().catch(() => {});
                         setCalBookingDetailEntry(g);
                         return;
@@ -22718,7 +22725,7 @@ function HomeScreenContent() {
                       ...(beautyReservation&&{borderLeftWidth:1,borderLeftColor:"rgba(255,255,255,0.12)"}),
                     }}
                   >
-                    {beautyReservation&&<View testID={"list-category-accent-"+g.id} pointerEvents="none" style={{position:"absolute",left:5,top:12,width:3,height:12,borderRadius:2,backgroundColor:beauty!.color}}/>}
+                    {<View testID={"list-category-accent-"+g.id} pointerEvents="none" style={{position:"absolute",left:5,top:12,width:3,height:12,borderRadius:2,backgroundColor:beautyReservation?beauty!.color:intentDef?.color||g.color||"#7c3aed"}}/>}
                     {premiumReservation&&!isProposalEstado&&canResolveEntry(g)&&<View testID={"list-card-trash-"+g.id} style={{position:"absolute",top:2,right:4,zIndex:2}}>{renderEntryMicroActions(g,false,"list-discard")}</View>}
                     {/* ── FILA 1: TÍTULO COMPLETO — todo el ancho hasta el checkbox ── */}
                     <View testID={compactProposal ? "go-proposal-header-" + g.id : undefined} style={{ flexDirection: "row", alignItems: "center", flexWrap: undefined, gap: compactProposal ? lv(3) : lv(8), marginBottom: lv(compactProposal ? 1 : 3),...(premiumReservation&&!isProposalEstado&&canResolveEntry(g)?{paddingRight:44}: {}) }}>
@@ -22758,7 +22765,7 @@ function HomeScreenContent() {
                         onPress={() => {
                           if(openListSavedNote(g))return;
                           Haptics.selectionAsync();
-                          if (entryIsReservation(g)) {
+                          if (!isEditableListNote(g)) {
                             setCalBookingDetailEntry(g);
                             return;
                           }
@@ -22884,13 +22891,13 @@ function HomeScreenContent() {
                     {g.type==="TAREA_INTERNA"&&!canResolveEntry(g)&&(expandedId===g.id||allExpanded)&&<TouchableOpacity accessibilityRole="button" accessibilityLabel="Cambiar realización de la tarea" onPress={()=>updateGoStatus(g.id)} style={{minHeight:44,justifyContent:"center"}}><Text style={{color:"#fff"}}>{g.estado==="aceptado"?"PENDIENTE":"REALIZADA"}</Text></TouchableOpacity>}
 
                     {/* ── FILA 2: INFO + ESTADO + BADGE ── */}
-                    {(!compactProposal || (g as any).type === "GO_BOOKING") && <View style={{ flexDirection: "row", alignItems: "center", flexWrap:"wrap", gap: lv(8),...(premiumReservation&&!isProposalEstado&&canResolveEntry(g)?{paddingRight:44}:{}) }}>
+                    {(!compactProposal || (g as any).type === "GO_BOOKING") && <View style={{ flexDirection: "column", alignItems: "stretch", gap: lv(8),...(premiumReservation&&!isProposalEstado&&canResolveEntry(g)?{paddingRight:44}:{}) }}>
                       {/* INFO — fecha/hora + destinatarios */}
                       <TouchableOpacity
                         activeOpacity={0.75}
                         onPress={() => {
                           Haptics.selectionAsync();
-                          if (entryIsReservation(g)) {
+                          if (!isEditableListNote(g)) {
                             setCalBookingDetailEntry(g);
                             return;
                           }
@@ -23061,7 +23068,7 @@ function HomeScreenContent() {
                         )}
 {g.estado !== "propuesta_pendiente" && (<View testID={"go-proposal-responses-" + g.id}>
                           <ListadosProposalActions handedness={handedness}
-                            labels={{accept:t("accept"),propose:t("tasks_propose"),reject:t("reject")}}
+                            labels={{accept:t("accept"),propose:t("tasks_propose_change"),reject:t("reject")}}
                             onAccept={()=>{Haptics.selectionAsync().catch(()=>{});acceptProposal(g.id);}}
                             onReject={()=>{Haptics.selectionAsync().catch(()=>{});rejectProposal(g.id);}}
                             onPropose={()=>{Haptics.selectionAsync().catch(()=>{});openProposalFromList({id:g.id,time:g.time,place:g.place||""});}}/>
@@ -26338,7 +26345,7 @@ function BottomSheet({
                         <Reanimated.ScrollView
                           testID={expandToSafeTop?"listados-scroll":undefined}
                           style={[
-                            { maxHeight: minimized ? 0 : noteKeyboardScroll||expandToSafeTop ? undefined : 460, overflow: "hidden",
+                            { maxHeight: minimized ? 0 : noteKeyboardScroll||expandToSafeTop ? undefined : 460, overflow: expandToSafeTop?"scroll":"hidden",
                               ...(noteKeyboardScroll ? {flexGrow:1,flexShrink:1}:{}),...(expandToSafeTop&&!minimized?{flex:1,minHeight:0}: {}) },
                             { WebkitOverflowScrolling: "touch", overscrollBehavior: "contain", touchAction: "pan-y" } as any,
                           ]}
@@ -26349,14 +26356,14 @@ function BottomSheet({
                           nestedScrollEnabled
                           scrollEventThrottle={16}
                           onScroll={scrollHandler}
-                          contentContainerStyle={expandToSafeTop?{paddingBottom:64,...(anchorBottom?{flexGrow:1,justifyContent:"flex-end" as const}: {})}:anchorBottom ? { flexGrow: 1, justifyContent: "flex-end" } : undefined}
+                          contentContainerStyle={expandToSafeTop?{paddingBottom:64,...(anchorBottom?{flexGrow:1,flexShrink:0,justifyContent:"flex-end" as const}: {})}:anchorBottom ? { flexGrow: 1, justifyContent: "flex-end" } : undefined}
                         >
                           {sheetContents}
                         </Reanimated.ScrollView>
                       ) : (
                         <KeyboardAwareScrollView
                           testID={expandToSafeTop?"listados-scroll":undefined}
-                          style={{ maxHeight: minimized ? 0 : noteKeyboardScroll||expandToSafeTop ? undefined : 460, overflow: "hidden", ...(noteKeyboardScroll ? {flexGrow:1,flexShrink:1}:{}),...(expandToSafeTop&&!minimized?{flex:1,minHeight:0}: {}) }}
+                          style={{ maxHeight: minimized ? 0 : noteKeyboardScroll||expandToSafeTop ? undefined : 460, overflow: expandToSafeTop?"scroll":"hidden", ...(noteKeyboardScroll ? {flexGrow:1,flexShrink:1}:{}),...(expandToSafeTop&&!minimized?{flex:1,minHeight:0}: {}) }}
                           keyboardShouldPersistTaps="handled"
                           showsVerticalScrollIndicator={false}
                           bounces={!noteKeyboardScroll}
@@ -26365,7 +26372,7 @@ function BottomSheet({
                           scrollEventThrottle={16}
                           bottomOffset={noteKeyboardScroll ? noteFooterHeight + effectivePaddingBottom + 26 : 16}
                           onScroll={(e) => { scrollOffset.value = e.nativeEvent.contentOffset.y; }}
-                          contentContainerStyle={expandToSafeTop?{paddingBottom:64,...(anchorBottom?{flexGrow:1,justifyContent:"flex-end" as const}: {})}:anchorBottom ? { flexGrow: 1, justifyContent: "flex-end" } : undefined}
+                          contentContainerStyle={expandToSafeTop?{paddingBottom:64,...(anchorBottom?{flexGrow:1,flexShrink:0,justifyContent:"flex-end" as const}: {})}:anchorBottom ? { flexGrow: 1, justifyContent: "flex-end" } : undefined}
                         >
                           {sheetContents}
                         </KeyboardAwareScrollView>
@@ -26395,10 +26402,10 @@ function BottomSheet({
         </View>
         </GestureDetector>
         {floatingClose&&!modalOverlay&&noteFooterHeight>0&&<View testID={floatingClose.screenKey+"-floating-close"} pointerEvents="box-none" style={{position:"absolute",top:noteInsets.top+8,left:noteInsets.left,right:noteInsets.right,bottom:(kbVisible?floatingKeyboardHeight:noteInsets.bottom)+noteFooterHeight+20,zIndex:50}}>
-          {floatingConfig&&<View pointerEvents="box-none" style={{position:"absolute",top:0,bottom:0,width:"50%",...(floatingClose.handedness==="right"?{left:0}:{right:0})}}>
+          {floatingConfig&&<View pointerEvents="box-none" style={{position:"absolute",top:0,bottom:0,width:"50%",...(floatingClose.handedness==="right"?{right:0}:{left:0})}}>
             <DraggableFAB screenKey={floatingClose.screenKey} buttonKey={"config-"+floatingClose.handedness} buttonWidth={44} maxH={44}
               bounds={{width:(sheetViewport.width-noteInsets.left-noteInsets.right)/2,height:Math.max(44,sheetViewport.height-noteInsets.top-8-(kbVisible?floatingKeyboardHeight:noteInsets.bottom)-noteFooterHeight-20)}}
-              initialBottom={8} initialRight={floatingClose.handedness==="right"?Math.max(8,(sheetViewport.width-noteInsets.left-noteInsets.right)/2-58):14}>
+              initialBottom={8} initialRight={floatingClose.handedness==="right"?70:Math.max(8,(sheetViewport.width-noteInsets.left-noteInsets.right)/2-114)}>
               <TouchableOpacity testID="listados-config-button" accessibilityRole="button" accessibilityLabel={floatingConfig.label}
                 accessibilityState={{expanded:floatingConfig.open}} onPress={floatingConfig.onPress}
                 style={{width:44,height:44,borderRadius:14,borderWidth:1,borderColor:"#94a3b8",backgroundColor:"#16181c",alignItems:"center",justifyContent:"center"}}>
