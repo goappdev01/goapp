@@ -1,0 +1,18 @@
+# Servicio a domicilio en GO Reservas
+
+## Preparado para revisión
+
+La sección **GO Empresa → Configuración → Reservas → Servicio a domicilio** reutiliza el paso existente. Carga las reglas del negocio real y permite elegir servicios y profesionales del catálogo, reutilizar el punto guardado en Ubicación y configurar hasta 24 tramos. El interruptor guarda la intención de habilitar la modalidad. La respuesta de gestión sigue indicando que la conexión de rutas está pendiente. Un error de guardado deja el editor abierto.
+
+El borrador `booking_home_service_v1.sql` añade reglas privadas por empresa, con comprobación de propietario verificado y revisión optimista. Se aplica después del catálogo voluntario, el motor de agenda por fases y sus cierres y políticas vigentes. La función interna de cotización reutiliza el catálogo y el planificador de reservas, acepta solamente evidencia de recorrido suministrada por el servidor y mantiene separados los minutos del servicio y los de viaje. La prueba aislada instala también los descuentos de MAIN para comprobar compatibilidad. El borrador no se aplica automáticamente.
+
+La distancia del trayecto de ida determina el tramo. Se incluye el extremo superior, se excluye el inferior salvo 0 km y se admiten zonas sin cobertura. El recargo particular sustituye al general. Se redondea cada recargo a céntimos y las líneas incluidas conservan coste cero. La base es la tarifa del catálogo para domicilio. Las promociones de establecimiento conservan su recorrido actual.
+
+Para esta preparación, cada visita sale del origen configurado y vuelve a él. El intervalo completo, incluidos los desplazamientos, debe caber en los horarios vigentes de empresa y profesional, respetar cierres y estar libre. Se exige el mismo profesional para todas las fases de trabajo y se rechazan servicios que requieran recursos del establecimiento. Esta comprobación interna no retiene el intervalo ni confirma una reserva.
+
+## Pendiente antes de habilitar
+
+1. Autorizar un proveedor de rutas que compruebe la dirección de destino y devuelva recorrido por carretera y tiempos para ambos sentidos. Vincular la evidencia de corta duración a la empresa, su origen vigente, el destino, el profesional, la fecha, los servicios y el usuario autenticado. No aceptar metros ni tiempos del cliente ni enviar direcciones a un proveedor sin autorización.
+2. Añadir al comando canónico de confirmación una variante de domicilio que vuelva a validar oferta y disponibilidad bajo el mismo bloqueo del negocio. Guardar una sola reserva, el importe aceptado y un intervalo de viaje que el motor ordinario y el de domicilio reconozcan. Usar el identificador de reintento existente. Guardar el destino en un registro privado vinculado por ID, accesible solo al cliente y al personal autorizado. Mantener el destino fuera de listados públicos, registros técnicos, enlaces promocionales y QR.
+3. En `BookingSearchOverlay`, usar la vista de profesional para el campo de dirección y la confirmación existente para el desglose. La opción solo puede mostrarse con capacidad efectiva anunciada por el servidor. Para FAST, reutilizar el `BusinessFastGateway` y la confirmación de `8b7b25f7` en `codex/agent4-business-calendar-direct`, manteniendo el negocio, la fecha, la hora y el profesional del calendario. Esa rama todavía no dispone de un gateway productivo de invitado. La rama de verificación empresarial queda fuera de la integración.
+4. Validar ambos recorridos en un entorno autorizado, incluyendo dirección, reintentos, conflictos entre reservas normales y a domicilio, permisos, recibos y ausencia de datos privados en confirmaciones públicas. Revisar y autorizar por separado el SQL, el proveedor y el despliegue antes de abrir la función.

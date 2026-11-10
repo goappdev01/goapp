@@ -57,6 +57,8 @@ import { captureAuthIdentity, isAuthIdentityCurrent } from "@/lib/authSession";
 import { resolveCalendarExceptionBusiness, setCalendarBusinessTimezone } from "@/data/calendarExceptions";
 import { CalendarExceptionsSection } from "./CalendarExceptionsSection";
 import { BookingDiscountSection } from "./BookingDiscountSection";
+import { BookingHomeSettings } from "./BookingHomeSettings";
+import { isCloudId } from "@/data/booking";
 
 import { GoTimeField } from "@/components/ui/GoTimePicker";
 import {
@@ -2650,8 +2652,10 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
 // ═══════════════════════════════════════════════════════════════════════════════
 
 function StepReservas() {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const { config, updateConfig } = useBusinessConfig();
+  const { demo } = useOwnerBusinessDemo();
+  const [homeOpen, setHomeOpen] = useState(false);
   const PAYMENT_OPTS = buildPaymentOptsCfg(t);
   const CANCEL_OPTS  = buildCancelOptsCfg(t);
   const sinPago = config.paymentPolicy === 0;
@@ -2686,6 +2690,17 @@ function StepReservas() {
         />
       )}
 
+      {!demo && config.businessId && isCloudId(config.businessId) && <>
+        <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: homeOpen }}
+          onPress={() => setHomeOpen(open => !open)} style={[c.copyBtn, { minHeight: 48, borderWidth: 1, borderColor: GOLD }]}>
+          <Feather name="home" size={18} color={GOLD} />
+          <Text style={[c.copyBtnTxt, { color: TEXT, flex: 1 }]}>
+            {lang === "en" ? "Home service" : "Servicio a domicilio"}
+          </Text>
+          <Feather name={homeOpen ? "chevron-up" : "chevron-down"} size={18} color={GOLD} />
+        </TouchableOpacity>
+        {homeOpen && <BookingHomeSettings key={config.businessId} businessId={config.businessId} coordinates={config.coordinates} />}
+      </>}
     </View>
   );
 }

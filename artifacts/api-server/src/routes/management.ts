@@ -178,6 +178,30 @@ for (const resource of ["services", "staff", "availability"]) {
     });
   }
 }
+router.all("/businesses/:businessId/home-service", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  if (!["GET", "PUT"].includes(req.method)) { res.sendStatus(405); return; }
+  if (!await ownsBusiness(req, res)) return;
+  const input = req.body;
+  if (req.method === "PUT" && (!input || typeof input.rules !== "object" || !input.rules || Array.isArray(input.rules)
+    || !Number.isInteger(input.revision) || input.revision < 0 || input.revision > 2147483647
+    || JSON.stringify(input.rules).length > 48000)) {
+    res.status(400).json({ error: "Revisa las reglas de servicio a domicilio." }); return;
+  }
+  const response = await request(req, "rpc/go_booking_home_settings", "POST", {
+    p_business_id: req.params.businessId, p_rules: req.method === "PUT" ? input.rules : null,
+    p_revision: req.method === "PUT" ? input.revision : null,
+  });
+  const body = await response.json().catch(() => null);
+  if (response.ok && body && typeof body === "object" && !Array.isArray(body)) {
+    res.json({ ...body, routingAvailable: false }); return;
+  }
+  const code = body && typeof body === "object" && "code" in body ? body.code : undefined;
+  const status = code === "PGRST202" ? 503 : [401, 403, 409, 422].includes(response.status) ? response.status : 502;
+  res.status(status).json({ error: status === 409 ? "Las reglas cambiaron. Vuelve a cargar antes de guardar."
+    : status === 422 ? "Revisa los tramos y selecciona servicios y profesionales vigentes."
+      : "La configuración de domicilio no está disponible." });
+});
 router.get("/configuration", async (req, res) => {
   const query = new URLSearchParams({ owner_id: `eq.${res.locals.userId}`, verified: "eq.true", select: "id" });
   const response = await request(req, `businesses?${query}`);
