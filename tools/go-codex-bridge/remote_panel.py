@@ -91,6 +91,19 @@ class RemotePanel:
         except (ValueError, OSError, subprocess.SubprocessError) as error:
             self.w.fail("ORBIT_V2_METRO_UNVERIFIED",str(error)[:180])
 
+    def orbit_control(self,action,body,principal):
+        if action=="preview" and body=={"action":"activate"}:
+            return self.preview("activate",{},principal)
+        if action=="decide" and set(body)=={"ticket","confirmation"}:
+            return self.decide(body["ticket"],body["confirmation"],principal)
+        if action in ("pause","stop"):
+            word="PAUSAR FÁBRICA" if action=="pause" else "DETENER FÁBRICA"
+            if body!={"confirmation":word}:
+                self.w.fail("REMOTE_CONFIRMATION_REQUIRED","Confirma la operación exacta.")
+            self.w.pause("OWNER_PAUSED" if action=="pause" else "OWNER_STOPPED")
+            return {"enabled":False,"reason":"OWNER_PAUSED" if action=="pause" else "OWNER_STOPPED"}
+        self.w.fail("ORBIT_V2_ACTION_INVALID","La operación no está disponible en V2.")
+
     @classmethod
     def activation_button(cls,wheel,cards):
         """Build the button from server state, never from the last click."""
@@ -371,6 +384,8 @@ class RemotePanel:
             result=self.orbit_move(body)
         elif path=="/remote/v2/configure":
             result=self.orbit_configure(body)
+        elif path in ("/remote/v2/preview","/remote/v2/decide","/remote/v2/pause","/remote/v2/stop"):
+            result=self.orbit_control(path.rsplit('/',1)[-1],body,principal)
         else:self.w.fail("REMOTE_ACTION_INVALID","La operación no está admitida.")
         self.send(handler,result)
 

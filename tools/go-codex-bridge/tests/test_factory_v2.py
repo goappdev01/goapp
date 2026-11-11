@@ -499,6 +499,23 @@ class RemoteTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT COUNT(*) FROM jobs').fetchone()[0],0)
             self.assertEqual(db.execute('SELECT COUNT(*) FROM operations').fetchone()[0],0)
 
+    def test_orbit_v2_factory_controls_reuse_owner_review_and_confirmation(self):
+        p,_=self.panel()
+        principal='owner@example.invalid'
+        with patch.object(p,'preview',return_value={'ticket':'synthetic'}) as preview,patch.object(
+                p,'decide',return_value={'enabled':False}) as decide,patch.object(p.w,'pause') as pause:
+            self.assertEqual(p.orbit_control('preview',{'action':'activate'},principal)['ticket'],'synthetic')
+            preview.assert_called_once_with('activate',{},principal)
+            self.assertEqual(p.orbit_control('decide',{'ticket':'t','confirmation':'ACTIVAR FÁBRICA'},principal),
+                             {'enabled':False})
+            decide.assert_called_once_with('t','ACTIVAR FÁBRICA',principal)
+            with self.assertRaises(BridgeError):
+                p.orbit_control('stop',{'confirmation':'PAUSAR FÁBRICA'},principal)
+            pause.assert_not_called()
+            self.assertEqual(p.orbit_control('pause',{'confirmation':'PAUSAR FÁBRICA'},principal)['reason'],
+                             'OWNER_PAUSED')
+            pause.assert_called_once_with('OWNER_PAUSED')
+
     def test_iphone_probe_rejects_windows_and_binds_phone_origin_and_single_use_nonce(self):
         p,h=self.panel();p.config.update(expo_phone='100.64.0.9');p.device_probes.config=p.config
         manager=OwnerExpo(p.b);owner={'port':8089,'sha':'a'*40,'host':'100.64.0.1','workspace':'C:/pinned'}

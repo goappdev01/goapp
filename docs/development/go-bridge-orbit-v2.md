@@ -10,6 +10,12 @@ SQLite local del puente, bajo la identidad firmada del propietario. Las
 operaciones de Fábrica y Trello siguen sujetas a las autorizaciones de V1.
 Mover, añadir o quitar un acceso no ejecuta trabajos ni concede permisos.
 
+El panel de Fábrica en V2 reutiliza la revisión de lote y el ticket de
+confirmación de V1. PLAY solo presenta primero el plan, las omisiones y las
+renovaciones; la ejecución requiere la confirmación expresa del propietario.
+PAUSE y STOP conservan sus causas distintas y exigen confirmación. La
+distribución orbital no modifica estas autorizaciones.
+
 El módulo Expo distingue 8088 principal de 8089 fijado. Los enlaces usan las
 comprobaciones actuales del puente y caducan. «Comprobar código servido» ejecuta
 una comparación de solo lectura entre el bundle iOS y el commit esperado. El
@@ -17,7 +23,7 @@ resultado no equivale a una apertura física en iPhone. Si Metro no escucha,
 V2 presenta el fallo; no intenta iniciar procesos Windows.
 
 La guía del núcleo GO es local y determinista: consulta el mapa vigente, da
-órbita y posición y remite al panel V1 para operaciones con efectos. No envía
+órbita y posición y remite a la revisión de Fábrica para operaciones con efectos. No envía
 datos ni preguntas a modelos. Un copiloto conversacional con ejecución de
 acciones necesitaría un contrato separado de permisos y privacidad.
 
