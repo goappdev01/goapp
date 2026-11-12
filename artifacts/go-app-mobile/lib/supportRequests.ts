@@ -25,27 +25,38 @@ export const SUPPORT_ADMIN_ORBITS = [
 /** Reflect functions only; the original eight coordinates/colours never move. */
 export const supportOrbitSlot=(slot:number,hand:"left"|"right")=>hand==="left"?(8-slot)%8:slot;
 export type SupportStatus = "received"|"in_review"|"pending"|"solved"|"rejected";
-export type SupportCommand = { kind:SupportKind; message:string; context?:"Landing"; requestKey:string; businessId?:string|null };
-export type SupportMessage = {id:string;authorId:string;body:string;internal:boolean;createdAt:string};
+export type SupportCommand = { kind:SupportKind; message:string; context?:"Landing"; requestKey:string; businessId?:string|null;recipientBusinessId?:string|null };
+export type SupportMessage = {id:string;authorId:string;body:string;internal:boolean;createdAt:string;senderSide?:"requester"|"recipient"|null};
 export type SupportEvent = {id:number;actorId:string;action:string;fromStatus?:SupportStatus|null;toStatus?:SupportStatus|null;reason?:string|null;createdAt:string};
 export type SupportReceipt = { id:string; reference:string; requestKey:string; status:SupportStatus; response?:string;
   kind?:SupportKind;summary?:string;createdAt?:string;detail?:string;revision?:number;archivedAt?:string|null;hasResponse?:boolean;
-  senderId?:string;senderName?:string|null;businessId?:string|null;businessName?:string|null;messages?:SupportMessage[];
+  senderId?:string;senderName?:string|null;businessId?:string|null;businessName?:string|null;recipientBusinessId?:string|null;recipientBusinessName?:string|null;messages?:SupportMessage[];
   attachments?:{id:string;name:string;clientId:string;mime?:string;size?:number}[];history?:SupportEvent[] };
-export type SupportListFilter={status?:SupportStatus;kind?:SupportKind;archived?:boolean;offset?:number;limit?:number;from?:string;to?:string;sender?:string};
+export type SupportListFilter={status?:SupportStatus;kind?:SupportKind;archived?:boolean;offset?:number;limit?:number;from?:string;to?:string;sender?:string;recipientBusinessId?:string|null};
+export type SupportBusiness={id:string;name:string};
+/** Consume the live membership context; a chosen view alone never authorizes V2. */
+export const canUseEnterpriseSupport=(access:{allowed:boolean;isOwner:boolean;checking:boolean;userId:string|null},isAdminView:boolean)=>
+  isAdminView&&access.allowed&&access.isOwner&&!access.checking&&!!access.userId;
+export const supportRecipient=(row:SupportReceipt)=>row.recipientBusinessId?row.recipientBusinessName??`Empresa ${row.recipientBusinessId}`:"Soporte GO";
+export const supportSender=(row:SupportReceipt)=>row.senderName??row.senderId??"Remitente";
+export const supportMessageRoute=(row:SupportReceipt,message:SupportMessage)=>message.internal?"NOTA INTERNA · Solo ADMIN":
+  message.senderSide==="recipient"||!message.senderSide&&message.authorId!==row.senderId
+    ?`De: ${supportRecipient(row)} · Para: ${supportSender(row)}`:`De: ${supportSender(row)} · Para: ${supportRecipient(row)}`;
 export type SupportPage={items:SupportReceipt[];total:number};
 export type SupportAction={key:string;action:"reply"|"internal_note"|"status"|"archive"|"reopen";body?:string;status?:SupportStatus;revision:number};
 /** Server must derive the sender and scope listOwn; no arbitrary sender/recipient IDs. */
 export type SupportGateway = { supportsAttachments?:boolean;create(command:SupportCommand, files?:readonly SupportAttachment[],expectedUserId?:string):Promise<SupportReceipt>;
   listOwn():Promise<SupportReceipt[]>;listOwnPage?(offset:number,limit:number,businessId?:string|null,expectedUserId?:string):Promise<SupportPage>;listAdmin?(filter?:SupportListFilter):Promise<SupportPage>;
   detail?(id:string):Promise<SupportReceipt>;act?(id:string,command:SupportAction):Promise<SupportReceipt>;
+  enterpriseBusinesses?():Promise<SupportBusiness[]>;
   fileUrl?(id:string):Promise<string>;purgeExpired?():Promise<{purged:number;pending:number}> };
 export async function sendSupportRequest(gateway:SupportGateway, command:SupportCommand, files:readonly SupportAttachment[]=[],expectedUserId?:string):Promise<SupportReceipt> {
   const message=command.message.trim();
-  if(!["incident","improvement","help"].includes(command.kind)||!message||message.length>4000||!command.requestKey||command.context!==undefined&&command.context!=="Landing")throw Error("Solicitud inválida");
+  if(!["incident","improvement","help"].includes(command.kind)||!message||message.length>4000||!command.requestKey||command.context!==undefined&&command.context!=="Landing"
+    ||command.recipientBusinessId!=null&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(command.recipientBusinessId))throw Error("Solicitud inválida");
   if(files.length&&!gateway.supportsAttachments)throw Error("El servicio no admite adjuntos todavía.");
   const receipt=await gateway.create({...command,message},files,expectedUserId);
-  if(!receipt?.id||!receipt.reference||receipt.requestKey!==command.requestKey||!["received","in_review","pending","solved","rejected"].includes(receipt.status))throw Error("Recepción no confirmada");
+  if(!receipt?.id||!receipt.reference||receipt.requestKey!==command.requestKey||(receipt.recipientBusinessId??null)!==(command.recipientBusinessId??null)||!["received","in_review","pending","solved","rejected"].includes(receipt.status))throw Error("Recepción no confirmada");
   if(files.length&&(receipt.attachments?.length!==files.length||new Set(receipt.attachments.map(a=>a.clientId)).size!==files.length
     ||files.some(f=>!receipt.attachments?.some(a=>a.clientId===f.id&&!!a.id))))throw Error("Adjuntos sin confirmar.");
   return receipt;

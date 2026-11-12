@@ -3,9 +3,12 @@ import { Alert, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Scroll
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { GoCloseButton } from "@/components/ui/GoCloseButton";
 import { GoNavigationFloating } from "@/components/ui/GoNavigationFloating";
-import { newSupportRequestKey } from "@/lib/supportRequests";
-import type { SupportGateway, SupportKind, SupportReceipt, SupportStatus } from "@/lib/supportRequests";
+import { newSupportRequestKey,canUseEnterpriseSupport,supportMessageRoute,supportRecipient,supportSender } from "@/lib/supportRequests";
+import type { SupportBusiness,SupportGateway, SupportKind, SupportReceipt, SupportStatus } from "@/lib/supportRequests";
 import {useSupportRefresh} from "@/hooks/useSupportRefresh";
+import {useAdminAccess} from "@/contexts/GoAdminAccessContext";
+import {useGoView} from "@/contexts/GoViewContext";
+import {LandingSupport} from "./LandingSupport";
 
 import { PilotLabPanel } from "@/components/pilots/PilotLabPanel";
 
@@ -19,6 +22,12 @@ export function SupportAdminPanel({visible,onClose,view,gateway,backendReady=tru
   visible:boolean;onClose:()=>void;view:SupportAdminView;gateway:SupportGateway;backendReady?:boolean;handedness?:"left"|"right";
 }) {
   const insets=useSafeAreaInsets();
+  const access=useAdminAccess(),goView=useGoView();
+  const authorized=visible&&canUseEnterpriseSupport(access,goView.isAdminView);
+  const [businesses,setBusinesses]=useState<SupportBusiness[]>([]),[recipient,setRecipient]=useState<string|null>(null);
+  const [enterpriseNotice,setEnterpriseNotice]=useState(""),[writeOpen,setWriteOpen]=useState(false);
+  const businessEpoch=useRef(0);
+  const destination=businesses.find(b=>b.id===recipient);
   const [pilotLabOpen,setPilotLabOpen]=useState(false);
   useEffect(()=>{if(!visible)setPilotLabOpen(false);},[visible]);
 
@@ -31,9 +40,20 @@ export function SupportAdminPanel({visible,onClose,view,gateway,backendReady=tru
   const [loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
   const [keyboardVisible,setKeyboardVisible]=useState(false);
   const flight=useRef(false),revision=useRef(0),pendingCommand=useRef<{fingerprint:string;key:string}|null>(null);
-  const active=useRef({visible,gateway,view,statusTab,applied});
-  if(active.current.visible!==visible||active.current.gateway!==gateway||active.current.view!==view||active.current.statusTab!==statusTab||active.current.applied!==applied)active.current={visible,gateway,view,statusTab,applied};
-  useEffect(()=>{revision.current++;flight.current=false;setBusy(false);},[visible,view,statusTab,applied,gateway]);
+  const active=useRef({visible,gateway,view,statusTab,applied,authorized,recipient,backendReady});
+  if(active.current.visible!==visible||active.current.gateway!==gateway||active.current.view!==view||active.current.statusTab!==statusTab||active.current.applied!==applied||active.current.authorized!==authorized||active.current.recipient!==recipient||active.current.backendReady!==backendReady)active.current={visible,gateway,view,statusTab,applied,authorized,recipient,backendReady};
+  useEffect(()=>{revision.current++;flight.current=false;setBusy(false);},[visible,view,statusTab,applied,gateway,authorized,recipient,backendReady]);
+  const clearThread=()=>{revision.current++;setRows([]);setTotal(0);setSelected(null);setReply("");setReason("");setInternal(false);setWriteOpen(false);pendingCommand.current=null;};
+  const chooseRecipient=(id:string|null)=>{if(flight.current)return;active.current={...active.current,recipient:id};clearThread();setRecipient(id);};
+  const loadBusinesses=async()=>{const epoch=++businessEpoch.current;
+    if(!authorized||!backendReady||!gateway.enterpriseBusinesses)return;
+    try{const items=await gateway.enterpriseBusinesses();if(epoch!==businessEpoch.current||!active.current.authorized)return;
+      setBusinesses(items);setEnterpriseNotice(items.length?"":"Sin servicio empresarial activo. La ayuda a GO sigue disponible.");
+      if(recipient&&!items.some(b=>b.id===recipient)){chooseRecipient(null);}
+    }catch{if(epoch!==businessEpoch.current)return;setBusinesses([]);setEnterpriseNotice("El soporte a clientes está pendiente de conexión al servidor.");if(recipient)chooseRecipient(null);}
+  };
+  useEffect(()=>{void loadBusinesses();return()=>{businessEpoch.current++;};},[authorized,backendReady,gateway]);
+  useEffect(()=>{if(!authorized){clearThread();setBusinesses([]);setRecipient(null);setPilotLabOpen(false);}},[authorized]);
   useEffect(()=>{const shown=Keyboard.addListener("keyboardDidShow",()=>setKeyboardVisible(true));
     const hidden=Keyboard.addListener("keyboardDidHide",()=>setKeyboardVisible(false));
     return()=>{shown.remove();hidden.remove();};},[]);
@@ -45,40 +65,42 @@ export function SupportAdminPanel({visible,onClose,view,gateway,backendReady=tru
       accessibilityLabel={keyboardVisible?"Ocultar teclado":backendReady&&selected?"Volver a la bandeja":"Volver a AYUDA"} onPress={back}/>
   </GoNavigationFloating>;
   const filter=useCallback((offset=0)=>({offset,limit:30,archived:view==="archive",
+    ...(recipient?{recipientBusinessId:recipient}:{}),
     ...(applied.from?{from:applied.from}:{}),...(applied.to?{to:applied.to}:{}),...(applied.sender?{sender:applied.sender}:{}),
     ...(view==="received"?{status:"received" as SupportStatus}:{}),
     ...(view==="pending"?{status:statusTab as SupportStatus}:{}),
-    ...(["incident","improvement","help"].includes(view)?{kind:view as SupportKind}:{})}),[view,statusTab,applied]);
+    ...(["incident","improvement","help"].includes(view)?{kind:view as SupportKind}:{})}),[view,statusTab,applied,recipient]);
   const applyFilters=()=>{const date=/^\d{4}-\d{2}-\d{2}$/;
     if((from&&!date.test(from))||(to&&!date.test(to))||(from&&to&&from>to)){setError("Utiliza fechas AAAA-MM-DD válidas.");return;}
     setApplied({from:from.trim(),to:to.trim(),sender:sender.trim()});};
   const load=useCallback(async(more=false)=>{
-    if(!gateway.listAdmin)return;const stamp=++revision.current;setLoading(true);setError("");
+    if(!active.current.authorized||active.current.recipient!==recipient||!authorized||!backendReady||!gateway.listAdmin)return;const stamp=++revision.current;setLoading(true);setError("");
     try{const page=await gateway.listAdmin(filter(more?rows.length:0));if(stamp!==revision.current)return;
       setRows(current=>more?[...current,...page.items.filter(item=>!current.some(old=>old.id===item.id))]:page.items);setTotal(page.total);}
-    catch{if(stamp===revision.current)setError("No se pudo cargar la bandeja de AYUDA.");}
+    catch{if(stamp===revision.current){setRows([]);setTotal(0);setSelected(null);setReply("");setReason("");setError("No se pudo cargar la bandeja de AYUDA.");}}
     finally{if(stamp===revision.current)setLoading(false);}
-  },[gateway,filter,rows.length]);
-  useEffect(()=>{if(!visible||!backendReady)return;setSelected(null);setRows([]);setTotal(0);
+  },[gateway,filter,rows.length,authorized,backendReady]);
+  useEffect(()=>{if(!authorized||!backendReady)return;setSelected(null);setRows([]);setTotal(0);
     if(view==="archive"&&gateway.purgeExpired)void gateway.purgeExpired().then(()=>load()).catch(()=>{setError("La limpieza de solicitudes vencidas está pendiente.");void load();});
-    else void load();return()=>{revision.current++;};},[visible,view,statusTab,gateway,applied,backendReady]);
-  useSupportRefresh(visible&&backendReady,()=>{
-    if(flight.current)return;void load();
-    if(selected&&gateway.detail){const stamp=revision.current;void gateway.detail(selected.id).then(row=>{if(stamp===revision.current&&active.current.visible)setSelected(current=>current?.id===row.id?row:current);}).catch(()=>{});}
-  },()=>{active.current={...active.current};revision.current++;flight.current=false;setBusy(false);setRows([]);setTotal(0);setSelected(null);setReply("");setReason("");pendingCommand.current=null;});
-  const open=async(row:SupportReceipt)=>{if(!gateway.detail)return;const stamp=++revision.current;setError("");setSelected(row);setReply("");setReason("");
-    try{const latest=await gateway.detail(row.id);if(stamp===revision.current&&active.current.visible)setSelected(current=>current?.id===row.id?latest:current);}catch{if(stamp===revision.current)setError("No se pudo abrir la solicitud.");}};
+    else void load();return()=>{revision.current++;};},[authorized,view,statusTab,gateway,applied,backendReady,recipient]);
+  useSupportRefresh(authorized&&backendReady,()=>{
+    if(flight.current)return;void loadBusinesses();void load();
+    if(selected&&gateway.detail){const stamp=revision.current;void gateway.detail(selected.id).then(row=>{if(stamp===revision.current&&active.current.visible)setSelected(current=>current?.id===row.id&&(row.recipientBusinessId??null)===recipient?row:current);}).catch(()=>{if(stamp===revision.current)setSelected(null);});}
+  },()=>{active.current={...active.current};businessEpoch.current++;clearThread();setBusinesses([]);flight.current=false;setBusy(false);});
+  const open=async(row:SupportReceipt)=>{if(!active.current.authorized||active.current.recipient!==recipient||!authorized||!backendReady||!gateway.detail||(row.recipientBusinessId??null)!==recipient)return;const stamp=++revision.current;setError("");setSelected(row);setReply("");setReason("");setInternal(false);
+    try{const latest=await gateway.detail(row.id);if(latest.id!==row.id||(latest.recipientBusinessId??null)!==recipient)throw Error("Destinatario incorrecto");if(stamp===revision.current&&active.current.visible)setSelected(current=>current?.id===row.id?latest:current);}catch{if(stamp===revision.current){setSelected(null);setError("No se pudo abrir la solicitud.");}}};
   const perform=async(row:SupportReceipt,action:"reply"|"internal_note"|"status"|"archive"|"reopen",body?:string,status?:SupportStatus)=>{
-    if(!gateway.act||!row.revision||flight.current)return;const owner=active.current;flight.current=true;setBusy(true);setError("");
+    if(!active.current.authorized||active.current.recipient!==recipient||!authorized||!backendReady||(row.recipientBusinessId??null)!==recipient||!gateway.act||!row.revision||flight.current)return;const owner=active.current;flight.current=true;setBusy(true);setError("");
     const fingerprint=JSON.stringify({id:row.id,action,body,status,revision:row.revision});
     if(pendingCommand.current?.fingerprint!==fingerprint)pendingCommand.current={fingerprint,key:newSupportRequestKey()};
     try{const updated=await gateway.act(row.id,{key:pendingCommand.current.key,action,body,status,revision:row.revision});
+      if(updated.id!==row.id||(updated.recipientBusinessId??null)!==recipient)throw Error("Destinatario incorrecto");
       if(active.current!==owner)return;
       pendingCommand.current=null;
       setSelected(current=>current?.id===updated.id?updated:current);setRows(current=>current.map(item=>item.id===updated.id?updated:item));
       setReply("");setReason("");void load();}
     catch{if(active.current!==owner)return;setError("No se confirmó el cambio. Recarga el hilo antes de repetirlo.");
-      if(gateway.detail)try{const latest=await gateway.detail(row.id);if(active.current===owner)setSelected(current=>current?.id===latest.id?latest:current);}catch{}}
+      if(gateway.detail)try{const latest=await gateway.detail(row.id);if(active.current===owner)setSelected(current=>current?.id===latest.id&&(latest.recipientBusinessId??null)===recipient?latest:null);}catch{if(active.current===owner){setSelected(null);setRows([]);setReply("");}}}
     finally{if(active.current===owner){flight.current=false;setBusy(false);}}
   };
   const status=(row:SupportReceipt,next:SupportStatus)=>{
@@ -103,21 +125,33 @@ export function SupportAdminPanel({visible,onClose,view,gateway,backendReady=tru
     <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Abrir ${row.reference}`} onPress={()=>{if(swiped){swiped=false;return;}void open(row);}}>
       <View style={styles.line}><Text style={styles.heading}>{row.reference} · {kinds[row.kind!]??"AYUDA"}</Text><Text style={styles.badge}>{labels[row.status]}</Text></View>
       <Text style={styles.body} numberOfLines={2}>{row.detail}</Text>
+      <Text style={styles.meta}>De: {supportSender(row)} · Para: {supportRecipient(row)}</Text>
       <Text style={styles.meta}>{row.createdAt?new Date(row.createdAt).toLocaleString("es-ES"):""} · {row.businessId?row.businessName??"Empresa":"Particular"} · {row.senderName??row.senderId?.slice(0,8)??""}{row.hasResponse?" · Respondida":""}</Text>
       {row.archivedAt&&<Text style={styles.meta}>Archivada</Text>}
     </TouchableOpacity>
     <View style={styles.actions}><TouchableOpacity accessibilityRole="button" accessibilityLabel={`Solucionar ${row.reference}`} onPress={()=>status(row,"solved")} style={styles.action}><Text style={styles.actionText}>SOLUCIONAR</Text></TouchableOpacity>
       <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Rechazar ${row.reference}`} onPress={()=>status(row,"rejected")} style={styles.action}><Text style={styles.actionText}>RECHAZAR</Text></TouchableOpacity></View>
   </View>;};
+  if(!authorized)return null;
+  if(writeOpen)return <LandingSupport key={`support-compose:${access.userId}:${recipient??"go"}`} visible onClose={()=>{setWriteOpen(false);if(backendReady)void load();}} scopeKey={access.userId!} kind="help" gateway={backendReady?gateway:undefined} recipientBusinessId={recipient} recipientBusinessName={destination?.name} handedness={handedness}/>;
   if(pilotLabOpen&&visible)return <PilotLabPanel visible onClose={()=>setPilotLabOpen(false)} gateway={gateway} backendReady={backendReady} handedness={handedness}/>;
+  const routing=<View style={styles.filterRow}>
+    {backendReady&&<TouchableOpacity accessibilityRole="button" accessibilityLabel="Bandeja de Soporte GO" accessibilityState={{selected:!recipient}} disabled={busy} onPress={()=>chooseRecipient(null)} style={styles.action}><Text style={styles.actionText}>SOPORTE GO</Text></TouchableOpacity>}
+    {backendReady&&businesses.map(b=><TouchableOpacity key={b.id} accessibilityRole="button" accessibilityLabel={`Soporte a clientes de ${b.name}`} accessibilityState={{selected:recipient===b.id}} disabled={busy} onPress={()=>chooseRecipient(b.id)} style={styles.action}><Text style={styles.actionText}>{b.name}</Text></TouchableOpacity>)}
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel="Escribir a GO" onPress={()=>{chooseRecipient(null);setWriteOpen(true);}} disabled={busy} style={styles.action}><Text style={styles.actionText}>ESCRIBIR A GO</Text></TouchableOpacity>
+    {backendReady&&destination&&<TouchableOpacity accessibilityRole="button" accessibilityLabel={`Nueva consulta de prueba a ${destination.name}`} onPress={()=>setWriteOpen(true)} disabled={busy} style={styles.action}><Text style={styles.actionText}>NUEVA CONSULTA DE PRUEBA</Text></TouchableOpacity>}
+    {!!enterpriseNotice&&<Text style={styles.meta}>{enterpriseNotice}</Text>}
+  </View>;
   if(!backendReady)return <Modal visible={visible} animationType="slide" onRequestClose={back}><View style={[styles.screen,{paddingTop:insets.top,paddingBottom:insets.bottom}]}>
     <View style={styles.header}><Text accessibilityRole="header" style={styles.title}>{titles[view]}</Text></View>
+    {routing}
     <TouchableOpacity accessibilityRole="button" accessibilityLabel="Abrir Pilotos Laboratorio" onPress={()=>setPilotLabOpen(true)} style={styles.action}><Text style={styles.actionText}>PILOTOS · LABORATORIO</Text></TouchableOpacity>
     <Text accessibilityRole="alert" style={[styles.body,{paddingHorizontal:18,paddingTop:24}]}>La recepción de solicitudes está pendiente de conexión al servidor.</Text>
     {navigation}
   </View></Modal>;
   return <Modal visible={visible} animationType="slide" onRequestClose={back}><KeyboardAvoidingView style={[styles.screen,{paddingTop:insets.top,paddingBottom:insets.bottom}]} behavior={Platform.OS==="ios"?"padding":"height"}>
     <View style={styles.header}><Text accessibilityRole="header" style={styles.title}>{titles[view]}</Text></View>
+    {routing}
     <TouchableOpacity accessibilityRole="button" accessibilityLabel="Abrir Pilotos Laboratorio" onPress={()=>setPilotLabOpen(true)} style={styles.action}><Text style={styles.actionText}>PILOTOS · LABORATORIO</Text></TouchableOpacity>
     {view==="pending"&&<View style={styles.actions}>{(["in_review","pending"] as const).map(value=><TouchableOpacity key={value} accessibilityRole="button" accessibilityState={{selected:statusTab===value}} onPress={()=>setStatusTab(value)} style={[styles.filter,statusTab===value&&styles.active]}><Text style={styles.body}>{labels[value]}</Text></TouchableOpacity>)}</View>}
     <View style={styles.filterRow}><TextInput accessibilityLabel="Desde fecha" placeholder="Desde AAAA-MM-DD" value={from} onChangeText={setFrom} style={styles.filterInput}/><TextInput accessibilityLabel="Hasta fecha" placeholder="Hasta AAAA-MM-DD" value={to} onChangeText={setTo} style={styles.filterInput}/><TextInput accessibilityLabel="Filtrar remitente" placeholder="Remitente" value={sender} onChangeText={setSender} style={styles.filterInput}/><TouchableOpacity accessibilityRole="button" onPress={applyFilters} style={styles.action}><Text style={styles.actionText}>FILTRAR</Text></TouchableOpacity></View>
@@ -126,11 +160,12 @@ export function SupportAdminPanel({visible,onClose,view,gateway,backendReady=tru
       {selected?<View style={styles.card}>
         <TouchableOpacity accessibilityRole="button" onPress={()=>setSelected(null)}><Text style={styles.link}>‹ Volver a la bandeja</Text></TouchableOpacity>
         <Text style={styles.heading}>{selected.reference} · {kinds[selected.kind!]}</Text><Text style={styles.badge}>{labels[selected.status]}</Text>
+        <Text style={styles.meta}>De: {supportSender(selected)} · Para: {supportRecipient(selected)}</Text>
         <Text style={styles.body}>{selected.detail}</Text>
-        {selected.messages?.map(message=><View key={message.id} style={styles.message}><Text style={styles.meta}>{message.internal?"NOTA INTERNA":"MENSAJE"} · {new Date(message.createdAt).toLocaleString("es-ES")}</Text><Text style={styles.body}>{message.body}</Text></View>)}
+        {selected.messages?.map(message=><View key={message.id} style={styles.message}><Text style={styles.meta}>{supportMessageRoute(selected,message)} · {new Date(message.createdAt).toLocaleString("es-ES")}</Text><Text style={styles.body}>{message.body}</Text></View>)}
         {selected.attachments?.map(file=><TouchableOpacity key={file.id} accessibilityRole="button" accessibilityLabel={`Abrir ${file.name}`} onPress={()=>void openFile(file.id)}><Text style={styles.link}>{file.name}</Text></TouchableOpacity>)}
         {!!selected.history?.length&&<View style={styles.message}><Text style={styles.heading}>Historial</Text>{selected.history.map(event=><Text key={event.id} style={styles.meta}>{new Date(event.createdAt).toLocaleString("es-ES")} · {event.action}{event.toStatus?` · ${labels[event.toStatus]}`:""}{event.reason?` · ${event.reason}`:""}</Text>)}</View>}
-        {!selected.archivedAt&&<><TextInput accessibilityLabel="Respuesta o nota interna" placeholder={internal?"Nota solo para ADMIN":"Respuesta al remitente"} multiline value={reply} onChangeText={setReply} style={styles.input}/>
+        {!selected.archivedAt&&<><Text style={styles.meta}>{internal?"Nota interna · Solo ADMIN":`Responder desde ${supportRecipient(selected)} a ${supportSender(selected)}`}</Text><TextInput accessibilityLabel="Respuesta o nota interna" placeholder={internal?"Nota solo para ADMIN":"Respuesta al remitente"} multiline value={reply} onChangeText={setReply} style={styles.input}/>
           <View style={styles.actions}><TouchableOpacity accessibilityRole="button" accessibilityState={{selected:internal}} onPress={()=>setInternal(value=>!value)} style={styles.action}><Text style={styles.actionText}>{internal?"NOTA INTERNA":"RESPUESTA PÚBLICA"}</Text></TouchableOpacity>
           <TouchableOpacity accessibilityRole="button" disabled={busy||!reply.trim()} onPress={()=>void perform(selected,internal?"internal_note":"reply",reply.trim())} style={styles.action}><Text style={styles.actionText}>ENVIAR</Text></TouchableOpacity></View>
           <TextInput accessibilityLabel="Motivo de resolución o rechazo" placeholder="Motivo de resolución o rechazo" value={reason} onChangeText={setReason} style={styles.input}/>

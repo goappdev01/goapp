@@ -1,6 +1,7 @@
 import { Router, type IRouter, type RequestHandler } from "express";
 import express from "express";
 import { bearerHeader, supabaseRequest } from "../lib/supabase";
+import { requireAdmin, requireAdminPermission } from "../middleware/requireAdmin";
 
 const router: IRouter = Router();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -47,6 +48,24 @@ const authorized: RequestHandler = async (req, res, next) => {
 };
 router.use(authorized);
 
+// V2 retains the existing support OWNER scope. Context/menu hints never grant it.
+const enterpriseAdmin: RequestHandler = (req, res, next) => {
+  void requireAdmin(req, res, () => {
+    requireAdminPermission("admin.access")(req, res, () => {
+      if (res.locals.adminLevel !== "owner") {
+        res.status(403).json(fail("SUPPORT_ACCESS_DENIED", "Acceso no autorizado.", 403)); return;
+      }
+      next();
+    });
+  });
+};
+const enterpriseTarget: RequestHandler = (req, res, next) => {
+  if (req.body?.recipientBusinessId != null || req.query.recipientBusinessId !== undefined) {
+    enterpriseAdmin(req, res, next); return;
+  }
+  next();
+};
+
 async function rpc(req: express.Request, name: string, payload: object) {
   const response = await supabaseRequest(`/rest/v1/rpc/${name}`, {
     method: "POST", headers: { ...bearerHeader(req.header("authorization")), "Content-Type": "application/json" }, body: JSON.stringify(payload),
@@ -71,14 +90,20 @@ function handle(operation: (req: express.Request) => Promise<unknown>): RequestH
   }); };
 }
 router.get("/capabilities", handle(async req => rpc(req, "go_support_readiness", {})));
-router.post("/requests", handle(async req => {
-  const { kind, body, requestKey, businessId } = req.body ?? {};
-  if (!kinds.has(kind) || !validText(body, 4000) || !isUuid(requestKey) || businessId != null && !isUuid(businessId))
+router.use("/enterprise", enterpriseAdmin);
+router.get("/enterprise/businesses", handle(async req => rpc(req, "go_support_enterprise_businesses", {})));
+router.post("/requests", enterpriseTarget, handle(async req => {
+  const { kind, body, requestKey, businessId, recipientBusinessId } = req.body ?? {};
+  if (!kinds.has(kind) || !validText(body, 4000) || !isUuid(requestKey) || businessId != null && !isUuid(businessId)
+    || recipientBusinessId != null && !isUuid(recipientBusinessId))
     throw fail("SUPPORT_INVALID", "Revisa la solicitud.");
+  if (recipientBusinessId != null) return rpc(req, "go_support_create_enterprise", {
+    p_kind: kind, p_body: body.trim(), p_request_key: requestKey, p_business_id: businessId ?? null, p_recipient_business_id: recipientBusinessId,
+  });
   return rpc(req, "go_support_create", { p_kind: kind, p_body: body.trim(), p_request_key: requestKey, p_business_id: businessId ?? null });
 }));
-router.get("/requests", handle(async req => {
-  const { admin, status, kind, archived, offset, limit, from, to, sender, scope, businessId } = req.query;
+router.get("/requests", enterpriseTarget, handle(async req => {
+  const { admin, status, kind, archived, offset, limit, from, to, sender, scope, businessId, recipientBusinessId } = req.query;
   const adminFlag = admin === "true", archivedFlag = archived === "true";
   const start = offset === undefined ? 0 : Number(offset), count = limit === undefined ? 30 : Number(limit);
   if (admin !== undefined && !["true", "false"].includes(String(admin)) || archived !== undefined && !["true", "false"].includes(String(archived))
@@ -89,10 +114,11 @@ router.get("/requests", handle(async req => {
     || scope!==undefined&&!["all","personal","business"].includes(String(scope))
     || (scope==="business")!==(businessId!==undefined) || businessId!==undefined&&!isUuid(businessId)
     || adminFlag&&scope!==undefined&&scope!=="all"
+    || recipientBusinessId!==undefined&&(!adminFlag||!isUuid(recipientBusinessId))
     || !integer(start, 0, 100000) || !integer(count, 1, 50)) throw fail("SUPPORT_FILTER_INVALID", "Filtro inválido.");
-  return rpc(req, "go_support_list", { p_admin: adminFlag, p_status: status ?? null, p_kind: kind ?? null,
+  return rpc(req, recipientBusinessId!==undefined?"go_support_list_enterprise":"go_support_list", { p_admin: adminFlag, p_status: status ?? null, p_kind: kind ?? null,
     p_archived: archivedFlag, p_offset: start, p_limit: count,p_from:from??null,p_to:to??null,p_sender:sender??null,
-    p_scope:scope??"all",p_business_id:businessId??null });
+    p_scope:scope??"all",p_business_id:businessId??null,...(recipientBusinessId!==undefined?{p_recipient_business_id:recipientBusinessId}:{}) });
 }));
 router.get("/requests/:id", handle(async req => {
   if (!isUuid(req.params.id)) throw fail("SUPPORT_INVALID", "Referencia inválida.");

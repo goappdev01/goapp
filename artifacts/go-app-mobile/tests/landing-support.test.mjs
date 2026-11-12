@@ -21,7 +21,7 @@ function fixture(gateway,options={}){let cursor=0,slots=[],effects=[];const file
  useState(initial){const i=cursor++;slots[i]??={value:initial};return[slots[i].value,value=>{slots[i].value=typeof value==='function'?value(slots[i].value):value;}];},
  useRef(value){return React.useState({current:value})[0];},
  useEffect(fn,deps){const i=cursor++,old=slots[i];if(!old||!equal(old.deps,deps)){slots[i]={deps};effects.push(()=>{old?.cleanup?.();slots[i].cleanup=fn();});}}};
- const scope={exports:{},Error,require(name){if(name==='@/data/supportDrafts')return recovery.exports;if(name==='@/lib/authSession')return{captureAuthIdentity:async()=>({userId:options.authUid??props.scopeKey})};if(name==='@/hooks/useSupportRefresh')return{useSupportRefresh:(enabled,refresh,invalidate)=>{lifecycle={enabled,refresh,invalidate};}};if(name==='react')return {...React,default:React};if(name==='react-native')return new Proxy({Platform:{OS:'ios'},StyleSheet:{create:v=>v},Keyboard:{addListener:(name,fn)=>{events.set(name,fn);return{remove(){events.delete(name);}};},dismiss:()=>{navigation.push('keyboard');events.get('keyboardDidHide')?.();}}},{get:(o,k)=>o[k]??k});
+ const scope={exports:{},Error,require(name){if(name==='@/contexts/GoAdminAccessContext')return{useAdminAccess:()=>options.admin??{allowed:false,isOwner:false,checking:false,userId:props.scopeKey}};if(name==='@/contexts/GoViewContext')return{useGoView:()=>({isAdminView:options.adminView??false})};if(name==='@/data/supportDrafts')return recovery.exports;if(name==='@/lib/authSession')return{captureAuthIdentity:async()=>({userId:options.authUid??props.scopeKey})};if(name==='@/hooks/useSupportRefresh')return{useSupportRefresh:(enabled,refresh,invalidate)=>{lifecycle={enabled,refresh,invalidate};}};if(name==='react')return {...React,default:React};if(name==='react-native')return new Proxy({Platform:{OS:'ios'},StyleSheet:{create:v=>v},Keyboard:{addListener:(name,fn)=>{events.set(name,fn);return{remove(){events.delete(name);}};},dismiss:()=>{navigation.push('keyboard');events.get('keyboardDidHide')?.();}}},{get:(o,k)=>o[k]??k});
  if(name==='@/components/ui/GoNavigationFloating')return{GoNavigationFloating:'GoNavigationFloating'};if(name==='@/components/ui/GoScreenModal')return{GoScreenHost:'GoScreenHost'};
  if(name==='@/components/GOChatScreen')return{GOChatScreen:'GOChatScreen'};
  if(name==='@/components/notes/GoNoteAttachmentMenu')return{GoNoteAttachmentMenu:'GoNoteAttachmentMenu'};
@@ -372,4 +372,38 @@ test('disabled send has an adjacent visible explanation and keeps each form draf
 
 test('Mis solicitudes enlarges GO moderately and keeps its single close immediately beside it for either hand',()=>{
  for(const handedness of ['left','right']){const f=fixture(),p={...f.props,kind:'mine',handedness};f.render(p);const tree=f.render(p),group=nodes(tree).find(n=>n.props.testID==='support-thumb-controls');const floating=nodes(tree).find(n=>n.type==='GoNavigationFloating');assert.equal(floating.props.width,136);assert.equal(floating.props.handedness,handedness);assert.deepEqual(group.children.filter(Boolean).map(n=>n.type),['GoAssistantButton','GoCloseButton']);assert.equal(group.children.filter(Boolean)[0].props.size,64);assert.equal(nodes(tree).some(n=>n.type==='TextInput'),false);}
+});
+
+test('V2 direct composer requires live ADMIN while EMPRESA and PARTICULAR retain their V1 form',async()=>{
+ const recipient='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+ for(const admin of [{allowed:false,isOwner:false,userId:'user-a',checking:false},{allowed:true,isOwner:false,userId:'user-a',checking:false},{allowed:true,isOwner:true,userId:'user-a',checking:true}]){
+  let sends=0;const f=fixture({create:async()=>{sends++;}},{admin,adminView:true});
+  assert.equal(f.render({...f.props,recipientBusinessId:recipient}),null);await tick();assert.equal(sends,0);
+  assert.notEqual(f.render({...f.props,recipientBusinessId:null}),null);await tick();f.unmount();
+ }
+});
+
+test('V2 reuses the form, binds a receipt to its destination and cannot submit after role revocation',async()=>{
+ const recipient='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',options={admin:{allowed:true,isOwner:true,userId:'user-a',checking:false},adminView:true};
+ const commands=[];const f=fixture({create:async command=>{commands.push(command);return{id:'r',reference:'AY-V2',status:'received',requestKey:command.requestKey,recipientBusinessId:command.recipientBusinessId};}},options);
+ const p={...f.props,kind:'help',recipientBusinessId:recipient,recipientBusinessName:'Empresa de prueba'};
+ f.render(p);await tick();let tree=f.render(p);assert.match(text(tree).replace(/\s+/g,' '),/Para: Empresa de prueba/);
+ nodes(tree).find(n=>n.props.testID==='support-text').props.onChangeText('Consulta de prueba V2');tree=f.render(p);
+ await button(tree,'ENVIAR').props.onPress();tree=f.render(p);assert.equal(commands.length,1);assert.equal(commands[0].recipientBusinessId,recipient);assert.match(text(tree),/AY-V2/);
+ nodes(tree).find(n=>n.props.testID==='support-text').props.onChangeText('No enviar al revocar');tree=f.render(p);const oldSend=button(tree,'ENVIAR').props.onPress;
+ options.admin.isOwner=false;assert.equal(f.render(p),null);await oldSend();await tick();assert.equal(commands.length,1);f.unmount();
+ let calls=0;await assert.rejects(api.sendSupportRequest({create:async c=>{calls++;return{id:'r',reference:'AY-WRONG',requestKey:c.requestKey,status:'received',recipientBusinessId:null};}},
+  {kind:'help',message:'Destino incorrecto',requestKey:'key',recipientBusinessId:recipient}),/confirmada/);assert.equal(calls,1);
+});
+
+test('V2 drafts persist separately for GO and each destination without changing V1 storage keys',async()=>{
+ const a='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',b='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+ const options={admin:{allowed:true,isOwner:true,userId:'user-a',checking:false},adminView:true};
+ const first=fixture(undefined,options),p={...first.props,kind:'help',recipientBusinessId:a};first.render(p);await tick();let tree=first.render(p);
+ nodes(tree).find(n=>n.props.testID==='support-text').props.onChangeText('Borrador privado A');first.render(p);await tick();first.unmount();await tick();
+ for(const recipient of [b,null,a]){
+  const next=fixture(undefined,{...options,local:first.local,files:first.files}),p={...next.props,kind:'help',recipientBusinessId:recipient};next.render(p);await tick();tree=next.render(p);
+  assert.equal(nodes(tree).find(n=>n.props.testID==='support-text').props.value,recipient===a?'Borrador privado A':'');next.unmount();
+ }
+ assert.equal(first.recovery.supportDraftScope('user-a',null),'["user-a",null]');
 });

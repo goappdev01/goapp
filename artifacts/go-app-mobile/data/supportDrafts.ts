@@ -8,7 +8,7 @@ export type SupportDraftSnapshot={
 };
 const kinds=["incident","improvement","help"] as const;
 const writes=new Map<string,Promise<void>>();
-export const supportDraftScope=(user:string,business?:string|null)=>JSON.stringify([user,business??null]);
+export const supportDraftScope=(user:string,business?:string|null,recipient?:string|null)=>JSON.stringify(recipient?[user,business??null,recipient]:[user,business??null]);
 const storageKey=(scope:string)=>"go_support_draft_v1:"+scope;
 function valid(value:unknown):SupportDraftSnapshot|null{
  if(!value||typeof value!=="object")return null;

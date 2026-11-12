@@ -7,7 +7,9 @@ import * as ImagePicker from "expo-image-picker";
 import * as DocumentPicker from "expo-document-picker";
 import {createSupportAttachmentStore,type SupportAttachment} from "@/lib/supportAttachments";
 import type { SupportGateway, SupportKind, SupportReceipt, SupportStatus } from "@/lib/supportRequests";
-import { sendSupportRequest, SUPPORT_ORBIT_ACTIONS, newSupportRequestKey } from "@/lib/supportRequests";
+import { sendSupportRequest, SUPPORT_ORBIT_ACTIONS, newSupportRequestKey,canUseEnterpriseSupport,supportMessageRoute,supportRecipient,supportSender } from "@/lib/supportRequests";
+import {useAdminAccess} from "@/contexts/GoAdminAccessContext";
+import {useGoView} from "@/contexts/GoViewContext";
 import { GoCloseButton } from "@/components/ui/GoCloseButton";
 import {GoNavigationFloating} from "@/components/ui/GoNavigationFloating";
 import { GoScreenHost } from "@/components/ui/GoScreenModal";
@@ -20,12 +22,14 @@ import {loadSupportDraft,saveSupportDraft,supportDraftScope,type PendingSupportD
 import {captureAuthIdentity} from "@/lib/authSession";
 import {useSupportRefresh} from "@/hooks/useSupportRefresh";
 
-export function LandingSupport({ visible, onClose, scopeKey, gateway, businessId, kind="incident",handedness="right",assistanceResponder,initialAssistantRequest=0 }: {
+export function LandingSupport({ visible, onClose, scopeKey, gateway, businessId,recipientBusinessId,recipientBusinessName, kind="incident",handedness="right",assistanceResponder,initialAssistantRequest=0 }: {
   visible: boolean; onClose: () => void; scopeKey: string; gateway?: SupportGateway; businessId?:string|null; kind?: SupportKind | "mine";
-  handedness?:"left"|"right";assistanceResponder?:(question:string,source:string)=>Promise<{answer:string;draft?:string}>;initialAssistantRequest?:number;
+  handedness?:"left"|"right";recipientBusinessId?:string|null;recipientBusinessName?:string;assistanceResponder?:(question:string,source:string)=>Promise<{answer:string;draft?:string}>;initialAssistantRequest?:number;
 }) {
   const insets = useSafeAreaInsets();
-  const recoveryScope=supportDraftScope(scopeKey,businessId);
+  const adminAccess=useAdminAccess(),goView=useGoView();
+  const destinationAllowed=!recipientBusinessId||canUseEnterpriseSupport(adminAccess,goView.isAdminView);
+  const recoveryScope=supportDraftScope(scopeKey,businessId,recipientBusinessId);
   const [recoveryEpoch,setRecoveryEpoch]=useState(0);
   const [identityReady,setIdentityReady]=useState(true);
   const mounted=useRef(true),recoveryGeneration=useRef(0);
@@ -56,8 +60,8 @@ export function LandingSupport({ visible, onClose, scopeKey, gateway, businessId
   const replyKey=useRef<string|null>(null);
   const identity = useRef({key:scopeKey,kind,visible});
   if(identity.current.key!==recoveryScope||identity.current.kind!==kind||identity.current.visible!==visible)identity.current={key:recoveryScope,kind,visible};
-  const formIdentity=useRef({key:scopeKey,kind});
-  if(formIdentity.current.key!==recoveryScope||formIdentity.current.kind!==kind)formIdentity.current={key:recoveryScope,kind};
+  const formIdentity=useRef({key:scopeKey,kind,destinationAllowed});
+  if(formIdentity.current.key!==recoveryScope||formIdentity.current.kind!==kind||formIdentity.current.destinationAllowed!==destinationAllowed)formIdentity.current={key:recoveryScope,kind,destinationAllowed};
   const draftsRef=useRef(drafts);draftsRef.current=drafts;
   const filesRef=useRef(files);filesRef.current=files;
   const persist=()=>{
@@ -66,7 +70,7 @@ export function LandingSupport({ visible, onClose, scopeKey, gateway, businessId
       .catch(()=>{if(currentScope.current===recoveryScope)setError("No se pudo conservar el borrador en este dispositivo. Mantén esta pantalla abierta y vuelve a intentarlo.");});
   };
   const selection=useRef({start:0,end:0}),speechTarget=useRef<{owner:typeof formIdentity.current;kind:SupportKind;base:string;end:number}|null>(null);
-  const voice=useGoNoteVoice({visible:visible&&kind!=="mine"&&!aiSession,identity:recoveryScope+":"+kind,title:"",setTitle:()=>{},setDetail:()=>{},english:false,
+  const voice=useGoNoteVoice({visible:visible&&destinationAllowed&&kind!=="mine"&&!aiSession,identity:recoveryScope+":"+kind,title:"",setTitle:()=>{},setDetail:()=>{},english:false,
     onPreparedText:text=>{const target=speechTarget.current;speechTarget.current=null;if(!target||formIdentity.current!==target.owner)return;
       const current=draftsRef.current[target.kind],point=Math.max(0,Math.min(current.length,current===target.base?target.end:selection.current.end));
       const before=current.slice(0,point),after=current.slice(point),spoken=text.trim();if(!spoken)return;
@@ -86,7 +90,7 @@ export function LandingSupport({ visible, onClose, scopeKey, gateway, businessId
     let authorizedScope=false;
     loadingDraft.current=(async()=>{
       const account=await captureAuthIdentity();
-      if(scopeKey!=="anonymous"&&account?.userId!==scopeKey)return;
+      if(!destinationAllowed||scopeKey!=="anonymous"&&account?.userId!==scopeKey)return;
       authorizedScope=true;
       const saved=await loadSupportDraft(recoveryScope);
       if(!isCurrent()||!saved)return;
@@ -103,7 +107,7 @@ export function LandingSupport({ visible, onClose, scopeKey, gateway, businessId
     })().catch(()=>{if(isCurrent())setError("No se pudo recuperar el borrador local.");})
       .finally(()=>{if(isCurrent()){setIdentityReady(authorizedScope);if(authorizedScope){loaded.current=true;persist();}}});
     return()=>{mounted.current=false;recoveryGeneration.current++;if(currentScope.current===recoveryScope)loaded.current=false;};
-  }, [recoveryScope,recoveryEpoch]);
+  }, [recoveryScope,recoveryEpoch,destinationAllowed]);
   useEffect(()=>{persist();},[drafts,files,busy,recoveryScope]);
   useEffect(()=>{setReceipt(null);setError("");setBusy(false);setToolsOpen(false);setAiSession(null);setVoiceAttempt(0);selection.current={start:0,end:0};flight.current=false;requestKey.current=kind==="mine"?null:pendingByKind.current[kind]?.key??null;pendingSubmission.current=kind==="mine"?null:pendingByKind.current[kind]??null;},[kind,recoveryScope]);
   useEffect(()=>{if(!visible)setVoiceAttempt(0);},[visible]);
@@ -138,7 +142,7 @@ export function LandingSupport({ visible, onClose, scopeKey, gateway, businessId
     setDrafts({incident:"",improvement:"",help:""});setFiles({incident:[],improvement:[],help:[]});setRecoveryEpoch(v=>v+1);
   });
   const submit = async () => {
-    if (!identityReady || !gateway || kind === "mine" || flight.current || picking ||voice.status!=="idle"|| !drafts[kind].trim() || files[kind].length>0&&!gateway.supportsAttachments) return;
+    if (!formIdentity.current.destinationAllowed || !destinationAllowed || !identityReady || !gateway || kind === "mine" || flight.current || picking ||voice.status!=="idle"|| !drafts[kind].trim() || files[kind].length>0&&!gateway.supportsAttachments) return;
     const formOwner=formIdentity.current;
     flight.current=true;setBusy(true);await loadingDraft.current;
     if(formIdentity.current!==formOwner)return;
@@ -157,7 +161,7 @@ export function LandingSupport({ visible, onClose, scopeKey, gateway, businessId
     try {
       await saveSupportDraft(recoveryScope,{drafts:draftsRef.current,files:filesRef.current,pending:pendingByKind.current});
       if(formIdentity.current!==owner)return;
-      const saved=await sendSupportRequest(gateway,{kind,message,requestKey:requestKey.current,businessId},filesRef.current[kind],scopeKey);
+      const saved=await sendSupportRequest(gateway,{kind,message,requestKey:requestKey.current,businessId,...(recipientBusinessId?{recipientBusinessId}:{})},filesRef.current[kind],scopeKey);
       if(formIdentity.current!==owner)return;
       setReceipt(saved); for(const file of files[kind])void store.current?.remove(file.id).catch(()=>{});setFiles(values=>({...values,[kind]:[]})); setDrafts(values=>({...values,[kind]:""})); requestKey.current=null;pendingSubmission.current=null;
       delete pendingByKind.current[kind];
@@ -165,7 +169,7 @@ export function LandingSupport({ visible, onClose, scopeKey, gateway, businessId
     finally { if(formIdentity.current===owner){flight.current=false;setBusy(false);} }
   };
   const attach=async(photo:boolean)=>{
-    if(kind==="mine"||pickerFlight.current||busy||!store.current)return;
+    if(!formIdentity.current.destinationAllowed||kind==="mine"||pickerFlight.current||busy||!store.current)return;
     const owner=identity.current,owned=store.current,selectedKind=kind,imported:SupportAttachment[]=[];
     pickerFlight.current=true;setPicking(true);setError("");Keyboard.dismiss();
     try{const result=photo?await ImagePicker.launchImageLibraryAsync({mediaTypes:["images"],quality:0.9,allowsMultipleSelection:true,selectionLimit:5}):await DocumentPicker.getDocumentAsync({type:["application/pdf","image/*"],copyToCacheDirectory:true,multiple:true});
@@ -179,7 +183,7 @@ export function LandingSupport({ visible, onClose, scopeKey, gateway, businessId
   const remove=async(file:SupportAttachment)=>{if(kind==="mine"||!store.current)return;const owner=identity.current,selectedKind=kind;
     try{await store.current.remove(file.id);if(identity.current===owner){setFiles(current=>({...current,[selectedKind]:current[selectedKind].filter(f=>f.id!==file.id)}));}}
     catch{if(identity.current===owner)setError("No se pudo quitar el archivo. Reintenta.");}};
-  const disabled=!identityReady||kind==="mine"||!gateway||busy||picking||voice.status!=="idle"||!drafts[kind].trim()||drafts[kind].length>4000||files[kind].length>0&&!gateway.supportsAttachments;
+  const disabled=!destinationAllowed||!identityReady||kind==="mine"||!gateway||busy||picking||voice.status!=="idle"||!drafts[kind].trim()||drafts[kind].length>4000||files[kind].length>0&&!gateway.supportsAttachments;
   const statusLabel:Record<SupportStatus,string>={received:"Recibida",in_review:"En revisión",pending:"Pendiente",solved:"Solucionada",rejected:"Rechazada"};
   const openRequest=(row:SupportReceipt)=>{if(flight.current)return;if(expanded===row.id){setExpanded(null);return;}setExpanded(row.id);setReplyText("");replyKey.current=null;
     const owner=identity.current;
@@ -219,10 +223,12 @@ export function LandingSupport({ visible, onClose, scopeKey, gateway, businessId
   // Writing controls belong to the composer flow: no drag host, saved coordinates
   // or second keyboard displacement. Mis solicitudes keeps its existing navigation.
   const thumbControls=kind==="mine"?<GoNavigationFloating screenKey="support-mine" safeArea={false} handedness={handedness} keyboardVisible={keyboardVisible} keyboardResponsive width={136}>{controlButtons}</GoNavigationFloating>:controlButtons;
+  if(!destinationAllowed)return null;
   return <Modal visible={visible} animationType="slide" onRequestClose={back}>
     <GoScreenHost registerBack={handler=>{nestedBack.current=handler;}}>
     <KeyboardAvoidingView style={[s.screen,{paddingTop:insets.top,paddingBottom:keyboardVisible?0:insets.bottom}]} behavior={Platform.OS==="ios"?"padding":"height"}>
       <View style={s.header}><Text accessibilityRole="header" style={s.title}>{title}</Text></View>
+      {kind!=="mine"&&<Text style={[s.hint,{paddingHorizontal:18}]}>Para: {recipientBusinessId?recipientBusinessName??recipientBusinessId:"Soporte GO"}</Text>}
       {kind!=="mine"&&<SupportVoiceNotice key={kind+":"+scopeKey} message={voiceAttempt>0?voice.error||voice.notice:""} attempt={voiceAttempt}/>}
       <View testID="support-workspace" style={s.workspace} onLayout={event=>setBodyHeight(event.nativeEvent.layout.height)}>
       {kind==="mine"?<ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.history}>
@@ -232,7 +238,8 @@ export function LandingSupport({ visible, onClose, scopeKey, gateway, businessId
           <Text style={s.hint}>{[row.kind&&SUPPORT_ORBIT_ACTIONS.find(a=>a.kind===row.kind)?.title,row.createdAt&&Number.isFinite(Date.parse(row.createdAt))?new Date(row.createdAt).toLocaleDateString("es-ES"):null].filter(Boolean).join(" · ")}</Text>
           </TouchableOpacity>
           {expanded===row.id&&<><Text style={s.hint}>{row.reference}</Text><Text style={s.text}>{details[row.id]?.detail??row.detail}</Text>
-            {details[row.id]?.messages?.map(message=><View key={message.id} style={s.message}><Text style={s.hint}>{message.authorId===scopeKey?"Tú":"ADMIN"} · {new Date(message.createdAt).toLocaleDateString("es-ES")}</Text><Text style={s.text}>{message.body}</Text></View>)}
+            <Text style={s.hint}>De: {supportSender(details[row.id]??row)} · Para: {supportRecipient(details[row.id]??row)}</Text>
+            {details[row.id]?.messages?.map(message=><View key={message.id} style={s.message}><Text style={s.hint}>{supportMessageRoute(details[row.id],message)} · {new Date(message.createdAt).toLocaleDateString("es-ES")}</Text><Text style={s.text}>{message.body}</Text></View>)}
             {details[row.id]?.attachments?.map(file=><TouchableOpacity key={file.id} accessibilityRole="button" accessibilityLabel={"Abrir adjunto "+file.name} onPress={()=>void openFile(file.id)}><Text style={s.fileLink}>{file.name}</Text></TouchableOpacity>)}
             {!!gateway?.act&&details[row.id]&&!details[row.id].archivedAt&&<View style={s.reply}><TextInput accessibilityLabel="Responder a AYUDA" placeholder="Escribe tu respuesta" multiline value={replyText} onChangeText={value=>{setReplyText(value);replyKey.current=null;}} style={s.replyInput}/><TouchableOpacity accessibilityRole="button" accessibilityLabel="Enviar respuesta" disabled={busy||!replyText.trim()} onPress={()=>void sendReply(details[row.id])} style={s.replyButton}><Text style={s.replyButtonText}>ENVIAR</Text></TouchableOpacity></View>}
           </>}
