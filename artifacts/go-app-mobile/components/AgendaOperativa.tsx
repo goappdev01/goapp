@@ -308,6 +308,7 @@ export type BookingChatMessage = {
 };
 
 const DRAG_EDGE_SIZE = 48;
+const DRAG_EDGE_OVERSHOOT = 16; // tolerate a fingertip crossing the hour grid, never the safe area or controls
 const DRAG_VERTICAL_SPEED = 120; // points per second, independent of finger position
 const DRAG_HORIZONTAL_SPEED = 600;
 const DRAG_DAY_HOLD_MS = 550;
@@ -1178,10 +1179,14 @@ export function AgendaBoard({
   const colLayouts    = useRef<Record<string, { x: number; w: number; y?:number; h?:number }>>({});
   const columnsViewportY=useRef(0);
   const columnsViewportHeight = useRef(0);
+  const columnsWindowBounds = useRef<DragRect | null>(null);
+  const columnsMeasurement = useRef<object | null>(null);
   const scrollViewRef = useRef<any>(null);
   // Refs for each column's inner vertical ScrollView (hourly mode)
   const colScrollRefs    = useRef<Record<string, any>>({});
   const colScrollViewportTop = useRef<Record<string, number>>({});
+  const colScrollWindowTop = useRef<Record<string, number>>({});
+  const colViewportMeasurements = useRef<Record<string, object>>({});
   const timeSlotLayouts = useRef<Record<string, Record<number, { y: number; h: number }>>>({});
   const timeSlotStarts = useRef<Record<string, number[]>>({});
   const workLayoutKeys = useRef<Record<string, string>>({});
@@ -1405,6 +1410,34 @@ export function AgendaBoard({
 
   // ── JS-thread drag callbacks (called via runOnJS) ────────────────
 
+  const refreshDragTarget = () => {
+    const point = dragScroll.current.point;
+    if (point) jsUpdateTargetRef.current(point.x, point.y);
+  };
+  const measureColumnsViewport = () => {
+    const node = scrollViewRef.current;
+    const measurement = {};
+    columnsMeasurement.current = measurement;
+    node?.measureInWindow?.((x: number, y: number, width: number, height: number) => {
+      if (scrollViewRef.current !== node || columnsMeasurement.current !== measurement
+        || !Number.isFinite(x) || !Number.isFinite(y) || !(width > 0) || !(height > 0)) return;
+      columnsWindowBounds.current = { x, y, width, height };
+      refreshDragTarget();
+    });
+  };
+  const measureDayViewport = (id: string) => {
+    const node = colScrollRefs.current[id];
+    const measurement = {};
+    colViewportMeasurements.current[id] = measurement;
+    node?.measureInWindow?.((_x: number, top: number, width: number, height: number) => {
+      if (colScrollRefs.current[id] !== node || colViewportMeasurements.current[id] !== measurement
+        || !Number.isFinite(top) || !(width > 0) || !(height > 0)) return;
+      colScrollWindowTop.current[id] = top;
+      colScrollViewH.current[id] = height;
+      refreshDragTarget();
+    });
+  };
+
   // Called when long press fires — record which item is being dragged
   const jsStartDrag = useCallback((item: GoEntry, x: number, y: number) => {
     if (!dragEnabledRef.current || dragItemRef.current) return;
@@ -1418,6 +1451,10 @@ export function AgendaBoard({
     dropConsumed.current=false;dragItemRef.current=item;dragPressEntryId.current=item.id;setDragItem(item);
     setDragTargetColId(null);
     setDragTargetSlot(null);
+    // Refresh after modal/safe-area layout has settled. Gesture absoluteY and
+    // this native viewport now share window coordinates, including transforms.
+    measureColumnsViewport();
+    Object.keys(colScrollRefs.current).filter(id => id.startsWith("day_")).forEach(measureDayViewport);
   }, [dragOverlayRef]);
 
   const canMoveNoteFromCalendar=(itemId:string)=>{
@@ -1428,7 +1465,10 @@ export function AgendaBoard({
     const rows=archiveEntriesRef.current.filter(item=>item.id===itemId),item=rows[0],origin=dragItemRef.current;
     return !!(onMoveNoteRef.current&&rows.length===1&&origin?.id===itemId&&noteDocument(item)?.destination==="archive"&&!entryIsReservation(item)&&!item.deleted&&item.estado!=="rechazado"&&item.ownerUserId===origin.ownerUserId&&item.taskContext===origin.taskContext);
   };
-  const columnContainsY=(absY:number,lay:{y?:number;h?:number})=>Number.isFinite(absY)&&!!lay.h&&absY>=boardY.current+columnsViewportY.current+(lay.y||0)&&absY<=boardY.current+columnsViewportY.current+(lay.y||0)+lay.h;
+  const columnContainsY=(absY:number,lay:{y?:number;h?:number})=>{
+    const top=(columnsWindowBounds.current?.y??boardY.current+columnsViewportY.current)+(lay.y||0);
+    return Number.isFinite(absY)&&!!lay.h&&absY>=top&&absY<=top+lay.h;
+  };
   const dayPreviewRef = useRef({ origin: diaColumn, column: dragPreviewDay });
   dayPreviewRef.current = { origin: diaColumn, column: dragPreviewDay };
   const layoutForDrop = (id: string) => {
@@ -1436,7 +1476,7 @@ export function AgendaBoard({
     return colLayouts.current[id === column?.id && origin ? origin.id : id];
   };
   const columnAtScreenX = (absX: number) => {
-    const x = absX - boardX.current;
+    const x = absX - (columnsWindowBounds.current?.x ?? boardX.current);
     if (x < 0 || (horizontalSize.current.viewport > 0 && x >= horizontalSize.current.viewport)) return;
     const relX = x + scrollX.current;
     const column = allColumnsRef.current.find(col => {
@@ -1452,10 +1492,11 @@ export function AgendaBoard({
     const offset = colScrollViewportTop.current[column.id];
     const height = colScrollViewH.current[column.id];
     if (!layout || offset == null || !(height > 0)) return null;
-    return { top: boardY.current + columnsViewportY.current + (layout.y || 0) + offset, height };
+    return { top: colScrollWindowTop.current[column.id]
+      ?? (columnsWindowBounds.current?.y ?? boardY.current + columnsViewportY.current) + (layout.y || 0) + offset, height };
   };
   // Use the actual row under the finger, including variable-height cards.
-  const slotAtScreenY = (column: Column, absY: number): number | null => {
+  const slotAtScreenY = (column: Column, absY: number, edgePreview = false): number | null => {
     const viewport = dayViewport(column);
     if (!viewport || (dragScroll.current.previewId === column.id && dragScroll.current.previewOffset !== null)) return null;
     const localY = absY - viewport.top;
@@ -1467,6 +1508,13 @@ export function AgendaBoard({
       const row = rows[start];
       if (row && contentY >= row.y && contentY < row.y + row.h) return start;
     }
+    // At the end of scrolling the finger can sit over content padding. Keep
+    // the clock on the nearest hour; gaps between work shifts stay invalid.
+    if (edgePreview) {
+      const first = starts[0], last = starts[starts.length - 1];
+      if (rows[first] && contentY < rows[first].y) return first;
+      if (rows[last] && contentY >= rows[last].y + rows[last].h) return last;
+    }
     return null;
   };
   const isOverDragOverlay = ({ x, y }: DragPoint) => {
@@ -1477,11 +1525,13 @@ export function AgendaBoard({
   const updateDragTarget = (absX: number, absY: number) => {
     const dragged = dragItemRef.current;
     if (!dragged || dropConsumed.current) return;
-    let foundColumn = isValidDragPoint({ x: absX, y: absY }) ? columnAtScreenX(absX) : undefined;
+    const hourPoint = hourDragPoint({ x: absX, y: absY });
+    const targetY = hourPoint?.y ?? absY;
+    let foundColumn = hourPoint?.column ?? (isValidDragPoint({ x: absX, y: absY }) ? columnAtScreenX(absX) : undefined);
     if (foundColumn) {
       const layout = layoutForDrop(foundColumn.id);
       const destination = noteEntryDestination(dragged);
-      if (!layout || !columnContainsY(absY, layout)
+      if (!layout || (!hourPoint && !columnContainsY(absY, layout))
         || (foundColumn.isNotes && (destination === "archive" || !canMoveNoteFromCalendar(dragged.id)))
         || (destination === "archive" && (!canRestoreArchive(dragged.id) || (!foundColumn.dateISO && !foundColumn.isRetrasados)))
         || (foundColumn.isRetrasados && destination && destination !== "archive" && destination !== "pending" && !canMoveNoteFromCalendar(dragged.id))) {
@@ -1489,7 +1539,9 @@ export function AgendaBoard({
       }
     }
     const found = foundColumn?.id ?? null;
-    const slotStart = foundColumn && !getDragEdges({ x: absX, y: absY }).day ? slotAtScreenY(foundColumn, absY) : null;
+    const band = hourPoint && Math.min(DRAG_EDGE_SIZE, (hourPoint.bottom - hourPoint.top) / 3);
+    const edgePreview = !!hourPoint && !!band && (absY < hourPoint.top + band || absY >= hourPoint.bottom - band);
+    const slotStart = foundColumn && !getDragEdges({ x: absX, y: absY }).day ? slotAtScreenY(foundColumn, targetY, edgePreview) : null;
     const nextSlot=slotStart==null?null:{columnId:foundColumn!.id,start:slotStart};
     setDragTargetSlot(previous=>previous?.columnId===nextSlot?.columnId&&previous?.start===nextSlot?.start?previous:nextSlot);
     setDragTargetColId((prev) => {
@@ -1519,21 +1571,38 @@ export function AgendaBoard({
   };
   const dragBounds = () => {
     const { width, height } = Dimensions.get("window");
+    const viewport = columnsWindowBounds.current ?? {
+      x: boardX.current, y: boardY.current + columnsViewportY.current,
+      width: horizontalSize.current.viewport, height: columnsViewportHeight.current,
+    };
     return {
-      left: Math.max(boardX.current, dragInsets.left),
-      right: Math.min(boardX.current + horizontalSize.current.viewport, width - dragInsets.right),
-      top: Math.max(boardY.current + columnsViewportY.current, dragInsets.top),
-      bottom: Math.min(boardY.current + columnsViewportY.current + columnsViewportHeight.current, height - dragInsets.bottom),
+      left: Math.max(viewport.x, dragInsets.left),
+      right: Math.min(viewport.x + viewport.width, width - dragInsets.right),
+      top: Math.max(viewport.y, dragInsets.top),
+      bottom: Math.min(viewport.y + viewport.height, height - dragInsets.bottom),
     };
   };
-  const isValidDragPoint = (point: DragPoint, bounds = dragBounds()) => {
+  const isValidDragPoint = (point: DragPoint, bounds = dragBounds(), overshoot = 0) => {
     if (!dragEnabledRef.current || isOverDragOverlay(point) || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return false;
     return !columnsViewportHeight.current
-      || (point.x >= bounds.left && point.x < bounds.right && point.y >= bounds.top && point.y < bounds.bottom);
+      || (point.x >= bounds.left && point.x < bounds.right
+        && point.y >= Math.max(dragInsets.top, bounds.top - overshoot)
+        && point.y < Math.min(Dimensions.get("window").height - dragInsets.bottom, bounds.bottom + overshoot));
+  };
+  const hourDragPoint = (point: DragPoint, bounds = dragBounds()) => {
+    if (!isValidDragPoint(point, bounds, DRAG_EDGE_OVERSHOOT)) return;
+    const column = columnAtScreenX(point.x);
+    const viewport = column && dayViewport(column);
+    if (!column || !viewport) return;
+    const top = Math.max(bounds.top, viewport.top);
+    const bottom = Math.min(bounds.bottom, viewport.top + viewport.height);
+    if (bottom <= top || point.y < top - DRAG_EDGE_OVERSHOOT || point.y >= bottom + DRAG_EDGE_OVERSHOOT) return;
+    // Only the preview is clamped; release must still hit a real visible slot.
+    return { column, viewport, top, bottom, y: Math.max(top, Math.min(bottom - 0.01, point.y)) };
   };
   const getDragEdges = (point: DragPoint): { day?: number; vertical?: number; horizontal?: number; id?: string; max?: number } => {
     const bounds = dragBounds();
-    if (!columnsViewportHeight.current || !isValidDragPoint(point, bounds)) return {};
+    if (!columnsViewportHeight.current || !isValidDragPoint(point, bounds, DRAG_EDGE_OVERSHOOT)) return {};
     const { left, right, top, bottom } = bounds;
     const { x, y } = point;
     const bandX = Math.min(DRAG_EDGE_SIZE, (right - left) / 4);
@@ -1542,14 +1611,12 @@ export function AgendaBoard({
     if (centerColumn?.dateISO && showHoursRef.current && side && Math.abs(y - (top + bottom) / 2) <= DRAG_EDGE_SIZE / 2) {
       return { day: side };
     }
-    const column = columnAtScreenX(x);
-    const viewport = column && dayViewport(column);
-    if (column && viewport && dragScroll.current.previewOffset === null) {
+    const hourPoint = hourDragPoint(point, bounds);
+    if (hourPoint && dragScroll.current.previewOffset === null) {
+      const { column, viewport, top: visibleTop, bottom: visibleBottom } = hourPoint;
       const id = column.id;
-      const visibleTop = Math.max(top, viewport.top);
-      const visibleBottom = Math.min(bottom, viewport.top + viewport.height);
       const band = Math.min(DRAG_EDGE_SIZE, (visibleBottom - visibleTop) / 3);
-      if (band > 0 && y >= visibleTop && y < visibleBottom) {
+      if (band > 0) {
         const vertical = y < visibleTop + band ? -1 : y >= visibleBottom - band ? 1 : 0;
         if (vertical) {
           const max = Math.max(0, (colContentH.current[id] || 0) - viewport.height);
@@ -1559,7 +1626,7 @@ export function AgendaBoard({
         }
       }
     }
-    if (side) {
+    if (side && isValidDragPoint(point, bounds)) {
       const max = Math.max(0, horizontalSize.current.content - horizontalSize.current.viewport);
       if (scrollViewRef.current && (side < 0 ? scrollX.current > 0 : scrollX.current < max)) return { horizontal: side, max };
     }
@@ -2787,25 +2854,35 @@ export function AgendaBoard({
                   ? Math.max(12 + bottomContentInset,(colScrollViewH.current[col.id]||Dimensions.get("window").height)/2)
                   : 12 + bottomContentInset }}
                 removeClippedSubviews={isPreview || (dragItem && dragItem.dateISO === col.dateISO) || scrollToDateToken?.entryId ? false : undefined}
-                onContentSizeChange={(_w, h) => { colContentH.current[col.id] = h; applyPreviewOffset(col.id); queueBookingFocus(); }}
+                onContentSizeChange={(_w, h) => { colContentH.current[col.id] = h; applyPreviewOffset(col.id); refreshDragTarget(); queueBookingFocus(); }}
                 onScrollBeginDrag={() => { pendingBookingFocus.current = null; dragScroll.current.verticalCommands.delete(col.id); }}
                 showsVerticalScrollIndicator={false}
                 nestedScrollEnabled
                 scrollEnabled={scrollEnabledDuringDrag}
                 scrollEventThrottle={16}
                 onScroll={event => {
+                  const { layoutMeasurement, contentSize } = event.nativeEvent;
+                  const geometryChanged = (layoutMeasurement?.height > 0 && layoutMeasurement.height !== colScrollViewH.current[col.id])
+                    || (contentSize?.height > 0 && contentSize.height !== colContentH.current[col.id]);
+                  if (layoutMeasurement?.height > 0) colScrollViewH.current[col.id] = layoutMeasurement.height;
+                  if (contentSize?.height > 0) colContentH.current[col.id] = contentSize.height;
                   const offset = event.nativeEvent.contentOffset.y;
                   const commanded = dragScroll.current.verticalCommands.get(col.id);
-                  if (commanded !== undefined && Math.abs(offset - commanded) > 1) return;
-                  dragScroll.current.verticalCommands.delete(col.id);
-                  colScrollY.current[col.id] = offset;
+                  if (commanded === undefined || Math.abs(offset - commanded) <= 1) {
+                    dragScroll.current.verticalCommands.delete(col.id);
+                    colScrollY.current[col.id] = offset;
+                  }
+                  if (geometryChanged) refreshDragTarget();
                 }}
                 onLayout={event => {
                   const { height, y } = event.nativeEvent.layout;
                   colScrollViewH.current[col.id] = height;
                   colScrollViewportTop.current[col.id] = y;
+                  delete colScrollWindowTop.current[col.id];
+                  measureDayViewport(col.id);
                   if (layoutKey === undefined) timeSlotStarts.current[col.id] = effectiveSlots;
                   applyPreviewOffset(col.id);
+                  refreshDragTarget();
                   queueBookingFocus();
                 }}
               >
@@ -3151,6 +3228,8 @@ export function AgendaBoard({
           boardLeftShared.value=x;
           boardY.current = y;
           boardTopShared.value = y;
+          measureColumnsViewport();
+          Object.keys(colScrollRefs.current).filter(id => id.startsWith("day_") || id.startsWith("drag-day_")).forEach(measureDayViewport);
         });
       }}
     >
@@ -3174,6 +3253,9 @@ export function AgendaBoard({
           horizontalSize.current.viewport = width;
           columnsViewportY.current = y || 0;
           columnsViewportHeight.current = height;
+          columnsWindowBounds.current = null;
+          measureColumnsViewport();
+          refreshDragTarget();
           queueBookingFocus();
         }}
         onContentSizeChange={w=>{horizontalSize.current.content=w;queueBookingFocus();}}
