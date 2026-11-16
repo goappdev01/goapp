@@ -103,12 +103,13 @@ test("wizard uses saved data for completion, awaits writes and does not flag ski
 });
 test("company DEMO does not present subscription, renewal or numeric mocks as actual data",()=>{
   const source=src("components/empresa/EmpresaPanel.tsx");
-  const hero=source.slice(source.indexOf("{!demo ? ("),source.indexOf("{currentSuite === null",source.indexOf("{!demo ? (")));
-  assert.match(hero,/MOCK_EMPRESA\.proximaRenovacion/);
-  const demoBranch=hero.slice(hero.indexOf(") : ("));
-  assert.doesNotMatch(demoBranch,/DEMO LOCAL/);
-  assert.match(demoBranch,/businessConfig\.businessName/);
-  assert.doesNotMatch(demoBranch,/MOCK_EMPRESA|MetricCard|value="4"/);
+  // The old subscription hero was removed; DEMO now renders the company manager.
+  const start=source.indexOf("{demo ? (");assert.ok(start>=0);
+  const demoBranch=source.slice(start,source.indexOf(") : (",start));
+  assert.match(demoBranch,/DemoCompanyManager/);
+  assert.doesNotMatch(demoBranch,/DEMO LOCAL|MOCK_EMPRESA|MetricCard|value="4"/);
+  assert.match(source,/businessConfig\.businessName/);
+  assert.doesNotMatch(source,/MOCK_EMPRESA\.proximaRenovacion/);
   assert.match(source,/OwnerContextModal as Modal/);
 });
 

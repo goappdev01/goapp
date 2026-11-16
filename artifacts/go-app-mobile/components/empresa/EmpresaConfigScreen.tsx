@@ -33,6 +33,7 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from "react-native";
 import * as Location from "expo-location";
@@ -791,6 +792,7 @@ function StepNombre({ onFocusField }: { onFocusField?: (input: TextInputInstance
 // ═══════════════════════════════════════════════════════════════════════════════
 
 function StepUbicacion({ onFocusField }: { onFocusField?: (input: TextInputInstance) => void }) {
+  const { fontScale = 1 } = useWindowDimensions();
   const addressInput = useRef<TextInputInstance>(null);
   const contactInputs = useRef<Partial<Record<"phone" | "mobile" | "whatsapp", TextInputInstance | null>>>({});
   const { t, lang } = useLanguage();
@@ -873,10 +875,10 @@ function StepUbicacion({ onFocusField }: { onFocusField?: (input: TextInputInsta
         mobileE164: validateBusinessPhone(config.mobile ?? "", item.code, "mobile").international,
         whatsappE164: validateBusinessPhone(config.whatsapp ?? "", item.code).international });
     } })), { text: t("biz_cancel"), style: "cancel" as const }]);
-  const contacts: Array<{ field: "phone" | "mobile" | "whatsapp"; normalized: "phoneE164" | "mobileE164" | "whatsappE164"; kind: BusinessPhoneKind; label: string; icon: "phone" | "smartphone" | "message-circle"; color: string }> = [
-    { field: "phone", normalized: "phoneE164", kind: "landline", label: t("biz_landline"), icon: "phone", color: BLUE },
-    { field: "mobile", normalized: "mobileE164", kind: "mobile", label: lang === "en" ? "Mobile" : "Móvil", icon: "smartphone", color: BLUE },
-    { field: "whatsapp", normalized: "whatsappE164", kind: "whatsapp", label: t("biz_whatsapp_business"), icon: "message-circle", color: "#25D366" },
+  const contacts: Array<{ field: "phone" | "mobile" | "whatsapp"; normalized: "phoneE164" | "mobileE164" | "whatsappE164"; kind: BusinessPhoneKind; label: string; shortLabel: string; icon: "phone" | "smartphone" | "message-circle"; color: string }> = [
+    { field: "phone", normalized: "phoneE164", kind: "landline", label: t("biz_landline"), shortLabel: lang === "en" ? "Landline" : "Fijo", icon: "phone", color: BLUE },
+    { field: "mobile", normalized: "mobileE164", kind: "mobile", label: lang === "en" ? "Mobile" : "Móvil", shortLabel: lang === "en" ? "Mobile" : "Móvil", icon: "smartphone", color: BLUE },
+    { field: "whatsapp", normalized: "whatsappE164", kind: "whatsapp", label: t("biz_whatsapp_business"), shortLabel: "WhatsApp", icon: "message-circle", color: "#25D366" },
   ];
   return (
     <View>
@@ -895,42 +897,47 @@ function StepUbicacion({ onFocusField }: { onFocusField?: (input: TextInputInsta
         <Feather name="navigation" size={15} color={GREEN} /><Text style={c.gpsBtnTxt}>{t("biz_use_current_location")}</Text>
       </TouchableOpacity>
       <Text style={[c.sectionLabel, { marginBottom: 8 }]}>{t("biz_contact")}</Text>
-      <TouchableOpacity accessibilityRole="button" accessibilityLabel={lang === "en" ? "Choose phone country and calling code" : "Elegir país y prefijo telefónico"}
-        onPress={selectCountry} style={{ alignSelf: "flex-start", paddingHorizontal: 12, paddingVertical: 10, borderRadius: 10, borderWidth: 1, borderColor: BORDER, marginBottom: 12 }}>
-        <Text style={{ color: TEXT, fontSize: 13 }}>{selectedCountry.flag} {selectedCountry.countryName} {selectedCountry.prefix} ▾</Text>
-      </TouchableOpacity>
       {contacts.map(contact => {
         const value = config[contact.field] ?? "";
         const checked = validateBusinessPhone(value, country, contact.kind);
         return (
-          <View key={contact.field} style={c.sectionCard}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-              <Feather name={contact.icon} size={18} color={contact.color} />
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={c.sectionLabel}>{contact.label}</Text>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  <Text style={{ color: GRAY, fontSize: 14 }}>{selectedCountry.prefix}</Text>
-                  <TextInput ref={input => { contactInputs.current[contact.field] = input; }}
-                    onFocus={() => { const input = contactInputs.current[contact.field]; if (input) onFocusField?.(input); }}
-                    style={[c.nameInput, { flex: 1, minWidth: 0, marginTop: 2 }]} value={businessPhoneInput(value, country)}
-                    accessibilityLabel={contact.label} placeholder={lang === "en" ? "National number" : "Número nacional"} placeholderTextColor={DIM}
-                    keyboardType="phone-pad" textContentType="telephoneNumber" autoComplete="tel" returnKeyType="done" maxLength={64}
-                    onChangeText={input => {
-                      const national = businessPhoneInput(input, country), result = validateBusinessPhone(input, country, contact.kind);
-                      updateConfig({ [contact.field]: national, [contact.normalized]: result.international, countryCode: country });
-                    }} />
+          <View key={contact.field} testID={`business-contact-${contact.field}`} style={[c.sectionCard, c.contactCard]}>
+            <View style={c.contactRow}>
+              <View style={c.contactLeading}>
+                <View style={c.contactIdentity}>
+                  <Feather name={contact.icon} size={16} color={contact.color} />
+                  <Text style={c.contactLabel}>{contact.shortLabel}</Text>
                 </View>
-                {!checked.valid && <Text accessibilityRole="alert" style={{ color: RED, fontSize: 12, marginTop: 5 }}>
-                  {businessPhoneError(value, country, contact.kind, lang)}
-                </Text>}
+                <TouchableOpacity testID={`business-contact-country-${contact.field}`} accessibilityRole="button"
+                  accessibilityLabel={`${contact.label}: ${selectedCountry.countryName} ${selectedCountry.prefix}`}
+                  accessibilityHint={lang === "en" ? "Choose the country and calling code for all three contact numbers." : "Elegir país y prefijo para los tres números de contacto."}
+                  onPress={selectCountry} style={c.contactCountry}>
+                  <Text style={c.contactFlag}>{selectedCountry.flag}</Text>
+                  <Text style={c.contactPrefix}>{selectedCountry.prefix}</Text>
+                  <Feather name="chevron-down" size={10} color={GRAY} />
+                </TouchableOpacity>
               </View>
+              <TextInput ref={input => { contactInputs.current[contact.field] = input; }}
+                testID={`business-contact-number-${contact.field}`}
+                onFocus={() => { const input = contactInputs.current[contact.field]; if (input) onFocusField?.(input); }}
+                style={[
+                  c.contactInput,
+                  // Reserve readable digits at the current text size; flex wrapping uses the actual available width.
+                  { flexBasis: (PHONE_PLANS[country].max * 10 + 12) * Math.max(1, fontScale) },
+                ]} value={businessPhoneInput(value, country)}
+                accessibilityLabel={contact.label} placeholder={lang === "en" ? "National number" : "Número nacional"} placeholderTextColor={DIM}
+                keyboardType="phone-pad" textContentType="telephoneNumber" autoComplete="tel" returnKeyType="done" maxLength={64}
+                onChangeText={input => {
+                  const national = businessPhoneInput(input, country), result = validateBusinessPhone(input, country, contact.kind);
+                  updateConfig({ [contact.field]: national, [contact.normalized]: result.international, countryCode: country });
+                }} />
             </View>
+            {!checked.valid && <Text accessibilityRole="alert" style={c.contactError}>
+              {businessPhoneError(value, country, contact.kind, lang)}
+            </Text>}
           </View>
         );
       })}
-      <Text style={{ color: GRAY, fontSize: 11, lineHeight: 16, marginBottom: 12 }}>
-        {lang === "en" ? "A valid number format does not confirm WhatsApp availability." : "Un formato válido no confirma que el número tenga WhatsApp."}
-      </Text>
     </View>
   );
 }
@@ -3051,6 +3058,17 @@ const c = StyleSheet.create({
     marginTop: 4,
   },
   charCount:    { fontSize: 11, color: DIM, textAlign: "right", marginTop: 4 },
+
+  contactCard:  { padding: 6, marginBottom: 8 },
+  contactRow:   { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 },
+  contactLeading: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4, maxWidth: "100%" },
+  contactIdentity: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1, minHeight: 44 },
+  contactLabel: { fontSize: 13, fontWeight: "600", color: TEXT, flexShrink: 1 },
+  contactCountry: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 3, minWidth: 44, minHeight: 44, paddingHorizontal: 4, borderRadius: 8, backgroundColor: "#F3F4F6" },
+  contactFlag:  { fontSize: 14 },
+  contactPrefix: { fontSize: 13, color: TEXT },
+  contactInput: { flexGrow: 1, flexShrink: 1, minWidth: 0, minHeight: 44, maxWidth: "100%", backgroundColor: "#F3F4F6", borderRadius: 8, paddingHorizontal: 6, paddingVertical: 10, fontSize: 16, color: TEXT, fontWeight: "500" },
+  contactError: { color: RED, fontSize: 12, marginTop: 5, paddingHorizontal: 4 },
 
   // GPS button (Ubicación)
   gpsBtn:       {
