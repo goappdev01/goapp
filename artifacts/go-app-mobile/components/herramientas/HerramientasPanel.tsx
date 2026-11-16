@@ -1,6 +1,7 @@
 import {GoNavigationAppearanceControl} from "@/components/ui/GoNavigationAppearanceControl";
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
 import { useGoDockPreference } from "@/hooks/useGoDockPreference";
+import { GuidanceLevelSlider } from "./GuidanceLevelSlider";
 import React, { useRef, useState, useCallback } from "react";
 import {
   View,
@@ -31,6 +32,10 @@ const BLUE_BG = "rgba(74,128,189,0.10)";
 const BLUE_BDR= "rgba(74,128,189,0.35)";
 const GOLD_BG = "rgba(196,136,58,0.10)";
 const GOLD_BDR= "rgba(196,136,58,0.35)";
+// This panel has fixed light surfaces, independent of the system appearance.
+const SECONDARY_TEXT = "#374151";
+const BLUE_TEXT = "#245A8A";
+const GOLD_TEXT = "#78501C";
 
 interface HerramientasPanelProps {
   landingVariantControls?: React.ReactNode;
@@ -269,7 +274,7 @@ export function HerramientasPanel({
               <Feather
                 name={countryOpen ? "chevron-up" : "chevron-down"}
                 size={16}
-                color={countryOpen ? BLUE : "#9CA3AF"}
+                color={countryOpen ? BLUE : SECONDARY_TEXT}
               />
             </TouchableOpacity>
 
@@ -291,7 +296,7 @@ export function HerramientasPanel({
                     >
                       <Text style={{ fontSize: 18 }}>{cfg.flag}</Text>
                       <View style={{ flex: 1 }}>
-                        <Text style={[s.dropdownTxt, active && { color: BLUE, fontFamily: "Inter_700Bold", fontWeight: "800" }]}>
+                        <Text style={[s.dropdownTxt, active && { color: BLUE_TEXT, fontFamily: "Inter_700Bold", fontWeight: "800" }]}>
                           {cfg.countryName}
                         </Text>
                         <Text style={s.dropdownSub}>
@@ -327,7 +332,7 @@ export function HerramientasPanel({
               <Feather
                 name={langOpen ? "chevron-up" : "chevron-down"}
                 size={16}
-                color={langOpen ? BLUE : "#9CA3AF"}
+                color={langOpen ? BLUE : SECONDARY_TEXT}
               />
             </TouchableOpacity>
 
@@ -352,7 +357,7 @@ export function HerramientasPanel({
                       ]}
                     >
                       <View style={{ flex: 1 }}>
-                        <Text style={[s.dropdownTxt, active && { color: BLUE, fontFamily: "Inter_700Bold", fontWeight: "800" }]}>
+                        <Text style={[s.dropdownTxt, active && { color: BLUE_TEXT, fontFamily: "Inter_700Bold", fontWeight: "800" }]}>
                           {nativeLabel}
                         </Text>
                         {!implemented && (
@@ -379,7 +384,7 @@ export function HerramientasPanel({
                 onBlur={() => AsyncStorage.setItem(REGION_STORAGE_KEY, userRegion).catch(() => {})}
                 onSubmitEditing={() => AsyncStorage.setItem(REGION_STORAGE_KEY, userRegion).catch(() => {})}
                 placeholder={lang === "en" ? "Region, city…" : "Región, ciudad…"}
-                placeholderTextColor="#9CA3AF"
+                placeholderTextColor={SECONDARY_TEXT}
                 returnKeyType="done"
                 style={[s.inlineInput, userRegion.trim() && s.inlineInputFilled]}
               />
@@ -405,31 +410,19 @@ export function HerramientasPanel({
                     : `${(lang === "en" ? GUIDANCE_NAMES_EN : GUIDANCE_NAMES)[guidanceLevel]} — ${t("tools_guidance_native")}`}
                 </Text>
               </View>
+              <Text style={s.guidanceValue}>{guidanceLevel} / 9</Text>
             </View>
-            <View style={{ gap: 8, marginTop: 12 }}>
-              {([[1, 2, 3, 4, 5], [6, 7, 8, 9]] as number[][]).map((row, ri) => (
-                <View key={ri} style={{ flexDirection: "row", gap: 6 }}>
-                  {row.map((lvl) => {
-                    const active = guidanceLevel === lvl;
-                    return (
-                      <TouchableOpacity
-                        key={lvl}
-                        onPress={() => {
-                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                          setGuidanceLevel(lvl);
-                          AsyncStorage.setItem("go_guidance_level_v1", String(lvl)).catch(() => {});
-                        }}
-                        activeOpacity={0.7}
-                        style={[s.numBtn, active && s.numBtnActive]}
-                      >
-                        <Text style={[s.numBtnTxt, active && s.numBtnTxtActive]}>{lvl}</Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              ))}
-            </View>
-            <Text style={s.hintTxt}>{t('guidance_hint')}</Text>
+            <GuidanceLevelSlider
+              value={guidanceLevel}
+              label={t("tools_guidance_title")}
+              valueText={`${guidanceLevel} · ${(lang === "en" ? GUIDANCE_NAMES_EN : GUIDANCE_NAMES)[guidanceLevel]}`}
+              onChange={lvl => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                setGuidanceLevel(lvl);
+                AsyncStorage.setItem("go_guidance_level_v1", String(lvl)).catch(() => {});
+              }}
+            />
+            <Text style={[s.hintTxt, s.guidanceHint]}>{t('guidance_hint')}</Text>
           </View>
 
           {/* Gestos rápidos IA */}
@@ -437,11 +430,11 @@ export function HerramientasPanel({
             <View style={{ flexDirection: "row", alignItems: "center" }}>
               <View style={[s.rowIconWrap, { marginRight: 10 }]}>
                 <View style={[s.shakeIcon, shakeAiEnabled && s.shakeIconOn]}>
-                  <Feather name="zap" size={11} color={shakeAiEnabled ? "#FFFFFF" : "#9CA3AF"} />
+                  <Feather name="zap" size={11} color={shakeAiEnabled ? "#FFFFFF" : SECONDARY_TEXT} />
                 </View>
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={[s.rowTitle, shakeAiEnabled && { color: "#C4883A" }]}>
+                <Text style={[s.rowTitle, shakeAiEnabled && { color: GOLD_TEXT }]}>
                   {t("gesto_rapido_ia")}
                 </Text>
                 <Text style={s.rowSub}>
@@ -484,7 +477,7 @@ export function HerramientasPanel({
                         activeOpacity={0.7}
                         style={[s.subBtn, active && s.subBtnGoldActive]}
                       >
-                        <Text style={[s.subBtnTxt, active && { color: "#C4883A", fontFamily: "Inter_700Bold", fontWeight: "800" }]}>{labels[sv]}</Text>
+                        <Text style={[s.subBtnTxt, active && { color: GOLD_TEXT, fontFamily: "Inter_700Bold", fontWeight: "800" }]}>{labels[sv]}</Text>
                       </TouchableOpacity>
                     );
                   })}
@@ -508,8 +501,8 @@ export function HerramientasPanel({
                         activeOpacity={0.7}
                         style={[s.subBtn, { flex: 1, alignItems: "center", gap: 5, paddingVertical: 12 }, active && s.subBtnGoldActive]}
                       >
-                        <Feather name={icon} size={14} color={active ? "#C4883A" : "#9CA3AF"} />
-                        <Text style={[s.subBtnTxt, active && { color: "#C4883A", fontFamily: "Inter_700Bold", fontWeight: "800" }]}>{label}</Text>
+                        <Feather name={icon} size={14} color={active ? "#C4883A" : SECONDARY_TEXT} />
+                        <Text style={[s.subBtnTxt, active && { color: GOLD_TEXT, fontFamily: "Inter_700Bold", fontWeight: "800" }]}>{label}</Text>
                       </TouchableOpacity>
                     );
                   })}
@@ -570,7 +563,7 @@ export function HerramientasPanel({
                       activeOpacity={0.7}
                       style={[s.subBtn, { flex: 1, alignItems: "center", gap: 5, paddingVertical: 10 }, active && s.subBtnActive]}
                     >
-                      <Feather name={icon as any} size={13} color={active ? BLUE : "#9CA3AF"} />
+                      <Feather name={icon as any} size={13} color={active ? BLUE : SECONDARY_TEXT} />
                       <Text style={[s.subBtnTxt, active && s.subBtnTxtActive]}>{label}</Text>
                     </TouchableOpacity>
                   );
@@ -618,7 +611,7 @@ export function HerramientasPanel({
                 onBlur={commitUserPhone}
                 onSubmitEditing={commitUserPhone}
                 placeholder={t("phone_placeholder")}
-                placeholderTextColor="#9CA3AF"
+                placeholderTextColor={SECONDARY_TEXT}
                 keyboardType="phone-pad"
                 returnKeyType="done"
                 style={[s.inlineInput, userGoPhoneDraft.trim() ? s.inlineInputFilled : undefined, { flex: 1 }]}
@@ -626,12 +619,12 @@ export function HerramientasPanel({
               {phoneGoSaved && (
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                   <Feather name="check" size={12} color="#3D9A84" />
-                  <Text style={{ color: "#3D9A84", fontSize: 10, fontWeight: "700" }}>{t("saved")}</Text>
+                  <Text style={{ color: "#236452", fontSize: 10, fontWeight: "700" }}>{t("saved")}</Text>
                 </View>
               )}
             </View>
             {!phoneGoSaved && !!userGoPhoneDraft.trim() && (
-              <Text style={{ color: "rgba(61,154,132,0.7)", fontSize: 10, marginTop: 8 }}>
+              <Text style={{ color: "#236452", fontSize: 10, marginTop: 8 }}>
                 {t("go_direct_to_number")}
               </Text>
             )}
@@ -652,7 +645,7 @@ export function HerramientasPanel({
               <Feather name="send" size={13} color={demoSelfSend ? "#C4883A" : BLUE} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={[s.rowTitle, demoSelfSend && { color: "#C4883A" }]}>{t("demo_mode")}</Text>
+              <Text style={[s.rowTitle, demoSelfSend && { color: GOLD_TEXT }]}>{t("demo_mode")}</Text>
               <Text style={s.rowSub}>{demoSelfSend ? t("demo_mode_on") : t("demo_mode_off")}</Text>
             </View>
             <View style={[s.toggleSwitch, demoSelfSend && { backgroundColor: "#C4883A" }]}>
@@ -709,7 +702,7 @@ const s = StyleSheet.create({
 
   // Section family label
   familyLabel:  {
-    color: "#6B7280", fontSize: 10, fontFamily: "Inter_900Black", fontWeight: "900", letterSpacing: 1.4,
+    color: SECONDARY_TEXT, fontSize: 10, fontFamily: "Inter_900Black", fontWeight: "900", letterSpacing: 1.4,
     textTransform: "uppercase", marginBottom: 10, marginLeft: 2,
     marginTop: 4,
   },
@@ -735,7 +728,7 @@ const s = StyleSheet.create({
   rowHeader:    { flexDirection: "row", alignItems: "center", gap: 10 },
   rowIconWrap:  { width: 28, height: 28, borderRadius: 8, backgroundColor: BLUE_BG, alignItems: "center", justifyContent: "center" },
   rowTitle:     { color: "#111827", fontSize: 13, fontWeight: "700" },
-  rowSub:       { color: "#9CA3AF", fontSize: 10, lineHeight: 14, marginTop: 2 },
+  rowSub:       { color: SECONDARY_TEXT, fontSize: 10, lineHeight: 14, marginTop: 2 },
 
   // Segment controls (replacing big toggle buttons)
   segRow:       { flexDirection: "row", gap: 8 },
@@ -749,9 +742,9 @@ const s = StyleSheet.create({
     borderWidth: 2, borderColor: BLUE,
     shadowColor: BLUE, shadowOpacity: 0.12, shadowRadius: 6, shadowOffset: { width: 0, height: 0 },
   },
-  segIcon:      { color: "#9CA3AF", fontSize: 13, fontWeight: "300" },
-  segIconActive:{ color: BLUE },
-  segLabel:     { color: "#6B7280", fontSize: 11, fontFamily: "Inter_900Black", fontWeight: "900", letterSpacing: 1 },
+  segIcon:      { color: SECONDARY_TEXT, fontSize: 13, fontWeight: "300" },
+  segIconActive:{ color: BLUE_TEXT },
+  segLabel:     { color: SECONDARY_TEXT, fontSize: 11, fontFamily: "Inter_900Black", fontWeight: "900", letterSpacing: 1 },
   segLabelActive: { color: "#111827" },
   dockBtn:      { minHeight: 44, minWidth: 0, flexDirection: "row", justifyContent: "center", paddingVertical: 6, paddingHorizontal: 4, gap: 4 },
   dockLabel:    { flexShrink: 1, letterSpacing: 0 },
@@ -760,7 +753,7 @@ const s = StyleSheet.create({
   compactRow:   { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 4 },
   compactIconWrap: { width: 36, height: 36, borderRadius: 10, backgroundColor: BLUE_BG, alignItems: "center", justifyContent: "center" },
   compactTitle: { color: "#111827", fontSize: 14, fontWeight: "700" },
-  compactSub:   { color: "#9CA3AF", fontSize: 10, marginTop: 1 },
+  compactSub:   { color: SECONDARY_TEXT, fontSize: 10, marginTop: 1 },
 
   // Dropdown (country/lang list)
   dropdown:     {
@@ -770,7 +763,7 @@ const s = StyleSheet.create({
   dropdownRow:  { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 11, paddingHorizontal: 14, borderBottomWidth: 1, borderBottomColor: "rgba(0,0,0,0.05)" },
   dropdownRowActive: { backgroundColor: BLUE_BG },
   dropdownTxt:  { color: "#374151", fontSize: 13, fontWeight: "600" },
-  dropdownSub:  { color: "#9CA3AF", fontSize: 10, marginTop: 1 },
+  dropdownSub:  { color: SECONDARY_TEXT, fontSize: 10, marginTop: 1 },
 
   // Inline input (region, phone)
   inlineInput:  { height: 40, flex: 1, borderRadius: 10, backgroundColor: "#F7F8FA", borderWidth: 1, borderColor: "rgba(0,0,0,0.10)", color: "#111827", fontSize: 14, fontWeight: "600", paddingHorizontal: 12 },
@@ -791,23 +784,21 @@ const s = StyleSheet.create({
   shakeIconOn:  { backgroundColor: GO_GOLD, borderColor: GO_GOLD },
 
   // Sub controls
-  subLabel:     { color: "#9CA3AF", fontSize: 10, fontWeight: "700", letterSpacing: 1, textTransform: "uppercase", marginBottom: 8 },
+  subLabel:     { color: SECONDARY_TEXT, fontSize: 10, fontWeight: "700", letterSpacing: 1, textTransform: "uppercase", marginBottom: 8 },
   subRowTitle:  { color: "#111827", fontSize: 12, fontWeight: "700", marginBottom: 2 },
-  subRowSub:    { color: "#9CA3AF", fontSize: 10, lineHeight: 14 },
+  subRowSub:    { color: SECONDARY_TEXT, fontSize: 10, lineHeight: 14 },
 
   subBtn:       { flex: 1, paddingVertical: 10, borderRadius: 10, alignItems: "center", backgroundColor: "#F7F8FA", borderWidth: 1, borderColor: "rgba(0,0,0,0.08)" },
   subBtnActive: { backgroundColor: BLUE_BG, borderWidth: 1.5, borderColor: BLUE_BDR },
-  subBtnTxt:    { color: "#6B7280", fontSize: 10, fontWeight: "700", letterSpacing: 0.6 },
-  subBtnTxtActive: { color: BLUE, fontFamily: "Inter_700Bold", fontWeight: "800" },
+  subBtnTxt:    { color: SECONDARY_TEXT, fontSize: 10, fontWeight: "700", letterSpacing: 0.6 },
+  subBtnTxtActive: { color: BLUE_TEXT, fontFamily: "Inter_700Bold", fontWeight: "800" },
   subBtnGoldActive:{ backgroundColor: GOLD_BG, borderWidth: 1.5, borderColor: GOLD_BDR },
 
-  // Guidance
-  numBtn:       { flex: 1, paddingVertical: 10, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: "#F7F8FA", borderWidth: 1, borderColor: "rgba(0,0,0,0.08)" },
-  numBtnActive: { backgroundColor: BLUE_BG, borderWidth: 2, borderColor: BLUE },
-  numBtnTxt:    { color: "#9CA3AF", fontSize: 13, fontFamily: "Inter_900Black", fontWeight: "900" },
-  numBtnTxtActive: { color: BLUE },
+  // Guidance: one 44-point touch row replaces the two rows of buttons.
+  guidanceValue: { color: "#111827", fontSize: 13, fontWeight: "700" },
+  guidanceHint: { marginTop: 0 },
 
-  hintTxt:      { color: "#C4C9D4", fontSize: 9, marginTop: 10, textAlign: "center", letterSpacing: 0.4, lineHeight: 13 },
+  hintTxt:      { color: SECONDARY_TEXT, fontSize: 9, marginTop: 10, textAlign: "center", letterSpacing: 0.4, lineHeight: 13 },
 
   fabCluster:   { position: "absolute", right: 20, alignItems: "center", gap: 10, zIndex: 99 },
   fabBtn:       {

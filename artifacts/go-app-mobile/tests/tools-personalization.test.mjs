@@ -97,6 +97,7 @@ test('compact handedness buttons retain selection, persistence, center base and 
   const translations = { left_handed: 'Zurdo', right_handed: 'Diestro', large: 'Grande', medium: 'Mediano', small: 'Pequeño' };
   const { HerramientasPanel } = evaluate('components/herramientas/HerramientasPanel.tsx', {
     'react-native': f.native,
+    './GuidanceLevelSlider': evaluate('components/herramientas/GuidanceLevelSlider.tsx', { 'react-native': f.native }),
     '@/hooks/useGoDockPreference': { useGoDockPreference: (...args) => dock.useGoDockPreference(...args) },
     '@/components/ui/GoNavigationAppearanceControl': { GoNavigationAppearanceControl: () => null },
     '@/components/ui/GoCloseButton': { GoCloseButton: () => null },
@@ -120,6 +121,7 @@ test('compact handedness buttons retain selection, persistence, center base and 
     size = scale;
     return React.createElement(HerramientasPanel, {
       visible: true, onClose() {}, handedness: hand,
+      guidanceLevel: 5,
       toggleHandedness: () => { toggles++; setHand(value => value === 'right' ? 'left' : 'right'); },
       uiScale: scale, setUiScale: setScale, userGoPhoneDraft: '', userMarket: 'es', userRegion: '',
       showToast: (...args) => errors.push(args),
