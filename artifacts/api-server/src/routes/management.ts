@@ -218,8 +218,14 @@ router.patch("/businesses/:businessId", async (req, res) => {
   const data = validate("businesses", req.body, false);
   if (!data) { res.status(400).json({ error: "Datos de negocio inválidos." }); return; }
   if (!await ownsBusiness(req, res)) return;
+  if (data.timezone !== undefined && data.timezone !== res.locals.businessTimezone) {
+    res.status(409).json({ code: "BUSINESS_TIMEZONE_CORRECTION_REQUIRED", error: "Revisa la zona horaria desde Horarios. Las reservas y la zona guardada se conservan." }); return;
+  }
+  // Even an unchanged zone can become stale between ownership read and PATCH.
+  // Only the dedicated transaction is allowed to write it.
+  delete data.timezone;
   const query = new URLSearchParams({ id: `eq.${req.params.businessId}`, owner_id: `eq.${res.locals.userId}` });
-  await relay(res, await request(req, `businesses?${query}`, "PATCH", data), true);
+  await relay(res, await request(req, `businesses?${query}`, Object.keys(data).length ? "PATCH" : "GET", Object.keys(data).length ? data : undefined), true);
 });
 for (const resource of ["services", "staff", "availability"]) {
   const path = `/businesses/:businessId/${resource}`;

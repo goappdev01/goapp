@@ -134,7 +134,8 @@ test('timezone adapter persists the exact selected business and never treats an 
  const calls=[];let fail=null;
  const api=load('data/calendarExceptions.ts',{'./booking':{isCloudId,supabaseApiRequest:async(path,init,auth,user)=>{calls.push({path,init,user});if(fail)throw fail;return path.includes('booking-calendar-business')?{businessId:business,sourceId:'local-linked',name:'Registered',timezone:'Europe/Madrid'}:{businessId:business,timezone:'Atlantic/Canary'};}},'./bookingTimeline':timeline});
  assert.equal(await api.setCalendarBusinessTimezone('local-linked','Atlantic/Canary',owner),'Atlantic/Canary');assert.equal(calls[1].user,owner);assert.deepEqual(JSON.parse(calls[1].init.body),{business_id:business,timezone:'Atlantic/Canary',expectedTimezone:'Europe/Madrid'});
- fail=Object.assign(Error('Unlinked'),{code:'BOOKING_CALENDAR_BUSINESS_NOT_LINKED',status:404});assert.equal(await api.setCalendarBusinessTimezone('local-draft','Europe/Madrid',owner),'Europe/Madrid');
+ const before=calls.length;await assert.rejects(api.setCalendarBusinessTimezone('local-linked','Atlantic/Canary',owner,'America/New_York'));assert.equal(calls.length,before+1,'A zone changed since the dialog was opened never reaches the writer');
+ fail=Object.assign(Error('Unlinked'),{code:'BOOKING_CALENDAR_BUSINESS_NOT_LINKED',status:404});await assert.rejects(api.setCalendarBusinessTimezone('local-draft','Europe/Madrid',owner));
  fail=Object.assign(Error('API unavailable'),{status:404});await assert.rejects(api.setCalendarBusinessTimezone('local-draft','Europe/Madrid',owner));
  fail=Object.assign(Error('Commitments preserved'),{status:409});await assert.rejects(api.setCalendarBusinessTimezone('local-linked','Atlantic/Canary',owner));
 });

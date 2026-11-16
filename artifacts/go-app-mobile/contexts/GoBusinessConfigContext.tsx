@@ -120,7 +120,8 @@ export type BusinessConfig = {
   phone?:           string; // Teléfono fijo de contacto
   whatsapp?:        string; // Número WhatsApp de contacto
   staffSchedules?:  Record<string, StaffScheduleConfig>; // keyed by stable staff ID
-  timezone?: string; // Explicit IANA zone; an existing business keeps its server zone.
+  timezone?: string; // Definitive IANA zone; never the provisional device proposal.
+  timezoneHistory?: import("@/data/businessTimezone").TimezoneChange[];
   bookingResources?: BookingResource[];
   bookingBlocks?: BookingBlock[];
 };
@@ -402,6 +403,9 @@ async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string)
     const all = await getBusinesses(userId);
     const existing = all.find((b) => b.id === selectedBusinessId);
     if (existing) {
+      // Only the dedicated writer may change zones after checking commitments.
+      if (cfg.timezone && validateBusinessTimezone(cfg.timezone) !== existing.timezone)
+        throw new Error("La zona horaria del servidor ha cambiado. Recarga la empresa antes de guardar; las reservas se conservan.");
       const updated: Business = {
         ...existing,
         name,
@@ -414,7 +418,7 @@ async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string)
         cancellationPolicy,
         phone:    cfg.phone    ?? existing.phone ?? "",
         whatsapp: cfg.whatsapp ?? existing.whatsapp,
-        timezone: cfg.timezone ? validateBusinessTimezone(cfg.timezone) : existing.timezone,
+        timezone: existing.timezone,
         bookingResources: bookingResources ?? existing.bookingResources,
         bookingBlocks: cfg.bookingBlocks ?? existing.bookingBlocks,
       };
@@ -803,8 +807,7 @@ export function GoBusinessConfigProvider({ children }: { children: React.ReactNo
   // Debounce edits and serialize synchronizations. Never upload an old draft on login.
   useEffect(() => {
     if (!permission.current || !ready || !dirty.current || !config.businessName?.trim()) return;
-    // Keep an unfinished new business draft local until its timezone is chosen
-    // in Horarios; don't issue repeated failing writes while entering its name.
+    // A device proposal never becomes a definitive zone through synchronization.
     if (!config.businessId && !config.timezone?.trim()) return;
     const version = generation.current;
     const timer = setTimeout(() => {

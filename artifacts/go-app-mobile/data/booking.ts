@@ -395,7 +395,7 @@ function mapRemoteBusiness(row: RemoteBusiness): Business {
     bookingBlocks: row.ui_metadata?.bookingBlocks,
     bookingActive: row.booking_enabled !== false,
     bookingColor: row.ui_metadata?.bookingColor ?? "#4A80BD",
-    timezone: row.timezone ?? "UTC",
+    timezone: row.timezone ?? "",
     createdAt: row.created_at ?? new Date(0).toISOString(),
   };
 }

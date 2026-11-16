@@ -103,12 +103,9 @@ test("wizard uses saved data for completion, awaits writes and does not flag ski
 });
 test("company DEMO does not present subscription, renewal or numeric mocks as actual data",()=>{
   const source=src("components/empresa/EmpresaPanel.tsx");
-  const hero=source.slice(source.indexOf("{!demo ? ("),source.indexOf("{currentSuite === null",source.indexOf("{!demo ? (")));
-  assert.match(hero,/MOCK_EMPRESA\.proximaRenovacion/);
-  const demoBranch=hero.slice(hero.indexOf(") : ("));
-  assert.doesNotMatch(demoBranch,/DEMO LOCAL/);
-  assert.match(demoBranch,/businessConfig\.businessName/);
-  assert.doesNotMatch(demoBranch,/MOCK_EMPRESA|MetricCard|value="4"/);
+  // The current panel has a shared company header, without the former billing hero.
+  assert.match(source,/businessConfig\.businessName/);
+  assert.doesNotMatch(source,/MOCK_EMPRESA|proximaRenovacion|<MetricCard|value="4"/);
   assert.match(source,/OwnerContextModal as Modal/);
 });
 
@@ -226,10 +223,10 @@ test('header swipes select only neighbouring registered businesses and save focu
  assert.match(src("components/empresa/EmpresaConfigScreen.tsx"),/key/); // The existing parent company key remounts drafts.
  assert.match(src("components/empresa/EmpresaPanel.tsx"),/key=\{.ec-\$\{businessDemo\?\.businessId/);
 });
-test('professional/space step and summary share the full label and two-line layout',()=>{
+test('professional/space step and summary share the full label and scale with the device font',()=>{
  const source=src("components/empresa/EmpresaConfigScreen.tsx"),translations=src("i18n/translations.ts");
  assert.match(translations,/biz_cfg_step_staff:\s*"Profesionales y espacios"/);
  assert.match(translations,/biz_cfg_staff_title:\s*"Profesionales y espacios"/);
- assert.match(source,/s\.key === "espacios" && \{ width: 138 \}/);
- assert.match(source,/numberOfLines=\{2\}/);assert.match(source,/label: t\("biz_cfg_step_staff"\)/);
+ assert.match(source,/width: \(s\.key === "espacios" \? 138 : 92\) \* Math\.max\(1, fontScale\)/);
+ assert.match(source,/label: t\("biz_cfg_step_staff"\)/);
 });

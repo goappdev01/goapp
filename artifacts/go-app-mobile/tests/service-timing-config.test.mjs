@@ -92,7 +92,7 @@ test("existing cloud synchronization updates timing-only changes and preserves r
   vm.runInNewContext(compile(declaration.getText(ast) + ";exports.sync=ensureBookingRecord;"), scope);
   const saved = { businessId: business, businessName: "Local", services: [{ name: "Tinte", duration: 29, price: 30, capacity: 1, timing: changed }],
     plantillaItems: [], activeDays: [0], openFrom: "09:17", openTo: "18:42", daySchedules: {}, bookingResources: resources };
-  await scope.exports.sync(saved, async () => {}, "owner");
+  await scope.exports.sync(saved, async () => {}, "owner", business);
   assert.equal(writes.length, 1, "equal totals must not suppress phase-only changes");
   assert.deepEqual(plain(writes[0].timing), changed);
   assert.equal(companies[0].timezone, "America/New_York");
@@ -100,9 +100,9 @@ test("existing cloud synchronization updates timing-only changes and preserves r
   assert.equal(companies[0].bookingBlocks.length, 1);
   assert.equal(windowWrites[0].visibleStartMinute, 17);
   assert.equal(windowWrites[0].visibleEndMinute, 42);
-  await scope.exports.sync({ ...saved, timezone: "Europe/Madrid" }, async () => {}, "owner");
-  assert.equal(companies[1].timezone, "Europe/Madrid");
-  await scope.exports.sync({ ...saved, services: saved.services.map(service => ({ ...service, timing: undefined })) }, async () => {}, "owner");
+  await assert.rejects(scope.exports.sync({ ...saved, timezone: "Europe/Madrid" }, async () => {}, "owner", business), /servidor ha cambiado/);
+  assert.equal(companies.length, 1, "general synchronization cannot bypass timezone commitment protection");
+  await scope.exports.sync({ ...saved, services: saved.services.map(service => ({ ...service, timing: undefined })) }, async () => {}, "owner", business);
   assert.equal(writes.length, 2, "switching back to simple timing removes the old metadata");
   assert.equal(writes[1].timing, undefined);
 });
@@ -123,7 +123,7 @@ test("saving exact overnight business and professional hours preserves persisted
   vm.runInNewContext(compile(declaration.getText(ast) + ";exports.sync=ensureBookingRecord;"), scope);
   await scope.exports.sync({ businessId: business, businessName: "Local", activeDays: [0], daySchedules: {}, openFrom: "22:13", openTo: "06:07",
     staffSchedules: { [staff]: { useCompanySchedule: false, gapPolicy: {allowLastMinuteGaps:true,lastMinuteMinutes:1020}, daySchedules: { "0": { shift1: { active: true, from: "23:17", to: "04:29" }, shift2: { active: false } } } } },
-    services: [{ name: "Corte", duration: 27, price: 12, capacity: 1 }], plantillaItems: [{ staffNames: ["Ana"], staffServices: [["Corte"]] }] }, async () => {}, "owner");
+    services: [{ name: "Corte", duration: 27, price: 12, capacity: 1 }], plantillaItems: [{ staffNames: ["Ana"], staffServices: [["Corte"]] }] }, async () => {}, "owner", business);
   assert.equal(writes.length, 1);
   assert.equal(writes[0].id, staff);
   assert.deepEqual(plain(writes[0].bookingBlocks), blocks);

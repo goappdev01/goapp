@@ -249,7 +249,7 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
   const key = businessDemoStorageKey(ownerUserId, options.companyId);
   const suffix = ownerUserId.toLowerCase() + (options.companyId ? "_" + options.companyId.toLowerCase() : "");
   const businessId = `demo_business_${suffix}`, planId = `demo_plan_${suffix}`;
-  const configKeys = ["businessName", "timezone", "address", "cartaUrl", "sectorId", "subId", "plantillaItems", "activeDays", "openFrom", "openTo", "daySchedules", "services", "paymentPolicy", "approvalPolicy", "cancelPolicy", "bookingEnabled", "completedSteps", "paymentMethod", "phone", "whatsapp", "staffSchedules", "countryCode", "mobile", "coordinates", "phoneE164", "mobileE164", "whatsappE164"] as const;
+  const configKeys = ["businessName", "timezone", "timezoneHistory", "address", "cartaUrl", "sectorId", "subId", "plantillaItems", "activeDays", "openFrom", "openTo", "daySchedules", "services", "paymentPolicy", "approvalPolicy", "cancelPolicy", "bookingEnabled", "completedSteps", "paymentMethod", "phone", "whatsapp", "staffSchedules", "countryCode", "mobile", "coordinates", "phoneE164", "mobileE164", "whatsappE164"] as const;
   const freshConfig = (): BusinessConfig => ({ ...clone(options.initialConfig), businessId, isBusinessActive: false });
   const fresh = (): BusinessDemoData => ({ version: 1, ownerUserId, config: freshConfig(), plan: null, reservations: [], bookings: [], entries: [], preferences: {} });
   let snapshot = fresh(), loaded = false, observedRevision = -1;
@@ -352,14 +352,22 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
     await storage.setItem(key, JSON.stringify(next)); assertAllowed(); publish(next); return result;
   });
   const simpleChange = (update: (data: BusinessDemoData) => BusinessDemoData) => change(data => ({ data: update(data), result: undefined }));
+  const setConfig = (data: BusinessDemoData, next: BusinessConfig, expectedTimezone?: string | null) => {
+    if (expectedTimezone !== undefined && (data.config.timezone ?? null) !== expectedTimezone)
+      throw new Error("La zona horaria ha cambiado. Recarga la empresa antes de confirmar la corrección.");
+    if (data.config.timezone !== next.timezone && (data.bookings.length || data.reservations.length))
+      throw new Error("La empresa tiene reservas guardadas. Se conserva su zona horaria para no cambiar las fechas ni las horas comprometidas.");
+    data.config = cleanConfig(next);
+    reconcileBusinessDemoProfessionalPlan(data, true); syncEntries(data); return data;
+  };
   const syncEntries = (data: BusinessDemoData) => { data.entries = data.reservations.map(reservation => entryFor(reservation, data)); refreshPlanStatuses(data); };
   const api = {
     ownerUserId, businessId, planId, reservationBookingId, serverBookings: options.serverBookings === true,
     getSnapshot: () => snapshot,
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     load: () => enqueue(async () => { await ensureLoaded(true); assertAllowed(); return clone(snapshot); }),
-    updateConfig: (patch: Partial<BusinessConfig>) => simpleChange(data => { data.config = cleanConfig({ ...data.config, ...patch }); reconcileBusinessDemoProfessionalPlan(data, true); syncEntries(data); return data; }),
-    transformConfig: (update: (config: BusinessConfig) => BusinessConfig) => simpleChange(data => { data.config = cleanConfig(update(data.config)); reconcileBusinessDemoProfessionalPlan(data, true); syncEntries(data); return data; }),
+    updateConfig: (patch: Partial<BusinessConfig>, expectedTimezone?: string | null) => simpleChange(data => setConfig(data, { ...data.config, ...patch }, expectedTimezone)),
+    transformConfig: (update: (config: BusinessConfig) => BusinessConfig) => simpleChange(data => setConfig(data, update(data.config))),
     reset: () => simpleChange(() => fresh()),
     importSnapshot: (value: BusinessDemoData) => simpleChange(() => { const next = decode(JSON.stringify(value)); syncEntries(next); return next; }),
     restoreBackup: () => enqueue(async () => {

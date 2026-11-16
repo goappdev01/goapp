@@ -43,7 +43,7 @@ function createLocalDemoBookingRepository(store: BusinessDemoStore, options: Rep
     id: store.businessId, name: data.config.businessName, category: data.config.subId ?? data.config.sectorId ?? "demo",
     location: data.config.address || (data.config.coordinates ? `${data.config.coordinates.latitude}, ${data.config.coordinates.longitude}` : ""),
     phone: data.config.phoneE164 ?? data.config.phone ?? "", whatsapp: data.config.whatsappE164 ?? data.config.whatsapp,
-    bookingActive: true, bookingColor: "#3D9A84", timezone: data.config.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Madrid", createdAt: "",
+    bookingActive: true, bookingColor: "#3D9A84", timezone: data.config.timezone || "", createdAt: "",
   }) : null;
   const requireBusiness = (id: string) => { if (id !== store.businessId) throw new Error("DEMO no puede consultar empresas reales."); };
   const resourceOptions = (data: BusinessDemoData, service: BookableItem, member?: Staff, serviceIds = [service.id]) => {

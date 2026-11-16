@@ -92,15 +92,14 @@ export async function resolveCalendarExceptionBusiness(sourceId: string, expecte
   return result;
 }
 
-export async function setCalendarBusinessTimezone(sourceId: string | undefined, wanted: string, expectedUserId: string): Promise<string> {
+export async function setCalendarBusinessTimezone(sourceId: string | undefined, wanted: string, expectedUserId: string, expectedTimezone?: string): Promise<string> {
   const timezone = validateBusinessTimezone(wanted);
   if (!sourceId) return timezone; // Unsynchronized configuration draft, persisted by its existing writer.
-  let company;
-  try { company = await resolveCalendarExceptionBusiness(sourceId, expectedUserId); }
-  catch (cause) {
-    if (!isCloudId(sourceId) && cause && typeof cause === "object" && "code" in cause && cause.code === "BOOKING_CALENDAR_BUSINESS_NOT_LINKED") return timezone;
-    throw cause;
-  }
+  // A supplied source must be resolved by the server. An unlinked-source error
+  // is never a successful draft save; actual new drafts pass no source at all.
+  const company = await resolveCalendarExceptionBusiness(sourceId, expectedUserId);
+  if (expectedTimezone !== undefined && company.timezone !== expectedTimezone)
+    throw new Error("La zona horaria ha cambiado. Recarga la empresa antes de confirmar la corrección.");
   if (company.timezone === timezone) return timezone;
   const result = await supabaseApiRequest<{ businessId: string; timezone: string }>("/supabase/booking-calendar-timezone", { method: "PUT", body: JSON.stringify({ business_id: company.businessId, timezone, expectedTimezone: company.timezone }) }, true, expectedUserId);
   if (result.businessId !== company.businessId || result.timezone !== timezone) throw new Error("No se pudo comprobar el guardado de la zona horaria.");
