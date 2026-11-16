@@ -20435,7 +20435,7 @@ function HomeScreenContent() {
                 onViewModeChange={changeCalendarView}
               />
             )}
-            {/* Acciones principales: Nueva tarea · HOY · RESERVAR · GO */}
+            {/* Acciones principales: Nueva tarea · HOY · RESERVAR + · GO */}
             <View testID="calendar-actions" style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 6, paddingLeft: isBusinessMode ? 0 : 4, paddingRight: isBusinessMode ? 2 : 6, paddingTop: 2, marginBottom: 0 }}>
               {goView.view === "ADMIN" && adminAccess.allowed && !adminAccess.checking && <TouchableOpacity
                 accessibilityRole="button" accessibilityLabel="Tablero" onPress={() => setBoardsOpen(true)}
@@ -20472,7 +20472,7 @@ function HomeScreenContent() {
               >
                 <Text style={{ color: "#4A80BD", fontSize: 9, fontFamily: "Inter_900Black", fontWeight: "900", letterSpacing: 1.2 }}>{t('cal_today_btn')}</Text>
               </TouchableOpacity>
-              {/* RESERVAR — amarillo: crear algo nuevo. Long-press → panel diagnóstico booking */}
+              {/* RESERVAR + — verde: iniciar otra reserva. Long-press → panel diagnóstico booking */}
               <TouchableOpacity
                 onPress={openCalendarReservation}
                 onLongPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {}); setDiagBookingOpen(true); }}
@@ -20480,10 +20480,10 @@ function HomeScreenContent() {
                 activeOpacity={0.8}
                 hitSlop={2}
                 accessibilityRole="button"
-                accessibilityLabel={t("biz_book_btn")}
-                style={{ flexGrow: 1, flexShrink: 1, minWidth: 104, maxWidth: 180, paddingHorizontal: 16, height: 52, borderRadius: 18, backgroundColor: "#C8A037", borderWidth: 1.5, borderColor: "#F8DF8B", alignItems: "center", justifyContent: "center" }}
+                accessibilityLabel={t("cal_start_another_booking")}
+                style={{ flexGrow: 1, flexShrink: 1, minWidth: 104, maxWidth: 180, paddingHorizontal: 6, height: 52, borderRadius: 18, backgroundColor: "#15803d", borderWidth: 1.5, borderColor: "#4ade80", alignItems: "center", justifyContent: "center" }}
               >
-                <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={1.2} style={{ ...GO_ASSISTANT_LABEL, fontSize: 12, fontFamily: "Inter_900Black", fontWeight: "900", letterSpacing: 0.2, maxWidth: "100%", flexShrink: 1, textAlign: "center", textAlignVertical: "center", includeFontPadding: false }}>{t("biz_book_btn").toUpperCase()}</Text>
+                <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={1.2} style={{ ...GO_ASSISTANT_LABEL, fontSize: 13, fontFamily: "Inter_900Black", fontWeight: "900", letterSpacing: 0.1, maxWidth: "100%", flexShrink: 1, textAlign: "center", textAlignVertical: "center", includeFontPadding: false }}>{t("biz_book_btn").toUpperCase()} +</Text>
               </TouchableOpacity>
               {/* IA */}
               <TouchableOpacity

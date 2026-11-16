@@ -38,13 +38,13 @@ test('EMPRESA fits the real Inter glyphs in all three diameters, without moving 
   assert.equal(vm.runInNewContext(attr(label,'maxFontSizeMultiplier').expression.getText(ast),scope),1);
  }
 });
-test('Calendar retains the original named RESERVAR button and route, without a replacement control',()=>{
- const button=find(ast,n=>ts.isJsxElement(n)&&n.openingElement.tagName.getText(ast)==='TouchableOpacity'&&attr(n,'accessibilityLabel')?.getText(ast)==='{t("biz_book_btn")}');
- const calls=[],scope={exports:{},React,TouchableOpacity:'TouchableOpacity',Text:'Text',t:()=> 'Reservar',Haptics:{impactAsync:async()=>{},ImpactFeedbackStyle:{Medium:1,Heavy:2}},setShowBookingFromCal:value=>calls.push(['open',value]),setDiagBookingOpen:value=>calls.push(['diagnostic',value])};
+test('Calendar retains the original reservation route with the compact RESERVAR + label',()=>{
+ const button=find(ast,n=>ts.isJsxElement(n)&&n.openingElement.tagName.getText(ast)==='TouchableOpacity'&&attr(n,'onPress')?.getText(ast)==='{openCalendarReservation}');
+ const calls=[],scope={exports:{},React,TouchableOpacity:'TouchableOpacity',Text:'Text',GO_ASSISTANT_LABEL:{color:'#FFFFFF'},t:key=>key==='biz_book_btn'?'Reservar':'Iniciar otra reserva',Haptics:{impactAsync:async()=>{},ImpactFeedbackStyle:{Medium:1,Heavy:2}},setBookingInitialDateISO:value=>calls.push(['date',value]),setShowBookingFromCal:value=>calls.push(['open',value]),setDiagBookingOpen:value=>calls.push(['diagnostic',value])};
  assert.ok(button);assert.ok(byId(ast,'calendar-actions'));assert.equal(byId(ast,'calendar-new-reservation'),undefined);
- vm.runInNewContext(compile('exports.button=('+button.getText(ast)+');'),scope);const b=scope.exports.button;
- assert.equal(text(b),'RESERVAR');assert.equal(b.props.style.borderColor,'#F8DF8B');assert.equal(b.props.style.height,52);assert.ok(b.props.style.maxWidth<=180);assert.ok(b.props.activeOpacity<1);
- b.props.onPress();b.props.onLongPress();assert.deepEqual(calls,[['open',true],['diagnostic',true]]);
+ vm.runInNewContext(compile('const openCalendarReservation='+declaration('openCalendarReservation').initializer.getText(ast)+';exports.button=('+button.getText(ast)+');'),scope);const b=scope.exports.button;
+ assert.equal(text(b).replace(/\s+/g,' '),'RESERVAR +');assert.equal(b.props.accessibilityLabel,'Iniciar otra reserva');assert.equal(b.props.style.backgroundColor,'#15803d');assert.equal(b.props.style.borderColor,'#4ade80');assert.equal(b.props.style.height,52);assert.ok(b.props.style.maxWidth<=180);assert.ok(b.props.activeOpacity<1);
+ b.props.onPress();b.props.onLongPress();assert.deepEqual(calls,[['date',null],['open',true],['diagnostic',true]]);
 });
 
 test('Belleza retains the original first cell and equal three-column width as more categories become public',()=>{
