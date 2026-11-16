@@ -1,3 +1,12 @@
+/** Public identifier only. Never inspect, return or decode a Supabase key. */
+export function supabaseProjectIdentity() {
+  try {
+    const url = new URL(process.env.SUPABASE_URL ?? "");
+    const match = url.protocol === "https:" && !url.username && !url.password && /^([a-z0-9]{20})\.supabase\.co$/.exec(url.hostname);
+    return { projectRef: match ? match[1] : null, transport: "configured-url" };
+  } catch { return { projectRef: null, transport: "unresolved" }; }
+}
+
 // Public/anon key only: caller JWTs and Supabase RLS remain authoritative.
 export async function supabaseRequest(
   path: string,

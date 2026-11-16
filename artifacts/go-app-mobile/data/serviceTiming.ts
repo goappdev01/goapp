@@ -130,14 +130,14 @@ export function validateServiceTiming(value: unknown, options: ServiceTimingVali
 export const serviceTimingDuration = (timing: Pick<ServiceTiming, "phases">): number =>
   timing.phases.reduce((total, phase) => total + phase.durationMinutes, 0);
 
-export type ServiceConfiguration = { name: string; description?: string; duration: number; price: number; capacity?: number; timing?: ServiceTiming };
+export type ServiceConfiguration = { id?: string; name: string; description?: string; duration: number; price: number; capacity?: number; timing?: ServiceTiming };
 /** Preserve the configured duration; a mismatch must be corrected explicitly. */
 export function serializeServiceConfiguration(services: readonly ServiceConfiguration[], options: Omit<ServiceTimingValidation, "durationMinutes"> = {}): ServiceConfiguration[] {
-  return services.filter(service => service.name.trim()).map(({ name, description, duration, price, capacity, timing }) => {
+  return services.filter(service => service.name.trim()).map(({ id, name, description, duration, price, capacity, timing }) => {
     const checked = timing && validateServiceTiming(timing, {...options,durationMinutes:duration,purpose:"configuration"});
     if (!checked && (!Number.isInteger(duration) || duration <= 0))
       throw new Error("Indica una duración en minutos enteros positivos.");
-    return { name, duration, price, capacity,
+    return { ...(id ? { id } : {}), name, duration, price, capacity,
       ...(description?.trim() ? { description: description.trim() } : {}),
       ...(checked ? { timing: checked } : {}) };
   });

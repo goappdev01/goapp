@@ -1,5 +1,5 @@
 import { Router, type IRouter, type Request, type Response } from "express";
-import { bearerHeader, supabaseRequest } from "../lib/supabase";
+import { bearerHeader, supabaseRequest, supabaseProjectIdentity } from "../lib/supabase";
 
 const router: IRouter = Router();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -21,6 +21,13 @@ const messages: Record<string, string> = {
   BOOKING_FORBIDDEN: "No tienes permiso para modificar esta disponibilidad.",
 };
 
+// Allows an operator to compare public project refs on the deployed API.
+// It reports configuration, not database readiness or successful bookings.
+router.get("/booking-backend", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ contractVersion: 1, ...supabaseProjectIdentity() });
+});
+
 /** Read the existing owner-scoped records when the optional source RPC is absent.
  * A local ID is accepted only when an owned settings row explicitly stores it.
  * This does not create links or grant the private-booking write authority.
@@ -28,7 +35,11 @@ const messages: Record<string, string> = {
 async function readBusinessSource(source: string, headers: Record<string, string>) {
   const read = async (path: string) => {
     const response = await supabaseRequest(path, { headers });
-    if (!response.ok) throw Object.assign(new Error("Business source unavailable"), { status: response.status === 404 ? 501 : response.status });
+    if (!response.ok) {
+      const body = await response.json().catch(() => null) as { code?: string } | null;
+      const missing = ["PGRST202", "PGRST204", "42P01", "42703"].includes(body?.code ?? "");
+      throw Object.assign(new Error("Business source unavailable"), { status: missing || response.status === 404 ? 501 : response.status });
+    }
     return response.json();
   };
   const user = await read("/auth/v1/user") as { id?: unknown } | null;
@@ -97,7 +108,7 @@ router.get("/booking-calendar-business", async (req, res) => {
     const body = await upstream.json().catch(() => null) as Record<string, unknown> | null;
     if (upstream.ok && body && id(body.businessId) && body.sourceId === source && typeof body.timezone === "string" && typeof body.name === "string") { res.json(body); return; }
     const code = String(body?.code ?? "");
-    if (["PGRST202", "42883", "42P01"].includes(code)) {
+    if (["PGRST202", "42883", "42P01", "42703"].includes(code)) {
       const existing = await readBusinessSource(source, headers);
       if (existing) { res.json(existing); return; }
       res.status(id(source) ? 404 : 501).json({ code: id(source) ? "BOOKING_CALENDAR_BUSINESS_NOT_LINKED" : "BOOKING_CALENDAR_LINK_UNAVAILABLE",

@@ -2387,14 +2387,21 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
 
   type LocalSvc = SavedService & { id: string };
   const serializeServices = (svcs: LocalSvc[]) => svcs.filter(service => service.name.trim())
-    .map(({ name, description, duration, price, capacity, timing }) => ({ name, duration, price, capacity, ...(description ? { description } : {}), ...(timing ? { timing } : {}) }));
+    .map(({ id, name, description, duration, price, capacity, timing }) => ({ id, name, duration, price, capacity, ...(description ? { description } : {}), ...(timing ? { timing } : {}) }));
   const saveServices = useCallback((services: SavedService[]) => {
     const checked = serializeServiceConfiguration(services, { resources: config.bookingResources ?? [] });
-    return demo ? demo.updateConfig({ services: checked }) : updateConfig({ services: checked });
-  }, [demo, updateConfig, config.bookingResources]);
+    const renamed = new Map(config.services.flatMap((old, index) => {
+      const next = checked.find(service => service.id === (old.id ?? `svc_${index}_${old.name}`));
+      return next && next.name !== old.name ? [[old.name, next.name] as const] : [];
+    }));
+    const patch = { services: checked, ...(renamed.size ? { plantillaItems: config.plantillaItems.map(item => ({ ...item,
+      staffServices: item.staffServices?.map(selected => selected.map(name => renamed.get(name) ?? name)),
+    })) } : {}) };
+    return demo ? demo.updateConfig(patch) : updateConfig(patch);
+  }, [demo, updateConfig, config.bookingResources, config.services, config.plantillaItems]);
   const { draft: localSvcs, setValue: setLocalSvcs, flush } = useConfigArrayDraft<LocalSvc, SavedService>(
     config.services, services => services.length > 0
-      ? services.map((service, index) => ({ ...service, id: `svc_${index}_${service.name}`, capacity: service.capacity ?? 1 }))
+      ? services.map((service, index) => ({ ...service, id: service.id ?? `svc_${index}_${service.name}`, capacity: service.capacity ?? 1 }))
       : [{ id: "svc_0", name: "", duration: 30, price: 0, capacity: 1 }], serializeServices, saveServices);
   const [timingOpen, setTimingOpen] = useState<Record<string, boolean>>({});
   const invalidTiming = useRef(new Map<string, string>());

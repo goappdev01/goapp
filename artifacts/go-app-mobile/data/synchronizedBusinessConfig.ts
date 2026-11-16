@@ -17,6 +17,34 @@ export async function loadSynchronizedBusinessConfig(businessId: string, userId:
       || !Array.isArray(saved.activeDays) || saved.activeDays.some(day => !Number.isInteger(day) || day < 0 || day > 6))
       throw new Error("La configuración recibida está incompleta. Reintenta antes de editar; los horarios y las reservas se conservan.");
     config = { ...defaults, ...saved, businessId, timezone };
+    // Older settings stored labels without canonical IDs. Resolve them from
+    // the selected owner's catalogue BEFORE the first edit/rename. No writes,
+    // business discovery by name, or assumptions about ambiguous identities.
+    const canonical = (value?: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value ?? "");
+    const legacyServices = saved.services.some(service => !canonical(service.id));
+    const legacyStaff = saved.plantillaItems.some(item => item.staffNames?.some((name, index) => name.trim() && !canonical(item.staffIds?.[index])));
+    const [items, staff] = await Promise.all([
+      legacyServices ? getOwnedBookableItems(businessId, userId) : [],
+      legacyStaff ? getOwnedStaff(businessId, userId) : [],
+    ]);
+    if ([...items, ...staff].some(row => row.businessId !== businessId)) throw new Error("La configuración recibida pertenece a otra empresa.");
+    const normalize = (value: string) => value.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    config.services = config.services.map(service => {
+      if (canonical(service.id)) return service;
+      const matches = items.filter(item => item.catalogKind !== "product" && normalize(item.title) === normalize(service.name));
+      if (matches.length > 1) throw new Error("Hay servicios con el mismo nombre. Revisa sus identidades antes de editar.");
+      return matches[0] ? { ...service, id: matches[0].id } : service;
+    });
+    config.staffSchedules = { ...config.staffSchedules };
+    config.plantillaItems = config.plantillaItems.map(item => ({ ...item, staffIds: (item.staffNames ?? []).map((name, index) => {
+      const previous = item.staffIds?.[index];
+      if (canonical(previous)) return previous!;
+      const matches = staff.filter(member => normalize(member.name) === normalize(name));
+      if (matches.length > 1) throw new Error("Hay profesionales con el mismo nombre. Revisa sus identidades antes de editar.");
+      const resolved = matches[0]?.id;
+      if (resolved && previous && config.staffSchedules?.[previous]) config.staffSchedules[resolved] = config.staffSchedules[previous];
+      return resolved ?? previous ?? "";
+    }) }));
   } else {
     const [items, staff, windows] = await Promise.all([getOwnedBookableItems(businessId, userId), getOwnedStaff(businessId, userId), getOwnedAvailabilityWindows(businessId, userId)]);
     if ([...items, ...staff, ...windows].some(row => row.businessId !== businessId)) throw new Error("La configuración recibida pertenece a otra empresa.");
@@ -51,7 +79,7 @@ export async function loadSynchronizedBusinessConfig(businessId: string, userId:
       ...companyHours, staffSchedules, bookingEnabled: business.bookingActive,
       bookingResources: business.bookingResources, bookingBlocks: business.bookingBlocks,
       catalogProducts: items.filter(row => row.catalogKind === "product"),
-      services: services.map(row => ({ name: row.title, description: row.description, duration: row.durationMinutes, price: row.price,
+      services: services.map(row => ({ id: row.id, name: row.title, description: row.description, duration: row.durationMinutes, price: row.price,
         capacity: row.customerCapacity, timing: row.timing })),
       plantillaItems: staff.length ? [{ id: "synchronized-staff", label: "Profesionales", emoji: "", count: staff.length,
         staffIds: staff.map(row => row.id), staffNames: staff.map(row => row.name),

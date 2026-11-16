@@ -576,8 +576,8 @@ export async function getCloudConfiguration<T>(businessId?: string, expectedUser
     throw new BookingApiError("No se pudo comprobar la configuración de esta empresa.", 502);
   return rows[0] ? { ...rows[0].payload, businessId: rows[0].business_id } : null;
 }
-export async function saveCloudConfiguration(businessId: string, payload: unknown): Promise<void> {
-  await supabaseApiRequest(`${management}/businesses/${businessId}/configuration`, { method: "PUT", body: JSON.stringify({ payload }) }, true);
+export async function saveCloudConfiguration(businessId: string, payload: unknown, expectedUserId?: string): Promise<void> {
+  await supabaseApiRequest(`${management}/businesses/${businessId}/configuration`, { method: "PUT", body: JSON.stringify({ payload }) }, true, expectedUserId);
 }
 function serviceBody(item: Omit<BookableItem, "id">) {
   const pending = item.timing?.configurationStatus === "pending" || item.catalogMetadata?.timingConfigurationPending === true
@@ -605,13 +605,13 @@ export async function getOwnedAvailabilityWindows(businessId: string, expectedUs
   const rows = await supabaseApiRequest<RemoteWindow[]>(`${management}/businesses/${businessId}/availability`, {}, true, expectedUserId);
   return remember(rows.filter(row => !row.ui_metadata?.archived).map(mapWindow));
 }
-async function deactivateRemote(resource: string, id: string, businessId?: string): Promise<void> {
+async function deactivateRemote(resource: string, id: string, businessId?: string, expectedUserId?: string): Promise<void> {
   const parent = businessId ?? parents.get(id);
   if (!parent) throw new BookingApiError("Vuelve a cargar el negocio antes de eliminar este registro.", 400);
-  const rows = await supabaseApiRequest<{ id: string; ui_metadata?: Record<string, unknown> }[]>(`${management}/businesses/${parent}/${resource}`, {}, true);
+  const rows = await supabaseApiRequest<{ id: string; ui_metadata?: Record<string, unknown> }[]>(`${management}/businesses/${parent}/${resource}`, {}, true, expectedUserId);
   const row = rows.find(r => r.id === id);
   if (!row) throw new BookingApiError("Registro no encontrado.", 404);
-  await supabaseApiRequest(`${management}/businesses/${parent}/${resource}/${id}`, { method: "PATCH", body: JSON.stringify({ active: false, ui_metadata: { ...row.ui_metadata, archived: true } }) }, true);
+  await supabaseApiRequest(`${management}/businesses/${parent}/${resource}/${id}`, { method: "PATCH", body: JSON.stringify({ active: false, ui_metadata: { ...row.ui_metadata, archived: true } }) }, true, expectedUserId);
 }
 
 // ── Businesses ─────────────────────────────────────────────────────────────────
@@ -638,9 +638,9 @@ export async function getActivebusinesses(): Promise<Business[]> {
   return remote.map(mapRemoteBusiness).filter((b) => isCloudId(b.id) && b.bookingActive !== false);
 }
 
-export async function saveBusiness(b: Business): Promise<void> {
+export async function saveBusiness(b: Business, expectedUserId?: string): Promise<void> {
   if (isCloudId(b.id)) {
-    await supabaseApiRequest(`${management}/businesses/${b.id}`, { method: "PATCH", body: JSON.stringify(businessBody(b)) }, true);
+    await supabaseApiRequest(`${management}/businesses/${b.id}`, { method: "PATCH", body: JSON.stringify(businessBody(b)) }, true, expectedUserId);
     return;
   }
   const all = (await loadAll<Business>(KEY_BUSINESSES)).filter(row => !isCloudId(row.id));
@@ -729,10 +729,10 @@ export async function getBookableItems(businessId?: string, remoteOnly = false):
   return all.filter((x) => x.businessId === businessId);
 }
 
-export async function saveBookableItem(item: BookableItem): Promise<void> {
+export async function saveBookableItem(item: BookableItem, expectedUserId?: string): Promise<void> {
   if (isCloudId(item.businessId)) {
     if (!isCloudId(item.id)) throw new BookingApiError("El servicio no tiene un identificador válido.", 400);
-    await supabaseApiRequest(`${management}/businesses/${item.businessId}/services/${item.id}`, { method: "PATCH", body: JSON.stringify(serviceBody(item)) }, true); return;
+    await supabaseApiRequest(`${management}/businesses/${item.businessId}/services/${item.id}`, { method: "PATCH", body: JSON.stringify(serviceBody(item)) }, true, expectedUserId); return;
   }
   const all = await loadAll<BookableItem>(KEY_BOOKABLE_ITEMS);
   const idx = all.findIndex((x) => x.id === item.id);
@@ -742,10 +742,10 @@ export async function saveBookableItem(item: BookableItem): Promise<void> {
 }
 
 export async function createBookableItem(
-  data: Omit<BookableItem, "id">
+  data: Omit<BookableItem, "id">, expectedUserId?: string
 ): Promise<BookableItem> {
   if (isCloudId(data.businessId)) {
-    const rows = await supabaseApiRequest<RemoteService[]>(`${management}/businesses/${data.businessId}/services`, { method: "POST", body: JSON.stringify(serviceBody(data)) }, true);
+    const rows = await supabaseApiRequest<RemoteService[]>(`${management}/businesses/${data.businessId}/services`, { method: "POST", body: JSON.stringify(serviceBody(data)) }, true, expectedUserId);
     return remember([mapRemoteService(firstRow(rows))])[0];
   }
   const item: BookableItem = { ...data, id: uid() };
@@ -755,8 +755,8 @@ export async function createBookableItem(
   return item;
 }
 
-export async function deleteBookableItem(id: string, businessId?: string): Promise<void> {
-  if (isCloudId(id)) return deactivateRemote("services", id, businessId);
+export async function deleteBookableItem(id: string, businessId?: string, expectedUserId?: string): Promise<void> {
+  if (isCloudId(id)) return deactivateRemote("services", id, businessId, expectedUserId);
   const all = await loadAll<BookableItem>(KEY_BOOKABLE_ITEMS);
   await saveAll(KEY_BOOKABLE_ITEMS, all.filter((x) => x.id !== id));
 }
@@ -773,17 +773,18 @@ export async function getStaff(businessId?: string): Promise<Staff[]> {
   return all.filter((s) => s.businessId === businessId && s.active);
 }
 
-export async function saveStaff(member: Staff): Promise<void> {
+export async function saveStaff(member: Staff, expectedUserId?: string): Promise<Staff> {
   if (isCloudId(member.businessId)) {
     const existing = isCloudId(member.id);
-    const rows = await supabaseApiRequest<RemoteStaff[]>(`${management}/businesses/${member.businessId}/staff${existing ? `/${member.id}` : ""}`, { method: existing ? "PATCH" : "POST", body: JSON.stringify({ display_name: member.name, active: member.active, ui_metadata: { emoji: member.emoji, serviceIds: member.serviceIds, bookingBlocks: member.bookingBlocks, gapPolicy: member.gapPolicy } }) }, true);
-    remember([mapStaff(firstRow(rows))]); return;
+    const rows = await supabaseApiRequest<RemoteStaff[]>(`${management}/businesses/${member.businessId}/staff${existing ? `/${member.id}` : ""}`, { method: existing ? "PATCH" : "POST", body: JSON.stringify({ display_name: member.name, active: member.active, ui_metadata: { emoji: member.emoji, serviceIds: member.serviceIds, bookingBlocks: member.bookingBlocks, gapPolicy: member.gapPolicy } }) }, true, expectedUserId);
+    return remember([mapStaff(firstRow(rows))])[0];
   }
   const all = await loadAll<Staff>(KEY_STAFF);
   const idx = all.findIndex((x) => x.id === member.id);
   if (idx >= 0) all[idx] = member;
   else all.push(member);
   await saveAll(KEY_STAFF, all);
+  return member;
 }
 
 export async function createStaff(data: Omit<Staff, "id">): Promise<Staff> {
@@ -798,8 +799,8 @@ export async function createStaff(data: Omit<Staff, "id">): Promise<Staff> {
   return member;
 }
 
-export async function deleteStaff(id: string, businessId?: string): Promise<void> {
-  if (isCloudId(id)) return deactivateRemote("staff", id, businessId);
+export async function deleteStaff(id: string, businessId?: string, expectedUserId?: string): Promise<void> {
+  if (isCloudId(id)) return deactivateRemote("staff", id, businessId, expectedUserId);
   const all = await loadAll<Staff>(KEY_STAFF);
   await saveAll(KEY_STAFF, all.filter((x) => x.id !== id));
 }
@@ -818,9 +819,9 @@ export async function getAvailabilityWindows(
   return all.filter((w) => w.businessId === businessId);
 }
 
-export async function saveAvailabilityWindow(w: AvailabilityWindow): Promise<void> {
+export async function saveAvailabilityWindow(w: AvailabilityWindow, expectedUserId?: string): Promise<void> {
   if (isCloudId(w.businessId)) {
-    await supabaseApiRequest(`${management}/businesses/${w.businessId}/availability/${w.id}`, { method: "PATCH", body: JSON.stringify(windowBody(w)) }, true); return;
+    await supabaseApiRequest(`${management}/businesses/${w.businessId}/availability/${w.id}`, { method: "PATCH", body: JSON.stringify(windowBody(w)) }, true, expectedUserId); return;
   }
   const all = await loadAll<AvailabilityWindow>(KEY_AVAILABILITY_WINDOWS);
   const idx = all.findIndex((x) => x.id === w.id);
@@ -830,10 +831,10 @@ export async function saveAvailabilityWindow(w: AvailabilityWindow): Promise<voi
 }
 
 export async function createAvailabilityWindow(
-  data: Omit<AvailabilityWindow, "id">
+  data: Omit<AvailabilityWindow, "id">, expectedUserId?: string
 ): Promise<AvailabilityWindow> {
   if (isCloudId(data.businessId)) {
-    const rows = await supabaseApiRequest<RemoteWindow[]>(`${management}/businesses/${data.businessId}/availability`, { method: "POST", body: JSON.stringify(windowBody(data)) }, true);
+    const rows = await supabaseApiRequest<RemoteWindow[]>(`${management}/businesses/${data.businessId}/availability`, { method: "POST", body: JSON.stringify(windowBody(data)) }, true, expectedUserId);
     return remember([mapWindow(firstRow(rows))])[0];
   }
   const w: AvailabilityWindow = { ...data, id: uid() };
@@ -843,8 +844,8 @@ export async function createAvailabilityWindow(
   return w;
 }
 
-export async function deleteAvailabilityWindow(id: string, businessId?: string): Promise<void> {
-  if (isCloudId(id)) return deactivateRemote("availability", id, businessId);
+export async function deleteAvailabilityWindow(id: string, businessId?: string, expectedUserId?: string): Promise<void> {
+  if (isCloudId(id)) return deactivateRemote("availability", id, businessId, expectedUserId);
   const all = await loadAll<AvailabilityWindow>(KEY_AVAILABILITY_WINDOWS);
   await saveAll(KEY_AVAILABILITY_WINDOWS, all.filter((x) => x.id !== id));
 }
@@ -1370,25 +1371,10 @@ export async function checkAndClaimBookingSlot(
 export const claimSlot        = checkAndClaimBookingSlot;
 export const claimSlotOrReject = checkAndClaimBookingSlot;
 
-// ── Purga única de bookings de demo ────────────────────────────────────────────
-//
-// Se ejecuta UNA SOLA VEZ al arranque (controlado por la clave de versión).
-// Borra go_bookings_v1 para que los datos de prueba anteriores no contaminen
-// el filtro de slots disponibles. A partir de aquí, cada reserva nueva usa
-// staffId canónico y queda correctamente bloqueada en el selector de horas.
-//
-const BOOKING_PURGE_V1_KEY = "go_booking_purge_v1_done";
-
+// Retired destructive bootstrap, retained for old callers. DEMO history is
+// user data; real availability is already isolated in the server engine.
 export async function purgeBookingsOnce(): Promise<void> {
-  try {
-    const done = await AsyncStorage.getItem(BOOKING_PURGE_V1_KEY);
-    if (done) return; // ya ejecutado — no tocar nada
-    await AsyncStorage.removeItem(KEY_BOOKINGS);
-    await AsyncStorage.setItem(BOOKING_PURGE_V1_KEY, "1");
-    console.log("[PURGE_BOOKINGS] Reservas de demo eliminadas — slate limpio.");
-  } catch (err) {
-    console.error("[PURGE_BOOKINGS] Error:", err);
-  }
+  return;
 }
 
 // ── Migración de slotKey ────────────────────────────────────────────────────────

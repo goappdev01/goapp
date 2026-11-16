@@ -218,6 +218,12 @@ router.patch("/businesses/:businessId", async (req, res) => {
   const data = validate("businesses", req.body, false);
   if (!data) { res.status(400).json({ error: "Datos de negocio inválidos." }); return; }
   if (!await ownsBusiness(req, res)) return;
+  // Timezone changes must share the engine's advisory lock and commitment
+  // checks. Generic configuration writes may only repeat the current zone.
+  if (data.timezone !== undefined && data.timezone !== res.locals.businessTimezone) {
+    res.status(409).json({ code: "BOOKING_TIMEZONE_REVIEW_REQUIRED", error: "Cambia la zona horaria desde Horarios antes de guardar la configuración." }); return;
+  }
+  delete data.timezone;
   const query = new URLSearchParams({ id: `eq.${req.params.businessId}`, owner_id: `eq.${res.locals.userId}` });
   await relay(res, await request(req, `businesses?${query}`, "PATCH", data), true);
 });
@@ -233,6 +239,41 @@ for (const resource of ["services", "staff", "availability"]) {
       const data = validate(resource, req.body, creating);
       if (!data || (!creating && !uuid.test(String(req.params.id)))) { res.status(400).json({ error: "Configuración inválida." }); return; }
       if (!await ownsBusiness(req, res)) return;
+      if (data.ui_metadata) {
+        const metadata = data.ui_metadata as Record<string, unknown>;
+        let previous: Record<string, unknown> = {};
+        if (!creating) {
+          const current = await request(req, `${resource}?${new URLSearchParams({ id: `eq.${req.params.id}`, business_id: `eq.${req.params.businessId}`, select: "id,ui_metadata" })}`);
+          if (!current.ok) { await relay(res, current); return; }
+          const rows = await current.json();
+          if (!Array.isArray(rows) || rows.length !== 1) { res.status(404).json({ error: "Registro no encontrado." }); return; }
+          previous = rows[0].ui_metadata ?? {};
+        }
+        for (const key of ["calendarSourceServiceId", "calendarSourceStaffId"]) {
+          if (key in metadata && metadata[key] !== previous[key]) {
+            res.status(409).json({ code: "BOOKING_SOURCE_LINK_IMMUTABLE", error: "El vínculo de origen requiere revisión antes de cambiarse." }); return;
+          }
+        }
+        // Preserve reviewed source links and metadata omitted by an older app.
+        data.ui_metadata = { ...previous, ...metadata };
+      }
+      if (resource === "availability" && data.timezone !== undefined && data.timezone !== res.locals.businessTimezone) {
+        res.status(409).json({ code: "BOOKING_TIMEZONE_MISMATCH", error: "El horario debe usar la zona horaria de la empresa." }); return;
+      }
+      if (resource === "staff" && data.ui_metadata && "serviceIds" in (data.ui_metadata as Record<string, unknown>)) {
+        const serviceIds = (data.ui_metadata as Record<string, unknown>).serviceIds;
+        if (!Array.isArray(serviceIds) || serviceIds.length > 500 || serviceIds.some(value => typeof value !== "string" || !uuid.test(value)) || new Set(serviceIds).size !== serviceIds.length) {
+          res.status(400).json({ code: "BOOKING_INVALID_SERVICES", error: "Selecciona servicios válidos de esta empresa." }); return;
+        }
+        if (serviceIds.length) {
+          const services = await request(req, `services?${new URLSearchParams({ business_id: `eq.${req.params.businessId}`, id: `in.(${serviceIds.join(",")})`, select: "id" })}`);
+          if (!services.ok) { await relay(res, services); return; }
+          const rows = await services.json();
+          if (!Array.isArray(rows) || rows.length !== serviceIds.length || rows.some(row => !serviceIds.includes(row.id))) {
+            res.status(400).json({ code: "BOOKING_INVALID_SERVICES", error: "Un servicio no pertenece a esta empresa." }); return;
+          }
+        }
+      }
       if (resource === "availability" && data.staff_id) {
         const query = new URLSearchParams({ id: `eq.${data.staff_id}`, business_id: `eq.${req.params.businessId}`, select: "id" });
         const response = await request(req, `staff?${query}`);

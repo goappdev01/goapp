@@ -771,7 +771,7 @@ export function GoBookingScreen({
   // ── Helpers ─────────────────────────────────────────────────────────────────
 
   function toSavedServices(its: BookableItem[]): SavedService[] {
-    return its.map(i => ({ name: i.title, duration: i.durationMinutes, price: i.price }));
+    return its.map(i => ({ id: i.id, name: i.title, duration: i.durationMinutes, price: i.price }));
   }
 
   function deriveScheduleFromWindows(wins: AvailabilityWindow[]) {

@@ -23,6 +23,7 @@ import React, {
 import { Alert, AppState } from "react-native";
 import { onSessionChanged } from "@/lib/sessionEvents";
 import { loadSynchronizedBusinessConfig } from "@/data/synchronizedBusinessConfig";
+import { mergeBusinessConfigIdentities } from "@/data/businessConfigIdentity";
 import { useBusinessAccess } from "./GoBusinessAccessContext";
 import { useGoView } from "./GoViewContext";
 import { useAdminAccess } from "./GoAdminAccessContext";
@@ -70,6 +71,7 @@ const LEGACY_PLANTILLA_KEY  = "go_plantilla_items_v1";
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export type SavedService = {
+  id?: string;
   description?: string;
   name:      string;
   duration:  number;
@@ -370,7 +372,7 @@ function deriveCancellationPolicy(cfg: BusinessConfig): CancellationPolicy | und
 // Se ejecuta en cada arranque de la app (prevSigRef resetea a "" en cada mount).
 // Devuelve el businessId verificado; nunca crea otro registro durante el guardado.
 
-async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string) => Promise<void>, userId: string, selectedBusinessId: string): Promise<string | null> {
+async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string) => Promise<void>, userId: string, selectedBusinessId: string, onLinked?: (config: BusinessConfig) => Promise<void>): Promise<string | null> {
   if (!isCloudId(selectedBusinessId) || cfg.businessId !== selectedBusinessId) {
     throw new Error("La empresa seleccionada ha cambiado. Vuelve a cargar la configuración.");
   }
@@ -378,6 +380,9 @@ async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string)
   if (!name) return selectedBusinessId;
   const bookingResources = cfg.bookingResources === undefined ? undefined : validateBookingResources(cfg.bookingResources);
   const services = serializeServiceConfiguration(cfg.services, { resources: bookingResources ?? [] });
+  if (new Set(services.map(service => service.name.trim().toLowerCase())).size !== services.length)
+    throw new Error("Hay servicios duplicados en la configuración.");
+  cfg = { ...cfg, services, plantillaItems: cfg.plantillaItems.map(item => ({ ...item, staffIds: [...(item.staffIds ?? [])] })), staffSchedules: { ...cfg.staffSchedules } };
   // Validate before any remote write; an earlier closing time explicitly means next day.
   for (const day of cfg.activeDays) {
     const schedule = migrateDayScheduleEntry(cfg.daySchedules?.[String(day)] ?? { from: cfg.openFrom, to: cfg.openTo });
@@ -418,7 +423,7 @@ async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string)
         bookingResources: bookingResources ?? existing.bookingResources,
         bookingBlocks: cfg.bookingBlocks ?? existing.bookingBlocks,
       };
-      await saveBusiness(updated);
+      await saveBusiness(updated, userId);
       if (cfg.bookingEnabled === true && !existing.bookingActive) activateAfterSync = updated;
     } else {
       throw new Error("El negocio configurado no pertenece a esta cuenta. Vuelve a cargar la configuración.");
@@ -427,41 +432,33 @@ async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string)
 
   await onResolved(resolvedId);
 
-  // ── Sincronizar BookableItems — reemplazo completo por título ──────────────
-  // Operación full-replace: la lista config.services es la fuente de verdad.
-  //   • Ítems eliminados del config → se borran de go_bookable_items_v1.
-  //   • Ítems modificados (precio/duración/capacidad) → se actualizan.
-  //   • Ítems nuevos → se crean.
-  // Nunca restaura ítems borrados por el usuario.
+  // Canonical IDs survive renames. Legacy names resolve only within this
+  // business and only when unambiguous; they never grant business ownership.
   {
-    const existingItems  = await getBookableItems(resolvedId);
-    const desiredTitles  = new Set(
-      services.map((s) => s.name.toLowerCase().trim()).filter(Boolean)
-    );
-
+    const existingItems  = await getBookableItems(resolvedId, userId);
+    const matches = new Map(services.map(service => {
+      const candidates = existingItems.filter(item => item.catalogKind !== "product" &&
+        (isCloudId(service.id) ? item.id === service.id : item.title.toLowerCase().trim() === service.name.toLowerCase().trim()));
+      if (candidates.length > 1 || isCloudId(service.id) && !candidates.length)
+        throw new Error("No se pudo comprobar la identidad de un servicio. Recarga la configuración antes de guardar.");
+      return [service, candidates[0]] as const;
+    }));
+    const matchedIds = [...matches.values()].filter(Boolean).map(item => item!.id);
+    if (new Set(matchedIds).size !== matchedIds.length) throw new Error("Hay servicios duplicados en la configuración.");
     // Delete items whose title is no longer in config.services — sequential to
     // avoid the read-modify-write race condition on go_bookable_items_v1.
     const toDeleteItems = existingItems.filter(
-      (i) => i.catalogKind !== "product" && !desiredTitles.has(i.title.toLowerCase().trim())
+      (i) => i.catalogKind !== "product" && !matchedIds.includes(i.id)
     );
     for (const item of toDeleteItems) {
-      await deleteBookableItem(item.id, resolvedId);
+      await deleteBookableItem(item.id, resolvedId, userId);
     }
-
-    // Re-fetch after deletions to build an accurate title→item map
-    const remainingItems = existingItems.filter(
-      (i) => i.catalogKind !== "product" && desiredTitles.has(i.title.toLowerCase().trim())
-    );
-    const titleToItem = new Map(
-      remainingItems.map((i) => [i.title.toLowerCase().trim(), i])
-    );
 
     // Create missing items; update changed items — sequential to avoid
     // read-modify-write race: parallel calls on the same key each read the
     // same stale snapshot and the last write wipes earlier creates.
     for (const svc of services) {
-      const key      = svc.name.toLowerCase().trim();
-      const existing = titleToItem.get(key);
+      const existing = matches.get(svc);
       const pendingTiming = isServiceTimingPending(svc.timing);
       // Full times are persisted in business_settings. A pending plan never
       // reaches the booking compiler and the catalogue entry remains inactive.
@@ -472,7 +469,7 @@ async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string)
       const metadataPatch = pendingTiming || existing?.catalogMetadata?.timingConfigurationPending ? {catalogMetadata: catalogueMetadata} : {};
       if (existing) {
         const changed =
-          existing.active !== !pendingTiming ||
+          existing.title !== svc.name || existing.active !== !pendingTiming ||
           Boolean(existing.catalogMetadata?.timingConfigurationPending) !== pendingTiming ||
           existing.durationMinutes  !== svc.duration          ||
           existing.price            !== svc.price             ||
@@ -481,6 +478,7 @@ async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string)
         if (changed) {
           await saveBookableItem({
             ...existing,
+            title: svc.name,
             active: !pendingTiming,
             ...metadataPatch,
             durationMinutes:  svc.duration,
@@ -488,10 +486,11 @@ async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string)
             customerCapacity: svc.capacity ?? 1,
             timing: catalogueTiming,
             description: svc.description,
-          });
+          }, userId);
         }
+        svc.id = existing.id;
       } else {
-        await createBookableItem({
+        const created = await createBookableItem({
           businessId:       resolvedId,
           title:            svc.name,
           type:             cfg.subId ?? cfg.sectorId ?? "",
@@ -505,8 +504,10 @@ async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string)
           visible:          true,
           timing:           catalogueTiming,
           description:      svc.description,
-        });
+        }, userId);
+        svc.id = created.id;
       }
+      await onLinked?.(cfg);
     }
   }
 
@@ -517,7 +518,7 @@ async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string)
   // del flujo de reserva muestra lista vacía aunque el usuario haya configurado staff.
   {
     // Re-fetch items para incluir los recién creados arriba
-    const allItems = (await getBookableItems(resolvedId)).filter(item => item.catalogKind !== "product");
+    const allItems = (await getBookableItems(resolvedId, userId)).filter(item => item.catalogKind !== "product");
     const titleToId = new Map(
       allItems.map((it) => [it.title.toLowerCase().trim(), it.id])
     );
@@ -526,13 +527,7 @@ async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string)
     // reusar IDs por nombre. Si no se reutiliza el ID existente, ensureBookingRecord
     // genera un ID nuevo → borra el viejo → las reservas ya creadas quedan huérfanas
     // con un staffId que ya no existe → el conflict-check las ignora → doble reserva.
-    const existingStaff = await getStaff(resolvedId);
-    const existingByNormName = new Map(
-      existingStaff.map((s) => [
-        s.name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""),
-        s,
-      ])
-    );
+    const existingStaff = await getStaff(resolvedId, userId);
 
     // Construir staff deseado desde plantillaItems
     // Solo nombres VÁLIDOS (>= 3 chars): nunca se crean registros para parciales como "I", "Is".
@@ -544,18 +539,21 @@ async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string)
       const servicesBySlot = Array.isArray(plantItem.staffServices) ? plantItem.staffServices : [];
       for (let i = 0; i < names.length; i++) {
         const name = names[i]?.trim();
-        if (!name || name.length < 3) continue;
-        const normName = name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
         const selectedId = plantItem.staffIds?.[i];
+        if (!name || name.length < 3 && !isCloudId(selectedId)) continue;
+        const normName = name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
         const selectedStaff = selectedId ? existingStaff.find(member => member.id === selectedId) : undefined;
+        if (isCloudId(selectedId) && !selectedStaff) throw new Error("No se pudo comprobar la identidad de un profesional. Recarga la configuración.");
         if (!selectedStaff && seenStaffNorm.has(normName)) continue;
         if (!selectedStaff) seenStaffNorm.add(normName);
         // Reusar ID existente por nombre normalizado para no huerfanar reservas.
         // Solo si no existe previo, calcular el stableId determinista.
-        const existingMatch = selectedStaff ?? existingByNormName.get(normName);
+        const candidates = existingStaff.filter(member => member.name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "") === normName);
+        if (!selectedStaff && candidates.length > 1) throw new Error("Hay profesionales con el mismo nombre. Selecciona sus identidades antes de guardar.");
+        const existingMatch = selectedStaff ?? candidates[0];
         const stableId = existingMatch
           ? existingMatch.id
-          : `${resolvedId}_staff_${name
+          : selectedId || `${resolvedId}_staff_${name
               .toLowerCase()
               .replace(/\s+/g, "_")
               .replace(/[^a-z0-9_]/g, "")}`;
@@ -573,6 +571,7 @@ async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string)
           gapPolicy: (cfg.staffSchedules?.[stableId] ?? Object.entries(cfg.staffSchedules ?? {}).find(([key])=>key.endsWith(`_staff_${normName.replace(/\s+/g,"_").replace(/[^a-z0-9_]/g,"")}`))?.[1])?.gapPolicy ?? existingMatch?.gapPolicy,
           active:     existingMatch?.active ?? true,
         });
+        plantItem.staffIds![i] = stableId;
       }
     }
 
@@ -581,18 +580,24 @@ async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string)
     // saveStaff calls each read the same snapshot → last write wins → earlier
     // serviceIds updates are silently lost.
     const desiredIds = new Set(desiredStaff.map((s) => s.id));
+    if (desiredIds.size !== desiredStaff.length) throw new Error("Un profesional aparece más de una vez en la configuración.");
     for (const s of existingStaff.filter((s) => !desiredIds.has(s.id))) {
-      await deleteStaff(s.id, resolvedId);
+      await deleteStaff(s.id, resolvedId, userId);
     }
     for (const s of desiredStaff) {
-      await saveStaff(s);
+      const saved = await saveStaff(s, userId);
+      const canonicalId = saved?.id ?? s.id;
+      for (const item of cfg.plantillaItems) item.staffIds = item.staffIds?.map(value => value === s.id ? canonicalId : value);
+      const schedule = cfg.staffSchedules?.[s.id];
+      if (schedule && canonicalId !== s.id) cfg.staffSchedules![canonicalId] = schedule;
+      await onLinked?.(cfg);
     }
   }
 
   // ── Sincronizar AvailabilityWindows — 2 turnos + horarios de profesionales ──
   // Clave de ventana: "(staffId|weekday|shiftIndex)". Upsert completo.
   {
-    const existingWindows = await getAvailabilityWindows(resolvedId);
+    const existingWindows = await getAvailabilityWindows(resolvedId, userId);
     const winKey = (sId: string | undefined, wd: number, si: number) =>
       `${sId ?? ""}|${wd}|${si}`;
     const windowByKey = new Map(
@@ -628,7 +633,7 @@ async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string)
               visibleEndHour:   endH,   visibleEndMinute:   endM,
               endNextDay,
               active: true,
-            });
+            }, userId);
           }
         } else {
           await createAvailabilityWindow({
@@ -637,12 +642,12 @@ async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string)
             visibleEndHour:   endH,   visibleEndMinute:   endM,
             endNextDay,
             active: true,
-          });
+          }, userId);
         }
       }
     }
     for (const w of existingWindows.filter((w) => !w.staffId && !desiredBizKeys.has(winKey(undefined, w.weekday, w.shiftIndex ?? 0)))) {
-      await deleteAvailabilityWindow(w.id, resolvedId);
+      await deleteAvailabilityWindow(w.id, resolvedId, userId);
     }
 
     // ── Ventanas de profesionales (staffId) ──────────────────────────────────
@@ -656,7 +661,7 @@ async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string)
     //   3. La UI fija lockedStaffId con el ID calculado mientras el booking real
     //      tiene el ID seedado → conflict-check los trata como dos personas distintas
     //      → doble reserva permitida.
-    const freshStaffForWindows = await getStaff(resolvedId);
+    const freshStaffForWindows = await getStaff(resolvedId, userId);
     const allStaffIds = new Set<string>(freshStaffForWindows.map(s => s.id));
     console.log("[ensureBookingRecord] allStaffIds reales (go_staff_v1) →", [...allStaffIds]);
     for (const stableId of allStaffIds) {
@@ -666,7 +671,7 @@ async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string)
       const schedCfg = staffSchedulesCfg[stableId] ?? (legacyKey ? staffSchedulesCfg[legacyKey] : undefined);
       if (!schedCfg || schedCfg.useCompanySchedule) {
         for (const w of existingWindows.filter((w) => w.staffId === stableId)) {
-          await deleteAvailabilityWindow(w.id, resolvedId);
+          await deleteAvailabilityWindow(w.id, resolvedId, userId);
         }
       } else {
         const desiredStaffKeys = new Set<string>();
@@ -695,7 +700,7 @@ async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string)
                   visibleEndHour:   endH,   visibleEndMinute:   endM,
                   endNextDay,
                   active: true,
-                });
+                }, userId);
               }
             } else {
               await createAvailabilityWindow({
@@ -704,23 +709,23 @@ async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string)
                 visibleEndHour:   endH,   visibleEndMinute:   endM,
                 endNextDay,
                 active: true,
-              });
+              }, userId);
             }
           }
         }
         for (const w of existingWindows.filter((w) => w.staffId === stableId && !desiredStaffKeys.has(winKey(stableId, w.weekday, w.shiftIndex ?? 0)))) {
-          await deleteAvailabilityWindow(w.id, resolvedId);
+          await deleteAvailabilityWindow(w.id, resolvedId, userId);
         }
       }
     }
     for (const w of existingWindows.filter((w) => w.staffId && !allStaffIds.has(w.staffId!))) {
-      await deleteAvailabilityWindow(w.id, resolvedId);
+      await deleteAvailabilityWindow(w.id, resolvedId, userId);
     }
   }
 
   if (activateAfterSync) {
     if (await getAuthenticatedUserId() !== userId) throw new Error("La cuenta ha cambiado. Vuelve a cargar tu empresa.");
-    await saveBusiness({ ...activateAfterSync, bookingActive: true });
+    await saveBusiness({ ...activateAfterSync, bookingActive: true }, userId);
   }
   return resolvedId;
 }
@@ -814,15 +819,23 @@ export function GoBusinessConfigProvider({ children }: { children: React.ReactNo
         const snapshotRevision = revision.current;
         const userId = await getAuthenticatedUserId();
         if (!userId) throw new Error("Inicia sesión para guardar la configuración de reservas.");
+        let synchronized = snapshot;
         const resolvedId = await ensureBookingRecord(snapshot, async id => {
           if (version !== generation.current) throw new Error("La cuenta ha cambiado.");
           configRef.current = { ...configRef.current, businessId: id };
           setConfig(prev => ({ ...prev, businessId: id }));
           await AsyncStorage.setItem(storageKey.current, JSON.stringify(configRef.current));
-        }, userId, selectedBusinessId!);
+        }, userId, selectedBusinessId!, async linked => {
+          synchronized = linked;
+          if (version !== generation.current) throw new Error("La cuenta ha cambiado.");
+          const next = mergeBusinessConfigIdentities(configRef.current, snapshot, linked);
+          configRef.current = next;
+          setConfig(next);
+          await AsyncStorage.setItem(storageKey.current, JSON.stringify(next));
+        });
         if (version !== generation.current || !resolvedId) return;
-        const updated = { ...snapshot, businessId: resolvedId };
-        await saveCloudConfiguration(resolvedId, updated);
+        const updated = { ...synchronized, businessId: resolvedId };
+        await saveCloudConfiguration(resolvedId, updated, userId);
         if (version !== generation.current) return;
         setConfig(prev => ({ ...prev, businessId: resolvedId }));
         configRef.current = { ...configRef.current, businessId: resolvedId };

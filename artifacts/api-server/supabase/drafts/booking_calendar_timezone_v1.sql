@@ -1,17 +1,8 @@
--- REVIEW / LOCAL ACTIVATION. Configure an owned business without reinterpreting commitments.
+-- REVIEW ONLY. Requires booking_calendar_exceptions_v1 and the business source
+-- contract. Deliberately does NOT replace go_booking_calendar_business: doing
+-- so used to erase source-guard links when this draft followed source_guard.
+-- Configure an owned business without reinterpreting commitments.
 begin;
-create or replace function public.go_booking_calendar_business(p_source_id text)
-returns jsonb language plpgsql security definer set search_path='' as $$
-declare company public.businesses;
-begin
- if auth.uid() is null then raise exception using errcode='42501',message='AUTHENTICATION_REQUIRED';end if;
- if p_source_id is null or length(p_source_id) not between 1 and 256 then raise exception using errcode='PT422',message='BOOKING_INVALID_COMMAND';end if;
- select b.* into company from public.businesses b where b.owner_id=auth.uid() and b.verified
-  and (b.id::text=lower(p_source_id) or exists(select 1 from go_booking_timeline_private.calendar_business_links l
-   where l.business_id=b.id and l.owner_id=auth.uid() and l.source_id=p_source_id));
- if not found then raise exception using errcode='PT404',message='BOOKING_CALENDAR_BUSINESS_NOT_LINKED';end if;
- return jsonb_build_object('businessId',company.id,'sourceId',p_source_id,'name',company.name,'timezone',company.timezone);
-end; $$;
 
 create function public.go_set_booking_calendar_timezone(p_business_id uuid,p_timezone text,p_expected_timezone text)
 returns jsonb language plpgsql security definer set search_path='' as $$
@@ -36,7 +27,7 @@ begin
   where business_id=p_business_id and payload->>'timezone' is distinct from p_timezone;
  return jsonb_build_object('businessId',p_business_id,'timezone',p_timezone);
 end; $$;
-revoke all on function public.go_booking_calendar_business(text),public.go_set_booking_calendar_timezone(uuid,text,text) from public,anon,authenticated;
-grant execute on function public.go_booking_calendar_business(text),public.go_set_booking_calendar_timezone(uuid,text,text) to authenticated;
+revoke all on function public.go_set_booking_calendar_timezone(uuid,text,text) from public,anon,authenticated;
+grant execute on function public.go_set_booking_calendar_timezone(uuid,text,text) to authenticated;
 notify pgrst,'reload schema';
 commit;
