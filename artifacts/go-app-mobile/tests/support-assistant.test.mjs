@@ -20,6 +20,7 @@ function fixture(respond){
   '@workspace/api-zod':{bookingDockOrder:()=>['menu','attach','go','actions','zone']},'@/lib/bookingAssistant':{assistantApi:async()=>({interpretation:false,transcription:false})},'@/hooks/useGoDockPreference':{useGoDockPreference:()=>({position:'right'})},'@/hooks/useAssistantZoneScope':{useAssistantZoneScope:()=>({ready:true,scope:{userId:'a'}})},
   '@/hooks/useBookingAssistant':{useBookingAssistant:p=>{scopes.push(p);return a;}},'@/hooks/useGoActions':{useGoActions:(_,scope)=>{scopes.push({actionScope:scope});return{manager:{state:null},choices:[],dispatch:(...v)=>dispatched.push(v)};}},
   '@/hooks/useBookingVoice':{useBookingVoice:(callback,configuration)=>{receive=callback;options=configuration;return{status:'idle',error:'',transcript:'',abort(){},start(){},stop(){}};}}};
+ modules['@/components/ui/GoToolRail']={GoToolAction:'GoToolAction',GoToolPanel:'GoToolPanel',GoToolRailToggle:'GoToolRailToggle'};
  const context={exports:{},require:n=>{if(n in modules)return modules[n];throw Error(n);}};
  vm.runInNewContext(ts.transpileModule(readFileSync('components/booking-assistant/BookingAssistantScreen.tsx','utf8'),{compilerOptions:{esModuleInterop:false,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React}}).outputText,context);
  const props={visible:true,onClose:()=>closed.push(true),consultation:{scopeKey:'support:a',title:'Comunicar incidencia',sourceText:'Borrador original',respond,onAcceptDraft:(...v)=>accepted.push(v)}};
