@@ -10,6 +10,20 @@ const normal=(value:string)=>value.normalize("NFD").replace(/[\u0300-\u036f]/g,"
 const valid=(value:number|null|undefined,max:number)=>typeof value==="number"&&Number.isFinite(value)&&value>=0&&value<=max?value:null;
 const capturedCompanies=(market:number|null,share:number|null)=>valid(market,1e12)!==null&&valid(share,100)!==null?Math.round(market!*share!/100):null;
 const key=(activity:string,country:string)=>activity+"|"+country;
+export type CalculatorHistoricalMarket=FinancialDocument["markets"][number]&{
+ source:FinancialDocument["sources"][number];provenance?:{commit:string;path:string};
+};
+// Recovery audit: 0 of the 58 documented private-server records were found in Git.
+// Only recovered original records, with provenance, belong here. See docs/GO-FINANCIAL-HISTORY-RECOVERY.md.
+export const CALCULATOR_HISTORICAL_MARKETS:readonly CalculatorHistoricalMarket[]=Object.freeze([]);
+const legacyDemoSource=(id:string)=>id==="go_demo_synthetic"||id==="go_demo_local";
+function calculatorMarketReferences(doc:FinancialDocument){
+ const references=new Map<string,CalculatorHistoricalMarket>(),sources=new Map(doc.sources.map(source=>[source.id,source]));
+ const include=(item:CalculatorHistoricalMarket)=>{const id=key(item.activityId,item.countryCode),old=references.get(id);if(!old||item.referenceYear>old.referenceYear)references.set(id,item);};
+ for(const item of doc.markets){const source=sources.get(item.sourceId);if(source&&!legacyDemoSource(item.sourceId))include({...item,source});}
+ for(const item of CALCULATOR_HISTORICAL_MARKETS)include(item);
+ return references;
+}
 export function calculatorCatalog(doc:FinancialDocument){
  let names:Intl.DisplayNames|undefined;try{names=new Intl.DisplayNames(["es"],{type:"region"});}catch{}
  const originals=ACTIVITIES.map(item=>doc.activities.find(a=>a.id===item.id)||doc.activities.find(a=>normal(a.name)===normal(item.name)&&!ACTIVITIES.some(original=>original.id===a.id))||{...item,unit:"empresa" as const,enabled:true}); const activities=[...originals,...doc.activities.filter(a=>!originals.some(item=>item.id===a.id))];
@@ -18,13 +32,13 @@ export function calculatorCatalog(doc:FinancialDocument){
 }
 function monthlyPrice(doc:FinancialDocument,assumptionId:string|undefined){return doc.revenues.find(r=>r.assumptionId===assumptionId&&r.kind==="monthly"&&r.year===0)||doc.revenues.find(r=>r.assumptionId===assumptionId&&r.kind==="monthly"&&r.year===doc.startYear);}
 function euroRate(doc:FinancialDocument,countryCode:string){const currency=doc.countries.find(c=>c.code===countryCode)?.currency||"EUR";return currency==="EUR"?1:doc.fxRates.find(f=>f.currency===currency&&f.baseCurrency==="EUR"&&f.year===doc.startYear)?.rate??null;}
-export type RevenueCalculatorRow={id:string;activityId:string;countryCode:string;activity:string;country:string;market:number|null;marketUsable:boolean;marketInReview:boolean;unit:string;share:number|null;fee:number|null;feeEditable:boolean;companies:number|null;monthly:number|null;annual:number|null;projection:FinancialProjection};
+export type RevenueCalculatorRow={id:string;activityId:string;countryCode:string;activity:string;country:string;market:number|null;marketReference:CalculatorHistoricalMarket|null;marketOrigin:"manual"|"historical"|"missing";marketUsable:boolean;marketInReview:boolean;unit:string;share:number|null;fee:number|null;feeEditable:boolean;companies:number|null;monthly:number|null;annual:number|null;projection:FinancialProjection};
 /** A full-portfolio, twelve-month income view through the existing engine. It never changes the saved growth, costs, currencies or annual exceptions. */
 export function revenueCalculatorRows(doc:FinancialDocument,scenario:FinancialScenario):RevenueCalculatorRow[]{
  const catalog=calculatorCatalog(doc),view=emptyFinancialDocument("Proyección de ingresos GO",doc.startYear);view.horizon=1;view.activities=catalog.activities.filter(a=>a.enabled);view.countries=catalog.countries.map(c=>({...c,currency:"EUR"}));
- const marketMap=new Map<string,FinancialDocument["markets"][number]>();for(const item of doc.markets){const k=key(item.activityId,item.countryCode),old=marketMap.get(k);if(!old||item.referenceYear>old.referenceYear)marketMap.set(k,item);}
+ const references=calculatorMarketReferences(doc);
  const assumptions=new Map(doc.assumptions.filter(a=>a.scenario===scenario).map(a=>[key(a.activityId,a.countryCode),a]));
- const inputs=catalog.countries.flatMap(country=>catalog.activities.filter(a=>a.enabled).map(activity=>{const id=key(activity.id,country.code),assumption=assumptions.get(id),market=marketMap.get(id),price=monthlyPrice(doc,assumption?.id),rate=euroRate(doc,country.code);return{id,activityId:activity.id,countryCode:country.code,activity:activity.name,country:country.name,market:market?.companies??null,marketUsable:valid(market?.companies,1e12)!==null,marketInReview:market?.verification==="CONFLICTO",unit:market?.unit||activity.unit,share:assumption?.penetrationPct??null,fee:price?.value==null||rate===null?null:price.value*rate,feeEditable:rate!==null};}));
+ const inputs=catalog.countries.flatMap(country=>catalog.activities.filter(a=>a.enabled).map(activity=>{const id=key(activity.id,country.code),assumption=assumptions.get(id),reference=references.get(id)??null,manual=assumption?.marketCompanies,market=manual??reference?.companies??null,price=monthlyPrice(doc,assumption?.id),rate=euroRate(doc,country.code);return{id,activityId:activity.id,countryCode:country.code,activity:activity.name,country:country.name,market,marketReference:reference,marketOrigin:(manual!=null?"manual":reference?.companies!=null?"historical":"missing") as RevenueCalculatorRow["marketOrigin"],marketUsable:valid(market,1e12)!==null,marketInReview:manual==null&&reference?.verification==="CONFLICTO",unit:reference?.unit||activity.unit,share:assumption?.penetrationPct??null,fee:price?.value==null||rate===null?null:price.value*rate,feeEditable:rate!==null};}));
  for(const [i,row] of inputs.entries()){const id="calculator_"+i;view.assumptions.push({...newFinancialAssumption(id,row.activityId,row.countryCode,scenario,doc.startYear),marketCompanies:null,newCompanies:capturedCompanies(row.market,row.share),penetrationPct:valid(row.share,100),churnPct:0,acquisitionTiming:"start",costsConfirmed:true});view.revenues.push({id:"calculator_fee_"+i,assumptionId:id,year:0,name:"Cuota hipotética EUR",kind:"monthly",value:valid(row.fee,1e12)});}
  const projections=calculateFinancialPlan(view);
  return inputs.map((row,index)=>{const projection=projections[index],known=row.marketUsable&&row.market!==null&&valid(row.share,100)!==null&&valid(row.fee,1e12)!==null;const annual=known?projection.original.recurring:null;return{...row,companies:capturedCompanies(row.market,row.share),monthly:annual===null?null:annual/12,annual,projection:{...projection,complete:known&&annual!==null,consolidated:projection.consolidated?{...projection.consolidated,revenue:annual}:null}};});

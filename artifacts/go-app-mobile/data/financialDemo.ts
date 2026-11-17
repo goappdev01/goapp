@@ -1,19 +1,13 @@
-import { emptyFinancialDocument, newFinancialAssumption, financialDocumentSchema, type FinancialDocument } from "@workspace/api-zod";
-import { calculatorCatalog } from "./financialRevenueCalculator";
+import { emptyFinancialDocument, newFinancialAssumption, financialDocumentSchema, type FinancialDocument, type FinancialScenario } from "@workspace/api-zod";
+import { calculatorCatalog, updateRevenueCalculator } from "./financialRevenueCalculator";
 
-/** Initial synthetic example. The local store subsequently preserves user edits. */
+/** Unknown markets stay unknown. Percentages and fees are editable simulation hypotheses. */
 export function createFinancialDemoDocument(startYear = new Date().getFullYear()): FinancialDocument {
-  const doc = emptyFinancialDocument("Calculadora DEMO · datos ficticios", startYear);
+  const doc = emptyFinancialDocument("Calculadora GO · simulación local", startYear);
   const catalog = calculatorCatalog(doc);
   doc.activities = catalog.activities;
   doc.countries = catalog.countries;
-  const today = new Date().toISOString().slice(0, 10);
-  doc.sources = [{ id: "go_demo_synthetic", organization: "GO DEMO · DATOS FICTICIOS", url: "https://example.invalid/go-demo", consultedOn: today, verification: "NO_VERIFICADO", notes: "Ejemplo sintético de presentación" }];
-  // One labelled example; all other market counts remain unknown until entered locally.
   const activityId = "go_peluquerias", countryCode = "ES", id = "demo_ES_go_peluquerias";
-  doc.markets.push({ activityId, countryCode, referenceYear: startYear,
-    companies: 46086, unit: "empresa", sourceId: "go_demo_synthetic", updatedOn: today,
-    verification: "NO_VERIFICADO", notes: "Ejemplo ficticio introducido para la demostración" });
   doc.assumptions.push({ ...newFinancialAssumption(id, activityId, countryCode, "REAL", startYear),
     penetrationPct: 5, acquisitionTiming: "start", costsConfirmed: true });
   doc.revenues.push({ id: `fee_${id}`, assumptionId: id, year: 0,
@@ -21,25 +15,31 @@ export function createFinancialDemoDocument(startYear = new Date().getFullYear()
   return financialDocumentSchema.parse(doc);
 }
 
-/** Saves a local, unverified input without accepting an incomplete numeric draft. */
-export function updateFinancialDemoMarket(doc: FinancialDocument, activityId: string, countryCode: string, value: number | null): FinancialDocument {
+/** Personal quantity is an existing scenario hypothesis, never an edit to a historical market. Null restores the reference. */
+export function updateFinancialDemoMarket(doc: FinancialDocument, activityId: string, countryCode: string, value: number | null, scenario: FinancialScenario = "REAL"): FinancialDocument {
   const catalog = calculatorCatalog(doc);
   const activity = catalog.activities.find(item => item.id === activityId);
   if (!activity || !catalog.countries.some(item => item.code === countryCode)) return doc;
-  if (value === null || !Number.isSafeInteger(value) || value < 0 || value > 1e12) return doc;
-  const existing = doc.markets.filter(item => item.activityId === activityId && item.countryCode === countryCode)
-    .sort((a, b) => b.referenceYear - a.referenceYear)[0];
-  if (existing && Object.is(existing.companies, value)) return doc;
-  const today = new Date().toISOString().slice(0, 10);
-  const sourceId = "go_demo_local";
-  const source = { id: sourceId, organization: "GO DEMO · ENTRADA LOCAL", url: "https://example.invalid/go-demo-local",
-    consultedOn: today, verification: "NO_VERIFICADO" as const, notes: "Cantidad introducida en este dispositivo; sin verificación externa" };
-  const market = existing ? { ...existing, companies: value, sourceId, updatedOn: today,
-    verification: "NO_VERIFICADO" as const, notes: "Cantidad introducida en este dispositivo" } : {
-    activityId, countryCode, referenceYear: doc.startYear, companies: value, unit: activity.unit,
-    sourceId, updatedOn: today, verification: "NO_VERIFICADO" as const,
-    notes: "Cantidad introducida en este dispositivo",
-  };
-  return { ...doc, sources: doc.sources.some(item => item.id === sourceId) ? doc.sources : [...doc.sources, source],
-    markets: existing ? doc.markets.map(item => item === existing ? market : item) : [...doc.markets, market] };
+  if (value !== null && (!Number.isSafeInteger(value) || value < 0 || value > 1e12)) return doc;
+  const existing = doc.assumptions.find(item => item.activityId === activityId && item.countryCode === countryCode && item.scenario === scenario);
+  if ((existing?.marketCompanies ?? null) === value) return doc;
+  const next = updateRevenueCalculator(doc, activityId, countryCode, scenario, "share", existing?.penetrationPct ?? null);
+  return { ...next, assumptions: next.assumptions.map(item => item.activityId === activityId && item.countryCode === countryCode && item.scenario === scenario ? { ...item, marketCompanies: value } : item) };
+}
+
+/** Upgrade old local entries, preserving user quantities and all other scenarios/catalogue entries.
+ * The known fictional DEMO rows are removed; they are not statistical references.
+ */
+export function normalizeFinancialDemoDocument(doc: FinancialDocument): FinancialDocument {
+  const legacy = doc.markets.filter(item => item.sourceId === "go_demo_local").sort((a,b) => b.referenceYear-a.referenceYear);
+  let next = doc;
+  const seen = new Set<string>();
+  for (const market of legacy) {
+    const key = market.activityId + "|" + market.countryCode;
+    if (seen.has(key)) continue; seen.add(key);
+    if (next.assumptions.find(item => item.activityId === market.activityId && item.countryCode === market.countryCode && item.scenario === "REAL")?.marketCompanies != null) continue;
+    next = updateFinancialDemoMarket(next, market.activityId, market.countryCode, market.companies);
+  }
+  const markets = next.markets.filter(item => item.sourceId !== "go_demo_local" && item.sourceId !== "go_demo_synthetic");
+  return markets.length === next.markets.length ? next : { ...next, markets };
 }

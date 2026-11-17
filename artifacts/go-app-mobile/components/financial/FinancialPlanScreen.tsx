@@ -18,7 +18,7 @@ export function FinancialPlanScreen(){
  useEffect(()=>{const request=++token.current;current.current=null;loaded.current=null;setState(null);setError("");setSaveError("");
   if(!admin.allowed||admin.checking||!admin.userId)return;
   setLoading(true);
-  void loadFinancialDemo(admin.userId).then(({state:result})=>{if(request!==token.current)return;loaded.current=result;current.current=result;setState(result);},cause=>{if(request===token.current)setError(cause instanceof Error?cause.message:"No se pudo abrir la calculadora local.");})
+  void loadFinancialDemo(admin.userId).then(({state:result,unsaved})=>{if(request!==token.current)return;loaded.current=unsaved?null:result;current.current=result;setState(result);},cause=>{if(request===token.current)setError(cause instanceof Error?cause.message:"No se pudo abrir la calculadora local.");})
    .finally(()=>{if(request===token.current)setLoading(false);});
   return()=>{token.current++;};
  },[admin.userId,admin.allowed,admin.checking,epoch]);

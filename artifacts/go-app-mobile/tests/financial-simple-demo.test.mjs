@@ -4,14 +4,10 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import vm from 'node:vm';
-import { pathToFileURL } from 'node:url';
+import { financialModel as model } from './helpers/financial-model.mjs';
 
 const require = createRequire(import.meta.url);
 const ts = require('typescript');
-const { build } = createRequire(path.resolve('../api-server/package.json'))('esbuild');
-const out = path.resolve('../../tmp/financial-simple-demo-model-' + process.pid + '.mjs');
-await build({ entryPoints: ['../../lib/api-zod/src/index.ts'], outfile: out, bundle: true, platform: 'node', format: 'esm' });
-const model = await import(pathToFileURL(out));
 
 function load(file, modules) {
   const exports = {};
@@ -47,7 +43,8 @@ test('local DEMO persists complete user state across a fresh module, isolates ow
   storageData.clear();
   const store = openStore();
   const original = await store.loadFinancialDemo('admin-one');
-  assert.equal(original.state.doc.markets[0].companies, 46086);
+  assert.equal(original.state.doc.markets.length, 0);
+  assert.equal(row(original.state.doc).market, null);
   assert.equal(calc.calculatorCatalog(original.state.doc).countries.find(item => item.code === 'ES').name, 'España');
   assert.equal(calc.calculatorCatalog(original.state.doc).countries.find(item => item.code === 'FR').name, 'Francia');
   let doc = demo.updateFinancialDemoMarket(original.state.doc, 'go_peluquerias', 'ES', 46086);
@@ -134,7 +131,8 @@ test('compact DEMO edits a pair, recalculates, creates an activity and clears on
 
   assert.equal(find(node => node.type === 'MultiChoice' && node.props.label === 'Países incluidos').props.options.find(item => item.value === 'FR').label, 'Francia');
   assert.deepEqual(Array.from(find(node => node.type === 'MultiChoice' && node.props.label === 'Actividades incluidas').props.values), ['go_peluquerias']);
-  assert.equal(find(node => node.type === 'Number' && node.props.label === 'Empresas existentes').props.value, 46086);
+  assert.equal(find(node => node.type === 'Number' && node.props.label === 'Empresas existentes').props.value, null);
+  find(node => node.type === 'Number' && node.props.label === 'Empresas existentes').props.onChange(46086); // Synthetic input, not a recovered statistic.
   assert.equal(find(node => node.type === 'Table' && node.props.headers[0] === 'País').props.rows[0][0], 'España', 'country totals use complete names');
   find(node => node.type === 'Number' && node.props.label === 'Cuota mensual (€)').props.onChange(30);
   assert.equal(row(state.doc).monthly, 69120);

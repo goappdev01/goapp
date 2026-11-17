@@ -4,9 +4,9 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import path from 'node:path';
 import vm from 'node:vm';
-import {pathToFileURL} from 'node:url';
-const require=createRequire(import.meta.url),ts=require('typescript'),{build}=createRequire(path.resolve('../api-server/package.json'))('esbuild');
-const out=path.resolve('../../tmp/calculator-model-'+process.pid+'.mjs');await build({entryPoints:['../../lib/api-zod/src/index.ts'],outfile:out,bundle:true,platform:'node',format:'esm'});const m=await import(pathToFileURL(out));
+
+const require=createRequire(import.meta.url),ts=require('typescript');
+import {financialModel as m} from './helpers/financial-model.mjs';
 function load(file,modules){const c={exports:{},console,Date,Intl,AbortController,structuredClone,setTimeout,clearTimeout,require:k=>{if(k in modules)return modules[k];throw Error('Unexpected import '+k);}};vm.runInNewContext(ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React}}).outputText,c);return c.exports;}
 const calc=load('data/financialRevenueCalculator.ts',{'@workspace/api-zod':m});
 const A='11111111-1111-4111-8111-111111111111',ID='22222222-2222-4222-8222-222222222222',flush=()=>new Promise(r=>setImmediate(r));

@@ -16,6 +16,7 @@ export function FinancialSimpleDemoTable({ state, update, onCalculate }: Props) 
   const [availableHeight,setAvailableHeight]=useState(0),[creating,setCreating]=useState(false);
   const [activityName,setActivityName]=useState(""),[error,setError]=useState(""),[notice,setNotice]=useState("");
   const [revision,setRevision]=useState(0);
+  const [invalidInputs,setInvalidInputs]=useState<Record<string,string>>({});
   const catalog=useMemo(()=>calculatorCatalog(state.doc),[state.doc]);
   const selectedCountries=(state.selectedCountryCodes??[state.countryCode]).filter(code=>catalog.countries.some(item=>item.code===code));
   const selectedActivities=(state.selectedActivityIds??[state.activityId]).filter(id=>catalog.activities.some(item=>item.id===id&&item.enabled));
@@ -23,35 +24,45 @@ export function FinancialSimpleDemoTable({ state, update, onCalculate }: Props) 
   const rows=allRows.filter(item=>selectedCountries.includes(item.countryCode)&&selectedActivities.includes(item.activityId));
   const row=allRows.find(item=>item.countryCode===state.countryCode&&item.activityId===state.activityId);
   const pairKey=state.countryCode+"|"+state.activityId;
+  const inputStatus=(field:string,message="")=>{setInvalidInputs(current=>{const next={...current};if(message)next[pairKey+"|"+field]=message;else delete next[pairKey+"|"+field];return next;});setError(message);};
+  const resetDrafts=()=>{setInvalidInputs({});setRevision(value=>value+1);setError("");setNotice("");};
   const known=rows.filter(item=>item.market!==null&&item.share!==null&&item.fee!==null&&item.annual!==null);
   const total=revenueCalculatorTotals(known);
   const countryTotals=selectedCountries.map(code=>{const country=catalog.countries.find(item=>item.code===code)!;const included=known.filter(item=>item.countryCode===code);const subtotal=revenueCalculatorTotals(included);return[country.name,financialCount(included.length?subtotal.companies:null),money(included.length?subtotal.monthly:null),money(included.length?subtotal.annual:null)];});
   const activityTotals=selectedActivities.map(id=>{const activity=catalog.activities.find(item=>item.id===id)!;const included=known.filter(item=>item.activityId===id);const subtotal=revenueCalculatorTotals(included);return[activity.name,financialCount(included.length?subtotal.companies:null),money(included.length?subtotal.monthly:null),money(included.length?subtotal.annual:null)];});
-  const selectCountries=(codes:string[])=>{update(current=>({...current,selectedCountryCodes:codes,countryCode:codes.includes(current.countryCode)?current.countryCode:codes[0]??current.countryCode}));setNotice("");setError("");};
-  const selectActivities=(ids:string[])=>{update(current=>({...current,selectedActivityIds:ids,activityId:ids.includes(current.activityId)?current.activityId:ids[0]??current.activityId}));setNotice("");setError("");};
+  const selectCountries=(codes:string[])=>{resetDrafts();update(current=>({...current,selectedCountryCodes:codes,countryCode:codes.includes(current.countryCode)?current.countryCode:codes[0]??current.countryCode}));};
+  const selectActivities=(ids:string[])=>{resetDrafts();update(current=>({...current,selectedActivityIds:ids,activityId:ids.includes(current.activityId)?current.activityId:ids[0]??current.activityId}));};
   const editMarket=(value:number|null)=>{
-    if(value===null){setError("Introduce las empresas existentes para esta combinación.");return;}
-    if(!Number.isSafeInteger(value)||value<0||value>1e12){setError("Introduce una cantidad entera válida de empresas. Ejemplo: 60.683.");return;}
-    update(current=>({...current,doc:updateFinancialDemoMarket(current.doc,current.activityId,current.countryCode,value)}));setError("");setNotice("");
+    if(value===null){inputStatus("market","Introduce una cantidad o pulsa Restablecer para usar la referencia.");return;}
+    if(!Number.isSafeInteger(value)||value<0||value>1e12){inputStatus("market","Introduce una cantidad entera válida de empresas. Ejemplo: 60.683.");return;}
+    update(current=>({...current,doc:updateFinancialDemoMarket(current.doc,state.activityId,state.countryCode,value)}));inputStatus("market");setNotice("");
+  };
+  const restoreMarket=()=>{
+    Keyboard.dismiss();
+    update(current=>({...current,doc:updateFinancialDemoMarket(current.doc,state.activityId,state.countryCode,null)}));
+    resetDrafts();setNotice(row?.marketReference?.companies!=null?"Referencia histórica restablecida.":"Ajuste personal retirado; Sin dato.");
   };
   const editAssumption=(field:"share"|"fee",value:number|null)=>{
-    if(value!==null&&(!Number.isFinite(value)||value<0||value>(field==="share"?100:1e12))){setError(field==="share"?"La captación debe estar entre 0 y 100 %.":"Introduce una cuota mensual válida.");return;}
-    update(current=>({...current,doc:updateRevenueCalculator(current.doc,current.activityId,current.countryCode,"REAL",field,value)}));setError("");setNotice("");
+    if(value!==null&&(!Number.isFinite(value)||value<0||value>(field==="share"?100:1e12))){inputStatus(field,field==="share"?"La captación debe estar entre 0 y 100 %.":"Introduce una cuota mensual válida.");return;}
+    update(current=>({...current,doc:updateRevenueCalculator(current.doc,state.activityId,state.countryCode,"REAL",field,value)}));inputStatus(field);setNotice("");
   };
   const createActivity=()=>{try{
     const doc=saveCalculatorActivity(state.doc,{name:activityName,unit:"empresa",enabled:true});
     const added=doc.activities.find(item=>!state.doc.activities.some(previous=>previous.id===item.id));
     if(!added)throw Error("No se pudo seleccionar la actividad creada.");
     update(current=>({...current,doc,activityId:added.id,selectedActivityIds:[added.id]}));
-    setActivityName("");setCreating(false);setError("");setNotice("");
+    setActivityName("");setCreating(false);resetDrafts();
   }catch(cause){setError(cause instanceof Error?cause.message:"No se pudo guardar la actividad.");}};
   const clear=()=>{
     if(!selectedCountries.length||!selectedActivities.length){setError("Selecciona un país y una actividad para limpiar.");return;}
     update(current=>{const share=updateRevenueCalculator(current.doc,current.activityId,current.countryCode,"REAL","share",0);return{...current,doc:updateRevenueCalculator(share,current.activityId,current.countryCode,"REAL","fee",0)};});
-    setError("");setNotice("Simulación de esta combinación limpiada; empresas base conservadas.");Keyboard.dismiss();setRevision(value=>value+1);
+    resetDrafts();setNotice("Simulación de esta combinación limpiada; empresas base conservadas.");Keyboard.dismiss();
   };
   const calculate=()=>{
-    Keyboard.dismiss();setRevision(value=>value+1);
+    Keyboard.dismiss();
+    const invalid=Object.entries(invalidInputs).find(([id])=>id.startsWith(pairKey+"|"))?.[1];
+    if(invalid){setError(invalid);setNotice("");return;}
+    setRevision(value=>value+1);
     if(!rows.length){setError("Selecciona al menos un país y una actividad.");setNotice("");return;}
     const incomplete=rows.filter(item=>item.market===null||item.share===null||item.fee===null||item.annual===null);
     if(incomplete.length){setError(`Faltan datos para ${incomplete.length} de ${rows.length} combinaciones. Revisa empresas, captación y cuota.`);setNotice("");return;}
@@ -60,7 +71,7 @@ export function FinancialSimpleDemoTable({ state, update, onCalculate }: Props) 
   const panelHeight=availableHeight||viewport.height;
   return <View style={d.root} onLayout={event=>{const next=event.nativeEvent.layout.height;setAvailableHeight(old=>old===next?old:next);}}>
     <ScrollView testID="finance-results-scroll" style={d.resultsScroll} contentContainerStyle={d.resultsContent} keyboardShouldPersistTaps="never" nestedScrollEnabled>
-      <Text style={d.disclaimer}>Simulación local · cifras de ejemplo o introducidas, sin verificar</Text>
+      <Text style={d.disclaimer}>Simulación local · ajustes personales sin verificación externa</Text>
       {!rows.length?<View style={d.results}><Text style={s.heading}>Sin selección</Text><Text style={s.note}>Marca países y actividades para calcular.</Text></View>:<>
         <View style={d.results}><Text style={d.sectionTitle}>{known.length===rows.length?"Total general GO":"Total calculado · datos conocidos"}</Text>
           <View style={d.metricRow}><Text style={d.metricLabel}>Empresas captadas</Text><Text style={d.resultValue}>{financialCount(known.length?total.companies:null)}</Text></View>
@@ -84,16 +95,19 @@ export function FinancialSimpleDemoTable({ state, update, onCalculate }: Props) 
         <FinanceMultiChoice mobileSheet label="Actividades incluidas" values={selectedActivities} options={catalog.activities.filter(item=>item.enabled).map(item=>({value:item.id,label:item.name}))} onChange={selectActivities}/>
       </View>
       {!!rows.length&&<View style={[d.selection,viewport.width<350&&d.stacked]}>
-        <FinanceChoice mobileSheet label="Editar país" value={state.countryCode} options={catalog.countries.filter(item=>selectedCountries.includes(item.code)).map(item=>({value:item.code,label:item.name}))} onChange={countryCode=>update(current=>({...current,countryCode}))}/>
-        <FinanceChoice mobileSheet label="Editar actividad" value={state.activityId} options={catalog.activities.filter(item=>selectedActivities.includes(item.id)).map(item=>({value:item.id,label:item.name}))} onChange={activityId=>update(current=>({...current,activityId}))}/>
+        <FinanceChoice mobileSheet label="Editar país" value={state.countryCode} options={catalog.countries.filter(item=>selectedCountries.includes(item.code)).map(item=>({value:item.code,label:item.name}))} onChange={countryCode=>{resetDrafts();update(current=>({...current,countryCode}));}}/>
+        <FinanceChoice mobileSheet label="Editar actividad" value={state.activityId} options={catalog.activities.filter(item=>selectedActivities.includes(item.id)).map(item=>({value:item.id,label:item.name}))} onChange={activityId=>{resetDrafts();update(current=>({...current,activityId}));}}/>
       </View>}
       {!creating?<TouchableOpacity accessibilityRole="button" accessibilityLabel="Nueva actividad" onPress={()=>setCreating(true)} style={d.activityLink}><Text style={d.activityLinkText}>＋ Nueva actividad</Text></TouchableOpacity>
       :<View style={d.activityEditor}><TextInput accessibilityLabel="Nombre de la nueva actividad" value={activityName} onChangeText={setActivityName} placeholder="Nombre de la actividad" maxLength={160} style={s.input} returnKeyType="done" onSubmitEditing={createActivity}/>
         <View style={d.actions}><TouchableOpacity accessibilityRole="button" accessibilityLabel="GUARDAR ACTIVIDAD" onPress={createActivity} style={[d.action,d.calculate,{flex:2}]}><Text style={d.actionText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.8}>GUARDAR ACTIVIDAD</Text></TouchableOpacity><TouchableOpacity accessibilityRole="button" accessibilityLabel="Cancelar nueva actividad" onPress={()=>{setCreating(false);setActivityName("");setError("");}} style={[d.action,d.cancel]}><Text style={d.cancelText}>Cancelar</Text></TouchableOpacity></View>
       </View>}
       {!!rows.length&&<View style={d.inputs}>
-        <FinanceNumber key={pairKey+"|market"} integer label="Empresas existentes" value={row?.market??null} onChange={editMarket} placeholder="Sin dato"/>
-        <View style={[d.selection,viewport.width<350&&d.stacked]}><FinanceNumber key={pairKey+"|share"} label="Captación (%)" value={row?.share??null} onChange={value=>editAssumption("share",value)}/><FinanceNumber key={pairKey+"|fee"} label="Cuota mensual (€)" value={row?.fee??null} disabled={!row?.feeEditable} onChange={value=>editAssumption("fee",value)}/></View>
+        <FinanceNumber key={pairKey+"|market|"+revision} integer label="Empresas existentes" value={row?.market??null} onChange={editMarket} placeholder="Sin dato"/>
+        <Text style={s.note}>Referencia histórica: {financialCount(row?.marketReference?.companies??null)}{row?.marketReference?` · ${row.marketReference.referenceYear} · ${row.marketReference.source.organization} · ${row.marketReference.verification}`:""}</Text>
+        {row?.marketReference&&<Text selectable style={s.note}>{row.marketReference.source.url}{` · Consulta: ${row.marketReference.source.consultedOn} · Actualización: ${row.marketReference.updatedOn}`}{row.marketReference.provenance?` · ${row.marketReference.provenance.commit} · ${row.marketReference.provenance.path}`:""}</Text>}
+        {row?.marketOrigin==="manual"&&<View><Text style={s.note}>Ajuste personal · solo este escenario</Text><TouchableOpacity accessibilityRole="button" accessibilityLabel={row.marketReference?.companies!=null?"Restablecer referencia histórica":"Restablecer Sin dato"} onPress={restoreMarket} style={d.activityLink}><Text style={d.activityLinkText}>{row.marketReference?.companies!=null?"Restablecer referencia histórica":"Restablecer Sin dato"}</Text></TouchableOpacity></View>}
+        <View style={[d.selection,viewport.width<350&&d.stacked]}><FinanceNumber key={pairKey+"|share|"+revision} label="Captación (%)" value={row?.share??null} onChange={value=>editAssumption("share",value)}/><FinanceNumber key={pairKey+"|fee|"+revision} label="Cuota mensual (€)" value={row?.fee??null} disabled={!row?.feeEditable} onChange={value=>editAssumption("fee",value)}/></View>
       </View>}
       {!!error&&<Text accessibilityRole="alert" style={s.error}>{error}</Text>}
       {!!notice&&<Text accessibilityLiveRegion="polite" style={s.note}>{notice}</Text>}

@@ -4,11 +4,9 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import path from 'node:path';
 import vm from 'node:vm';
-import {pathToFileURL} from 'node:url';
-const require=createRequire(import.meta.url),ts=require('typescript'),{build}=createRequire(path.resolve('../api-server/package.json'))('esbuild');
-const out=path.resolve('../../tmp/projections-'+process.pid+'.mjs');
-await build({entryPoints:['../../lib/api-zod/src/index.ts'],outfile:out,bundle:true,format:'esm',platform:'node'});
-const model=await import(pathToFileURL(out));
+
+const require=createRequire(import.meta.url),ts=require('typescript');
+import {financialModel as model} from './helpers/financial-model.mjs';
 function load(file,modules){const c={exports:{},console,Date,Intl,Math,require:k=>{if(k in modules)return modules[k];throw Error(k);}};vm.runInNewContext(ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,c);return c.exports;}
 const calc=load('data/financialRevenueCalculator.ts',{'@workspace/api-zod':model});
 const tools=load('data/financialCalculatorTools.ts',{'@workspace/api-zod':model,'./financialRevenueCalculator':calc});

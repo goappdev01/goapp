@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { financialDocumentSchema, type FinancialDocument } from "@workspace/api-zod";
-import { createFinancialDemoDocument } from "./financialDemo";
+import { createFinancialDemoDocument, normalizeFinancialDemoDocument } from "./financialDemo";
 import { calculatorCatalog } from "./financialRevenueCalculator";
 
 export type FinancialDemoState = {
@@ -19,13 +19,14 @@ const key = (userId: string) => "go_finance_demo_v1:" + encodeURIComponent(userI
 function validate(state: FinancialDemoState): FinancialDemoState {
   const parsed = financialDocumentSchema.safeParse(state?.doc);
   if (!parsed.success) throw new Error("La simulación local contiene datos no válidos. No se ha sobrescrito.");
-  const catalog = calculatorCatalog(parsed.data);
+  const doc = normalizeFinancialDemoDocument(parsed.data);
+  const catalog = calculatorCatalog(doc);
   const countryCode = catalog.countries.some(item => item.code === state.countryCode)
     ? state.countryCode : catalog.countries[0]?.code ?? "ES";
   const activityId = catalog.activities.some(item => item.id === state.activityId && item.enabled)
     ? state.activityId : catalog.activities.find(item => item.enabled)?.id ?? "go_peluquerias";
   return {
-    doc: parsed.data,
+    doc,
     countryCode,activityId,
     selectedCountryCodes: [...new Set(Array.isArray(state.selectedCountryCodes)?state.selectedCountryCodes:[countryCode])]
       .filter(code=>catalog.countries.some(item=>item.code===code)),
@@ -50,8 +51,9 @@ export async function loadFinancialDemo(userId: string): Promise<{ state: Financ
   catch { throw new Error("No se pudo leer la simulación guardada. No se ha sobrescrito."); }
   if (stored?.version !== 1) throw new Error("La versión de la simulación guardada no es compatible. No se ha sobrescrito.");
   const state = validate(stored.state);
-  latest.set(userId, { state, unsaved: false });
-  return { state, unsaved: false };
+  const unsaved = JSON.stringify(stored.state.doc) !== JSON.stringify(state.doc);
+  latest.set(userId, { state, unsaved });
+  return { state, unsaved };
 }
 
 export function saveFinancialDemo(userId: string, input: FinancialDemoState): Promise<void> {
