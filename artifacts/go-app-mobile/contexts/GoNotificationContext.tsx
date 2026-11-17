@@ -35,6 +35,8 @@ import { Feather } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { accountCopy } from "@/i18n/account";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -76,6 +78,9 @@ interface GoNotificationContextValue {
   resolveAll:     () => void;
   totalPending:   number;
   soundEnabled:   boolean;
+  alertModeReady: boolean;
+  alertModeSaving: boolean;
+  alertModeError: boolean;
 }
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -112,7 +117,7 @@ function playGoAlertSound() {
 // ── Context ───────────────────────────────────────────────────────────────────
 
 const GoNotificationContext = createContext<GoNotificationContextValue>({
-  alertMode:     "sound",
+  alertMode:     "silent",
   setAlertMode:  () => {},
   notify:        () => {},
   fireEvent:     () => {},
@@ -121,17 +126,25 @@ const GoNotificationContext = createContext<GoNotificationContextValue>({
   resolveEvent:  () => {},
   resolveAll:    () => {},
   totalPending:  0,
-  soundEnabled:  true,
+  soundEnabled:  false,
+  alertModeReady: false,
+  alertModeSaving: false,
+  alertModeError: false,
 });
 
 // ── Provider ──────────────────────────────────────────────────────────────────
 
 export function GoNotificationProvider({ children }: { children: React.ReactNode }) {
-  const [alertMode,     setAlertModeState] = useState<AlertMode>("sound");
+  const [alertMode,     setAlertModeState] = useState<AlertMode>("silent");
   const [pendingEvents, setPendingEvents]  = useState<GoAlertEvent[]>([]);
+  const [alertModeReady, setAlertModeReady] = useState(false);
+  const [alertModeSaving, setAlertModeSaving] = useState(false);
+  const [alertModeError, setAlertModeError] = useState(false);
+  const savingMode = useRef(false);
+  const modeRevision = useRef(0);
 
-  const alertModeRef     = useRef<AlertMode>("sound");
-  alertModeRef.current   = alertMode;
+  const alertModeRef     = useRef<AlertMode>("silent");
+  alertModeRef.current   = alertModeReady ? alertMode : "silent";
 
   // Ref que espeja el estado para uso dentro de timeouts (evita stale closure)
   const pendingEventsRef = useRef<GoAlertEvent[]>([]);
@@ -145,17 +158,38 @@ export function GoNotificationProvider({ children }: { children: React.ReactNode
 
   // Carga el modo guardado al arrancar
   useEffect(() => {
+    let disposed = false;
+    const revision = modeRevision.current;
     AsyncStorage.getItem(ALERT_MODE_KEY).then(raw => {
-      if (raw === "sound" || raw === "visual" || raw === "silent") {
-        setAlertModeState(raw);
+      if (disposed || revision !== modeRevision.current) return;
+      setAlertModeState(raw === "sound" || raw === "visual" || raw === "silent" ? raw : "sound");
+      setAlertModeReady(true);
+    }).catch(() => {
+      if (!disposed && revision === modeRevision.current) {
+        // Do not emit audible alerts when a stored silent preference could not be read.
+        setAlertModeState("silent");
+        setAlertModeError(true);
+        setAlertModeReady(true);
       }
-    }).catch(() => {});
+    });
+    return () => { disposed = true; };
   }, []);
 
   const setAlertMode = useCallback((m: AlertMode) => {
+    if (!alertModeReady || savingMode.current || !["sound", "visual", "silent"].includes(m)) return;
+    const previous = alertModeRef.current;
+    modeRevision.current++;
+    savingMode.current = true;
+    setAlertModeSaving(true);
+    setAlertModeError(false);
+    alertModeRef.current = m;
     setAlertModeState(m);
-    AsyncStorage.setItem(ALERT_MODE_KEY, m).catch(() => {});
-  }, []);
+    void AsyncStorage.setItem(ALERT_MODE_KEY, m).catch(() => {
+      alertModeRef.current = previous;
+      setAlertModeState(previous);
+      setAlertModeError(true);
+    }).finally(() => { savingMode.current = false; setAlertModeSaving(false); });
+  }, [alertModeReady]);
 
   // Dispara el aviso sensorial (sonido + vibración) respetando el modo actual
   const triggerAlert = useCallback(() => {
@@ -271,6 +305,9 @@ export function GoNotificationProvider({ children }: { children: React.ReactNode
       resolveAll,
       totalPending,
       soundEnabled: alertMode === "sound",
+      alertModeReady,
+      alertModeSaving,
+      alertModeError,
     }}>
       {children}
     </GoNotificationContext.Provider>
@@ -379,6 +416,7 @@ function ToggleRow({
         <Text style={mp.sub}>{sub}</Text>
       </View>
       <Switch
+        accessibilityLabel={label}
         value={value}
         onValueChange={disabled ? undefined : onToggle}
         thumbColor={"#fff"}
@@ -391,7 +429,10 @@ function ToggleRow({
 }
 
 export function GoAlertModePicker() {
-  const { alertMode, setAlertMode } = useGoNotification();
+  const { alertMode, setAlertMode, alertModeReady, alertModeSaving, alertModeError } = useGoNotification();
+  const { lang } = useLanguage();
+  const copy = accountCopy[lang];
+  const disabled = !alertModeReady || alertModeSaving;
   const BLUE = "#4A80BD";
   const RED  = "#EF4444";
 
@@ -400,19 +441,16 @@ export function GoAlertModePicker() {
   const silentOn = alertMode === "silent";
 
   const toggleVisual = () => {
-    Haptics.selectionAsync().catch(() => {});
     // ON → modo visual mínimo; OFF → silencio total
     setAlertMode(visualOn ? "silent" : (soundOn ? "sound" : "visual"));
   };
 
   const toggleSound = () => {
-    Haptics.selectionAsync().catch(() => {});
     if (soundOn) setAlertMode("visual");
     else setAlertMode("sound");
   };
 
   const toggleSilent = () => {
-    Haptics.selectionAsync().catch(() => {});
     setAlertMode(silentOn ? "visual" : "silent");
   };
 
@@ -422,10 +460,11 @@ export function GoAlertModePicker() {
       {/* 🔔 Alertas visuales */}
       <ToggleRow
         icon="eye"
-        label="Alertas visuales"
-        sub="Muestra el globo de avisos"
+        label={lang === "en" ? "Visual alerts" : "Alertas visuales"}
+        sub={lang === "en" ? "Show the alert bubble" : "Muestra el globo de avisos"}
         value={visualOn}
         color={BLUE}
+        disabled={disabled}
         onToggle={toggleVisual}
       />
 
@@ -434,11 +473,12 @@ export function GoAlertModePicker() {
       {/* 🔊 Sonidos */}
       <ToggleRow
         icon="bell"
-        label="Sonidos"
-        sub={visualOn ? "Sonido + vibración en cada aviso" : "Activa alertas visuales primero"}
+        label={lang === "en" ? "Sounds" : "Sonidos"}
+        sub={lang === "en" ? (visualOn ? "Sound and vibration for each alert" : "Enable visual alerts first")
+          : (visualOn ? "Sonido + vibración en cada aviso" : "Activa alertas visuales primero")}
         value={soundOn}
         color={BLUE}
-        disabled={!visualOn}
+        disabled={disabled || !visualOn}
         onToggle={toggleSound}
       />
 
@@ -447,12 +487,18 @@ export function GoAlertModePicker() {
       {/* 🔕 Silenciar todo */}
       <ToggleRow
         icon="bell-off"
-        label="Silenciar todo"
-        sub="Sin globos, sin sonido, sin vibración"
+        label={lang === "en" ? "Mute all" : "Silenciar todo"}
+        sub={lang === "en" ? "No bubbles, sound or vibration" : "Sin globos, sin sonido, sin vibración"}
         value={silentOn}
         color={RED}
+        disabled={disabled}
         onToggle={toggleSilent}
       />
+      {alertModeSaving && <Text accessibilityLiveRegion="polite" style={mp.sub}>{copy.saving}</Text>}
+      {alertModeError && <Text accessibilityRole="alert" style={[mp.sub, { color: "#C25A5A", padding: 12 }]}>
+        {lang === "en" ? "Could not read or save the mode. Check the selected mode and try again."
+          : "No se pudo leer o guardar el modo. Revisa el modo seleccionado y vuelve a intentarlo."}
+      </Text>}
 
     </View>
   );

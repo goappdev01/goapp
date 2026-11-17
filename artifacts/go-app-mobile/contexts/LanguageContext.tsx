@@ -8,6 +8,7 @@ interface LanguageContextValue {
   lang: Lang;
   locale: string;   // Locale completo: "es-ES", "en-US", etc. para formatHourByLocale
   setLang: (l: Lang) => void;
+  languageSaveState: "idle" | "saving" | "saved" | "error" | "read-error";
   t: (key: TranslationKey) => string;
 }
 
@@ -15,6 +16,7 @@ const LanguageContext = createContext<LanguageContextValue>({
   lang: "es",
   locale: "es-ES",
   setLang: () => {},
+  languageSaveState: "idle",
   t: (key) => translations.es[key],
 });
 
@@ -23,6 +25,10 @@ const STORAGE_KEY = "go_app_language_v1";
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLangState] = useState<Lang>("es");
   const choiceRevision = useRef(0);
+  const [languageSaveState, setLanguageSaveState] = useState<LanguageContextValue["languageSaveState"]>("idle");
+  const saving = useRef(false);
+  const current = useRef(lang);
+  current.current = lang;
 
   useEffect(() => {
     let cancelled = false;
@@ -37,15 +43,29 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
         }
       })
       .catch(() => {
-        if (!cancelled && revision === choiceRevision.current) setLangState("es");
+        if (!cancelled && revision === choiceRevision.current) {
+          setLangState("es");
+          setLanguageSaveState("read-error");
+        }
       });
     return () => { cancelled = true; };
   }, []);
 
   const setLang = useCallback((l: Lang) => {
+    if (!IMPLEMENTED.includes(l) || saving.current) return;
+    const previous = current.current;
+    saving.current = true;
     choiceRevision.current++;
+    current.current = l;
     setLangState(l);
-    AsyncStorage.setItem(STORAGE_KEY, l).catch(() => {});
+    setLanguageSaveState("saving");
+    void AsyncStorage.setItem(STORAGE_KEY, l).then(() => {
+      setLanguageSaveState("saved");
+    }).catch(() => {
+      current.current = previous;
+      setLangState(previous);
+      setLanguageSaveState("error");
+    }).finally(() => { saving.current = false; });
   }, []);
 
   const t = useCallback(
@@ -57,7 +77,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const locale = lang === "es" ? "es-ES" : "en-US";
 
   return (
-    <LanguageContext.Provider value={{ lang, locale, setLang, t }}>
+    <LanguageContext.Provider value={{ lang, locale, setLang, t, languageSaveState }}>
       {children}
     </LanguageContext.Provider>
   );

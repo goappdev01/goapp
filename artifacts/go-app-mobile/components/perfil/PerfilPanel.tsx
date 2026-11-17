@@ -1,7 +1,6 @@
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
 import React, { useState, useRef, useEffect } from "react";
 import {
-  Alert,
   Animated,
   View,
   Text,
@@ -12,14 +11,20 @@ import {
   StyleSheet,
   Dimensions,
 } from "react-native";
-import { restoreNemesiDemo } from "@/data/goSeedNemesiDemo";
 import { DraggableFAB } from "../DraggableFAB";
 import { LinearGradient } from "expo-linear-gradient";
 import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { useGoNotification, GoAlertModePicker } from "@/contexts/GoNotificationContext";
+import { useAccountProfile } from "@/hooks/useAccountProfile";
+import { useBusinessAccess } from "@/contexts/GoBusinessAccessContext";
+import { captureAuthIdentity, isAuthIdentityCurrent } from "@/lib/authSession";
+import { onSessionChanged } from "@/lib/sessionEvents";
+import { accountCopy } from "@/i18n/account";
+import { AccountNotice, AccountRow } from "./AccountRows";
+import { AccountPrivacy } from "./AccountPrivacy";
+import { AccountSettings } from "./AccountSettings";
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
@@ -38,109 +43,45 @@ interface PerfilPanelProps {
   onOpenEmpresa?: () => void;
   onOpenHistorial?: () => void;
   onSwitchMode?: () => void;
-  onResetTutorial?: () => void;
-}
-
-// ─── 🛠️ Dev-only component ────────────────────────────────────────────────────
-// Nunca visible en producción (__DEV__ === false en builds de release).
-
-function DevRestoreNemesi() {
-  const [loading, setLoading] = React.useState(false);
-
-  const handleRestore = () => {
-    Alert.alert(
-      "🛠️ Restaurar Nemesi Demo",
-      "Esto sobreescribirá la empresa actual con los datos de prueba de \"Nemesi Demo\".\n\nSolo usar en desarrollo.",
-      [
-        { text: "Cancelar", style: "cancel" },
-        {
-          text: "Restaurar",
-          style: "destructive",
-          onPress: async () => {
-            setLoading(true);
-            try {
-              await restoreNemesiDemo();
-              Alert.alert("✅ Listo", "Nemesi Demo restaurada. Recarga la app para ver los cambios.");
-            } catch {
-              Alert.alert("Error", "No se pudo restaurar la empresa demo.");
-            } finally {
-              setLoading(false);
-            }
-          },
-        },
-      ]
-    );
-  };
-
-  return (
-    <View style={{
-      marginTop: 28,
-      marginHorizontal: 0,
-      borderRadius: 16,
-      borderWidth: 1.5,
-      borderColor: "rgba(251,146,60,0.35)",
-      backgroundColor: "rgba(255,237,213,0.50)",
-      overflow: "hidden",
-    }}>
-      {/* Cabecera de zona dev */}
-      <View style={{
-        flexDirection: "row", alignItems: "center", gap: 7,
-        paddingHorizontal: 14, paddingVertical: 10,
-        borderBottomWidth: 1, borderBottomColor: "rgba(251,146,60,0.20)",
-        backgroundColor: "rgba(251,146,60,0.08)",
-      }}>
-        <Text style={{ fontSize: 13 }}>🛠️</Text>
-        <Text style={{ fontSize: 11, fontFamily: "Inter_700Bold", fontWeight: "800", color: "#92400E", letterSpacing: 0.8 }}>
-          ZONA DE DESARROLLO
-        </Text>
-        <View style={{
-          marginLeft: "auto", paddingHorizontal: 7, paddingVertical: 2,
-          borderRadius: 999, backgroundColor: "rgba(251,146,60,0.18)",
-        }}>
-          <Text style={{ fontSize: 9, fontFamily: "Inter_700Bold", fontWeight: "800", color: "#B45309", letterSpacing: 0.5 }}>
-            DEV
-          </Text>
-        </View>
-      </View>
-
-      {/* Botón restaurar */}
-      <TouchableOpacity
-        activeOpacity={0.75}
-        onPress={handleRestore}
-        disabled={loading}
-        style={{
-          flexDirection: "row", alignItems: "center", gap: 12,
-          paddingHorizontal: 14, paddingVertical: 14,
-          opacity: loading ? 0.6 : 1,
-        }}
-      >
-        <View style={{
-          width: 36, height: 36, borderRadius: 10,
-          backgroundColor: "rgba(251,146,60,0.15)",
-          alignItems: "center", justifyContent: "center",
-        }}>
-          <Feather name="refresh-cw" size={16} color="#D97706" />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={{ fontSize: 13, fontWeight: "700", color: "#92400E" }}>
-            {loading ? "Restaurando…" : "Restaurar Nemesi Demo"}
-          </Text>
-          <Text style={{ fontSize: 11, color: "#B45309", marginTop: 1 }}>
-            Peluquería · Belleza · 4 profesionales
-          </Text>
-        </View>
-        <Feather name="chevron-right" size={15} color="#D97706" />
-      </TouchableOpacity>
-    </View>
-  );
+  onResetTutorial?: () => Promise<void>;
+  historialAccountScoped?: boolean;
 }
 
 // ─── Component ─────────────────────────────────────────────────────────────────
 
-export function PerfilPanel({ visible, onClose, onLogout, onOpenEmpresa, onOpenHistorial, onSwitchMode, onResetTutorial }: PerfilPanelProps) {
+export function PerfilPanel({ visible, onClose, onLogout, onOpenEmpresa, onOpenHistorial, onSwitchMode, onResetTutorial, historialAccountScoped = false }: PerfilPanelProps) {
   const insets = useSafeAreaInsets();
   const { lang, t } = useLanguage();
-  const { alertMode } = useGoNotification();
+  const copy = accountCopy[lang];
+  const { profile, status, retry } = useAccountProfile(visible);
+  const businessAccess = useBusinessAccess();
+  const linkedBusiness = profile && !businessAccess.loading && !businessAccess.error
+    && businessAccess.snapshot?.userId === profile.userId ? businessAccess.snapshot : null;
+  const companyAllowed = !!linkedBusiness && businessAccess.allowed;
+  const businessAccessRef = useRef(businessAccess);
+  businessAccessRef.current = businessAccess;
+  const navigationRevision = useRef(0);
+  useEffect(() => {
+    const unsubscribe = onSessionChanged(() => { navigationRevision.current++; setSubScreen(null); });
+    return () => { navigationRevision.current++; unsubscribe(); };
+  }, []);
+  const navigate = async (action?: () => void, company = false) => {
+    if (!action || !profile || company && !companyAllowed) return;
+    const request = ++navigationRevision.current;
+    try {
+      const identity = await captureAuthIdentity();
+      if (!identity || identity.userId !== profile.userId || !await isAuthIdentityCurrent(identity)
+        || request !== navigationRevision.current) return;
+      onClose();
+      setTimeout(() => {
+        void isAuthIdentityCurrent(identity).then(current => {
+          const access = businessAccessRef.current;
+          if (current && request === navigationRevision.current && (!company || access.allowed
+            && !access.loading && access.snapshot?.userId === identity.userId)) action();
+        }).catch(() => {});
+      }, 180);
+    } catch { retry(); }
+  };
   const [subScreen, setSubScreen] = useState<SubScreen | null>(null);
 
   useEffect(() => {
@@ -229,10 +170,10 @@ export function PerfilPanel({ visible, onClose, onLogout, onOpenEmpresa, onOpenH
   // ─── Hub menu items (visible inside perfil_hub sub-screen) ─────────────────
 
   const hubItems = ([
-    { icon: "credit-card", label: t("account_plan"),           sub: t("account_plan_sub"),       color: "#C4883A", screen: "plan"        },
-    { icon: "bar-chart-2", label: t("account_usage"),          sub: t("account_usage_sub"),      color: "#4A80BD", screen: "consumo"     },
-    { icon: "file-text",   label: t("account_billing"),        sub: t("account_billing_sub"),    color: "#3D9A84", screen: "facturacion" },
-    { icon: "shield",      label: t("account_privacy"),        sub: t("account_privacy_sub"),    color: "#7C69BE", screen: "privacidad"  },
+    { icon: "credit-card", label: t("account_plan"),           sub: copy.unavailable, color: "#C4883A", screen: "plan"        },
+    { icon: "bar-chart-2", label: t("account_usage"),          sub: copy.noData,      color: "#4A80BD", screen: "consumo"     },
+    { icon: "file-text",   label: t("account_billing"),        sub: copy.unavailable, color: "#3D9A84", screen: "facturacion" },
+    { icon: "shield",      label: t("account_privacy"),        sub: copy.unavailable, color: "#7C69BE", screen: "privacidad"  },
     { icon: "settings",    label: t("account_settings_label"), sub: t("notifications_language"), color: "#8A9BB5", screen: "ajustes"     },
   ] as Array<{ icon: keyof typeof Feather.glyphMap; label: string; sub: string; color: string; screen: SubScreen }>);
 
@@ -241,7 +182,7 @@ export function PerfilPanel({ visible, onClose, onLogout, onOpenEmpresa, onOpenH
       visible={visible}
       animationType="slide"
       presentationStyle="fullScreen"
-      onRequestClose={onClose}
+      onRequestClose={() => subScreen ? setSubScreen(subScreen === "perfil_hub" ? null : "perfil_hub") : onClose()}
     >
       <View style={[s.root, { paddingTop: insets.top }]} {...rightSwipePan.panHandlers}>
 
@@ -279,128 +220,41 @@ export function PerfilPanel({ visible, onClose, onLogout, onOpenEmpresa, onOpenH
             HOME — TESO: identidad arriba · acción abajo
             ══════════════════════════════════════════════════════════ */}
         {!subScreen && (
-          <View style={{ flex: 1 }}>
-
-            {/* ── TOP: identidad compacta (visual, sin interacción) ── */}
+          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingBottom: dockPadBottom }}>
             <View style={s.topIdent}>
-
-              {/* GO badge */}
-              <View style={s.goPill}>
-                <Text style={s.goPillTxt}>GO</Text>
+              <View style={s.goPill}><Text style={s.goPillTxt}>GO</Text></View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={s.identName}>{profile?.name ?? copy.unavailable}</Text>
+                <Text style={s.identPlan}>{copy.plan}: {copy.unavailable}</Text>
+                <Text style={s.identPlan}>{status === "verified" ? copy.verified : status === "checking" ? copy.checking
+                  : status === "signed-out" ? copy.signedOut : copy.unavailable}</Text>
               </View>
-
-              {/* Nombre + plan */}
-              <View style={{ flex: 1 }}>
-                <Text style={s.identName}>Nelson</Text>
-                <Text style={s.identPlan}>GO Free</Text>
-              </View>
-
-              {/* ACTIVO badge */}
-              <View style={s.activePill}>
-                <View style={s.activeDot} />
-                <Text style={s.activeTxt}>ACTIVO</Text>
-              </View>
-
             </View>
-
-            {/* ── EMPRESA sub-label ── */}
             <View style={s.empresaBar}>
-              <Feather name="briefcase" size={12} color="#9CA3AF" />
-              <Text style={s.empresaBarTxt}>Empresa vinculada</Text>
+              <Feather name="briefcase" size={12} color="#6B7280" />
+              <Text style={[s.empresaBarTxt, { flex: 1 }]}>{copy.company}: {companyAllowed ? linkedBusiness?.business?.name
+                : linkedBusiness?.status === "sin_empresa" ? copy.noCompany : copy.unavailable}</Text>
             </View>
-
-            {/* ── Spacer: empuja el dock al fondo ── */}
-            <View style={{ flex: 1 }} />
-
-            {/* ════════════════════════════════════════════════════
-                BOTTOM DOCK — zona del pulgar
-                ════════════════════════════════════════════════════ */}
-            <View style={[s.dock, { paddingBottom: dockPadBottom }]}>
-
-              {/* Mi perfil */}
-              <TouchableOpacity
-                activeOpacity={0.75}
-                onPress={() => setSubScreen("perfil_hub")}
-                style={s.dockRow}
-              >
-                <View style={[s.dockIcon, { backgroundColor: "#4A80BD15" }]}>
-                  <Feather name="user" size={18} color="#4A80BD" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.dockLabel}>Mi perfil</Text>
-                  <Text style={s.dockSub}>Plan, facturación, ajustes</Text>
-                </View>
-                <Feather name="chevron-right" size={16} color="#D1D5DB" />
-              </TouchableOpacity>
-
-              {/* Mis Pedidos */}
-              <TouchableOpacity
-                activeOpacity={0.75}
-                onPress={() => {
-                  onClose();
-                  setTimeout(() => onOpenHistorial?.(), 180);
-                }}
-                style={s.dockRow}
-              >
-                <View style={[s.dockIcon, { backgroundColor: "#4A80BD15" }]}>
-                  <Feather name="shopping-bag" size={18} color="#4A80BD" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.dockLabel}>Mis Pedidos</Text>
-                  <Text style={s.dockSub}>Historial del Marketplace</Text>
-                </View>
-                <Feather name="chevron-right" size={16} color="#D1D5DB" />
-              </TouchableOpacity>
-
-              {/* Mi empresa */}
-              <TouchableOpacity
-                activeOpacity={0.75}
-                onPress={() => {
-                  onClose();
-                  setTimeout(() => onOpenEmpresa?.(), 180);
-                }}
-                style={s.dockRow}
-              >
-                <View style={[s.dockIcon, { backgroundColor: "#3D9A8415" }]}>
-                  <Feather name="briefcase" size={18} color="#3D9A84" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.dockLabel}>Mi empresa</Text>
-                  <Text style={s.dockSub}>Reservas, horario, servicios</Text>
-                </View>
-                <Feather name="chevron-right" size={16} color="#D1D5DB" />
-              </TouchableOpacity>
-
-              {/* Cambiar contexto Usuario / Empresa */}
-              <TouchableOpacity
-                activeOpacity={0.75}
-                onPress={() => {
-                  onClose();
-                  setTimeout(() => onSwitchMode?.(), 180);
-                }}
-                style={s.dockRow}
-              >
-                <View style={[s.dockIcon, { backgroundColor: "#C4883A15" }]}>
-                  <Feather name="refresh-cw" size={18} color="#C4883A" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.dockLabel}>Cambiar contexto</Text>
-                  <Text style={s.dockSub}>Usuario ↔ Empresa</Text>
-                </View>
-                <Feather name="chevron-right" size={16} color="#D1D5DB" />
-              </TouchableOpacity>
-
-              {/* Divisor */}
+            <View style={{ flex: 1, minHeight: 16 }} />
+            <View style={s.dock}>
+              {status === "unavailable" && <AccountRow icon="refresh-cw" title={copy.retry} detail={copy.signedOut} onPress={retry} />}
+              <AccountRow icon="user" title={copy.profile} detail={copy.profileSub} onPress={() => setSubScreen("perfil_hub")} />
+              <AccountRow icon="shopping-bag" title={copy.orders}
+                detail={historialAccountScoped && profile && onOpenHistorial ? copy.ordersSub : copy.ordersUnavailable}
+                onPress={historialAccountScoped && profile && onOpenHistorial ? () => { void navigate(onOpenHistorial); } : undefined} />
+              <AccountRow icon="briefcase" title={copy.myCompany}
+                detail={companyAllowed && onOpenEmpresa ? copy.companySub : copy.companyUnavailable}
+                onPress={companyAllowed && onOpenEmpresa ? () => { void navigate(onOpenEmpresa, true); } : undefined} />
+              <AccountRow icon="refresh-cw" title={copy.switch}
+                detail={profile && onSwitchMode ? copy.switchSub : copy.switchUnavailable}
+                onPress={profile && onSwitchMode ? () => { void navigate(onSwitchMode); } : undefined} />
               <View style={s.dockDivider} />
-
-              {/* Cerrar sesión */}
-              <TouchableOpacity onPress={onLogout} activeOpacity={0.75} style={s.signOutBtn}>
+              <TouchableOpacity onPress={onLogout} accessibilityRole="button" activeOpacity={0.75} style={s.signOutBtn}>
                 <Feather name="log-out" size={14} color="#C25A5A" />
                 <Text style={s.signOutTxt}>{t("sign_out")}</Text>
               </TouchableOpacity>
-
             </View>
-          </View>
+          </ScrollView>
         )}
 
         {/* ══════════════════════════════════════════════════════════
@@ -412,13 +266,14 @@ export function PerfilPanel({ visible, onClose, onLogout, onOpenEmpresa, onOpenH
             <View style={s.subHeader}>
               <TouchableOpacity
                 onPress={() => setSubScreen(subScreen === "perfil_hub" ? null : "perfil_hub")}
-                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel={lang === "en" ? "Back" : "Volver"}
                 style={s.backBtn}
               >
                 <Feather name="chevron-left" size={18} color="#6B7280" />
               </TouchableOpacity>
               <Text style={s.subTitle}>{subScreenTitle[subScreen]}</Text>
-              <View style={{ width: 32 }} />
+              <View style={{ width: 44 }} />
             </View>
 
             <ScrollView
@@ -434,6 +289,7 @@ export function PerfilPanel({ visible, onClose, onLogout, onOpenEmpresa, onOpenH
                     <TouchableOpacity
                       key={item.screen}
                       activeOpacity={0.75}
+                      accessibilityRole="button"
                       onPress={() => setSubScreen(item.screen)}
                       style={s.menuRow}
                     >
@@ -450,245 +306,11 @@ export function PerfilPanel({ visible, onClose, onLogout, onOpenEmpresa, onOpenH
                 </>
               )}
 
-              {/* ── PLAN ── */}
-              {subScreen === "plan" && (
-                <>
-                  <View style={s.card}>
-                    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-                      <View style={{ backgroundColor: "#C4883A18", borderRadius: 99, paddingHorizontal: 10, paddingVertical: 4, borderWidth: 1, borderColor: "#C4883A30" }}>
-                        <Text style={{ color: "#C4883A", fontSize: 12, fontFamily: "Inter_700Bold", fontWeight: "800" }}>GO Free</Text>
-                      </View>
-                      <Text style={{ color: "#9CA3AF", fontSize: 11 }}>{t("renews_label")} 1 Jun 2025</Text>
-                    </View>
-                    <Text style={{ color: "#111827", fontSize: 28, fontFamily: "Inter_900Black", fontWeight: "900", marginBottom: 4 }}>
-                      0 €<Text style={{ fontSize: 13, color: "#9CA3AF", fontWeight: "400" }}> /{t("month_abbr")}</Text>
-                    </Text>
-                    <Text style={{ color: "#6B7280", fontSize: 12, lineHeight: 18 }}>
-                      {t("plan_free_desc")}
-                    </Text>
-                  </View>
-                  {([
-                    { name: "GO Pro",        price: "29 €",                     color: "#4A80BD", desc: t("plan_pro_desc")        },
-                    { name: "GO Empresa",    price: "89 €",                     color: "#3D9A84", desc: t("plan_empresa_desc")    },
-                    { name: "GO Enterprise", price: t("plan_enterprise_price"), color: "#C4883A", desc: t("plan_enterprise_desc") },
-                  ]).map((plan) => (
-                    <TouchableOpacity key={plan.name} activeOpacity={0.8} style={s.listRow}>
-                      <View style={[s.listIcon, { backgroundColor: plan.color + "15" }]}>
-                        <Feather name="star" size={14} color={plan.color} />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={s.listLabel}>{plan.name}</Text>
-                        <Text style={s.listSub}>{plan.desc}</Text>
-                      </View>
-                      <Text style={{ color: plan.color, fontSize: 15, fontFamily: "Inter_700Bold", fontWeight: "800" }}>{plan.price}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </>
-              )}
-
-              {/* ── CONSUMO ── */}
-              {subScreen === "consumo" && (
-                <>
-                  <View style={[s.card, { alignItems: "center" }]}>
-                    <Text style={{ color: "#9CA3AF", fontSize: 11, fontWeight: "600", textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 6 }}>
-                      {t("usage_this_month")}
-                    </Text>
-                    <Text style={{ color: "#111827", fontSize: 42, fontFamily: "Inter_900Black", fontWeight: "900", marginBottom: 4 }}>847</Text>
-                    <Text style={{ color: "#6B7280", fontSize: 12, marginBottom: 14 }}>
-                      {t("usage_of_plan")}
-                    </Text>
-                    <View style={{ width: "100%", height: 6, borderRadius: 3, backgroundColor: "rgba(0,0,0,0.08)", overflow: "hidden" }}>
-                      <View style={{ width: "84%", height: 6, borderRadius: 3, backgroundColor: "#f59e0b" }} />
-                    </View>
-                    <Text style={{ color: "#9CA3AF", fontSize: 11, marginTop: 6 }}>84% {t("used_label")}</Text>
-                  </View>
-                  {([
-                    { icon: "send",           label: t("stat_sent"),           value: "312", color: "#4A80BD" },
-                    { icon: "check-circle",   label: t("stat_completed"),       value: "289", color: "#3D9A84" },
-                    { icon: "check-square",   label: t("stat_tasks_label"),     value: "156", color: "#7C69BE" },
-                    { icon: "message-circle", label: t("stat_messages_label"),  value: "90",  color: "#C4883A" },
-                  ] as Array<{ icon: keyof typeof Feather.glyphMap; label: string; value: string; color: string }>).map((item) => (
-                    <View key={item.label} style={s.listRow}>
-                      <View style={[s.listIcon, { backgroundColor: item.color + "15" }]}>
-                        <Feather name={item.icon} size={14} color={item.color} />
-                      </View>
-                      <Text style={{ flex: 1, color: "#111827", fontSize: 13, fontWeight: "600" }}>{item.label}</Text>
-                      <Text style={{ color: item.color, fontSize: 16, fontFamily: "Inter_700Bold", fontWeight: "800" }}>{item.value}</Text>
-                    </View>
-                  ))}
-                </>
-              )}
-
-              {/* ── FACTURACIÓN ── */}
-              {subScreen === "facturacion" && (
-                <>
-                  <View style={s.card}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-                      <Feather name="credit-card" size={18} color="#4A80BD" />
-                      <View style={{ flex: 1 }}>
-                        <Text style={{ color: "#111827", fontSize: 14, fontWeight: "700" }}>
-                          {t("billing_visa_label")}
-                        </Text>
-                        <Text style={{ color: "#9CA3AF", fontSize: 11, marginTop: 2 }}>
-                          {t("billing_next_charge")}
-                        </Text>
-                      </View>
-                      <TouchableOpacity activeOpacity={0.8}
-                        style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: "#EFF6FF", borderWidth: 1, borderColor: "#4A80BD30" }}>
-                        <Text style={{ color: "#4A80BD", fontSize: 11, fontWeight: "700" }}>{t("change")}</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                  <Text style={{ color: "#9CA3AF", fontSize: 11, fontWeight: "700", textTransform: "uppercase", letterSpacing: 1, marginBottom: 10 }}>
-                    {t("recent_invoices")}
-                  </Text>
-                  {([
-                    { num: "GO-2025-003", mes: `${t("month_may")} 2025`,   total: "0.00",  estado: t("invoice_free"), color: "#9CA3AF" },
-                    { num: "GO-2025-002", mes: `${t("month_apr")} 2025`,   total: "0.00",  estado: t("invoice_free"), color: "#9CA3AF" },
-                    { num: "GO-2025-001", mes: `${t("month_mar")} 2025`,   total: "29.00", estado: t("invoice_paid"), color: "#3D9A84" },
-                  ]).map((f) => (
-                    <View key={f.num} style={[s.listRow, { alignItems: "center" }]}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={{ color: "#111827", fontSize: 13, fontWeight: "700", marginBottom: 2 }}>{f.num}</Text>
-                        <Text style={{ color: "#9CA3AF", fontSize: 11 }}>{f.mes}</Text>
-                      </View>
-                      <Text style={{ color: "#111827", fontSize: 15, fontFamily: "Inter_700Bold", fontWeight: "800", marginRight: 10 }}>{f.total} €</Text>
-                      <View style={{ backgroundColor: f.color + "18", borderRadius: 99, paddingHorizontal: 8, paddingVertical: 3, borderWidth: 1, borderColor: f.color + "35" }}>
-                        <Text style={{ color: f.color, fontSize: 10, fontWeight: "700" }}>{f.estado}</Text>
-                      </View>
-                    </View>
-                  ))}
-                </>
-              )}
-
-              {/* ── PRIVACIDAD ── */}
-              {subScreen === "privacidad" && (
-                <>
-                  {([
-                    { icon: "eye-off",  label: t("privacy_visibility"), sub: t("privacy_visibility_sub"), danger: false },
-                    { icon: "map-pin",  label: t("privacy_location"),   sub: t("privacy_location_sub"),   danger: false },
-                    { icon: "bell-off", label: t("privacy_analytics"),  sub: t("privacy_analytics_sub"),  danger: false },
-                    { icon: "lock",     label: t("privacy_data"),       sub: t("privacy_data_sub"),       danger: false },
-                    { icon: "trash-2",  label: t("privacy_delete_acct"),sub: t("privacy_delete_sub"),     danger: true  },
-                  ] as Array<{ icon: keyof typeof Feather.glyphMap; label: string; sub: string; danger: boolean }>).map((item) => (
-                    <TouchableOpacity key={item.label} activeOpacity={0.75}
-                      style={[s.listRow, item.danger && { borderColor: "rgba(194,90,90,0.15)" }]}>
-                      <View style={[s.listIcon, { backgroundColor: item.danger ? "#FEF2F2" : "#F3F4F6" }]}>
-                        <Feather name={item.icon} size={15} color={item.danger ? "#C25A5A" : "#6B7280"} />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[s.listLabel, item.danger && { color: "#C25A5A" }]}>{item.label}</Text>
-                        <Text style={s.listSub}>{item.sub}</Text>
-                      </View>
-                      <Feather name="chevron-right" size={15} color="#D1D5DB" />
-                    </TouchableOpacity>
-                  ))}
-                </>
-              )}
-
-              {/* ── AJUSTES ── */}
-              {subScreen === "ajustes" && (
-                <>
-                  {/* Datos personales y preferencias */}
-                  {([
-                    { icon: "user",  label: t("settings_name_photo"),    sub: "Nelson"                     },
-                    { icon: "mail",  label: t("settings_email_label"),   sub: "nelson@go.app"              },
-                    { icon: "phone", label: t("settings_phone_item"),    sub: "+34 600 000 000"            },
-                    { icon: "globe", label: t("settings_language_label"),sub: t("settings_language_sub")   },
-                    { icon: "moon",  label: t("settings_appearance"),    sub: t("settings_appearance_sub") },
-                  ] as Array<{ icon: keyof typeof Feather.glyphMap; label: string; sub: string }>).map((item) => (
-                    <TouchableOpacity key={item.label} activeOpacity={0.75} style={s.listRow}>
-                      <View style={[s.listIcon, { backgroundColor: "#F3F4F6" }]}>
-                        <Feather name={item.icon} size={15} color="#6B7280" />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={s.listLabel}>{item.label}</Text>
-                        <Text style={s.listSub}>{item.sub}</Text>
-                      </View>
-                      <Feather name="chevron-right" size={15} color="#D1D5DB" />
-                    </TouchableOpacity>
-                  ))}
-
-                  {/* ── Notificaciones — 3 estados ───────────────────── */}
-                  <View style={{ paddingHorizontal: 16, paddingTop: 20, paddingBottom: 6 }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 10 }}>
-                      <View style={{
-                        width: 28, height: 28, borderRadius: 8,
-                        backgroundColor: "#4A80BD18",
-                        alignItems: "center", justifyContent: "center",
-                      }}>
-                        <Feather
-                          name={alertMode === "sound" ? "bell" : alertMode === "visual" ? "eye" : "bell-off"}
-                          size={14}
-                          color="#4A80BD"
-                        />
-                      </View>
-                      <Text style={{ fontSize: 13, fontWeight: "700", color: "#111827" }}>
-                        {t("settings_notifs_label")}
-                      </Text>
-                      <View style={{
-                        marginLeft: "auto",
-                        paddingHorizontal: 8, paddingVertical: 3,
-                        borderRadius: 999,
-                        backgroundColor: alertMode === "silent" ? "rgba(156,163,175,0.12)" : "rgba(74,128,189,0.10)",
-                      }}>
-                        <Text style={{
-                          fontSize: 10, fontWeight: "700",
-                          color: alertMode === "silent" ? "#9CA3AF" : "#4A80BD",
-                          letterSpacing: 0.3,
-                        }}>
-                          {alertMode === "sound" ? "SONIDO" : alertMode === "visual" ? "VISUAL" : "SILENCIO"}
-                        </Text>
-                      </View>
-                    </View>
-                    <GoAlertModePicker />
-                  </View>
-
-                  {/* ── Mostrar ayudas otra vez ───────────────────────── */}
-                  {onResetTutorial && (
-                    <View style={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 4 }}>
-                      <TouchableOpacity
-                        activeOpacity={0.75}
-                        onPress={() => {
-                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                          onResetTutorial();
-                        }}
-                        style={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 10,
-                          paddingVertical: 11,
-                          paddingHorizontal: 14,
-                          borderRadius: 12,
-                          backgroundColor: "rgba(74,128,189,0.08)",
-                          borderWidth: 1,
-                          borderColor: "rgba(74,128,189,0.18)",
-                        }}
-                      >
-                        <View style={{
-                          width: 28, height: 28, borderRadius: 8,
-                          backgroundColor: "rgba(74,128,189,0.12)",
-                          alignItems: "center", justifyContent: "center",
-                        }}>
-                          <Feather name="help-circle" size={14} color="#4A80BD" />
-                        </View>
-                        <View style={{ flex: 1 }}>
-                          <Text style={{ fontSize: 13, fontWeight: "700", color: "#111827" }}>
-                            {"Mostrar ayudas otra vez"}
-                          </Text>
-                          <Text style={{ fontSize: 11, color: "#6B7280", marginTop: 1 }}>
-                            {"Reinicia el tutorial de la pantalla principal"}
-                          </Text>
-                        </View>
-                        <Feather name="refresh-cw" size={14} color="#4A80BD" />
-                      </TouchableOpacity>
-                    </View>
-                  )}
-
-                  {/* ── 🛠️ ZONA DE DESARROLLO — solo visible en __DEV__ ── */}
-                  {__DEV__ && <DevRestoreNemesi />}
-                </>
-              )}
+              {subScreen === "plan" && <AccountNotice title={copy.plan + ": " + copy.unavailable} detail={copy.planDetail} />}
+              {subScreen === "consumo" && <AccountNotice title={copy.noData} detail={copy.usageDetail} />}
+              {subScreen === "facturacion" && <AccountNotice title={copy.unavailable} detail={copy.billingDetail} />}
+              {subScreen === "privacidad" && <AccountPrivacy key={profile?.userId ?? "unavailable"} userId={profile?.userId ?? null} />}
+              {subScreen === "ajustes" && <AccountSettings key={profile?.userId ?? "unavailable"} profile={profile} onResetTutorial={onResetTutorial} />}
 
             </ScrollView>
           </>
@@ -703,9 +325,9 @@ export function PerfilPanel({ visible, onClose, onLogout, onOpenEmpresa, onOpenH
           {subScreen !== null && (
             <GoCloseButton level="panel" activeOpacity={0.8} onPress={() => setSubScreen(
                 subScreen === "perfil_hub" ? null : "perfil_hub"
-              )} hitSlop={8} accessibilityLabel="Volver" style={s.fabBtn}/>
+              )} hitSlop={8} accessibilityLabel={lang === "en" ? "Back" : "Volver"} style={s.fabBtn}/>
           )}
-          <GoCloseButton level="container" activeOpacity={0.8} onPress={onClose} hitSlop={8} accessibilityLabel="Cerrar Mi Perfil" style={s.fabBtn}/>
+          <GoCloseButton level="container" activeOpacity={0.8} onPress={onClose} hitSlop={8} accessibilityLabel={lang === "en" ? "Close My profile" : "Cerrar Mi perfil"} style={s.fabBtn}/>
         </DraggableFAB>
 
         {/* ── Guía gestual derecha ─────────────────────────────────── */}
@@ -726,7 +348,7 @@ export function PerfilPanel({ visible, onClose, onLogout, onOpenEmpresa, onOpenH
 
 const BORDER = "rgba(0,0,0,0.08)";
 const TEXT   = "#111827";
-const DIM    = "#9CA3AF";
+const DIM    = "#6B7280";
 
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: "#F5F3EF" },
@@ -852,7 +474,7 @@ const s = StyleSheet.create({
     borderBottomColor: BORDER,
     backgroundColor: "#FFFFFF",
   },
-  backBtn:  { width: 32, height: 32, alignItems: "center", justifyContent: "center" },
+  backBtn:  { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   subTitle: { flex: 1, textAlign: "center", color: TEXT, fontSize: 15, fontFamily: "Inter_700Bold", fontWeight: "800" },
 
   // ── Hub menu rows ────────────────────────────────────────────────────────────

@@ -2949,6 +2949,8 @@ function HomeScreenContent() {
       commitAccountType(null);
     } catch {
       console.warn("[auth] Could not complete local logout.");
+      Alert.alert(lang === "en" ? "Sign out" : "Cerrar sesión", lang === "en"
+        ? "Could not sign out. Please try again." : "No se pudo cerrar la sesión. Vuelve a intentarlo.");
     }
   };
 
@@ -19989,13 +19991,17 @@ function HomeScreenContent() {
         onLogout={handleProfileLogout}
         onClose={() => setCuentaOpen(false)}
         onOpenEmpresa={() => { setCuentaOpen(false); setEmpresaOpen(true); }}
-        onOpenHistorial={() => { setCuentaOpen(false); setTimeout(() => setHistorialPedidosOpen(true), 220); }}
+        // Legacy Marketplace history has no account ownership and contains simulated delivery states.
+        // Keep its callback, but do not expose it as authenticated order history from the account panel.
+        historialAccountScoped={false}
+        onOpenHistorial={() => { setCuentaOpen(false); setHistorialPedidosOpen(true); }}
         onSwitchMode={() => setGoAuthOpen(true)}
-        onResetTutorial={() => {
+        onResetTutorial={async () => {
+          await AsyncStorage.multiRemove(["tutorial.goRealizado", "tutorial.reservaRealizada", "tutorial.marketplaceRealizado"]);
           setTutGoRealizado(false);
           setTutReservaRealizada(false);
           setTutMarketplaceRealizado(false);
-          AsyncStorage.multiRemove(["tutorial.goRealizado", "tutorial.reservaRealizada", "tutorial.marketplaceRealizado"]).catch(() => {});
+          setCuentaOpen(false);
         }}
       />
 

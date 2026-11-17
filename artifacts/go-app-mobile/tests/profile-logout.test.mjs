@@ -37,6 +37,8 @@ function fixture(remove) {
     syncModeFromRole: role => { state.mode = role === null ? 'USER' : 'BUSINESS'; storage.set('go_active_mode_v1', state.mode); },
     setGoAuthOpen: open => { state.authOpen = open; },
     setCuentaOpen: open => { state.profileOpen = open; },
+    lang: 'es',
+    Alert: { alert: () => { events.push('logout:error'); } },
     notifySessionChanged: () => { assert.equal(storage.has('go_supabase_session_v1'), false); events.push('session:changed'); },
     console: { warn: () => events.push('storage:error') },
   };
@@ -79,4 +81,5 @@ test('a storage failure does not falsely report a completed logout', async () =>
   assert.equal(f.storage.has('go_supabase_session_v1'), true);
   assert.equal(f.state.role, 'usuario'); assert.equal(f.state.profileOpen, true); assert.equal(f.state.authOpen, false);
   assert.ok(f.events.includes('storage:error')); assert.ok(!f.events.includes('session:changed'));
+  assert.ok(f.events.includes('logout:error'));
 });
