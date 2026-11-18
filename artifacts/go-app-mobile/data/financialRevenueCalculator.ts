@@ -10,6 +10,12 @@ const normal=(value:string)=>value.normalize("NFD").replace(/[\u0300-\u036f]/g,"
 const valid=(value:number|null|undefined,max:number)=>typeof value==="number"&&Number.isFinite(value)&&value>=0&&value<=max?value:null;
 const capturedCompanies=(market:number|null,share:number|null)=>valid(market,1e12)!==null&&valid(share,100)!==null?Math.round(market!*share!/100):null;
 const key=(activity:string,country:string)=>activity+"|"+country;
+// Preserve the saved sample for compatibility, but never count it as observed data.
+const usableMarket=(market:FinancialDocument["markets"][number])=>market.sourceId!=="go_demo_synthetic";
+export function calculatorMarket(doc:FinancialDocument,activityId:string,countryCode:string){
+ return doc.markets.filter(item=>item.activityId===activityId&&item.countryCode===countryCode&&usableMarket(item))
+  .sort((a,b)=>b.referenceYear-a.referenceYear)[0];
+}
 export function calculatorCatalog(doc:FinancialDocument){
  let names:Intl.DisplayNames|undefined;try{names=new Intl.DisplayNames(["es"],{type:"region"});}catch{}
  const originals=ACTIVITIES.map(item=>doc.activities.find(a=>a.id===item.id)||doc.activities.find(a=>normal(a.name)===normal(item.name)&&!ACTIVITIES.some(original=>original.id===a.id))||{...item,unit:"empresa" as const,enabled:true}); const activities=[...originals,...doc.activities.filter(a=>!originals.some(item=>item.id===a.id))];
@@ -22,7 +28,7 @@ export type RevenueCalculatorRow={id:string;activityId:string;countryCode:string
 /** A full-portfolio, twelve-month income view through the existing engine. It never changes the saved growth, costs, currencies or annual exceptions. */
 export function revenueCalculatorRows(doc:FinancialDocument,scenario:FinancialScenario):RevenueCalculatorRow[]{
  const catalog=calculatorCatalog(doc),view=emptyFinancialDocument("Proyección de ingresos GO",doc.startYear);view.horizon=1;view.activities=catalog.activities.filter(a=>a.enabled);view.countries=catalog.countries.map(c=>({...c,currency:"EUR"}));
- const marketMap=new Map<string,FinancialDocument["markets"][number]>();for(const item of doc.markets){const k=key(item.activityId,item.countryCode),old=marketMap.get(k);if(!old||item.referenceYear>old.referenceYear)marketMap.set(k,item);}
+ const marketMap=new Map<string,FinancialDocument["markets"][number]>();for(const item of doc.markets){if(!usableMarket(item))continue;const k=key(item.activityId,item.countryCode),old=marketMap.get(k);if(!old||item.referenceYear>old.referenceYear)marketMap.set(k,item);}
  const assumptions=new Map(doc.assumptions.filter(a=>a.scenario===scenario).map(a=>[key(a.activityId,a.countryCode),a]));
  const inputs=catalog.countries.flatMap(country=>catalog.activities.filter(a=>a.enabled).map(activity=>{const id=key(activity.id,country.code),assumption=assumptions.get(id),market=marketMap.get(id),price=monthlyPrice(doc,assumption?.id),rate=euroRate(doc,country.code);return{id,activityId:activity.id,countryCode:country.code,activity:activity.name,country:country.name,market:market?.companies??null,marketUsable:valid(market?.companies,1e12)!==null,marketInReview:market?.verification==="CONFLICTO",unit:market?.unit||activity.unit,share:assumption?.penetrationPct??null,fee:price?.value==null||rate===null?null:price.value*rate,feeEditable:rate!==null};}));
  for(const [i,row] of inputs.entries()){const id="calculator_"+i;view.assumptions.push({...newFinancialAssumption(id,row.activityId,row.countryCode,scenario,doc.startYear),marketCompanies:null,newCompanies:capturedCompanies(row.market,row.share),penetrationPct:valid(row.share,100),churnPct:0,acquisitionTiming:"start",costsConfirmed:true});view.revenues.push({id:"calculator_fee_"+i,assumptionId:id,year:0,name:"Cuota hipotética EUR",kind:"monthly",value:valid(row.fee,1e12)});}

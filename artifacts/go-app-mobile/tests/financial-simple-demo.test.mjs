@@ -2,16 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import path from 'node:path';
 import vm from 'node:vm';
-import { pathToFileURL } from 'node:url';
+import { loadFinancialModel } from './helpers/financial-model.mjs';
 
 const require = createRequire(import.meta.url);
 const ts = require('typescript');
-const { build } = createRequire(path.resolve('../api-server/package.json'))('esbuild');
-const out = path.resolve('../../tmp/financial-simple-demo-model-' + process.pid + '.mjs');
-await build({ entryPoints: ['../../lib/api-zod/src/index.ts'], outfile: out, bundle: true, platform: 'node', format: 'esm' });
-const model = await import(pathToFileURL(out));
+const model = loadFinancialModel();
 
 function load(file, modules) {
   const exports = {};
@@ -43,11 +39,48 @@ const openStore = () => load('data/financialDemoStore.ts', {
 const row = (doc, countryCode = 'ES', activityId = 'go_peluquerias') =>
   calc.revenueCalculatorRows(doc, 'REAL').find(item => item.countryCode === countryCode && item.activityId === activityId);
 
+test('saved legacy examples stay byte-for-byte intact while manual markets, settings and scenarios survive', async () => {
+  let doc = demo.createFinancialDemoDocument(2026);
+  doc.title = 'Calculadora DEMO · datos ficticios';
+  doc.sources = [{ id: 'go_demo_synthetic', organization: 'GO DEMO · DATOS FICTICIOS', url: 'https://example.invalid/go-demo', consultedOn: '2026-10-28', verification: 'NO_VERIFICADO', notes: 'Ejemplo sintético de presentación' }];
+  doc.markets = [{ activityId: 'go_peluquerias', countryCode: 'ES', referenceYear: 2026, companies: 46086, unit: 'empresa', sourceId: 'go_demo_synthetic', updatedOn: '2026-10-28', verification: 'NO_VERIFICADO', notes: 'Ejemplo ficticio introducido para la demostración' }];
+  doc = demo.updateFinancialDemoMarket(doc, 'go_peluquerias', 'FR', 1234);
+  doc = calc.updateRevenueCalculator(doc, 'go_peluquerias', 'ES', 'REAL', 'share', 7);
+  doc = calc.updateRevenueCalculator(doc, 'go_peluquerias', 'ES', 'REAL', 'fee', 31);
+  doc = calc.updateRevenueCalculator(doc, 'go_peluquerias', 'ES', 'PESIMISTA', 'share', 2);
+  doc = tools.saveCalculatorActivity(doc, { name: 'Actividad anterior', unit: 'empresa', enabled: true });
+  doc.horizon = 8;
+  doc.assumptions[0].years = [{ year: 2027, ...model.EMPTY_ANNUAL, penetrationPct: 11 }];
+  doc.costs = [{ id: 'legacy_cost', assumptionId: doc.assumptions[0].id, year: 0, name: 'SYNTHETIC cost', category: 'operating', driver: 'fixed_year', value: 50 }];
+  const state = { doc, countryCode: 'FR', activityId: 'go_peluquerias', selectedCountryCodes: ['ES', 'FR'], selectedActivityIds: ['go_peluquerias'] };
+  const key = 'go_finance_demo_v1:legacy-owner';
+  const raw = JSON.stringify({ version: 1, state });
+  storageData.set(key, raw);
+  const opened = await openStore().loadFinancialDemo('legacy-owner');
+  assert.deepEqual(JSON.parse(JSON.stringify(opened.state)), JSON.parse(JSON.stringify(state)));
+  assert.equal(storageData.get(key), raw, 'opening never rewrites a saved document');
+  assert.equal(row(opened.state.doc).market, null, 'the old sample is not observed company data');
+  assert.equal(row(opened.state.doc).annual, null);
+  assert.equal(calc.calculatorMarket(opened.state.doc, 'go_peluquerias', 'ES'), undefined);
+  assert.equal(row(opened.state.doc, 'FR').market, 1234, 'an existing manual value is not replaced');
+  assert.equal(row(opened.state.doc).share, 7);
+  assert.equal(row(opened.state.doc).fee, 31);
+  const entered = demo.updateFinancialDemoMarket(opened.state.doc, 'go_peluquerias', 'ES', 46086);
+  assert.equal(row(entered).market, 46086, 'explicitly entering the same number creates a manual source');
+  assert.equal(calc.calculatorMarket(entered, 'go_peluquerias', 'ES').sourceId, 'go_demo_local');
+  assert.equal(calc.calculatorMarket(entered, 'go_peluquerias', 'ES').verification, 'NO_VERIFICADO');
+  assert.equal(demo.updateFinancialDemoMarket(entered, 'go_peluquerias', 'ES', 46086), entered, 'repeating a manual value is idempotent');
+  await openStore().saveFinancialDemo('legacy-owner', { ...opened.state, doc: entered });
+  const restarted = await openStore().loadFinancialDemo('legacy-owner');
+  assert.deepEqual(JSON.parse(JSON.stringify(restarted.state.doc)), JSON.parse(JSON.stringify(entered)));
+});
+
 test('local DEMO persists complete user state across a fresh module, isolates owners and reports write failure', async () => {
   storageData.clear();
   const store = openStore();
   const original = await store.loadFinancialDemo('admin-one');
-  assert.equal(original.state.doc.markets[0].companies, 46086);
+  assert.equal(original.state.doc.markets.length, 0);
+  assert.equal(row(original.state.doc).market, null);
   assert.equal(calc.calculatorCatalog(original.state.doc).countries.find(item => item.code === 'ES').name, 'España');
   assert.equal(calc.calculatorCatalog(original.state.doc).countries.find(item => item.code === 'FR').name, 'Francia');
   let doc = demo.updateFinancialDemoMarket(original.state.doc, 'go_peluquerias', 'ES', 46086);
@@ -134,7 +167,12 @@ test('compact DEMO edits a pair, recalculates, creates an activity and clears on
 
   assert.equal(find(node => node.type === 'MultiChoice' && node.props.label === 'Países incluidos').props.options.find(item => item.value === 'FR').label, 'Francia');
   assert.deepEqual(Array.from(find(node => node.type === 'MultiChoice' && node.props.label === 'Actividades incluidas').props.values), ['go_peluquerias']);
-  assert.equal(find(node => node.type === 'Number' && node.props.label === 'Empresas existentes').props.value, 46086);
+  assert.equal(find(node => node.type === 'Number' && node.props.label === 'Empresas existentes').props.value, null);
+  assert.ok(find(node => node.props.testID === 'finance-market-missing').children.join('').includes('Sin dato'));
+  find(node => node.props.accessibilityLabel === 'CALCULAR').props.onPress();
+  assert.equal(calculations, 0, 'CALCULAR does not invent missing counts');
+  find(node => node.type === 'Number' && node.props.label === 'Empresas existentes').props.onChange(46086);
+  assert.ok(all(render()).some(node => node.children?.includes('Entrada manual · sin verificar')));
   assert.equal(find(node => node.type === 'Table' && node.props.headers[0] === 'País').props.rows[0][0], 'España', 'country totals use complete names');
   find(node => node.type === 'Number' && node.props.label === 'Cuota mensual (€)').props.onChange(30);
   assert.equal(row(state.doc).monthly, 69120);
@@ -179,4 +217,19 @@ test('compact DEMO edits a pair, recalculates, creates an activity and clears on
   assert.ok(all(render()).some(node => [node.props.style].flat().some(style => style?.alignItems === 'stretch')), 'stacked selectors fill the narrow width');
   width = 844;
   assert.ok(all(render()).some(node => [node.props.style].flat().some(style => style?.flexDirection === 'row')), 'landscape uses the available width');
+
+  // Synthetic test fixture only: provenance must describe the selected pair and
+  // its latest statistical year, never the simulation's start year.
+  const currentActivityId = state.activityId;
+  state = { ...state, countryCode: 'FR' };
+  state.doc = { ...state.doc, sources: [...state.doc.sources, { id: 'test_only', organization: 'SYNTHETIC SOURCE', url: 'https://example.invalid/test-only', consultedOn: '2026-11-18', verification: 'VERIFICADO', notes: 'SYNTHETIC ONLY; not official statistics' }], markets: [...state.doc.markets,
+    { activityId: currentActivityId, countryCode: 'FR', referenceYear: 2023, companies: 1000, unit: 'empresa', sourceId: 'test_only', updatedOn: '2026-11-18', verification: 'VERIFICADO', notes: 'SYNTHETIC ONLY; NACE test scope' },
+    { activityId: currentActivityId, countryCode: 'FR', referenceYear: 2024, companies: 1200, unit: 'empresa', sourceId: 'test_only', updatedOn: '2026-11-18', verification: 'VERIFICADO', notes: 'SYNTHETIC ONLY; latest NACE test scope' }] };
+  assert.equal(find(node => node.type === 'Number' && node.props.label === 'Empresas existentes').props.value, 1200);
+  assert.ok(all(render()).some(node => node.children?.includes('Año de referencia: 2024 · consulta: 2026-11-18')));
+  assert.ok(all(render()).some(node => node.children?.includes('SYNTHETIC ONLY; latest NACE test scope')));
+  assert.ok(all(render()).some(node => node.children?.join('') === 'SYNTHETIC SOURCE · https://example.invalid/test-only'));
+  find(node => node.type === 'Number' && node.props.label === 'Empresas existentes').props.onChange(1200);
+  assert.ok(all(render()).some(node => node.children?.includes('Entrada manual · sin verificar')));
+  assert.equal(all(render()).some(node => node.children?.includes('Fuente verificada')), false, 'manual replacement cannot retain official verification');
 });

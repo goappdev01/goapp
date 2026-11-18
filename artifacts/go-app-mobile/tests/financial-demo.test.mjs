@@ -2,16 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import path from 'node:path';
 import vm from 'node:vm';
-import { pathToFileURL } from 'node:url';
+import { loadFinancialModel } from './helpers/financial-model.mjs';
 
 const require = createRequire(import.meta.url);
 const ts = require('typescript');
-const { build } = createRequire(path.resolve('../api-server/package.json'))('esbuild');
-const out = path.resolve('../../tmp/finance-demo-model-' + process.pid + '.mjs');
-await build({ entryPoints: ['../../lib/api-zod/src/index.ts'], outfile: out, bundle: true, platform: 'node', format: 'esm' });
-const model = await import(pathToFileURL(out));
+const model = loadFinancialModel();
 
 function load(file, modules) {
   const exports = {};
@@ -29,24 +25,26 @@ const demo = load('data/financialDemo.ts', { '@workspace/api-zod': model, './fin
 const rows = doc => calculator.revenueCalculatorRows(doc, 'REAL');
 const esHair = doc => rows(doc).find(row => row.countryCode === 'ES' && row.activityId === 'go_peluquerias');
 
-test('DEMO starts with clearly synthetic local inputs and the existing eight-column calculations', () => {
+test('the calculator starts without invented counts and uses only explicit manual input', () => {
   let doc = demo.createFinancialDemoDocument(2026);
   assert.equal(doc.countries.length, 20);
   assert.equal(doc.activities.length, 5);
-  assert.equal(doc.markets.length, 1, 'no market statistics are invented for other selections');
-  assert.match(doc.title, /DEMO/);
-  assert.ok(doc.sources.every(source => source.organization.includes('FICTICIOS')));
-  assert.deepEqual([esHair(doc).companies, esHair(doc).monthly, esHair(doc).annual], [2304, 66816, 801792]);
+  assert.equal(doc.markets.length, 0, 'no official response was available to verify any market count');
+  assert.match(doc.title, /Calculadora GO/);
+  assert.equal(doc.sources.length, 0);
+  assert.deepEqual([esHair(doc).market, esHair(doc).companies, esHair(doc).monthly, esHair(doc).annual], [null, null, null, null]);
+  assert.equal(rows(doc).length, 100);
+  assert.ok(rows(doc).every(row => row.market === null && row.annual === null));
   assert.equal(rows(doc).find(row => row.countryCode === 'FR' && row.activityId === 'go_restaurantes').market, null);
   doc = calculator.updateRevenueCalculator(doc, 'go_peluquerias', 'ES', 'REAL', 'fee', 30);
-  assert.deepEqual([esHair(doc).companies, esHair(doc).monthly, esHair(doc).annual], [2304, 69120, 829440]);
+  assert.equal(esHair(doc).annual, null, 'changing a hypothesis cannot create market data');
   doc = demo.updateFinancialDemoMarket(doc, 'go_peluquerias', 'ES', 1000);
   assert.equal(esHair(doc).companies, 50);
   doc = demo.updateFinancialDemoMarket(doc, 'go_peluquerias', 'ES', Number.NaN);
   assert.equal(esHair(doc).monthly, 1500, 'invalid drafts preserve the last valid number');
   assert.equal(doc.markets[0].sourceId, 'go_demo_local', 'user-entered figures remain unverified local inputs');
   assert.equal(model.financialDocumentSchema.safeParse(doc).success, true);
-  assert.equal(esHair(demo.createFinancialDemoDocument(2026)).monthly, 66816, 'a new DEMO has no persistent copy');
+  assert.equal(esHair(demo.createFinancialDemoDocument(2026)).monthly, null, 'a new calculator contains no sample count');
 });
 
 test('ADMIN can enter persistent local DEMO despite a failed finance access check without calling save endpoints', async () => {
@@ -87,6 +85,8 @@ test('ADMIN can enter persistent local DEMO despite a failed finance access chec
   assert.equal(all(render()).some(node => node.props.accessibilityRole === 'alert'), false, 'setup absence is not a red error screen');
   assert.equal(all(render()).some(node => node.props.label === 'Probar calculadora DEMO'), false);
   let table = find(node => node.type === 'SimpleDemoTable');
+  assert.equal(esHair(table.props.state.doc).market, null);
+  table.props.update(current => ({ ...current, doc: demo.updateFinancialDemoMarket(current.doc, 'go_peluquerias', 'ES', 46086) }));
   table.props.update(current => ({ ...current, doc: calculator.updateRevenueCalculator(current.doc, 'go_peluquerias', 'ES', 'REAL', 'fee', 30) }));
   table = find(node => node.type === 'SimpleDemoTable');
   assert.equal(esHair(table.props.state.doc).monthly, 69120);

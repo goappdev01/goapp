@@ -3,7 +3,7 @@ import { Keyboard, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, Vi
 import { saveCalculatorActivity } from "@/data/financialCalculatorTools";
 import { updateFinancialDemoMarket } from "@/data/financialDemo";
 import type { FinancialDemoState } from "@/data/financialDemoStore";
-import { calculatorCatalog, revenueCalculatorRows, revenueCalculatorTotals, updateRevenueCalculator } from "@/data/financialRevenueCalculator";
+import { calculatorCatalog, calculatorMarket, revenueCalculatorRows, revenueCalculatorTotals, updateRevenueCalculator } from "@/data/financialRevenueCalculator";
 import { FinanceChoice, FinanceMultiChoice, FinanceNumber, FinanceTable, financialCount, financialMoney, financeStyles as s } from "./FinancialUI";
 import { GO_NAVIGATION_OVERLAY_CLEARANCE } from "@/components/ui/GoNavigationRail";
 
@@ -22,6 +22,9 @@ export function FinancialSimpleDemoTable({ state, update, onCalculate }: Props) 
   const allRows=useMemo(()=>revenueCalculatorRows(state.doc,"REAL"),[state.doc,revision]);
   const rows=allRows.filter(item=>selectedCountries.includes(item.countryCode)&&selectedActivities.includes(item.activityId));
   const row=allRows.find(item=>item.countryCode===state.countryCode&&item.activityId===state.activityId);
+  const market=calculatorMarket(state.doc,state.activityId,state.countryCode);
+  const source=state.doc.sources.find(item=>item.id===market?.sourceId);
+  const manual=market?.sourceId==="go_demo_local";
   const pairKey=state.countryCode+"|"+state.activityId;
   const known=rows.filter(item=>item.market!==null&&item.share!==null&&item.fee!==null&&item.annual!==null);
   const total=revenueCalculatorTotals(known);
@@ -60,7 +63,7 @@ export function FinancialSimpleDemoTable({ state, update, onCalculate }: Props) 
   const panelHeight=availableHeight||viewport.height;
   return <View style={d.root} onLayout={event=>{const next=event.nativeEvent.layout.height;setAvailableHeight(old=>old===next?old:next);}}>
     <ScrollView testID="finance-results-scroll" style={d.resultsScroll} contentContainerStyle={d.resultsContent} keyboardShouldPersistTaps="never" nestedScrollEnabled>
-      <Text style={d.disclaimer}>Simulación local · cifras de ejemplo o introducidas, sin verificar</Text>
+      <Text style={d.disclaimer}>Simulación local · empresas por país y actividad. No son cifras históricas recuperadas de GO.</Text>
       {!rows.length?<View style={d.results}><Text style={s.heading}>Sin selección</Text><Text style={s.note}>Marca países y actividades para calcular.</Text></View>:<>
         <View style={d.results}><Text style={d.sectionTitle}>{known.length===rows.length?"Total general GO":"Total calculado · datos conocidos"}</Text>
           <View style={d.metricRow}><Text style={d.metricLabel}>Empresas captadas</Text><Text style={d.resultValue}>{financialCount(known.length?total.companies:null)}</Text></View>
@@ -72,6 +75,14 @@ export function FinancialSimpleDemoTable({ state, update, onCalculate }: Props) 
           <View style={d.metricRow}><Text style={d.metricLabel}>Empresas captadas</Text><Text style={d.resultValue}>{financialCount(row?.companies??null)}</Text></View>
           <View style={d.metricRow}><Text style={d.metricLabel}>Ingreso mensual</Text><Text style={d.resultValue}>{money(row?.monthly??null)}</Text></View>
           <View style={d.metricRow}><Text style={d.metricLabel}>Ingreso anual</Text><Text style={d.resultValue}>{money(row?.annual??null)}</Text></View>
+          <Text style={s.note}>Empresas existentes: {financialCount(row?.market??null)}</Text>
+          {market?.companies!=null?<View testID="finance-market-source">
+            <Text style={s.note}>{manual?"Entrada manual · sin verificar":market.verification==="VERIFICADO"&&source?.verification==="VERIFICADO"?"Fuente verificada":"Fuente sin verificar"}</Text>
+            <Text style={s.note}>{manual?`Guardado el ${market.updatedOn}; año y cobertura sin verificar.`:`Año de referencia: ${market.referenceYear} · consulta: ${source?.consultedOn??"Sin dato"}`}</Text>
+            {!!source&&<Text selectable style={s.note}>{source.organization}{!manual?` · ${source.url}`:""}</Text>}
+            <Text selectable style={s.note}>{market.notes}</Text>
+            {!manual&&!!source?.notes&&<Text selectable style={s.note}>{source.notes}</Text>}
+          </View>:<Text testID="finance-market-missing" style={s.note}>Sin dato · no hay una cifra confirmada para esta combinación. Puedes introducir empresas manualmente; se guardarán en este dispositivo sin verificar.</Text>}
         </View>
         <Text style={d.breakdownTitle}>Desglose por país</Text><FinanceTable headers={["País","Captadas","Mensual","Anual"]} rows={countryTotals}/>
         <Text style={d.breakdownTitle}>Desglose por actividad</Text><FinanceTable headers={["Actividad","Captadas","Mensual","Anual"]} rows={activityTotals}/>
