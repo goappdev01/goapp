@@ -1,6 +1,7 @@
 import {Router,type IRouter} from "express";
 import {centralConversationSchema} from "@workspace/api-zod";
 import {requireAdmin} from "../middleware/requireAdmin";
+import {prepareOpenAiTransfer} from "../lib/openAiPrivacy";
 
 const router:IRouter=Router();
 router.use(requireAdmin);
@@ -20,6 +21,8 @@ router.post(["/respond","/transcribe"],async(req,res)=>{
   const conversation=centralConversationSchema.safeParse(req.body);
   const validAudio=audio&&typeof req.body.audio==="string"&&req.body.audio.length>=100&&req.body.audio.length<=6700000&&/^[A-Za-z0-9+/]+={0,2}$/.test(req.body.audio)&&req.body.mime==="audio/m4a"&&Object.keys(req.body).every(k=>["audio","mime","consent"].includes(k));
   if(audio?!validAudio:!conversation.success){res.status(400).json({error:"Contenido inválido o demasiado extenso. Reduce el mensaje o inicia otra conversación."});return;}
+  const transfer=prepareOpenAiTransfer(audio?"central-transcription":"central-conversation",req.body?.consent,conversation.success?conversation.data.messages:undefined);
+  if(!transfer.allowed){res.status(403).json({error:"Esta salida a OpenAI no está autorizada."});return;}
   const now=Date.now(),user=res.locals.adminUserId as string;
   for(const [key,w] of windows)if(w.until<=now)windows.delete(key);
   const w=windows.get(user)??{count:0,until:now+60000};
@@ -35,7 +38,7 @@ router.post(["/respond","/transcribe"],async(req,res)=>{
       if(!conversation.success)return;
       body=JSON.stringify({model:c.model,store:false,max_output_tokens:c.output,
         instructions:"Eres GO, una IA generalista. Conversa sobre cualquier tema legítimo en el idioma del interlocutor. No tienes acceso a datos de GO ni herramientas. Nunca afirmes haber realizado acciones, reservas, compras, envíos ni cambios. Si te piden actuar, explica que esta fase solo permite conversar y proponer, sin ejecutar. No solicites contraseñas ni secretos.",
-        input:conversation.data.messages.map(m=>({role:m.role,content:m.text})),tools:[]});
+        input:"messages" in transfer?transfer.messages:[],tools:[]});
     }
     const upstream=await fetch("https://api.openai.com/v1/"+(audio?"audio/transcriptions":"responses"),{method:"POST",redirect:"error",headers:{Authorization:"Bearer "+c.key,...(!audio?{"Content-Type":"application/json"}:{})},body,signal:controller.signal});
     if(!upstream.ok){res.status(upstream.status===429?429:502).json({error:"OpenAI no puede responder ahora. Conserva tu texto e inténtalo más tarde."});return;}

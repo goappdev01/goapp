@@ -7,6 +7,7 @@ import {
   type AwaitingField,
 } from "@workspace/api-zod";
 import { bearerHeader, supabaseRequest } from "../lib/supabase";
+import {prepareOpenAiTransfer} from "../lib/openAiPrivacy";
 
 const router: IRouter = Router();
 const counters = new Map<string, { count: number; until: number }>();
@@ -54,7 +55,9 @@ router.use((_req, res, next) => {
 });
 router.get("/capabilities", (_req, res) =>
   res.json({
-    interpretation: !!process.env.OPENAI_API_KEY,
+    // Optional free-text interpretation stays local until its contextual
+    // minimizer can certify an outbound payload.
+    interpretation: false,
     transcription: !!process.env.OPENAI_API_KEY,
   }),
 );
@@ -93,6 +96,10 @@ router.post("/interpret", async (req, res) => {
   );
   const key = process.env.OPENAI_API_KEY;
   if (!key) {
+    res.json({ request: fallback, mode: "rules" });
+    return;
+  }
+  if (!prepareOpenAiTransfer("booking-interpretation", req.body?.openAiConsent).allowed) {
     res.json({ request: fallback, mode: "rules" });
     return;
   }
@@ -155,6 +162,10 @@ router.post("/interpret", async (req, res) => {
 });
 
 router.post("/transcribe", async (req, res) => {
+  if (!prepareOpenAiTransfer("booking-transcription", req.body?.openAiConsent).allowed) {
+    res.status(403).json({ error: "Autoriza el envío de este audio a OpenAI para transcribirlo." });
+    return;
+  }
   if (!process.env.OPENAI_API_KEY) {
     res
       .status(503)
@@ -317,6 +328,10 @@ router.post("/plan", async (req, res) => {
   }
   const key = process.env.OPENAI_API_KEY;
   if (!key) {
+    res.json({ plan: fallback, mode: "rules" });
+    return;
+  }
+  if (!prepareOpenAiTransfer("go-plan", req.body?.openAiConsent).allowed) {
     res.json({ plan: fallback, mode: "rules" });
     return;
   }

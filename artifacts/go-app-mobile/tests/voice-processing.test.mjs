@@ -129,7 +129,7 @@ function nativeVoiceFixture(options = {}) {
   const preset = load('node_modules/expo-audio/src/RecordingConstants.ts', {}).RecordingPresets.HIGH_QUALITY;
   const hook = load('hooks/useBookingVoice.ts', {
     react,
-    'react-native': { Platform: { OS: 'ios' }, AppState: {
+    'react-native': { Platform: { OS: 'ios' }, Alert: {alert(_title,_message,buttons){buttons[options.consent===false?0:1].onPress();}}, AppState: {
       addEventListener(_name, listener) { appStateListener = listener; return { remove() { appStateListener = undefined; } }; },
     } },
     'expo-audio': {
@@ -189,6 +189,7 @@ test('short and longer iOS recordings traverse the actual client and deliver onl
     assert.equal(upload.method, 'POST');
     assert.equal(upload.headers.get('Authorization'), 'Bearer mock-session-token');
     const body = JSON.parse(upload.body);
+    assert.equal(body.openAiConsent,true);
     assert.equal(body.mime, 'audio/m4a');
     assert.deepEqual(Buffer.from(body.audio, 'base64'), f.audio);
     assert.equal(f.preset.extension, '.m4a');
@@ -199,6 +200,11 @@ test('short and longer iOS recordings traverse the actual client and deliver onl
     assert.equal(f.clock.timers.size, 0);
     f.unmount();
   }
+});
+test('declining OpenAI transcription sends no audio and does not start the recorder',async()=>{
+  const f=nativeVoiceFixture({consent:false});await f.render().start();
+  assert.equal(f.recorder.starts,0);assert.equal(f.requests.length,0);
+  assert.match(f.render().error,/No se ha enviado audio/);f.unmount();
 });
 test('repeated stop taps do not duplicate the upload or the conversational callback', async () => {
   const gate = deferred(), f = nativeVoiceFixture({ gate });

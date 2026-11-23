@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppState, Platform } from "react-native";
+import { Alert, AppState, Platform } from "react-native";
 import {
   AudioModule,
   RecordingPresets,
@@ -45,6 +45,7 @@ export function useBookingVoice(onText: (text: string, zone: boolean) => void, o
   const recognizer = useRef<Recognition | null>(null);
   const nativeQueue = useRef<Promise<void>>(Promise.resolve());
   const targetZone = useRef(false);
+  const openAiVoiceConsent = useRef(false);
   const callback = useRef(onText);
   callback.current = onText;
   const changeStatus = useCallback((value: typeof status) => {
@@ -70,6 +71,7 @@ export function useBookingVoice(onText: (text: string, zone: boolean) => void, o
   }, [recorder]);
   const abort = useCallback(() => {
     generation.current++;
+    openAiVoiceConsent.current = false;
     if (recognizer.current) {
       recognizer.current.onend = null;
       recognizer.current.abort();
@@ -110,6 +112,15 @@ export function useBookingVoice(onText: (text: string, zone: boolean) => void, o
       changeStatus("preparing");
       try{await optionsRef.current?.beforeStart?.();}catch(error){if(generation.current===token){setError(error instanceof Error?error.message:"No se pudo iniciar la voz. Puedes escribir.");changeStatus("idle");}return;}
       if(generation.current!==token)return;
+      if(Platform.OS!=="web"&&!optionsRef.current?.transcribe){
+        const permitted=await new Promise<boolean>(resolve=>Alert.alert("Transcribir con OpenAI",
+          "GO enviará solo esta grabación a OpenAI para convertirla en texto. ¿Autorizas este envío?",
+          [{text:"Cancelar",style:"cancel",onPress:()=>resolve(false)},{text:"Autorizar",onPress:()=>resolve(true)}],
+          {cancelable:true,onDismiss:()=>resolve(false)}));
+        if(generation.current!==token)return;
+        if(!permitted){setError("No se ha enviado audio. Puedes escribir tu solicitud.");changeStatus("idle");return;}
+        openAiVoiceConsent.current=true;
+      }
       if (Platform.OS === "web") {
         const scope = globalThis as unknown as SpeechWindow;
         const Constructor =
@@ -285,7 +296,7 @@ export function useBookingVoice(onText: (text: string, zone: boolean) => void, o
       if (generation.current !== token) return;
       stage = "transcription";
       publicFailure = "Tu voz se ha grabado, pero no he podido transcribirla ahora. Puedes escribir o intentarlo de nuevo.";
-      const result = await (optionsRef.current?.transcribe?.({audio,mime:"audio/m4a"})??assistantApi<{text:string}>("/transcribe",{audio,mime:"audio/m4a"}));
+      const result = await (optionsRef.current?.transcribe?.({audio,mime:"audio/m4a"})??assistantApi<{text:string}>("/transcribe",{audio,mime:"audio/m4a",openAiConsent:openAiVoiceConsent.current}));
       if (generation.current !== token) return;
       if (typeof result.text !== "string") throw new Error("INVALID_TRANSCRIPTION");
       if (generation.current === token && result.text.trim())
@@ -303,6 +314,7 @@ export function useBookingVoice(onText: (text: string, zone: boolean) => void, o
         });
       }
     } finally {
+      openAiVoiceConsent.current=false;
       // Delete only this stopped recording; a later session may already be active.
       if (uri)
         await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
