@@ -31,6 +31,9 @@ app.use("/api/central-assistant/transcribe", express.json({ limit: "8mb" }));
 app.use("/api/supabase/boards", express.json({ limit: "2mb" }));
 // Solo los documentos de alta admiten el cuerpo base64; el resto conserva el límite general.
 app.use("/api/supabase/manage/trial/documents", express.json({ limit: "7mb" }));
+// Only the catalogue JPEG upload accepts a larger JSON body; all other API
+// routes retain the default limit and the handler enforces the 270 KB image cap.
+app.use("/api/supabase/catalog-photos/businesses", express.json({ limit: "390kb" }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 

@@ -8,6 +8,7 @@ import bookingNegotiationRouter from "./bookingNegotiation";
 import bookingTimelineRouter from "./bookingTimeline";
 import bookingCalendarRouter from "./bookingCalendar";
 import catalogAssociationsRouter from "./catalogAssociations";
+import catalogPhotosRouter from "./catalogPhotos";
 import modulePublicationRouter from "./modulePublication";
 
 import managementRouter from "./management";
@@ -33,6 +34,7 @@ router.use("/supabase", bookingVerificationRouter);
 router.use("/supabase", bookingTimelineRouter);
 router.use("/supabase", bookingCalendarRouter);
 router.use("/supabase", catalogAssociationsRouter);
+router.use("/supabase/catalog-photos", catalogPhotosRouter);
 router.use("/supabase", bookingNegotiationRouter);
 router.use("/supabase", supabaseRouter);
 

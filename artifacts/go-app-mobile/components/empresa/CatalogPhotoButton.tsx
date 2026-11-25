@@ -1,9 +1,10 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Alert, FlatList, Modal, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { demoCatalogExampleReference, demoCatalogExampleSource, demoCatalogPhotoCategories, catalogPhotoSource, filterDemoCatalogPhotoExamples, type DemoCatalogPhotoGroup } from "@/data/demoCatalogPhotos";
+import { getOwnCatalogPhotoUrl, isOwnCatalogPhotoReference, uploadOwnCatalogPhoto } from "@/data/booking";
 
 type Props = { id: string; businessId: string; title: string; type: string; photoUri?: string; demo: boolean; onChange: (value: string) => void | Promise<unknown> };
 
@@ -53,10 +54,21 @@ export function CatalogExampleGallery({ visible, onSelect, onClose, initialGroup
   </Modal>;
 }
 
-/** Example references work for every company. Private files remain DEMO-only until secure storage exists. */
+/** Bundled examples and authenticated company photos share one selector. */
 export function CatalogPhotoButton({ id, businessId, title, type, photoUri, demo, onChange }: Props) {
   const [examplesOpen, setExamplesOpen] = useState(false);
-  const source = catalogPhotoSource({ id, businessId, title, type, photoUri });
+  const [privateSource, setPrivateSource] = useState<{ uri: string } | undefined>();
+  useEffect(() => {
+    let active = true;
+    setPrivateSource(undefined);
+    if (isOwnCatalogPhotoReference(photoUri, businessId)) {
+      void getOwnCatalogPhotoUrl(photoUri, businessId).then(url => {
+        if (active) setPrivateSource({ uri: url });
+      }).catch(() => {});
+    }
+    return () => { active = false; };
+  }, [photoUri, businessId]);
+  const source = privateSource ?? catalogPhotoSource({ id, businessId, title, type, photoUri });
   const applyPhoto = async (value: string) => {
     try { await onChange(value); }
     catch (error) { Alert.alert("Fotografía", error instanceof Error ? error.message : "No se pudo guardar la fotografía."); }
@@ -72,16 +84,17 @@ export function CatalogPhotoButton({ id, businessId, title, type, photoUri, demo
       const jpeg = !!encoded?.startsWith("/9j/"), png = !!encoded?.startsWith("iVBOR");
       if (!encoded || !((jpeg && asset?.mimeType === "image/jpeg") || (png && asset?.mimeType === "image/png")) || encoded.length > 360_000)
         throw new Error("Elige una imagen JPEG o PNG de menos de 270 KB tras la compresión.");
-      await applyPhoto(`data:${jpeg ? "image/jpeg" : "image/png"};base64,${encoded}`);
-    } catch (error) { Alert.alert("Fotografía", error instanceof Error ? error.message : "No se pudo guardar la fotografía DEMO."); }
+      if (!demo) {
+        if (!jpeg) throw new Error("Selecciona una fotografía JPEG para tu empresa.");
+        await applyPhoto(await uploadOwnCatalogPhoto(businessId, encoded));
+      } else await applyPhoto(`data:${jpeg ? "image/jpeg" : "image/png"};base64,${encoded}`);
+    } catch (error) { Alert.alert("Fotografía", error instanceof Error ? error.message : "No se pudo guardar la fotografía."); }
   };
   return <View style={{ width: 48, height: 48 }}><TouchableOpacity testID={`catalog-photo-${id}`} accessibilityRole="button" accessibilityLabel={source ? "Cambiar fotografía" : "Añadir fotografía"}
-    onPress={() => Alert.alert("Fotografía", demo ? "Guardada solo en esta demostración" : "Las imágenes de ejemplo se guardan con este servicio. Las fotos propias necesitan almacenamiento empresarial seguro.", [
+    onPress={() => Alert.alert("Fotografía", demo ? "Guardada solo en esta demostración" : "Fotografía asociada a tu empresa.", [
       { text: "Imágenes de ejemplo", onPress: () => setExamplesOpen(true) },
-      ...(demo ? [
-        { text: "Galería", onPress: () => { void pick(false); } },
-        { text: "Cámara", onPress: () => { void pick(true); } },
-      ] : []),
+      { text: "Galería", onPress: () => { void pick(false); } },
+      { text: "Cámara", onPress: () => { void pick(true); } },
       ...(source ? [{ text: "Eliminar", style: "destructive" as const, onPress: () => { void applyPhoto("none"); } }] : []),
       { text: "Cancelar", style: "cancel" as const },
     ])}

@@ -47,7 +47,7 @@ export type Business = {
 
 export type BookableItem = {
   description?: string;
-  /** DEMO-only image reference; live images require a protected server contract. */
+  /** Bundled example, private company photo reference, or DEMO-local image. */
   photoUri?: string;
   catalogMetadata?: Record<string, unknown>;
   catalogKind?: "service" | "product";
@@ -413,7 +413,12 @@ function mapRemoteBusiness(row: RemoteBusiness): Business {
   };
 }
 
-/** Public service metadata may contain only a bundled reference or an explicit removal. */
+const ownPhotoPattern = /^catalog-photo:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jpg$/i;
+export function isOwnCatalogPhotoReference(value: unknown, businessId: string): value is string {
+  return typeof value === "string" && ownPhotoPattern.exec(value)?.[1].toLowerCase() === businessId.toLowerCase();
+}
+
+/** Service metadata never accepts a remote URL or an inline private image. */
 function isCatalogReferenceSyntax(value: unknown): value is string {
   return typeof value === "string" && /^demo-catalog:[a-z0-9-]{1,64}$/.test(value);
 }
@@ -436,7 +441,7 @@ function mapRemoteService(row: RemoteService): BookableItem {
     active: row.active !== false,
     visible: row.ui_metadata?.visible ?? row.active !== false,
     timing: row.ui_metadata?.timing,
-    photoUri: isCatalogReferenceSyntax(row.ui_metadata?.photoUri) || row.ui_metadata?.photoUri === "none"
+    photoUri: isCatalogReferenceSyntax(row.ui_metadata?.photoUri) || isOwnCatalogPhotoReference(row.ui_metadata?.photoUri, row.business_id) || row.ui_metadata?.photoUri === "none"
       ? row.ui_metadata.photoUri : undefined,
   };
 }
@@ -575,6 +580,31 @@ function remember<T extends { id: string; businessId: string }>(rows: T[]): T[] 
   return rows;
 }
 const management = "/supabase/manage";
+const catalogPhotoApi = "/supabase/catalog-photos";
+const signedPhotoCache = new Map<string, { url: string; until: number }>();
+
+export async function uploadOwnCatalogPhoto(businessId: string, encodedJpeg: string): Promise<string> {
+  if (!isCloudId(businessId) || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encodedJpeg)
+    || encodedJpeg.length > 360_000) throw new BookingApiError("Selecciona una fotografía JPEG válida.", 400);
+  const result = await supabaseApiRequest<{ reference: string }>(`${catalogPhotoApi}/businesses/${businessId}`,
+    { method: "POST", body: JSON.stringify({ mime_type: "image/jpeg", content_base64: encodedJpeg }) }, true);
+  if (!isOwnCatalogPhotoReference(result?.reference, businessId))
+    throw new BookingApiError("El servidor devolvió una referencia de fotografía inválida.", 502);
+  return result.reference;
+}
+
+export async function getOwnCatalogPhotoUrl(reference: string, businessId: string): Promise<string> {
+  if (!isOwnCatalogPhotoReference(reference, businessId)) throw new BookingApiError("Fotografía inválida.", 400);
+  const userId = await getAuthenticatedUserId();
+  if (!userId) throw new BookingAuthenticationError();
+  const key = `${userId}:${reference}`, cached = signedPhotoCache.get(key);
+  if (cached && cached.until > Date.now()) return cached.url;
+  const result = await supabaseApiRequest<{ url: string }>(`${catalogPhotoApi}/signed-url?${new URLSearchParams({ reference })}`, {}, true, userId);
+  if (typeof result?.url !== "string" || !/^https:\/\//.test(result.url))
+    throw new BookingApiError("La fotografía no está disponible.", 502);
+  signedPhotoCache.set(key, { url: result.url, until: Date.now() + 4 * 60_000 });
+  return result.url;
+}
 function firstRow<T extends { id: string }>(rows: T[]): T {
   if (!rows[0]?.id) throw new BookingApiError("No se pudo guardar el registro.", 502);
   return rows[0];
@@ -599,8 +629,9 @@ export async function saveCloudConfiguration(businessId: string, payload: unknow
   await supabaseApiRequest(`${management}/businesses/${businessId}/configuration`, { method: "PUT", body: JSON.stringify({ payload }) }, true);
 }
 function serviceBody(item: Omit<BookableItem, "id">) {
-  if (item.photoUri !== undefined && item.photoUri !== "none" && !isCatalogReferenceSyntax(item.photoUri))
-    throw new BookingApiError("La fotografía del catálogo no es una imagen de ejemplo válida.", 400);
+  if (item.photoUri !== undefined && item.photoUri !== "none" && !isCatalogReferenceSyntax(item.photoUri)
+    && !isOwnCatalogPhotoReference(item.photoUri, item.businessId))
+    throw new BookingApiError("La referencia de fotografía del catálogo no es válida.", 400);
   const pending = item.timing?.configurationStatus === "pending" || item.catalogMetadata?.timingConfigurationPending === true
     || Object.values(item.timing?.professionalTimings ?? {}).some(timing => timing.configurationStatus === "pending");
   return { name: item.title, duration_minutes: item.durationMinutes, price: item.price, currency: "EUR", active: pending ? false : item.active,

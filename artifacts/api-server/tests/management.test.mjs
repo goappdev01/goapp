@@ -33,6 +33,11 @@ test('owner management denies cross-business writes and preserves server-owned f
   assert.equal(writes.length,0,'Direct creates never reach Supabase');
   assert.equal((await req(`/businesses/${id}/services`,{name:'Cita',duration_minutes:30,price:25})).status,201);
   assert.equal(writes.at(-1).currency,'EUR');assert.equal(writes.at(-1).business_id,id);
+  const beforePhotos=writes.length;
+  assert.equal((await req(`/businesses/${id}/services`,{name:'Cita',duration_minutes:30,price:25,ui_metadata:{photoUri:'https://other.invalid/photo.jpg'}})).status,400);
+  assert.equal((await req(`/businesses/${id}/services`,{name:'Cita',duration_minutes:30,price:25,ui_metadata:{photoUri:'catalog-photo:22222222-2222-4222-8222-222222222222/33333333-3333-4333-8333-333333333333.jpg'}})).status,400);
+  assert.equal((await req(`/businesses/${id}/services`,{name:'Cita',duration_minutes:30,price:25,ui_metadata:{photoUri:'demo-catalog:gazpacho'}})).status,201);
+  assert.equal(writes.length,beforePhotos+1);
   assert.equal((await req(`/businesses/${id}/services`,{name:'Cita',duration_minutes:0,price:25})).status,400);
   assert.equal((await req(`/businesses/${id}/services`,{name:'Ampolla',duration_minutes:0,price:7.25,ui_metadata:{catalogKind:'product'}})).status,201);
   assert.equal(writes.at(-1).ui_metadata.catalogKind,'product');

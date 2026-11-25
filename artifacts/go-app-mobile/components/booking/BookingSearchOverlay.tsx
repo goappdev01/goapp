@@ -46,6 +46,7 @@ import {
   getTimelineAvailability,
   getActivebusinesses,
   getBookableItems,
+  isOwnCatalogPhotoReference,
   getStaff,
   searchBusinesses,
 } from "@/data/booking";
@@ -1508,7 +1509,7 @@ export function BookingSearchOverlay({
                         testID={"booking-service-" + item.id}
                         accessibilityRole="checkbox"
                         accessibilityState={{ checked: selectedServiceIds.includes(item.id) }}
-                        style={[s.serviceCard, compactServices && s.compactServiceCard, { borderColor: selectedServiceIds.includes(item.id) ? accentColor : `${accentColor}90`, borderWidth:selectedServiceIds.includes(item.id)?2:1, backgroundColor:selectedServiceIds.includes(item.id)?`${accentColor}18`:"rgba(255,255,255,0.04)", paddingLeft: showPhotos && demoCatalogPhotoSource(item) ? 72 : undefined, minHeight: showPhotos && demoCatalogPhotoSource(item) ? 72 : undefined }]}
+                        style={[s.serviceCard, compactServices && s.compactServiceCard, { borderColor: selectedServiceIds.includes(item.id) ? accentColor : `${accentColor}90`, borderWidth:selectedServiceIds.includes(item.id)?2:1, backgroundColor:selectedServiceIds.includes(item.id)?`${accentColor}18`:"rgba(255,255,255,0.04)", paddingLeft: showPhotos && (demoCatalogPhotoSource(item) || isOwnCatalogPhotoReference(item.photoUri, item.businessId)) ? 72 : undefined, minHeight: showPhotos && (demoCatalogPhotoSource(item) || isOwnCatalogPhotoReference(item.photoUri, item.businessId)) ? 72 : undefined }]}
                         onPress={() => handleSelectItem(item)}
                         activeOpacity={0.72}
                       >

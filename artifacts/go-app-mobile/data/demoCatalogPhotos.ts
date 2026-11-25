@@ -83,6 +83,12 @@ const photos = {
   "corte-detalle": () => require("../assets/catalog-demo/corte-detalle.jpg"),
   "corte-maquina": () => require("../assets/catalog-demo/corte-maquina.jpg"),
   "alisado-plancha": () => require("../assets/catalog-demo/alisado-plancha.jpg"),
+  "ensaimada-mallorquina": () => require("../assets/catalog-demo/ensaimada-mallorquina.jpg"),
+  "migas-con-huevo": () => require("../assets/catalog-demo/migas-con-huevo.jpg"),
+  "paella-cocinando": () => require("../assets/catalog-demo/paella-cocinando.jpg"),
+  "torrijas-plato": () => require("../assets/catalog-demo/torrijas-plato.jpg"),
+  "tinte-aplicacion": () => require("../assets/catalog-demo/tinte-aplicacion.jpg"),
+  "salon-arlington": () => require("../assets/catalog-demo/salon-arlington.jpg"),
 } as const;
 type ExampleId = keyof typeof photos;
 
@@ -169,6 +175,12 @@ export const demoCatalogPhotoExamples: ReadonlyArray<{ id: ExampleId; title: str
   { id: "corte-detalle", title: "Corte de precisión", group: "Peluquerías", category: "Cortes" },
   { id: "corte-maquina", title: "Corte de cabello", group: "Peluquerías", category: "Cortes" },
   { id: "alisado-plancha", title: "Alisado con plancha", group: "Peluquerías", category: "Alisados" },
+  { id: "ensaimada-mallorquina", title: "Ensaimada mallorquina", group: "Restaurantes", category: "Postres" },
+  { id: "migas-con-huevo", title: "Migas con huevo", group: "Restaurantes", category: "Guisos" },
+  { id: "paella-cocinando", title: "Paella en preparación", group: "Restaurantes", category: "Paellas" },
+  { id: "torrijas-plato", title: "Torrijas", group: "Restaurantes", category: "Postres" },
+  { id: "tinte-aplicacion", title: "Aplicación de tinte", group: "Peluquerías", category: "Tintes" },
+  { id: "salon-arlington", title: "Interior de peluquería", group: "Peluquerías", category: "Salones" },
 ];
 export type DemoCatalogPhotoGroup = "Todas" | "Peluquerías" | "Restaurantes";
 export function demoCatalogPhotoCategories(group: DemoCatalogPhotoGroup): string[] {

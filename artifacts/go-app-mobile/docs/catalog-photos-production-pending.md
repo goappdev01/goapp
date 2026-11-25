@@ -1,16 +1,27 @@
-# Fotos de catálogo: biblioteca compartida y almacenamiento pendiente
+# Fotografías de catálogo: activación pendiente
 
-Las imágenes de ejemplo locales se seleccionan desde la misma galería en DEMO y empresas reales. Una empresa real guarda solamente la referencia estable `demo-catalog:<id>` (o `none`) en `services.ui_metadata.photoUri` mediante las rutas de catálogo existentes con autenticación y comprobación de propiedad. El cliente resuelve únicamente identificadores incluidos en el paquete; no descarga imágenes de terceros ni interpreta una URL arbitraria. Las fotografías propias siguen limitadas a DEMO: allí son datos locales, no fotos sincronizadas entre dispositivos.
+La biblioteca local preparada tiene 86 referencias JPEG (64 de Restaurantes y 22 de Peluquerías). Dos pares antiguos de peluquería comparten bytes: hay 84 fotografías distintas. Las seis incorporadas ahora son distintas entre sí y de las anteriores. El propietario comprobó en iPhone el 25/11/2026 la selección y visualización de la biblioteca publicada; esa prueba se conserva.
 
-En el servidor actual, `go-business-documents` y `go-support-private` son almacenes de documentos privados con contratos y permisos distintos. No sirven como catálogo público y no se reutilizan para este fin. El endpoint de servicios acepta metadatos JSON genéricos; Nelson debe añadir validación de `photoUri` en servidor antes de considerar esta restricción garantizada frente a clientes modificados. La interfaz de GO solo transmite referencias de ejemplo válidas.
+## Código preparado en `codex/catalog-photos-real`
 
-Para habilitar fotografías propias de empresas reales se necesita autorización específica para un almacenamiento Supabase de catálogo y sus reglas. Intervención concreta para Nelson, a preparar y probar primero en entorno aislado:
+- El selector existente admite Galería y Cámara para empresas reales; conserva ejemplos, sustitución visual y «Eliminar» de la ficha. DEMO permanece local.
+- La API preparada autentica el JWT, comprueba propietario y empresa verificada antes de subir un JPEG de hasta 270 KB, elimina segmentos de metadatos JPEG y devuelve una referencia opaca `catalog-photo:<business_id>/<photo_id>.jpg`.
+- El bucket propuesto `go-catalog-photos` es **privado**. Su SQL de borrador concede INSERT solo al propietario verificado y SELECT al propietario o a usuarios autenticados cuando un servicio activo de una empresa publicada referencia exactamente la foto. No comparte permisos con `go-business-documents` ni `go-support-private`.
+- El cliente solicita una URL firmada de cinco minutos y la guarda en memoria, separada por identidad, durante cuatro minutos. Los servicios y la configuración admiten solo referencias de la biblioteca, de la propia empresa o `none`; URL externas y datos `data:` no pasan a catálogo real.
+- La sincronización empresarial conserva la referencia en configuración y servicio. La vista de reserva usa la misma referencia y no modifica precios ni reservas.
 
-1. Ruta de objeto por empresa e identificador estable de servicio/producto; el cliente nunca decide el identificador de empresa a partir de texto libre.
-2. Bucket de catálogo nuevo, separado de documentos privados; políticas de almacenamiento y rutas de API para subir, sustituir, consultar y retirar mediante identidad autenticada y propiedad o autorización empresarial verificadas en servidor. Lectura pública solo de versiones publicadas; borradores privados.
-3. Validación del contenido real JPEG/PNG, límite de tamaño, reescalado y eliminación de metadatos de cámara antes de guardar; referencia al objeto y versión en `services.ui_metadata` u otro campo ya autorizado, nunca el archivo binario en SQL.
-4. Sustitución atómica de la referencia: conservar el objeto anterior hasta confirmar el nuevo. Retirada de objetos huérfanos solo tras reconciliar referencias y con procedimiento de recuperación.
-5. Validar en servidor las referencias `demo-catalog:<id>` contra un listado permitido y las referencias de objeto propias contra empresa y artículo. Nunca aceptar URL externa o `data:` en el catálogo real.
-6. Pruebas de acceso cruzado, sesión caducada, publicación y retirada, errores de red, límites de tamaño, coste y reversión. Verificar el despliegue con dos empresas de prueba antes de presentar la función como operativa. Después conectar los botones Galería/Cámara existentes al contrato de subida, sin crear un segundo selector.
+## Bloqueo productivo concreto
 
-No se han creado buckets, políticas, RLS, permisos, migraciones, endpoints ni datos productivos por esta entrega. La preferencia de visualización del cliente se guarda solo en el dispositivo; no es un permiso ni una publicación de imágenes.
+El proyecto Supabase `goapp` tenía 13 migraciones el 25/11/2026, ningún bucket y ningún servicio. La única copia local accesible encontrada fue `E:\GO-Backups-Privado\Supabase-goapp-2026-11-14\goapp-postgres-20261115-015811.dump` (734673 bytes, SHA-256 `DE898C279E4E63C8C2547C3155D82DA619A4F12C5BBFC9F2DDDDBF664A3AF5CE`). Es anterior a la migración 13 y **no acredita** respaldo actual restaurable. El conector Supabase no ofrece descarga de backup; el navegador local de esta sesión tampoco está disponible. No se aplicó SQL ni se desplegó Railway.
+
+Antes de escribir en producción hay que obtener una exportación actual del proyecto correcto, registrar su SHA-256, restaurarla en PostgreSQL 17 aislado y comprobar las 13 migraciones, tablas, roles y RLS. La copia de base no incluye bytes de Storage: inventariar y respaldar los buckets actuales por separado antes de cambios que los afecten. Con respaldo acreditado, ensayar `artifacts/api-server/supabase/drafts/catalog_photos_private_v1.sql` en una copia, revisar `pg_policies` y probar dos empresas y dos usuarios antes de aplicarlo al proyecto alojado.
+
+## Pendientes antes de declarar cierre real
+
+1. Completar una política y una ruta de retirada física segura: el botón «Eliminar» quita la referencia de la ficha, pero el objeto antiguo se conserva para evitar pérdida durante sustituciones y fallos. Reconciliar también referencias en `business_settings` y `services` antes de permitir DELETE.
+2. Garantizar reducción a tamaño en iPhone para fotos grandes. Hoy el selector comprime y exige 270 KB; algunas fotos pueden rechazarse. El servidor comprueba cabecera, dimensiones y fin de JPEG, pero no decodifica todos los píxeles.
+3. Validar la subida, cambio, retirada, reinicio, segunda sesión, cliente publicado y denegación cruzada contra el bucket alojado con cuentas sintéticas. No usar datos ni imágenes privadas de terceros.
+4. Verificar el mecanismo de despliegue de Railway antes de integrar código servidor en MAIN. La reversión del código consiste en volver al commit anterior; el bucket y los objetos **no** se purgan automáticamente. Si una activación falla, conservar bytes y referencias hasta reparar o restaurar de forma revisada.
+5. La biblioteca tiene 64 fotos de Restaurantes y 22 referencias de Peluquerías (20 imágenes distintas). Faltan hasta 86 fotos de comida para el objetivo de 150; añadir solamente fuentes individuales con licencia y autor comprobados, sin duplicar archivos ni fingir cobertura.
+
+No declarar operativa la persistencia real ni hacer push a MAIN mientras falten el respaldo y las comprobaciones de seguridad anteriores. Esta rama es un checkpoint técnico recuperable, no una activación de producción.

@@ -3,7 +3,7 @@ import { Text, TouchableOpacity, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Image } from "expo-image";
 import { demoCatalogPhotoSource } from "@/data/demoCatalogPhotos";
-import type { BookableItem } from "@/data/booking";
+import { getOwnCatalogPhotoUrl, isOwnCatalogPhotoReference, type BookableItem } from "@/data/booking";
 
 const PREFERENCE = "go_customer_catalog_photos_v1";
 
@@ -24,6 +24,17 @@ export function CatalogPhotoToggle({ showPhotos, choose }: { showPhotos: boolean
 }
 
 export function CatalogItemPhoto({ item, enabled, absolute = false }: { item: BookableItem; enabled: boolean; absolute?: boolean }) {
-  const source = enabled ? demoCatalogPhotoSource(item) : undefined;
+  const [privateSource, setPrivateSource] = useState<{ uri: string } | undefined>();
+  useEffect(() => {
+    let active = true;
+    setPrivateSource(undefined);
+    if (enabled && isOwnCatalogPhotoReference(item.photoUri, item.businessId)) {
+      void getOwnCatalogPhotoUrl(item.photoUri, item.businessId).then(url => {
+        if (active) setPrivateSource({ uri: url });
+      }).catch(() => {});
+    }
+    return () => { active = false; };
+  }, [enabled, item.photoUri, item.businessId]);
+  const source = enabled ? privateSource ?? demoCatalogPhotoSource(item) : undefined;
   return source ? <Image testID={`catalog-photo-${item.id}`} source={source} style={[{ width: 54, height: 54, borderRadius: 9 }, absolute && { position: "absolute", left: 8, top: 8 }]} contentFit="cover" accessibilityLabel={`Fotografía de ${item.title}`} /> : null;
 }

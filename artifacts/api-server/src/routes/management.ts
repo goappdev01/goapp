@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Router, type Request, type Response } from "express";
 import { bearerHeader, supabaseRequest, supabaseStorageRequest } from "../lib/supabase";
+import { allowedCatalogPhotoReference, allowedConfiguredPhotos } from "../lib/catalogPhotos";
 
 const router = Router();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -233,6 +234,10 @@ for (const resource of ["services", "staff", "availability"]) {
       const data = validate(resource, req.body, creating);
       if (!data || (!creating && !uuid.test(String(req.params.id)))) { res.status(400).json({ error: "Configuración inválida." }); return; }
       if (!await ownsBusiness(req, res)) return;
+      if (resource === "services" && data.ui_metadata
+        && !allowedCatalogPhotoReference((data.ui_metadata as Record<string, unknown>).photoUri, String(req.params.businessId))) {
+        res.status(400).json({ error: "Referencia de fotografía inválida." }); return;
+      }
       if (resource === "availability" && data.staff_id) {
         const query = new URLSearchParams({ id: `eq.${data.staff_id}`, business_id: `eq.${req.params.businessId}`, select: "id" });
         const response = await request(req, `staff?${query}`);
@@ -264,7 +269,8 @@ router.get("/configuration", async (req, res) => {
 router.put("/businesses/:businessId/configuration", async (req, res) => {
   if (!await ownsBusiness(req, res)) return;
   const payload = req.body?.payload;
-  if (!payload || typeof payload !== "object" || Array.isArray(payload) || JSON.stringify(payload).length > 64000) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload) || JSON.stringify(payload).length > 64000
+    || !allowedConfiguredPhotos(payload as Record<string, unknown>, String(req.params.businessId))) {
     res.status(400).json({ error: "Configuración inválida." }); return;
   }
   const response = await supabaseRequest("/rest/v1/business_settings?on_conflict=business_id", {
