@@ -1,0 +1,73 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { build } from 'esbuild';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+test('GO Espacios API requires a live ADMIN session and confirms hosted config and private references', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'go-space-routes-'));
+  const outfile = path.join(dir, 'router.mjs');
+  await build({ entryPoints: ['src/routes/goSpaces.ts'], outfile, bundle: true, platform: 'node', format: 'esm',
+    banner: { js: `import {createRequire} from 'node:module';const require=createRequire(import.meta.url);` } });
+  const { default: router } = await import(pathToFileURL(outfile));
+  const { default: express } = await import('express');
+  const app = express(); app.use(express.json()); app.use('/supabase/admin/spaces', router);
+  const server = app.listen(0, '127.0.0.1'); await new Promise(resolve => server.once('listening', resolve));
+  const fetchOriginal = globalThis.fetch;
+  const urlOriginal = process.env.SUPABASE_URL, keyOriginal = process.env.SUPABASE_PUBLISHABLE_KEY;
+  process.env.SUPABASE_URL = 'https://test.invalid'; process.env.SUPABASE_PUBLISHABLE_KEY = 'synthetic-key';
+  const actor = '11111111-1111-4111-8111-111111111111';
+  const space = '22222222-2222-4222-8222-222222222222';
+  const calls = [];
+  let enabled = true;
+  globalThis.fetch = async (url, init = {}) => {
+    if (!String(url).startsWith('https://test.invalid')) return fetchOriginal(url, init);
+    const u = new URL(url); calls.push({ path: u.pathname, method: init.method ?? 'GET', body: init.body });
+    if (u.pathname === '/auth/v1/user') return Response.json({ id: actor });
+    if (u.pathname === '/rest/v1/admin_memberships')
+      return Response.json([{ user_id: actor, level: 'owner', active: enabled, permissions: [] }]);
+    if (u.pathname === '/rest/v1/go_space_template_state') return Response.json([]);
+    if (u.pathname === '/rest/v1/rpc/go_space_config_set') {
+      const body = JSON.parse(init.body);
+      return Response.json({ owner_id: actor, revision: 0, state: body.p_state });
+    }
+    if (u.pathname === '/rest/v1/go_space_media') return Response.json([
+      { id: 'plan-1', space_id: space, kind: 'photo', phase: null, mime_type: 'image/jpeg',
+        byte_size: 120, metadata: { name: 'Plano', usage: 'plan' }, created_at: '2026-11-28T10:00:00Z' },
+      { id: 'inc-1', space_id: space, kind: 'photo', phase: 'before', mime_type: 'image/jpeg',
+        byte_size: 120, metadata: { name: 'Grieta' }, created_at: '2026-11-28T10:00:00Z' },
+    ]);
+    return Response.json({ code: 'unexpected' }, { status: 500 });
+  };
+  const request = (route, init = {}) => fetchOriginal(`http://127.0.0.1:${server.address().port}/supabase/admin/spaces${route}`,
+    { ...init, headers: { Authorization: 'Bearer synthetic', 'Content-Type': 'application/json', ...init.headers } });
+  try {
+    assert.equal((await request('/config/templates', { headers: { Authorization: '' } })).status, 401);
+    enabled = false;
+    assert.equal((await request('/config/templates')).status, 403);
+    enabled = true;
+    assert.deepEqual(await (await request('/config/templates')).json(), { configuration: null });
+    const state = { templates: [], assignments: [], activeTemplateId: null };
+    const saved = await request('/config/templates', { method: 'PUT', body: JSON.stringify({ state,
+      expectedRevision: -1, requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }) });
+    assert.equal(saved.status, 200);
+    assert.deepEqual((await saved.json()).configuration.state, state);
+    assert.equal(calls.find(call => call.path.endsWith('/go_space_config_set'))?.method, 'POST');
+    assert.equal((await request('/config/templates', { method: 'PUT', body: JSON.stringify({ state,
+      expectedRevision: -1, requestId: 'invalid' }) })).status, 400);
+    const refs = await request(`/${space}/references`);
+    assert.equal(refs.status, 200);
+    assert.deepEqual((await refs.json()).references.map(row => row.id), ['plan-1']);
+    const badFile = await request(`/${space}/media/media-1/content`, { method: 'POST',
+      headers: { 'Content-Type': 'application/pdf' }, body: 'not a PDF' });
+    assert.equal(badFile.status, 400);
+    assert.equal(calls.filter(call => call.path.startsWith('/storage/')).length, 0);
+  } finally {
+    globalThis.fetch = fetchOriginal;
+    if (urlOriginal === undefined) delete process.env.SUPABASE_URL; else process.env.SUPABASE_URL = urlOriginal;
+    if (keyOriginal === undefined) delete process.env.SUPABASE_PUBLISHABLE_KEY; else process.env.SUPABASE_PUBLISHABLE_KEY = keyOriginal;
+    await new Promise(resolve => server.close(resolve)); await rm(dir, { recursive: true, force: true });
+  }
+});

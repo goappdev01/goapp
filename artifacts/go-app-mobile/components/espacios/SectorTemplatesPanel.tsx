@@ -77,7 +77,8 @@ export function SectorTemplatesPanel({ visible, userId, onClose, onActiveChanged
     if (visible && userId) void Promise.all([loadSectorTemplates(userId), loadCommercialDemo(userId)])
       .then(([templates, commercial]) => {
         if (live) { setState(templates); setContracts(commercial.contracts); }
-      }).catch(() => { if (live) Alert.alert("No disponible", "No se pudo abrir la configuración local."); });
+      }).catch(error => { if (live) Alert.alert("No disponible", error instanceof Error ? error.message :
+        "No se pudo abrir la configuración sectorial."); });
     return () => { live = false; };
   }, [visible, userId]);
   const commit = async (change: (value: SectorTemplateState) => SectorTemplateState) => {

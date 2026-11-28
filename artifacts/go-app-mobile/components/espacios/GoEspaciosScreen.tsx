@@ -6,6 +6,7 @@ import { router } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import * as DocumentPicker from "expo-document-picker";
 import * as Sharing from "expo-sharing";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { formatISODate } from "@/lib/time";
 import { useAdminAccess } from "@/contexts/GoAdminAccessContext";
@@ -24,6 +25,8 @@ import { loadSectorTemplates } from "./sectorTemplateStore";
 import { updateCommercialDemo } from "./commercialDemoStore";
 import { ROOM_LABELS, ROOM_SPAWNS, ROOM_VIEW_YAW } from "./rooms";
 import { localSpaceIncidentRepository, nextIncidentNumber } from "./incidentRepository";
+import { cacheHostedMedia, deleteHostedMedia, ensureHostedDemoSpace, loadHostedIncidents, loadHostedReferences,
+  putHostedIncident, uploadHostedMedia, enableHostedSpaceConfig, disableHostedSpaceConfig } from "./goSpaceGateway";
 import { copySpaceMedia, deleteSpaceMedia, spaceMediaExists, spaceMediaUri } from "./localMediaStore";
 import { localSpaceReferenceStore } from "./spaceReferenceStore";
 import type { SpaceReference } from "./spaceReferenceStoreCore";
@@ -47,6 +50,11 @@ export function GoEspaciosScreen() {
   const [verified, setVerified] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [incidents, setIncidents] = useState<SpaceIncident[]>([]);
+  const [hostedSpaceId, setHostedSpaceId] = useState<string | null>(null);
+  const [hostedError, setHostedError] = useState("");
+  const hostedRevisions = useRef(new Map<string, number>());
+  const hostedRequests = useRef(new Map<string, string>());
+  const unresolvedHostedConflict = useRef(false);
   const [listOpen, setListOpen] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [noticesOpen, setNoticesOpen] = useState(false);
@@ -108,6 +116,9 @@ export function GoEspaciosScreen() {
 
   useEffect(() => {
     // A different authenticated account must never inherit a local DEMO draft or its file references.
+    disableHostedSpaceConfig();
+    setHostedSpaceId(null); setHostedError(""); hostedRevisions.current.clear(); hostedRequests.current.clear();
+    unresolvedHostedConflict.current = false;
     setAnchor(null); setPendingAnchor(null); setEditing(null); setAttachments([]); setComments([]); setReferences([]);
     setSelectedReferenceId(null);
     setNewAttachments([]); setRemovedAttachments([]); setMissingMediaIds([]);
@@ -123,11 +134,79 @@ export function GoEspaciosScreen() {
       if (!current || accountRef.current !== userId) return;
       const saved = await localSpaceIncidentRepository.load(userId);
       const read = await localSpaceIncidentRepository.loadReadNotices(userId);
-      const templates = await loadSectorTemplates(userId);
+      let templates = await loadSectorTemplates(userId);
       const savedReferences = await localSpaceReferenceStore.load(userId).catch(() => []);
+      let effective = saved;
+      let effectiveReferences = savedReferences;
+      try {
+        const spaceId = await ensureHostedDemoSpace(userId);
+        const hosted = await loadHostedIncidents(userId, spaceId);
+        const remoteReferences = await loadHostedReferences(userId, spaceId);
+        const remoteReferenceById = new Map(remoteReferences.map(item => [item.attachment.id, item]));
+        effectiveReferences = [...remoteReferences];
+        let unsyncedReferences = 0, divergentReferences = false;
+        const migrationKey = `go_espacios_references_migrated_v1:${userId}`;
+        const migrationDone = await AsyncStorage.getItem(migrationKey) === "true";
+        for (const reference of migrationDone ? [] : savedReferences) {
+          const remoteReference = remoteReferenceById.get(reference.attachment.id);
+          if (remoteReference) {
+            if (remoteReference.usage !== reference.usage
+              || remoteReference.attachment.name !== reference.attachment.name
+              || remoteReference.attachment.mimeType !== reference.attachment.mimeType
+              || remoteReference.attachment.bytes !== reference.attachment.bytes) divergentReferences = true;
+            continue;
+          }
+          try {
+            await uploadHostedMedia(userId, spaceId, reference.attachment, reference.usage);
+            effectiveReferences.push(reference);
+          } catch { effectiveReferences.push(reference); unsyncedReferences++; }
+        }
+        if (!unsyncedReferences && !divergentReferences) {
+          await localSpaceReferenceStore.save(userId, effectiveReferences).catch(() => {});
+          await AsyncStorage.setItem(migrationKey, "true").catch(() => {});
+        }
+        enableHostedSpaceConfig(userId);
+        try { templates = await loadSectorTemplates(userId); }
+        catch (error) {
+          if (current && accountRef.current === userId) setHostedError(error instanceof Error ? error.message :
+            "No se pudo recuperar la configuración sectorial alojada.");
+        }
+        const revisionMap = new Map(hosted.map(row => [row.id, row.revision]));
+        const hostedById = new Map(hosted.map(row => [row.id, row.record]));
+        const merged = hosted.map(row => row.record);
+        let divergent = false;
+        for (const local of saved) {
+          if (revisionMap.has(local.id)) {
+            if (JSON.stringify(hostedById.get(local.id)) !== JSON.stringify(local)) divergent = true;
+            continue;
+          }
+          try {
+            for (const attachment of local.attachments ?? []) await uploadHostedMedia(userId, spaceId, attachment);
+            const requestId = globalThis.crypto?.randomUUID?.() ??
+              "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
+                const n = Math.random() * 16 | 0; return (c === "x" ? n : (n & 3) | 8).toString(16);
+              });
+            const result = await putHostedIncident(userId, spaceId, local, -1, requestId);
+            revisionMap.set(local.id, result.revision); merged.push(result.record);
+          } catch { merged.push(local); }
+        }
+        effective = merged;
+        if (current && accountRef.current === userId) {
+          hostedRevisions.current = revisionMap;
+          unresolvedHostedConflict.current = divergent;
+          setHostedSpaceId(spaceId);
+          if (divergent) setHostedError("Hay una versión local distinta conservada en este dispositivo. Revisa la incidencia antes de sustituirla.");
+          else if (revisionMap.size !== merged.length) setHostedError("Hay incidencias locales pendientes de sincronizar; se conservaron en este dispositivo.");
+          else if (divergentReferences || unsyncedReferences)
+            setHostedError("Hay planos o fotos locales pendientes de reconciliar; se conservaron en este dispositivo.");
+        }
+      } catch (failure) {
+        if (current && accountRef.current === userId) setHostedError(failure instanceof Error ? failure.message :
+          "GO Espacios alojado no respondió. Los datos locales se conservaron.");
+      }
       if (current && accountRef.current === userId) {
-        setIncidents(saved); setReadNoticeIds(read); setTemplateState(templates);
-        setReferences(savedReferences);
+        setIncidents(effective); setReadNoticeIds(read); setTemplateState(templates);
+        setReferences(effectiveReferences);
         setLoaded(true); setVerified(true);
       }
     })().catch(() => { if (current) setVerified(false); });
@@ -204,13 +283,36 @@ export function GoEspaciosScreen() {
     if (!allowed || !userId) return false;
     setSaving(true);
     try {
-      await localSpaceIncidentRepository.save(userId, next);
+      let cacheOk = true;
+      if (hostedSpaceId) {
+        const changed = next.filter(item => JSON.stringify(incidents.find(old => old.id === item.id)) !== JSON.stringify(item));
+        if (changed.length !== 1) throw Error("Solo puede guardarse una incidencia por operación.");
+        const item = changed[0], fingerprint = `${item.id}:${JSON.stringify(item)}`;
+        const requestId = hostedRequests.current.get(fingerprint) ?? globalThis.crypto?.randomUUID?.() ??
+          "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
+            const n = Math.random() * 16 | 0; return (c === "x" ? n : (n & 3) | 8).toString(16);
+          });
+        hostedRequests.current.set(fingerprint, requestId);
+        for (const attachment of newAttachments) await uploadHostedMedia(userId, hostedSpaceId, attachment);
+        const saved = await putHostedIncident(userId, hostedSpaceId, item,
+          hostedRevisions.current.get(item.id) ?? -1, requestId);
+        hostedRevisions.current.set(item.id, saved.revision);
+        hostedRequests.current.delete(fingerprint);
+      }
+      try { await localSpaceIncidentRepository.save(userId, next); }
+      catch (cacheFailure) {
+        if (!hostedSpaceId) throw cacheFailure;
+        cacheOk = false;
+        setHostedError("El cambio se guardó en GO, pero la caché de este dispositivo no pudo actualizarse.");
+      }
       void updateCommercialDemo(userId, current => ({ ...current,
         usage: { ...current.usage, incidentBytes: JSON.stringify(next).length * 2 } })).catch(() => {});
       if (accountRef.current !== userId) return false;
+      if (hostedSpaceId && cacheOk && !unresolvedHostedConflict.current && hostedRevisions.current.size === next.length) setHostedError("");
       setIncidents(next); return true;
-    } catch {
-      Alert.alert("No se guardó la incidencia", "El almacenamiento local no respondió. Reinténtalo sin perder el texto.");
+    } catch (cause) {
+      Alert.alert("No se guardó la incidencia", cause instanceof Error ? cause.message :
+        "No se confirmó el guardado. Reinténtalo sin perder el texto.");
       return false;
     } finally { setSaving(false); }
   };
@@ -253,7 +355,8 @@ export function GoEspaciosScreen() {
     } finally { setMediaBusy(false); }
   };
   const offerPhoto = (phase: "before" | "after") => Alert.alert(`Fotografía del ${phase === "before" ? "antes" : "después"}`,
-    "El archivo quedará guardado solo en esta DEMO del dispositivo.", [
+    hostedSpaceId ? "El archivo se conservará en el almacenamiento privado de GO al guardar la incidencia."
+      : "El archivo quedará guardado solo en esta DEMO del dispositivo.", [
       { text: "Cámara", onPress: () => { void attachFromDevice("photo", phase, true); } },
       { text: "Galería", onPress: () => { void attachFromDevice("photo", phase); } },
       { text: "Cancelar", style: "cancel" },
@@ -277,6 +380,9 @@ export function GoEspaciosScreen() {
     const uri = spaceMediaUri(access.userId, item);
     if (!uri) { Alert.alert("Archivo", "No pertenece a esta cuenta DEMO."); return; }
     try {
+      if (!await spaceMediaExists(access.userId, item) && hostedSpaceId) {
+        await cacheHostedMedia(access.userId, hostedSpaceId, item);
+      }
       if (!await spaceMediaExists(access.userId, item)) {
         setMissingMediaIds(previous => [...new Set([...previous, item.id])]);
         Alert.alert("Archivo no disponible", "El registro existe, pero falta el archivo local en este dispositivo."); return;
@@ -293,6 +399,7 @@ export function GoEspaciosScreen() {
     }
     setReferenceBusy(true);
     let copied: SpaceAttachment | null = null;
+    let uploaded = false;
     try {
       let source: { uri: string; name: string; mimeType: string; width?: number; height?: number } | null = null;
       if (fileType === "pdf") {
@@ -311,11 +418,12 @@ export function GoEspaciosScreen() {
       }
       copied = await copySpaceMedia(access.userId, source.uri, source.name, source.mimeType, null,
         source.width && source.height ? { width: source.width, height: source.height } : undefined);
+      if (hostedSpaceId) { await uploadHostedMedia(access.userId, hostedSpaceId, copied, usage); uploaded = true; }
       const next = [...references, { usage, attachment: copied }];
       await localSpaceReferenceStore.save(access.userId, next);
       setReferences(next); setSelectedReferenceId(copied.id);
     } catch (cause) {
-      if (copied && access.userId) await deleteSpaceMedia(access.userId, copied).catch(() => {});
+      if (copied && access.userId && !uploaded) await deleteSpaceMedia(access.userId, copied).catch(() => {});
       Alert.alert("No se importó", cause instanceof Error ? cause.message : "El archivo no se pudo conservar.");
     } finally { setReferenceBusy(false); }
   };
@@ -328,7 +436,10 @@ export function GoEspaciosScreen() {
     if (!access.userId) return;
     try {
       const uri = spaceMediaUri(access.userId, item.attachment);
-      if (!uri || !await spaceMediaExists(access.userId, item.attachment)) throw new Error("Falta el archivo local.");
+      if (!uri) throw new Error("El archivo no corresponde a esta cuenta.");
+      if (!await spaceMediaExists(access.userId, item.attachment) && hostedSpaceId)
+        await cacheHostedMedia(access.userId, hostedSpaceId, item.attachment);
+      if (!await spaceMediaExists(access.userId, item.attachment)) throw new Error("Falta el archivo local.");
       if (!await Sharing.isAvailableAsync()) throw new Error("No hay visor de archivos disponible.");
       await Sharing.shareAsync(uri, { mimeType: item.attachment.mimeType, dialogTitle: item.attachment.name });
     } catch (cause) { Alert.alert("Referencia", cause instanceof Error ? cause.message : "No se pudo abrir."); }
@@ -337,6 +448,7 @@ export function GoEspaciosScreen() {
     if (!access.userId || referenceBusy) return;
     setReferenceBusy(true);
     try {
+      if (hostedSpaceId) await deleteHostedMedia(access.userId, hostedSpaceId, item.attachment);
       const next = references.filter(row => row.attachment.id !== item.attachment.id);
       await localSpaceReferenceStore.save(access.userId, next);
       setReferences(next); setSelectedReferenceId(null);
@@ -365,7 +477,10 @@ export function GoEspaciosScreen() {
     const next = editing ? incidents.map(item => item.id === editing.id ? record : item) : [...incidents, record];
     if (await persist(next)) {
       const userId = access.userId;
-      if (userId) void Promise.all(removedAttachments.map(item => deleteSpaceMedia(userId, item))).catch(() => {});
+      if (userId) void Promise.all(removedAttachments.map(async item => {
+        if (hostedSpaceId) await deleteHostedMedia(userId, hostedSpaceId, item);
+        await deleteSpaceMedia(userId, item);
+      })).catch(() => Alert.alert("Archivo pendiente", "La incidencia se guardó, pero no se confirmó la retirada de algún archivo."));
       setAnchor(null); setEditing(null); setCommentText(""); setNewAttachments([]); setRemovedAttachments([]);
     }
   };
@@ -479,6 +594,8 @@ export function GoEspaciosScreen() {
       <View style={{ flex: 1 }}><Text style={styles.title}>GO Espacios</Text><Text style={styles.subtitle}>Vivienda interactiva · DEMO ADMIN</Text></View>
     </View>
     <Text style={styles.summary}>Pendientes {counters.pending} · Urgentes {counters.urgent} · Vencidas {counters.overdue}</Text>
+    {!!hostedError && <Text accessibilityRole="alert" style={[styles.meta, { color: "#FFD38A", marginHorizontal: 14 }]}>
+      {hostedSpaceId ? "Sincronización parcial: " : "Solo DEMO local: "}{hostedError}</Text>}
     <View style={styles.scene} onLayout={event => {
       const { width, height } = event.nativeEvent.layout;
       if (width > 1 && height > 1) setSceneSize(previous => previous?.width === width && previous.height === height

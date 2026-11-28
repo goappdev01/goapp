@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 
-const sql = readFileSync('supabase/drafts/20261128_go_espacios_v1.sql', 'utf8');
+const sql = readFileSync('supabase/migrations/20261128211237_go_espacios_v1.sql', 'utf8');
 const admin = '11111111-1111-4111-8111-111111111111';
 const other = '22222222-2222-4222-8222-222222222222';
 const company = '33333333-3333-4333-8333-333333333333';
@@ -27,7 +27,7 @@ async function setup() {
     grant select on public.admin_memberships to authenticated;
     create policy own_admin on public.admin_memberships for select to authenticated using(user_id=auth.uid());
     insert into public.admin_memberships values('${admin}','owner','{}',true);
-    create schema storage; create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint);
+    create schema storage; create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
     create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text);
     alter table storage.objects enable row level security;
     grant usage on schema storage to authenticated;
@@ -41,7 +41,7 @@ async function as(db, user, action) {
   try { return await action(); } finally { await db.exec('reset role'); }
 }
 
-test('draft schema is additive, private and preserves per-account project boundaries', async () => {
+test('GO Espacios schema is additive, private and preserves per-account project boundaries', async () => {
   const db = await setup();
   try {
     assert.equal((await db.query('select count(*)::int as n from storage.buckets where id=$1', ['go-space-files'])).rows[0].n, 1);
@@ -70,8 +70,7 @@ test('draft schema is additive, private and preserves per-account project bounda
 test('incident command keeps exact anchor, rejects foreign writes and replays idempotently', async () => {
   const db = await setup();
   try {
-    const project = (await as(db, admin, () => db.query(`insert into public.go_spaces
-      (owner_id,import_key,name,kind) values($1,'go-espacios-demo-home','Vivienda','demo') returning id`, [admin]))).rows[0].id;
+    const project = (await as(db, admin, () => db.query('select public.go_space_ensure_demo() as space'))).rows[0].space.id;
     const id = 'incident-local-1';
     const record = { id, number: 1, title: 'Grieta en pared', status: 'pendiente', priority: 'alta',
       plannedFor: '2026-11-30', dueOn: '2026-12-06', anchor: { homeId: 'go-espacios-demo-home',
@@ -90,6 +89,10 @@ test('incident command keeps exact anchor, rejects foreign writes and replays id
     await assert.rejects(put(admin,0,request,{...record,title:'Other use of key'}), /Request already used/);
     await assert.rejects(put(admin,0,'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
       {...record,anchor:{...record.anchor,homeId:'another-space'}}), /Invalid incident record/);
+    await assert.rejects(as(db,admin,()=>db.query(
+      'select public.go_space_incident_put($1,$2,$3,$4,$5::jsonb)',
+      [project,'../foreign',-1,'12121212-1212-4212-8212-121212121212',
+        JSON.stringify({...record,id:'../foreign'})])),/Invalid incident command/);
     const next = (await put(admin,0,'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
       {...record,status:'resuelta',resolvedAt:'2026-12-02T10:00:00Z'})).rows[0].saved;
     assert.equal(next.revision,1);
@@ -113,5 +116,33 @@ test('DEMO space provisioning is repeatable per ADMIN without publishing or shar
     assert.equal((await as(db,admin,()=>db.query('select count(*)::int as n from public.go_space_versions'))).rows[0].n,1);
     await assert.rejects(ensure(other), /Administrator access required/);
     assert.equal((await as(db,other,()=>db.query('select count(*)::int as n from public.go_spaces'))).rows[0].n,0);
+  } finally { await db.close(); }
+});
+
+test('commercial prices start empty, overlap and unpriced publication fail, existing terms stay immutable', async () => {
+  const db = await setup();
+  try {
+    const request = n => `aaaaaaaa-aaaa-4aaa-8aaa-${String(n).padStart(12,'0')}`;
+    const put = (user,kind,revision,key,state) => as(db,user,()=>db.query(
+      'select public.go_space_config_set($1,$2,$3,$4::jsonb) as saved',
+      [kind,revision,key,JSON.stringify(state)]));
+    const commercial = { version:2, plans:[], contracts:[], usage:{homeId:'go-espacios-demo-home', representedM2:88} };
+    const first=(await put(admin,'commercial',-1,request(1),commercial)).rows[0].saved;
+    assert.deepEqual(first.configuration.plans,[]);
+    assert.equal(first.revision,0);
+    assert.deepEqual((await put(admin,'commercial',-1,request(1),commercial)).rows[0].saved,first);
+    await assert.rejects(put(other,'commercial',-1,request(2),commercial),/Configuration access denied/);
+    await assert.rejects(put(admin,'commercial',0,request(9),{plans:[],contracts:[]}),/Invalid commercial state/);
+    const plan={id:'a',label:'Libre',minM2:1,maxM2:100,setupCents:null,monthlyCents:null,annualCents:null,published:true};
+    await assert.rejects(put(admin,'commercial',0,request(3),{...commercial,plans:[plan]}),/Unpriced or invalid area plan/);
+    const valid={...plan,published:false};
+    await assert.rejects(put(admin,'commercial',0,request(4),{...commercial,plans:[valid,{...valid,id:'b',minM2:50,maxM2:150}]}),/Overlapping area plans/);
+    const next=(await put(admin,'commercial',0,request(5),{...commercial,plans:[valid]})).rows[0].saved;
+    assert.equal(next.revision,1);
+    await assert.rejects(put(admin,'commercial',0,request(6),commercial),/Configuration changed/);
+    const templates={templates:[{id:'base',published:true,definition:{categories:['acabados']}}],assignments:[],activeTemplateId:'base'};
+    await put(admin,'templates',-1,request(7),templates);
+    await assert.rejects(put(admin,'templates',0,request(8),{...templates,templates:[{...templates.templates[0],definition:{categories:['otra']}}]}),/Published template versions are immutable/);
+    assert.equal((await as(db,other,()=>db.query('select * from public.go_space_template_state'))).rows.length,0);
   } finally { await db.close(); }
 });

@@ -30,14 +30,18 @@ export function CommercialDemoPanel({ visible, userId, onClose }: { visible: boo
   const [cost, setCost] = useState("");
   useEffect(() => {
     let active = true; setData(null);
-    if (visible && userId) void loadCommercialDemo(userId).then(value => { if (active) setData(value); });
+    if (visible && userId) void loadCommercialDemo(userId)
+      .then(value => { if (active) setData(value); })
+      .catch(error => { if (active) Alert.alert("Configuración no disponible",
+        error instanceof Error ? error.message : "No se pudo recuperar la configuración comercial."); });
     return () => { active = false; };
   }, [visible, userId]);
   const commit = async (change: (current: CommercialDemoState) => CommercialDemoState) => {
     if (saving) return false;
     setSaving(true);
     try { const next = await updateCommercialDemo(userId, change); setData(next); return true; }
-    catch { Alert.alert("No se guardó", "El almacenamiento local de la DEMO no respondió."); return false; }
+    catch (error) { Alert.alert("No se guardó", error instanceof Error ? error.message :
+      "No se confirmó el guardado de la configuración comercial."); return false; }
     finally { setSaving(false); }
   };
   const openPlan = (plan?: AreaPlan) => setForm(plan ? {
