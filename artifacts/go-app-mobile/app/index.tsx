@@ -189,6 +189,7 @@ import {
   isEmpresaRole,
 } from "@/components/auth/LoginRegisterPanel";
 import { GoAdminDashboard } from "@/components/empresa/GoAdminDashboard";
+import { ADMIN_MODULE_REVIEW, type AdminModuleDestination } from "@workspace/api-zod";
 import { LandingAdminShortcut } from "@/components/landing/LandingAdminShortcut";
 import { placeLandingAdmin } from "@/components/landing/landingAdminPlacement";
 import { VerificacionEmpresaPanel } from "@/components/auth/VerificacionEmpresaPanel";
@@ -2665,12 +2666,16 @@ function HomeScreenContent() {
   const [authBootstrapError, setAuthBootstrapError] = useState<string | null>(null);
   const authBootstrapRetryRef = useRef<(() => void) | null>(null);
   const [adminDashOpen, setAdminDashOpen] = useState(false);
+  const [adminModulesLandingReturn, setAdminModulesLandingReturn] = useState(false);
+  const adminModuleReturnRef = useRef<{destination:AdminModuleDestination;userId:string;entered:boolean}|null>(null);
+  const adminModuleOpeningRef = useRef(false);
   const adminEntryRevision = useRef(0), adminEntryBusy = useRef(false);
-  useEffect(() => onSessionChanged(() => { adminEntryRevision.current++; setAdminDashOpen(false); }), []);
+  useEffect(() => onSessionChanged(() => { adminEntryRevision.current++; adminModuleReturnRef.current=null; setAdminDashOpen(false); }), []);
   useEffect(() => () => { adminEntryRevision.current++; }, []);
 
   useEffect(() => { if (!goView.isAdminView && !adminAccess.checking && !adminAccess.unavailable) setAdminDashOpen(false); }, [goView.isAdminView, adminAccess.checking, adminAccess.unavailable]);
   const handleOpenAdmin = async () => {
+    setAdminModulesLandingReturn(false);
     if (adminEntryBusy.current || !adminAccess.allowed || adminAccess.checking || adminAccess.unavailable || !adminAccess.userId) return;
     adminEntryBusy.current = true;
     const revision = ++adminEntryRevision.current;
@@ -3352,7 +3357,7 @@ function HomeScreenContent() {
     setAdminDashOpen(false); setEmpresaOpenState(false); setCuentaOpen(false);
     setTimeout(() => setGoAuthOpen(true), 350);
   };
-  const handleSelectOwnerView = async (next: GoView): Promise<boolean> => {
+  const handleSelectOwnerView = async (next: GoView, businessModule: "home" | "reservas_config" = "home"): Promise<boolean> => {
     const revision = ++ownerNavigationRevision.current;
     if (!await goView.selectOwnerView(next) || revision !== ownerNavigationRevision.current) return false;
     // Keep session and drafts; dismiss only the previous context's panels.
@@ -3362,7 +3367,7 @@ function HomeScreenContent() {
     if (next !== "USER") setTimeout(() => {
       if (revision !== ownerNavigationRevision.current) return;
       if (next === "ADMIN") setAdminDashOpen(true);
-      else { setEmpresaModulo("home"); setEmpresaOpenState(true); }
+      else { setEmpresaModulo(businessModule); setEmpresaOpenState(true); }
     }, 350);
     return true;
   };
@@ -13547,6 +13552,8 @@ function HomeScreenContent() {
     setDirectLandingExit(false);
   };
   const goDirectlyToLanding = () => {
+    adminModuleReturnRef.current = null;
+    setAdminModulesLandingReturn(false);
     if (directLandingRef.current) return;
     directLandingRef.current = true;
     setDirectLandingExit(true);
@@ -14317,6 +14324,49 @@ function HomeScreenContent() {
         onPendingList={()=>{setLandingActionsOpen(false);setListFilter("pendiente");setListOpen(true);}}
         onPropose={openCompletionChange}/>;
 
+  const openAdminBusinessModule = async (key: string): Promise<boolean> => {
+    const review = ADMIN_MODULE_REVIEW[key], userId = adminAccess.userId;
+    if (adminModuleOpeningRef.current || !userId || !adminAccess.allowed || adminAccess.checking || adminAccess.unavailable || !goView.isAdminView
+      || !review?.destination || (review.ownerOnly && !adminAccess.isOwner)) return false;
+    adminModuleOpeningRef.current = true;
+    try {
+      const identity = await captureAuthIdentity();
+      if (!identity || identity.userId !== userId) return false;
+      if (review.destination === "reservas-demo") {
+        if (!await handleSelectOwnerView("BUSINESS", "reservas_config") || !await isAuthIdentityCurrent(identity)) return false;
+      } else {
+        if (!await adminAccess.refresh() || !await isAuthIdentityCurrent(identity)) return false;
+        switch (review.destination) {
+          case "landing": goDirectlyToLanding(); return true;
+          case "messages": setMessagesOpen(true); break;
+          case "central-ai": openAi(false); break;
+          case "sports-demo": setSportsEventsOpen(true); break;
+          case "humanity": setHumanityOpen(true); break;
+          case "routes": setRutasMode(true); break;
+          case "support": openSupportAdmin("incident"); break;
+          default: return false;
+        }
+      }
+      adminModuleReturnRef.current = { destination: review.destination, userId, entered: false };
+      setAdminModulesLandingReturn(true); setAdminDashOpen(false); return true;
+    } catch { showToast("No se pudo comprobar el acceso al módulo. No se modifica ningún permiso.", "error"); return false; }
+    finally { adminModuleOpeningRef.current=false; }
+  };
+  useEffect(() => {
+    const entry = adminModuleReturnRef.current;
+    if (!entry) return;
+    if (entry.userId !== adminAccess.userId || (!adminAccess.allowed && !adminAccess.checking)) { adminModuleReturnRef.current = null; return; }
+    const open = entry.destination === "messages" ? messagesOpen : entry.destination === "central-ai" ? goChatOpen
+      : entry.destination === "sports-demo" ? sportsEventsOpen : entry.destination === "humanity" ? humanityOpen
+      : entry.destination === "routes" ? rutasMode : entry.destination === "support" ? supportAdminOpen : empresaOpen;
+    if (open) { entry.entered=true; return; }
+    if (!entry.entered || adminAccess.checking) return;
+    // OWNER context selection opens the existing company panel after its modal transition.
+    if (entry.destination === "reservas-demo" && goView.view === "BUSINESS" && !goView.loaded) return;
+    adminModuleReturnRef.current = null;
+    if (entry.destination === "reservas-demo") void handleSelectOwnerView("ADMIN");
+    else if (goView.isAdminView && adminAccess.allowed) setAdminDashOpen(true);
+  }, [messagesOpen, goChatOpen, sportsEventsOpen, humanityOpen, rutasMode, supportAdminOpen, empresaOpen, adminAccess.userId, adminAccess.allowed, adminAccess.checking, goView.view, goView.loaded]);
   if (!authBootstrapComplete || !modeLoaded) {
     return (
       <View style={{ flex: 1, backgroundColor: "#F7F6F2", alignItems: "center", justifyContent: "center" }}>
@@ -20062,6 +20112,8 @@ function HomeScreenContent() {
           ──────────────────────────────────────────────────────────── */}
       {adminAccess.allowed && goView.isAdminView && <GoAdminDashboard
         visible={adminDashOpen}
+        initialBusinessModules={adminModulesLandingReturn}
+        onOpenModule={openAdminBusinessModule}
         onClose={() => setAdminDashOpen(false)}
         onOpenContext={goView.isOwner ? openOwnerContextSelector : undefined}
         onOpenTools={() => { setAdminDashOpen(false); handleOpenOptions(); }}

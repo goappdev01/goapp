@@ -5,6 +5,7 @@ import {createRequire} from 'node:module';
 import {execFileSync} from 'node:child_process';
 import vm from 'node:vm';
 const require=createRequire(import.meta.url),ts=require('typescript'),file='components/empresa/GoAdminDashboard.tsx';
+const moduleContract=require('./helpers/admin-module-fixture.cjs');
 const source=readFileSync(file,'utf8');
 const sections=['Herramientas','Roadmap GO','Módulos empresariales','Siguientes módulos','Partners','Zonas y tarifas','Consumos','Publicidad','Facturación','Métricas','Empresas','Sistema'];
 function screen({allowed=true,adminView=true,owner=true,lang='es'}={}){
@@ -13,6 +14,7 @@ function screen({allowed=true,adminView=true,owner=true,lang='es'}={}){
  const native=Object.fromEntries(['SafeAreaView','ScrollView','Text','TouchableOpacity','View'].map(n=>[n,n]));native.Dimensions={get:()=>({width:390,height:844})};native.StyleSheet={create:s=>s};
  const modules={"@/components/ui/GoCloseButton":{GoCloseButton:"GoCloseButton"},"@/components/ui/GoNavigationRail":{GoNavigationRail:"GoNavigationRail"},react:{...react,default:react},'react-native':native,'@/components/debug/OwnerContextIndicator':{OwnerContextModal:'Modal'},'@expo/vector-icons':{Feather:'Icon'},'expo-web-browser':{openBrowserAsync:async()=>({type:'dismiss'})},'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:47,bottom:34})},'expo-status-bar':{StatusBar:'StatusBar'},'@/contexts/LanguageContext':{useLanguage:()=>({lang:'es'})},'@/contexts/GoAdminAccessContext':{useAdminAccess:()=>({allowed,userId:'SYNTHETIC',isOwner:owner})},'@/contexts/GoViewContext':{useGoView:()=>({isAdminView:adminView,isOwner:owner})}};
  modules['@/hooks/useGoNoteKeyboard']={useGoNoteKeyboard:()=>({visible:false,isActive:()=>false,dismiss:async()=>{}})};
+ modules['@workspace/api-zod']=moduleContract;
  const c={exports:{},console,require:k=>{if(k in modules)return modules[k];if(k.startsWith('./')||k==='../DraggableFAB')return new Proxy({},{get:(_,name)=>String(name)});throw Error('Unexpected import '+k);}};
  modules['@/contexts/LanguageContext']={useLanguage:()=>({lang})};
  vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React}}).outputText+'\nexports.catalogue=MODULOS_EMPRESA_ROADMAP;',c);
@@ -50,9 +52,9 @@ test('ADMIN projection shortcut opens the same finance destination and returns t
  assert.equal(card[0].commercial.productId,'go_proyecciones');
  assert.ok(card[0].info.includes('pendientes'));assert.ok(card[0].info_en);
  h.button('Módulos empresariales').props.onPress();
- assert.ok(h.all().some(n=>n.children?.includes('GO Proyecciones')));
- const cardNode=h.all().find(n=>n.props.key==='go_proyecciones');
- assert.ok(cardNode);cardNode.children.find(n=>n.type?.name==='InfoButton').props.onPress();
+ const catalogue=h.all().find(n=>n.type==='AdminBusinessModulesPanel');
+ assert.ok(catalogue.props.modules.some(module=>module.key==='go_proyecciones'));
+ catalogue.props.onInfo({title:card[0].label,desc:card[0].info,scrollable:true});
  const information=h.all().find(n=>n.props.accessibilityLabel==='Información del módulo');
  assert.ok(information);assert.equal(information.children[0].children[0],card[0].info);
  h.button('Cerrar').props.onPress();
@@ -64,7 +66,10 @@ test('module catalogue and existing floating GO controls are unchanged; Expo Go 
  function constant(text,name){const f=ast(text);for(const s of f.statements)if(ts.isVariableStatement(s))for(const d of s.declarationList.declarations)if(d.name.getText(f)===name){
    if(name==='MODULOS_EMPRESA_ROADMAP'||name==='SECTIONS')return d.initializer.elements.filter(e=>!e.properties.some(p=>p.name?.getText(f)==='key'&&['go_proyecciones','projections'].includes(p.initializer?.text))).map(e=>e.getText(f).replace(/\r\n/g,'\n')).join('\n');
    return d.initializer.getText(f).replace(/\r\n/g,'\n');}throw Error(name);}
- for(const name of ['SECTIONS','MODULOS_EMPRESA_ROADMAP','SIGUIENTES_MODULOS','MOCK_METRICS']){if(source.includes('const '+name))assert.equal(constant(source,name),constant(original,name));}
+ for(const name of ['SECTIONS','SIGUIENTES_MODULOS','MOCK_METRICS']){if(source.includes('const '+name))assert.equal(constant(source,name),constant(original,name));}
+ const baseline=ts.createSourceFile(file,original,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);let previous;
+ for(const statement of baseline.statements)if(ts.isVariableStatement(statement))for(const declaration of statement.declarationList.declarations)if(declaration.name.getText(baseline)==='MODULOS_EMPRESA_ROADMAP')previous=declaration.initializer.getText(baseline);
+ if(previous?.startsWith('[')){const context={};vm.runInNewContext('value='+previous,context);assert.deepEqual(JSON.parse(JSON.stringify(moduleContract.ADMIN_BUSINESS_MODULES)),JSON.parse(JSON.stringify(context.value)));}
  function controls(text){const f=ast(text),found=[];function visit(n){if(ts.isJsxSelfClosingElement(n)&&n.tagName.getText(f)==='GoCloseButton'){const callback=n.attributes.properties.find(p=>p.name?.getText(f)==='onPress');found.push(callback.initializer.expression.getText(f));}ts.forEachChild(n,visit);}visit(f);return found;}
  assert.deepEqual(controls(source),controls(original));assert.doesNotMatch(source,/expo-dev-client|DevMenu|RCTEventEmitter/);
 });
@@ -112,9 +117,9 @@ test('Soporte appears once in the ADMIN business catalogue with the existing car
   assert.equal(mod.commercial.activationScope,'business');assert.equal(mod.commercial.available,false);assert.equal(mod.commercial.sharedModule,'go_support');
   assert.equal(mod.estado.toLowerCase().startsWith('terminado'),false);
   h.button(lang==='en'?'Business Modules':'Módulos empresariales').props.onPress();
-  const card=h.all().find(n=>n.props.key==='soporte'),other=h.all().find(n=>n.props.key==='industry');
-  assert.ok(card);assert.deepEqual(card.props.style,other.props.style);
-  const info=card.children.find(n=>n.type?.name==='InfoButton');assert.ok(info);info.props.onPress();
+  const panel=h.all().find(n=>n.type==='AdminBusinessModulesPanel');assert.ok(panel);
+  assert.ok(panel.props.modules.some(item=>item.key==='soporte'));assert.ok(panel.props.modules.some(item=>item.key==='industry'));
+  panel.props.onInfo({title:lang==='en'?(mod.label_en??mod.label):mod.label,desc:lang==='en'?mod.info_en:mod.info,scrollable:true});
   let modal=h.all().find(n=>n.type==='Modal'&&n.props.transparent===true);assert.equal(modal.props.visible,true);
   const nodes=h.all();assert.ok(nodes.some(n=>n.type==='Text'&&n.children.includes(lang==='en'?'Support':'Soporte')));
   assert.ok(nodes.some(n=>n.type==='Text'&&n.children.includes(lang==='en'?mod.info_en:mod.info)));

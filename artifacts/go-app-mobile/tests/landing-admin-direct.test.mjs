@@ -24,7 +24,7 @@ function opener({owner=false,allowed=true,checking=false,unavailable=false,ident
  const calls=[],revision={current:0},busy={current:false};
  const c={exports:{},adminEntryRevision:revision,adminEntryBusy:busy,adminAccess:{userId:'A',allowed,checking,unavailable,refresh:async()=>{calls.push('refresh');return refresh();}},
   goView:{isOwner:owner},captureAuthIdentity:async()=>identity,isAuthIdentityCurrent:async()=>current,
-  handleSelectOwnerView:async view=>{calls.push(['existing-owner-selection',view]);return select();},setGoAuthOpen:v=>calls.push(['auth',v]),setAdminDashOpen:v=>calls.push(['panel',v]),showToast:(...args)=>calls.push(['notice',...args])};
+  handleSelectOwnerView:async view=>{calls.push(['existing-owner-selection',view]);return select();},setAdminModulesLandingReturn:()=>{},setGoAuthOpen:v=>calls.push(['auth',v]),setAdminDashOpen:v=>calls.push(['panel',v]),showToast:(...args)=>calls.push(['notice',...args])};
  vm.runInNewContext(transpile('exports.open='+expression('handleOpenAdmin')+';'),c);
  return{open:c.exports.open,calls,revision,busy};
 }
@@ -44,7 +44,7 @@ test('double press and a late permission response after account change or unmoun
  let release;const f=opener({refresh:()=>new Promise(resolve=>{release=resolve;})});
  const first=f.open();await new Promise(setImmediate);await f.open();assert.equal(f.calls.filter(c=>c==='refresh').length,1);
  f.revision.current++;release(true);await first;assert.equal(f.calls.some(c=>c[0]==='panel'),false);
- assert.match(source,/onSessionChanged\(\(\) => \{ adminEntryRevision.current\+\+; setAdminDashOpen\(false\)/);
+ assert.match(source,/onSessionChanged\(\(\) => \{ adminEntryRevision.current\+\+; adminModuleReturnRef.current=null; setAdminDashOpen\(false\)/);
  assert.match(source,/useEffect\(\(\) => \(\) => \{ adminEntryRevision.current\+\+; \}, \[\]\)/);
 });
 
