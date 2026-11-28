@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 
 const sql = readFileSync('supabase/migrations/20261128211237_go_espacios_v1.sql', 'utf8');
+const anchorSql = readFileSync('supabase/migrations/20261128212541_go_espacios_anchor_guard_v1.sql', 'utf8');
 const admin = '11111111-1111-4111-8111-111111111111';
 const other = '22222222-2222-4222-8222-222222222222';
 const company = '33333333-3333-4333-8333-333333333333';
@@ -33,6 +34,7 @@ async function setup() {
     grant usage on schema storage to authenticated;
     grant select,insert,delete on storage.objects to authenticated;`);
   await db.exec(sql);
+  await db.exec(anchorSql);
   return db;
 }
 async function as(db, user, action) {
@@ -75,7 +77,8 @@ test('incident command keeps exact anchor, rejects foreign writes and replays id
     const record = { id, number: 1, title: 'Grieta en pared', status: 'pendiente', priority: 'alta',
       plannedFor: '2026-11-30', dueOn: '2026-12-06', anchor: { homeId: 'go-espacios-demo-home',
         roomId: 'salon', surfaceId: 'wall-7', point: { x: 1.15, y: 1.22, z: 3.41 },
-        normal: { x: 0, y: 0, z: 1 }, modelVersion: 'go-espacios-home-v1' } };
+        normal: { x: 0, y: 0, z: 1 }, camera: { position: { x: 1, y: 1.6, z: 2 }, yaw: 0, pitch: 0 },
+        modelVersion: 'go-espacios-home-v1' } };
     const request = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     const put = (who, revision, key=request, value=record) => as(db, who, () => db.query(
       'select public.go_space_incident_put($1,$2,$3,$4,$5::jsonb) as saved',
@@ -89,6 +92,8 @@ test('incident command keeps exact anchor, rejects foreign writes and replays id
     await assert.rejects(put(admin,0,request,{...record,title:'Other use of key'}), /Request already used/);
     await assert.rejects(put(admin,0,'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
       {...record,anchor:{...record.anchor,homeId:'another-space'}}), /Invalid incident record/);
+    await assert.rejects(put(admin,0,'10101010-1010-4010-8010-101010101010',
+      {...record,anchor:{...record.anchor,camera:undefined}}), /go_space_incidents_anchor_shape/);
     await assert.rejects(as(db,admin,()=>db.query(
       'select public.go_space_incident_put($1,$2,$3,$4,$5::jsonb)',
       [project,'../foreign',-1,'12121212-1212-4212-8212-121212121212',
