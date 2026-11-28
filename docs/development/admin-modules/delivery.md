@@ -29,7 +29,20 @@ Render real de React Native Web inspeccionado en Edge headless: ancho de conteni
 
 ## Verificación publicada
 
-Se completará aquí la trazabilidad de commit MAIN, Railway y Metro 8088/8089 tras integrar el código probado. No se declara publicación antes de verificarla.
+Código integrado y publicado en MAIN: `fe8b44c937a66a6438ddaed472a34499d884b427`. SHA contrastado mediante `git ls-remote`; rama de trazabilidad publicada `codex/admin-module-progress-20261128`. No se descartó trabajo local de otros agentes ni se modificó el checkout de PC1.
+
+Railway `goapp-api`, proyecto `445d60bc-6fb5-40bc-b4f8-29430f6cd1e1`, entorno production: despliegue `9539d6e8-0d18-4d01-bfbf-d8efca03ddf2` en **SUCCESS**, SHA `fe8b44c937a66a6438ddaed472a34499d884b427`. Arranque `Server listening` confirmado. `/api/healthz` HTTP 200. GET progreso, GET historial y PUT de progreso sin sesión devuelven HTTP 401 `AUTH_REQUIRED`, no datos ni falsos éxitos. El build oficial resolvió las dependencias reales de Express y del servidor. No se cambiaron variables ni credenciales.
+
+PC2: ambos checkouts avanzaron mediante fast-forward al SHA publicado conservando `.env.local` y el archivo local generado `expo-env.d.ts` por SHA-256. 8088 mantuvo su proceso activo. 8089 se reinició exclusivamente mediante su lanzador existente porque CI desactiva la vigilancia de archivos; se actualizó únicamente su pin de versión conforme a la autorización actual, manteniendo raíz, puerto, host y configuración.
+
+Manifiesto **y bundle iOS** obtenidos HTTP 200 por las direcciones existentes de Tailscale en ambos puertos, SDK 58.0.0. Verificados dentro del JS: `admin-business-modules`, `admin-module-state-legend`, `admin-module-editor`, `/supabase/admin/module-progress` y la URL autorizada `https://goapp-api-production.up.railway.app/api`.
+
+| Metro PC2 | Tamaño bundle verificado | SHA-256 del JS obtenido |
+|---|---:|---|
+| 8088 | 22.242.478 bytes | `61751f425695d0771d1e136893c89f7b9392b1a7c1b8e3f8f516ed3d4979c6e0` |
+| 8089 | 22.243.636 bytes | `2075cb7140dbc0c472d29147a5142ea1eaf963448ddb6ac621deae0451f29bbd` |
+
+Acceso para comprobación del propietario en Expo Go: `exp://100.88.150.79:8088` y `exp://100.88.150.79:8089`. Ruta: ADMIN → Módulos empresariales. La diferencia entre hashes refleja los bundles y raíces independientes; ambos contienen la implementación publicada. Una posterior revisión documental no cambia ese código ni esos contratos.
 
 ## Pendiente físico / límites
 
