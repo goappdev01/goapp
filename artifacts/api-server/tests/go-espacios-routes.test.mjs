@@ -29,16 +29,23 @@ test('GO Espacios API requires a live ADMIN session and confirms hosted config a
     if (u.pathname === '/rest/v1/admin_memberships')
       return Response.json([{ user_id: actor, level: 'owner', active: enabled, permissions: [] }]);
     if (u.pathname === '/rest/v1/go_space_template_state') return Response.json([]);
+    if (u.pathname === '/rest/v1/go_spaces') return Response.json([{ id: space }]);
     if (u.pathname === '/rest/v1/rpc/go_space_config_set') {
       const body = JSON.parse(init.body);
       return Response.json({ owner_id: actor, revision: 0, state: body.p_state });
     }
+    if (u.pathname === '/rest/v1/go_space_media' && init.method === 'POST') {
+      const body = JSON.parse(init.body);
+      return Response.json([body]);
+    }
+    if (u.pathname === '/rest/v1/go_space_media' && u.searchParams.has('id')) return Response.json([]);
     if (u.pathname === '/rest/v1/go_space_media') return Response.json([
       { id: 'plan-1', space_id: space, kind: 'photo', phase: null, mime_type: 'image/jpeg',
         byte_size: 120, metadata: { name: 'Plano', usage: 'plan' }, created_at: '2026-11-28T10:00:00Z' },
       { id: 'inc-1', space_id: space, kind: 'photo', phase: 'before', mime_type: 'image/jpeg',
         byte_size: 120, metadata: { name: 'Grieta' }, created_at: '2026-11-28T10:00:00Z' },
     ]);
+    if (u.pathname.startsWith('/storage/v1/object/go-space-files/')) return Response.json({ Key: u.pathname });
     return Response.json({ code: 'unexpected' }, { status: 500 });
   };
   const request = (route, init = {}) => fetchOriginal(`http://127.0.0.1:${server.address().port}/supabase/admin/spaces${route}`,
@@ -64,6 +71,14 @@ test('GO Espacios API requires a live ADMIN session and confirms hosted config a
       headers: { 'Content-Type': 'application/pdf' }, body: 'not a PDF' });
     assert.equal(badFile.status, 400);
     assert.equal(calls.filter(call => call.path.startsWith('/storage/')).length, 0);
+    const goodFile = await request(`/${space}/media/media-1/content`, { method: 'POST',
+      headers: { 'Content-Type': 'application/pdf', 'x-go-space-usage': 'plan' },
+      body: '%PDF-1.4\nsynthetic document' });
+    assert.equal(goodFile.status, 200);
+    const receipt = (await goodFile.json()).media;
+    assert.equal(receipt.id, 'media-1');
+    assert.equal(receipt.metadata.usage, 'plan');
+    assert.equal(calls.filter(call => call.path.startsWith('/storage/')).length, 1);
   } finally {
     globalThis.fetch = fetchOriginal;
     if (urlOriginal === undefined) delete process.env.SUPABASE_URL; else process.env.SUPABASE_URL = urlOriginal;

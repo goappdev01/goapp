@@ -427,7 +427,9 @@ export function GoEspaciosScreen() {
       Alert.alert("No se importó", cause instanceof Error ? cause.message : "El archivo no se pudo conservar.");
     } finally { setReferenceBusy(false); }
   };
-  const offerPlanImport = () => Alert.alert("Plano de referencia", "El plano se guarda localmente sin calibración espacial.", [
+  const offerPlanImport = () => Alert.alert("Plano de referencia", hostedSpaceId
+    ? "El plano se conserva en el espacio privado de GO sin calibración espacial."
+    : "El plano se guarda localmente sin calibración espacial.", [
     { text: "Imagen", onPress: () => { void importReference("plan", "image"); } },
     { text: "PDF", onPress: () => { void importReference("plan", "pdf"); } },
     { text: "Cancelar", style: "cancel" },
@@ -663,7 +665,9 @@ export function GoEspaciosScreen() {
       </View>}
     </View>
     <View style={styles.footer}><Text style={styles.footerText}>{metricsWarning
-      ? `Medición local: ${metricsWarning}` : "Punto exacto = coordenadas 3D · Incidencias solo en este dispositivo"}</Text></View>
+      ? `Medición local: ${metricsWarning}` : hostedSpaceId
+        ? "Punto exacto = coordenadas 3D · Incidencias en el espacio privado de GO"
+        : "Punto exacto = coordenadas 3D · Incidencias solo en este dispositivo"}</Text></View>
     <SpaceOrbitNavigation open={orbitOpen} onToggle={() => setOrbitOpen(value => !value)}
       onAction={openOrbitAction} pending={counters.pending} notices={unread} />
 
@@ -677,7 +681,7 @@ export function GoEspaciosScreen() {
               value={title} onChangeText={setTitle} maxLength={100} style={styles.input} />
             <TextInput accessibilityLabel="Descripción de la incidencia" placeholder="Descripción" placeholderTextColor="#93a6be"
               value={description} onChangeText={setDescription} maxLength={600} multiline style={[styles.input, styles.textArea]} />
-            <Text style={styles.fieldLabel}>Fotografías, vídeo y documentos · solo DEMO local</Text>
+            <Text style={styles.fieldLabel}>Fotografías, vídeo y documentos · {hostedSpaceId ? "espacio privado GO" : "solo DEMO local"}</Text>
             <View style={styles.chips}>
               <Pressable accessibilityRole="button" disabled={mediaBusy || attachments.length >= 12} onPress={() => offerPhoto("before")} style={styles.chip}>
                 <Text style={styles.chipText}>+ Foto antes</Text></Pressable>
