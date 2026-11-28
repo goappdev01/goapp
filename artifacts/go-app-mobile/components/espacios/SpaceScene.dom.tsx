@@ -12,6 +12,7 @@ type Props = {
   incidents: SpaceIncident[];
   provisionalAnchor: SurfaceAnchor | null;
   focusRequest: { key: number; camera: CameraPose } | null;
+  overviewToken: number;
   active: boolean;
 };
 
@@ -19,7 +20,7 @@ const rooms = Object.keys(ROOM_LABELS) as RoomId[];
 const vector = (p: { x: number; y: number; z: number }) => new THREE.Vector3(p.x, p.y, p.z);
 const OVERVIEW_CENTER = new THREE.Vector3(6, 0.7, 5);
 
-export default function SpaceScene({ incidents, provisionalAnchor, focusRequest, active }: Props) {
+export default function SpaceScene({ incidents, provisionalAnchor, focusRequest, overviewToken, active }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<ReturnType<typeof buildHouse> | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
@@ -338,6 +339,7 @@ export default function SpaceScene({ incidents, provisionalAnchor, focusRequest,
     setLocation(id);
   };
   jumpToRoomRef.current = jumpToRoom;
+  useEffect(() => { if (overviewToken > 0) jumpToRoomRef.current("overview"); }, [overviewToken]);
   const toggleInspection = () => {
     if (modeRef.current === "overview") return;
     const next = modeRef.current !== "inspection";

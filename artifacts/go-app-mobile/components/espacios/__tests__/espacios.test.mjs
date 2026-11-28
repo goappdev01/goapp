@@ -4,8 +4,12 @@ import * as THREE from 'three';
 import { buildHouse } from '../houseScene.ts';
 import { ROOM_SPAWNS } from '../rooms.ts';
 import { landingEspaciosPlacement } from '../../landing/landingEspaciosPlacement.ts';
+import { spaceOrbitPositions } from '../spaceOrbit.ts';
+import { spaceCalendarEvents } from '../spaceCalendarEvents.ts';
+import { canTransferMeshAnchor, demoAnchorContract, validSpatialAnchor } from '../spaceAssetContract.ts';
+import { validatePreparedSpaceAction } from '../spaceAiContract.ts';
 import { createIncident, updateIncident, changeIncidentStatus, deriveSpaceNotices,
-  filterIncidents, incidentCounters, pendingCalendar, validDate } from '../incidentWorkflow.ts';
+  filterIncidents, incidentCounters, pendingCalendar, validDate, validateIncidentDates } from '../incidentWorkflow.ts';
 import { emptyCommercialDemo, validatePlan, contractable, snapshotTerms,
   theoreticalMargin } from '../commercialDemo.ts';
 import { createSpaceIncidentRepository } from '../incidentRepositoryCore.ts';
@@ -15,6 +19,55 @@ import { createSectorTemplateStore } from '../sectorTemplateStoreCore.ts';
 
 globalThis.document = { createElement: () => ({ width: 256, height: 256,
   getContext: () => ({ fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {} }) }) };
+
+test('native GO orbit keeps eight reachable stations apart on narrow phones', () => {
+  for (const width of [280, 320, 390, 430]) {
+    const stations = spaceOrbitPositions(width);
+    assert.equal(stations.length, 8);
+    assert.ok(stations.every(item => item.x >= 31 && item.x <= width - 31));
+    for (let i = 0; i < stations.length; i++) for (let j = i + 1; j < stations.length; j++) {
+      assert.ok(Math.hypot(stations[i].x - stations[j].x, stations[i].y - stations[j].y) >= 62);
+    }
+  }
+});
+
+test('incident calendar projection reprograms stable IDs and removes resolved entries', () => {
+  const anchor = { homeId: 'go-espacios-demo-home', roomId: 'salon', surfaceId: 'pared',
+    point: { x: 1, y: 1, z: 1 }, normal: { x: 0, y: 0, z: 1 },
+    camera: { position: { x: 1, y: 1, z: 2 }, yaw: 0, pitch: 0 }, modelVersion: 'go-espacios-home-v1' };
+  const draft = { title: 'Pintar', description: 'Grieta', category: 'acabados', priority: 'media',
+    status: 'pendiente', responsibleId: null, plannedFor: '2026-11-30', dueOn: '2026-12-06' };
+  const incident = createIncident(anchor, 1, draft, '2026-11-28T10:00:00Z');
+  const scope = { spaceId: anchor.homeId, businessId: null };
+  const first = spaceCalendarEvents([incident], scope);
+  assert.equal(first.length, 2);
+  assert.equal(new Set(first.map(item => item.id)).size, 2);
+  const edited = updateIncident(incident, { ...draft, plannedFor: '2026-12-01' }, '2026-11-28T11:00:00Z');
+  const next = spaceCalendarEvents([edited], scope);
+  assert.deepEqual(next.map(item => item.id).sort(), first.map(item => item.id).sort());
+  assert.equal(next.find(item => item.kind === 'actuation').dateISO, '2026-12-01');
+  assert.equal(spaceCalendarEvents([changeIncidentStatus(edited, 'resuelta', '2026-12-02T10:00:00Z')], scope).length, 0);
+  assert.equal(spaceCalendarEvents([incident], { ...scope, spaceId: 'different-space' }).length, 0);
+});
+
+test('modality anchors preserve real coordinates and require verified cross-version correspondence', () => {
+  const legacy = { homeId: 'go-espacios-demo-home', roomId: 'cocina', surfaceId: 'encimera',
+    point: { x: 2.5, y: 0.9, z: 3 }, normal: { x: 0, y: 1, z: 0 },
+    camera: { position: { x: 2, y: 1.6, z: 3 }, yaw: 0, pitch: -0.2 }, modelVersion: 'go-espacios-home-v1' };
+  const anchor = demoAnchorContract(legacy);
+  assert.equal(validSpatialAnchor(anchor), true);
+  assert.equal(anchor.location.calibratedMeters, false);
+  assert.equal(canTransferMeshAnchor(anchor, 'v2', null), false);
+  assert.equal(validSpatialAnchor({ ...anchor, location: { mode: 'photograph', assetId: 'photo-1', u: 1.2, v: 0.3 } }), false);
+  const context = { userId: 'admin-1', businessId: null, spaceId: anchor.spaceId,
+    versionId: anchor.versionId, roomId: 'cocina', anchor, incidentId: null,
+    allowedActions: ['incidents.create'] };
+  assert.equal(validatePreparedSpaceAction(context, { kind: 'incidents.create', anchor,
+    title: 'Grieta', description: 'En el borde' }), null);
+  assert.ok(validatePreparedSpaceAction(context, { kind: 'incidents.create', anchor: { ...anchor, roomId: 'salon' },
+    title: 'Grieta', description: '' }));
+  assert.ok(validatePreparedSpaceAction(context, { kind: 'incidents.resolve', incidentId: 'another' }));
+});
 
 test('the house has six connected rooms, selectable faces and walkable spawns', () => {
   const started = performance.now();
@@ -72,6 +125,17 @@ test('incident lifecycle, dates, filters, calendar and notices retain a 3D ancho
     room: 'salon', responsible: 'ana', priority: 'alta', status: 'reabierta' }).length, 1);
   assert.equal(validDate('2026-02-30'), false);
   assert.equal(JSON.parse(JSON.stringify(reopened)).anchor.point.z, 3.3, 'local persistence format keeps world coordinates');
+});
+
+test('calendar dates accept the reported cross-month case and real leap days', () => {
+  assert.equal(validateIncidentDates('2026-11-28', '2026-11-30', '2026-12-06'), null);
+  assert.equal(validateIncidentDates('2026-11-28', '2026-12-06', '2026-11-30'),
+    'El límite debe ser igual o posterior a la actuación.');
+  assert.equal(validateIncidentDates('2026-11-28', '2026-11-30', '2026-11-30'), null);
+  assert.equal(validateIncidentDates('2026-12-31', '2027-01-01', '2027-01-03'), null);
+  assert.equal(validateIncidentDates('2028-02-29', null, null), null);
+  assert.equal(validateIncidentDates('2027-02-29', null, null), 'Selecciona fechas reales en el calendario.');
+  assert.equal(validDate('2026/11/30'), false);
 });
 
 test('local repository restores incidents and unread state without mixing ADMIN accounts', async () => {

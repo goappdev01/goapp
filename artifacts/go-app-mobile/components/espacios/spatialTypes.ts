@@ -40,6 +40,7 @@ export type SpaceIncident = {
   number: number;
   createdAt: string;
   updatedAt: string;
+  detectedOn?: string;
   title: string;
   description: string;
   category: IncidentCategory;

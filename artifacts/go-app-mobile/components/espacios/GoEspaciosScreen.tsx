@@ -7,10 +7,16 @@ import * as ImagePicker from "expo-image-picker";
 import * as DocumentPicker from "expo-document-picker";
 import * as Sharing from "expo-sharing";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { formatISODate } from "@/lib/time";
 import { useAdminAccess } from "@/contexts/GoAdminAccessContext";
 import { useGoView } from "@/contexts/GoViewContext";
 import SpaceScene from "./SpaceScene.dom";
 import { SpacePlan2D } from "./SpacePlan2D";
+import { SpaceDateControl } from "./SpaceDateControl";
+import { SpaceOrbitNavigation } from "./SpaceOrbitNavigation";
+import type { SpaceOrbitAction } from "./spaceOrbit";
+import { spaceCalendarEvents } from "./spaceCalendarEvents";
+import { GoCloseButton } from "@/components/ui/GoCloseButton";
 import { CommercialDemoPanel } from "./CommercialDemoPanel";
 import { SectorTemplatesPanel } from "./SectorTemplatesPanel";
 import { emptyTemplateState, validateCustomValues, type SectorTemplateState } from "./sectorTemplates";
@@ -22,8 +28,8 @@ import { copySpaceMedia, deleteSpaceMedia, spaceMediaExists, spaceMediaUri } fro
 import { localSpaceReferenceStore } from "./spaceReferenceStore";
 import type { SpaceReference } from "./spaceReferenceStoreCore";
 import { changeIncidentStatus, createIncident, DEMO_RESPONSIBLES, deriveSpaceNotices,
-  filterIncidents, incidentCounters, INCIDENT_STATUSES, pendingCalendar, responsibleName,
-  STATUS_LABELS, updateIncident, validDate, type IncidentFilter } from "./incidentWorkflow";
+  filterIncidents, incidentCounters, INCIDENT_STATUSES, responsibleName,
+  STATUS_LABELS, updateIncident, validateIncidentDates, type IncidentFilter } from "./incidentWorkflow";
 import type { DemoResponsibleId, IncidentCategory, IncidentPriority, IncidentStatus, RoomId,
   SpaceAttachment, SpaceComment, SpaceIncident, SpaceSceneMetrics, SpatialSelectionEvent, SurfaceAnchor } from "./spatialTypes";
 
@@ -73,12 +79,17 @@ export function GoEspaciosScreen() {
   const [priority, setPriority] = useState<IncidentPriority>("media");
   const [status, setStatus] = useState<IncidentStatus>("pendiente");
   const [responsibleId, setResponsibleId] = useState<DemoResponsibleId>(null);
+  const [detectedOn, setDetectedOn] = useState(todayLocal);
   const [plannedFor, setPlannedFor] = useState("");
   const [dueOn, setDueOn] = useState("");
+  const [datePicker, setDatePicker] = useState<"detected" | "planned" | "due" | null>(null);
+  const [filterDatePicker, setFilterDatePicker] = useState<"from" | "to" | null>(null);
   const [saving, setSaving] = useState(false);
   const [focusRequest, setFocusRequest] = useState<{ key: number; camera: SurfaceAnchor["camera"] } | null>(null);
   const [sceneSize, setSceneSize] = useState<{ width: number; height: number } | null>(null);
   const [sceneKey, setSceneKey] = useState(0);
+  const [orbitOpen, setOrbitOpen] = useState(false);
+  const [overviewToken, setOverviewToken] = useState(0);
   const [sceneStatus, setSceneStatus] = useState<"loading" | "ready" | "error">("loading");
   const [viewMode, setViewMode] = useState<"model" | "plan" | "photos">("model");
   const [references, setReferences] = useState<SpaceReference[]>([]);
@@ -100,7 +111,7 @@ export function GoEspaciosScreen() {
     setAnchor(null); setPendingAnchor(null); setEditing(null); setAttachments([]); setComments([]); setReferences([]);
     setSelectedReferenceId(null);
     setNewAttachments([]); setRemovedAttachments([]); setMissingMediaIds([]);
-    setListOpen(false); setCalendarOpen(false); setNoticesOpen(false);
+    setListOpen(false); setCalendarOpen(false); setNoticesOpen(false); setOrbitOpen(false);
   }, [access.userId]);
 
   useEffect(() => {
@@ -142,7 +153,8 @@ export function GoEspaciosScreen() {
   const notices = useMemo(() => deriveSpaceNotices(incidents, today), [incidents, today]);
   const unread = notices.filter(notice => !readNoticeIds.includes(notice.id)).length;
   const counters = incidentCounters(incidents, today);
-  const calendar = useMemo(() => pendingCalendar(incidents), [incidents]);
+  const calendar = useMemo(() => spaceCalendarEvents(incidents,
+    { spaceId: "go-espacios-demo-home", businessId: null }), [incidents]);
   const planReferences = references.filter(item => item.usage === "plan");
   const photoReferences = references.filter(item => item.usage === "photo");
   const selectedPhoto = photoReferences.find(item => item.attachment.id === selectedReferenceId) ?? photoReferences[0];
@@ -163,7 +175,8 @@ export function GoEspaciosScreen() {
     setCategory(incident?.category ?? selected?.definition?.categories[0] ?? "acabados");
     setPriority(incident?.priority ?? "media");
     setStatus(incident?.status ?? "pendiente"); setResponsibleId(incident?.responsibleId ?? null);
-    setPlannedFor(incident?.plannedFor ?? "");
+    setDetectedOn(incident?.detectedOn ?? (incident ? formatISODate(new Date(incident.createdAt)) : todayLocal()));
+    setPlannedFor(incident?.plannedFor ?? ""); setDatePicker(null);
     const resolutionDays = selected?.definition?.resolutionDays;
     const due = new Date(`${todayLocal()}T12:00:00Z`);
     if (resolutionDays !== null && resolutionDays !== undefined) due.setUTCDate(due.getUTCDate() + resolutionDays);
@@ -339,13 +352,12 @@ export function GoEspaciosScreen() {
       Alert.alert("Categoría no válida", "Selecciona una categoría de la plantilla."); return;
     }
     const planned = plannedFor.trim() || null, due = dueOn.trim() || null;
-    if (!validDate(planned) || !validDate(due) || !!planned && !!due && planned > due) {
-      Alert.alert("Fechas no válidas", "Usa AAAA-MM-DD y deja el límite igual o posterior a la actuación."); return;
-    }
+    const dateError = validateIncidentDates(detectedOn, planned, due);
+    if (dateError) { Alert.alert("Fechas no válidas", dateError); return; }
     const now = new Date().toISOString();
     const finalComments = commentText.trim() ? [...comments, { id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
       at: now, text: commentText.trim().slice(0, 500) }] : comments;
-    const draft = { title, description, category, priority, status, responsibleId,
+    const draft = { title, description, detectedOn, category, priority, status, responsibleId,
       plannedFor: planned, dueOn: due, templateRef: incidentTemplate?.ref,
       templateDefinition: incidentTemplate?.definition, customValues, checklistDone, attachments, comments: finalComments };
     const record: SpaceIncident = editing ? updateIncident(editing, draft, now)
@@ -424,10 +436,29 @@ export function GoEspaciosScreen() {
   // can leave Expo trying to inject JavaScript into an obsolete native view tag.
   const sceneView = useMemo(() => sceneSize ? <SpaceScene key={sceneKey} active={viewMode === "model"}
     incidents={incidents} provisionalAnchor={pendingAnchor ?? (anchor && !editing ? anchor : null)}
-    focusRequest={focusRequest} dom={{ useExpoDOMWebView: false, scrollEnabled: false, bounces: false,
+    focusRequest={focusRequest} overviewToken={overviewToken}
+    dom={{ useExpoDOMWebView: false, scrollEnabled: false, bounces: false,
       onMessage: onSceneMessage, style: { width: sceneSize.width, height: sceneSize.height },
       containerStyle: { width: sceneSize.width, height: sceneSize.height } }} /> : null,
-  [sceneSize, sceneKey, viewMode, incidents, pendingAnchor, anchor, editing, focusRequest, onSceneMessage]);
+  [sceneSize, sceneKey, viewMode, incidents, pendingAnchor, anchor, editing, focusRequest, overviewToken, onSceneMessage]);
+
+  const openOrbitAction = (action: SpaceOrbitAction) => {
+    setOrbitOpen(false);
+    switch (action) {
+      case "home": setViewMode("model"); setOverviewToken(value => value + 1); break;
+      case "plan": setViewMode("plan"); break;
+      case "photos": setViewMode("photos"); break;
+      case "incidents": setListOpen(true); break;
+      case "calendar": setCalendarOpen(true); break;
+      case "documents": setViewMode("plan"); break;
+      case "notices": setNoticesOpen(true); break;
+      case "admin": Alert.alert("Admin · GO Espacios", "Gestión de la DEMO", [
+        { text: "Tarifas y contratación", onPress: () => setCommercialOpen(true) },
+        { text: "Plantillas sectoriales", onPress: () => setTemplatesOpen(true) },
+        { text: "Cancelar", style: "cancel" },
+      ]); break;
+    }
+  };
 
   if (!allowed) return <View style={[styles.denied, { paddingTop: insets.top + 24 }]}>
     <Text style={styles.title}>GO Espacios</Text>
@@ -439,43 +470,11 @@ export function GoEspaciosScreen() {
 
   return <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
     <View style={styles.header}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Volver a GO" onPress={goBack} style={styles.iconButton}>
-        <Feather name="arrow-left" size={21} color="#FFFFFF" />
-      </Pressable>
+      <GoCloseButton level="container" accessibilityLabel="Cerrar GO Espacios y volver a GO"
+        onPress={goBack} touchSize={46} preserveTouchSize iconSize={23} cornerRadius={23} />
       <View style={{ flex: 1 }}><Text style={styles.title}>GO Espacios</Text><Text style={styles.subtitle}>Vivienda interactiva · DEMO ADMIN</Text></View>
-      <Pressable accessibilityRole="button" accessibilityLabel="Registro de incidencias" onPress={() => setListOpen(true)} style={styles.iconButton}>
-        <Feather name="list" size={21} color="#FFFFFF" />
-        {!!incidents.length && <View style={styles.badge}><Text style={styles.badgeText}>{incidents.length}</Text></View>}
-      </Pressable>
     </View>
-    <View style={styles.toolbar}>
-      <Text style={styles.counterText}>Pendientes {counters.pending} · Urgentes {counters.urgent} · Vencidas {counters.overdue}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="Calendario de actuaciones" onPress={() => setCalendarOpen(true)} style={styles.smallButton}>
-        <Feather name="calendar" size={17} color="#FFFFFF" />
-      </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Avisos internos, ${unread} sin leer`} onPress={() => setNoticesOpen(true)} style={styles.smallButton}>
-        <Feather name="bell" size={17} color="#FFFFFF" />
-        {!!unread && <View style={styles.badge}><Text style={styles.badgeText}>{unread}</Text></View>}
-      </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Contratación DEMO" onPress={() => setCommercialOpen(true)} style={styles.smallButton}>
-        <Feather name="briefcase" size={17} color="#FFFFFF" />
-      </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Plantillas sectoriales DEMO"
-        onPress={() => setTemplatesOpen(true)} style={styles.smallButton}>
-        <Feather name="layers" size={17} color="#FFFFFF" />
-      </Pressable>
-    </View>
-    <View style={styles.modeTabs}>
-      <Pressable accessibilityRole="button" accessibilityState={{ selected: viewMode === "model" }}
-        onPress={() => setViewMode("model")}
-        style={[styles.modeTab, viewMode === "model" && styles.modeTabActive]}><Text style={styles.modeTabText}>Vivienda 3D</Text></Pressable>
-      <Pressable accessibilityRole="button" accessibilityState={{ selected: viewMode === "plan" }}
-        onPress={() => setViewMode("plan")}
-        style={[styles.modeTab, viewMode === "plan" && styles.modeTabActive]}><Text style={styles.modeTabText}>Plano 2D</Text></Pressable>
-      <Pressable accessibilityRole="button" accessibilityState={{ selected: viewMode === "photos" }}
-        onPress={() => setViewMode("photos")}
-        style={[styles.modeTab, viewMode === "photos" && styles.modeTabActive]}><Text style={styles.modeTabText}>Fotos reales</Text></Pressable>
-    </View>
+    <Text style={styles.summary}>Pendientes {counters.pending} · Urgentes {counters.urgent} · Vencidas {counters.overdue}</Text>
     <View style={styles.scene} onLayout={event => {
       const { width, height } = event.nativeEvent.layout;
       if (width > 1 && height > 1) setSceneSize(previous => previous?.width === width && previous.height === height
@@ -544,6 +543,8 @@ export function GoEspaciosScreen() {
     </View>
     <View style={styles.footer}><Text style={styles.footerText}>{metricsWarning
       ? `Medición local: ${metricsWarning}` : "Punto exacto = coordenadas 3D · Incidencias solo en este dispositivo"}</Text></View>
+    <SpaceOrbitNavigation open={orbitOpen} onToggle={() => setOrbitOpen(value => !value)}
+      onAction={openOrbitAction} pending={counters.pending} notices={unread} />
 
     <Modal visible={!!anchor} transparent animationType="fade" onRequestClose={cancel}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.modalBackdrop}>
@@ -632,18 +633,21 @@ export function GoEspaciosScreen() {
               onPress={() => setResponsibleId(person.id as DemoResponsibleId)}
               style={[styles.chip, responsibleId === person.id && styles.chipActive]}>
               <Text style={styles.chipText}>{person.name}</Text></Pressable>)}</View>
-            <Text style={styles.fieldLabel}>Actuación prevista · AAAA-MM-DD</Text>
-            <TextInput accessibilityLabel="Fecha prevista de actuación" placeholder="Sin fecha" placeholderTextColor="#93a6be"
-              value={plannedFor} onChangeText={setPlannedFor} keyboardType="numbers-and-punctuation" maxLength={10} style={styles.input} />
-            <Text style={styles.fieldLabel}>Límite de resolución · AAAA-MM-DD</Text>
-            <TextInput accessibilityLabel="Fecha límite de resolución" placeholder="Sin fecha" placeholderTextColor="#93a6be"
-              value={dueOn} onChangeText={setDueOn} keyboardType="numbers-and-punctuation" maxLength={10} style={styles.input} />
+            <SpaceDateControl label="Detección" value={detectedOn} onChange={setDetectedOn}
+              open={datePicker === "detected"} onToggle={() => setDatePicker(datePicker === "detected" ? null : "detected")}
+              onClose={() => setDatePicker(null)} />
+            <SpaceDateControl label="Actuación prevista" value={plannedFor} onChange={setPlannedFor} optional
+              open={datePicker === "planned"} onToggle={() => setDatePicker(datePicker === "planned" ? null : "planned")}
+              onClose={() => setDatePicker(null)} />
+            <SpaceDateControl label="Límite de resolución" value={dueOn} onChange={setDueOn} optional
+              open={datePicker === "due"} onToggle={() => setDatePicker(datePicker === "due" ? null : "due")}
+              onClose={() => setDatePicker(null)} />
             {editing ? <>
               <Text style={styles.fieldLabel}>Estado</Text>
               <View style={styles.chips}>{(incidentTemplate?.definition?.allowedStatuses ?? INCIDENT_STATUSES).map(value => <Pressable key={value} accessibilityRole="button"
                 accessibilityState={{ selected: status === value }} onPress={() => setStatus(value)}
                 style={[styles.chip, status === value && styles.chipActive]}><Text style={styles.chipText}>{STATUS_LABELS[value]}</Text></Pressable>)}</View>
-              <Text style={styles.meta}>Creada: {new Date(editing.createdAt).toLocaleString("es-ES")}
+              <Text style={styles.meta}>Registrada: {new Date(editing.createdAt).toLocaleString("es-ES")}
                 {editing.resolvedAt ? ` · Resuelta: ${new Date(editing.resolvedAt).toLocaleString("es-ES")}` : ""}</Text>
               <Text style={styles.fieldLabel}>Historial de actuaciones</Text>
               {[...editing.history].sort((a, b) => a.at.localeCompare(b.at)).map(event => <Text key={event.id} style={styles.detail}>
@@ -686,15 +690,15 @@ export function GoEspaciosScreen() {
           <View style={styles.chips}>{(["todas", ...priorities] as const).map(value => <Pressable key={value} accessibilityRole="button"
             accessibilityState={{ selected: filter.priority === value }} onPress={() => setFilter(previous => ({ ...previous, priority: value }))}
             style={[styles.chip, filter.priority === value && styles.chipActive]}><Text style={styles.chipText}>{upper(value)}</Text></Pressable>)}</View>
-          <Text style={styles.fieldLabel}>Creación · desde / hasta</Text>
-          <View style={styles.dateRow}>
-            <TextInput accessibilityLabel="Fecha inicial de creación" placeholder="AAAA-MM-DD" placeholderTextColor="#93a6be"
-              value={filter.from} onChangeText={value => setFilter(previous => ({ ...previous, from: value }))}
-              keyboardType="numbers-and-punctuation" maxLength={10} style={[styles.input, { flex: 1 }]} />
-            <TextInput accessibilityLabel="Fecha final de creación" placeholder="AAAA-MM-DD" placeholderTextColor="#93a6be"
-              value={filter.to} onChangeText={value => setFilter(previous => ({ ...previous, to: value }))}
-              keyboardType="numbers-and-punctuation" maxLength={10} style={[styles.input, { flex: 1 }]} />
-          </View>
+          <Text style={styles.fieldLabel}>Registro · desde / hasta</Text>
+          <SpaceDateControl label="Desde" value={filter.from} optional
+            onChange={value => setFilter(previous => ({ ...previous, from: value }))}
+            open={filterDatePicker === "from"} onToggle={() => setFilterDatePicker(filterDatePicker === "from" ? null : "from")}
+            onClose={() => setFilterDatePicker(null)} />
+          <SpaceDateControl label="Hasta" value={filter.to} optional
+            onChange={value => setFilter(previous => ({ ...previous, to: value }))}
+            open={filterDatePicker === "to"} onToggle={() => setFilterDatePicker(filterDatePicker === "to" ? null : "to")}
+            onClose={() => setFilterDatePicker(null)} />
           {!filtered.length && <Text style={styles.detail}>No hay incidencias para este filtro.</Text>}
           {filtered.map(item => <View key={item.id} style={styles.listCard}>
             <Text style={styles.cardTitle}>#{item.number} · {ROOM_LABELS[item.anchor.roomId]}</Text>
@@ -721,17 +725,18 @@ export function GoEspaciosScreen() {
 
     <Modal visible={calendarOpen} animationType="slide" onRequestClose={() => setCalendarOpen(false)}>
       <View style={[styles.screen, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
-        <View style={styles.header}><Text style={[styles.title, { flex: 1 }]}>Actuaciones pendientes</Text>
+        <View style={styles.header}><Text style={[styles.title, { flex: 1 }]}>Agenda de Espacios · DEMO</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="Cerrar calendario" onPress={() => setCalendarOpen(false)} style={styles.iconButton}>
             <Feather name="x" size={22} color="#FFFFFF" /></Pressable></View>
         <ScrollView contentContainerStyle={{ padding: 16, gap: 10 }}>
           {!calendar.length && <Text style={styles.detail}>No hay actuaciones ni plazos programados.</Text>}
-          {calendar.map((entry, index) => <Pressable key={`${entry.incident.id}:${entry.type}:${index}`} accessibilityRole="button"
-            accessibilityLabel={`${entry.type} ${entry.date}, incidencia ${entry.incident.number}. Ir a ubicación`}
-            onPress={() => focus(entry.incident)} style={styles.listCard}>
-            <Text style={styles.cardTitle}>{entry.date} · {entry.type}</Text>
-            <Text style={styles.listTitle}>#{entry.incident.number} · {entry.incident.title}</Text>
-            <Text style={styles.detail}>{ROOM_LABELS[entry.incident.anchor.roomId]} · {responsibleName(entry.incident.responsibleId)}</Text>
+          {calendar.map(entry => <Pressable key={entry.id} accessibilityRole="button"
+            accessibilityLabel={`${entry.title}, ${entry.dateISO}. Ir a ubicación`}
+            onPress={() => { const item = incidents.find(row => row.id === entry.incidentId); if (item) focus(item); }}
+            style={styles.listCard}>
+            <Text style={styles.cardTitle}>{entry.dateISO.split("-").reverse().join("/")} · {entry.kind === "actuation" ? "Actuación" : "Límite"}</Text>
+            <Text style={styles.listTitle}>{entry.title}</Text>
+            <Text style={styles.detail}>{ROOM_LABELS[entry.roomId]} · {responsibleName(entry.responsibleId)}</Text>
           </Pressable>)}
         </ScrollView>
       </View>
@@ -765,13 +770,8 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#080d18" },
   denied: { flex: 1, backgroundColor: "#080d18", paddingHorizontal: 24, gap: 20 },
   header: { minHeight: 64, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", gap: 12 },
-  toolbar: { minHeight: 45, flexDirection: "row", alignItems: "center", paddingHorizontal: 12, gap: 6,
-    backgroundColor: "#0e1a2b", borderTopWidth: 1, borderColor: "#29496d" },
-  modeTabs: { flexDirection: "row", backgroundColor: "#0e1a2b", gap: 8, paddingHorizontal: 12, paddingBottom: 7 },
-  modeTab: { minHeight: 40, flex: 1, borderRadius: 10, borderWidth: 1, borderColor: "#4e7194",
-    alignItems: "center", justifyContent: "center", backgroundColor: "#17243a" },
-  modeTabActive: { borderColor: "#A7D2FF", backgroundColor: "#2766ab" },
-  modeTabText: { color: "#FFFFFF", fontSize: 13, fontWeight: "700" },
+  summary: { minHeight: 30, paddingHorizontal: 16, paddingBottom: 5, color: "#c5def5",
+    fontSize: 11, fontWeight: "700", backgroundColor: "#0e1a2b" },
   referenceBar: { minHeight: 54, padding: 7, flexDirection: "row", alignItems: "center", gap: 8,
     backgroundColor: "#0e1a2b", borderTopWidth: 1, borderColor: "#29496d" },
   referenceButton: { minHeight: 42, justifyContent: "center", paddingHorizontal: 12, borderRadius: 9,
@@ -779,15 +779,10 @@ const styles = StyleSheet.create({
   referenceEntry: { minHeight: 40, maxWidth: 135, flexDirection: "row", alignItems: "center", gap: 6,
     paddingHorizontal: 8, borderRadius: 8, borderWidth: 1, borderColor: "#557394" },
   photoPanel: { flex: 1, padding: 10, gap: 8, backgroundColor: "#132235" },
-  counterText: { color: "#E8F2FD", fontSize: 10, fontWeight: "700", flex: 1 },
-  smallButton: { width: 40, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center",
-    backgroundColor: "#1c3551", borderWidth: 1, borderColor: "#547faf" },
   dateRow: { flexDirection: "row", gap: 8 },
   title: { color: "#FFFFFF", fontSize: 22, fontWeight: "800" },
   subtitle: { color: "#8fb7e7", fontSize: 11, fontWeight: "700", letterSpacing: 0.6 },
   iconButton: { width: 46, height: 46, borderRadius: 23, backgroundColor: "#17243a", borderWidth: 1, borderColor: "#4b78b3", alignItems: "center", justifyContent: "center" },
-  badge: { position: "absolute", top: -3, right: -3, minWidth: 18, height: 18, borderRadius: 9, backgroundColor: "#ed9e28", alignItems: "center", justifyContent: "center" },
-  badgeText: { color: "#101522", fontSize: 10, fontWeight: "800" },
   scene: { flex: 1, overflow: "hidden" },
   sceneOverlay: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0,
     alignItems: "center", justifyContent: "center",
@@ -803,7 +798,7 @@ const styles = StyleSheet.create({
     borderRadius: 9, borderWidth: 1, borderColor: "#71839a" },
   pendingConfirm: { minHeight: 42, justifyContent: "center", paddingHorizontal: 12,
     borderRadius: 9, backgroundColor: "#2766ab" },
-  footer: { minHeight: 34, justifyContent: "center", paddingHorizontal: 12 },
+  footer: { minHeight: 80, justifyContent: "flex-start", paddingHorizontal: 12, paddingTop: 4 },
   footerText: { color: "#b4c7d9", fontSize: 11, textAlign: "center" },
   modalBackdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.68)" },
   modalScroll: { flexGrow: 1, justifyContent: "flex-end" },

@@ -11,6 +11,10 @@ export const STATUS_LABELS: Record<IncidentStatus, string> = {
 };
 export const INCIDENT_STATUSES = Object.keys(STATUS_LABELS) as IncidentStatus[];
 const id = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+const localDay = (timestamp: string) => {
+  const date = new Date(timestamp);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+};
 const entry = (at: string, action: IncidentHistoryEntry["action"], summary: string): IncidentHistoryEntry =>
   ({ id: id(), at, action, summary });
 
@@ -20,6 +24,13 @@ export function validDate(value: string | null): boolean {
   const parsed = new Date(`${value}T12:00:00Z`);
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
+export function validateIncidentDates(detectedOn: string, plannedFor: string | null, dueOn: string | null): string | null {
+  if (!detectedOn || !validDate(detectedOn) || !validDate(plannedFor) || !validDate(dueOn))
+    return "Selecciona fechas reales en el calendario.";
+  if (plannedFor && dueOn && dueOn < plannedFor)
+    return "El límite debe ser igual o posterior a la actuación.";
+  return null;
+}
 export function responsibleName(idValue: DemoResponsibleId) {
   return DEMO_RESPONSIBLES.find(person => person.id === idValue)?.name ?? "Sin asignar";
 }
@@ -27,6 +38,7 @@ export function responsibleName(idValue: DemoResponsibleId) {
 export type IncidentDraft = {
   title: string;
   description: string;
+  detectedOn?: string;
   category: IncidentCategory;
   priority: IncidentPriority;
   status: IncidentStatus;
@@ -46,7 +58,8 @@ export function createIncident(anchor: SurfaceAnchor, number: number, draft: Inc
   const mayAssign = !draft.templateDefinition || draft.templateDefinition.allowedStatuses.includes("asignada");
   const status = draft.status === "resuelta" ? "resuelta" : assigned && mayAssign && draft.status === "pendiente" ? "asignada" : draft.status;
   return {
-    id: id(), number, createdAt: at, updatedAt: at, title: draft.title.trim().slice(0, 100),
+    id: id(), number, createdAt: at, updatedAt: at, detectedOn: draft.detectedOn ?? localDay(at),
+    title: draft.title.trim().slice(0, 100),
     description: draft.description.trim().slice(0, 600), category: draft.category, priority: draft.priority,
     status, responsibleId: draft.responsibleId, plannedFor: draft.plannedFor, dueOn: draft.dueOn,
     resolvedAt: status === "resuelta" ? at : null, anchor,
@@ -67,6 +80,8 @@ export function updateIncident(current: SpaceIncident, draft: IncidentDraft, at:
     draft.responsibleId ? `Responsable: ${responsibleName(draft.responsibleId)}` : "Responsable retirado"));
   if (draft.plannedFor !== current.plannedFor || draft.dueOn !== current.dueOn)
     changes.push(entry(at, "plazos", `Actuación: ${draft.plannedFor ?? "sin fecha"} · Límite: ${draft.dueOn ?? "sin fecha"}`));
+  if (draft.detectedOn && draft.detectedOn !== (current.detectedOn ?? localDay(current.createdAt)))
+    changes.push(entry(at, "editada", `Detección: ${draft.detectedOn}`));
   const mayAssign = !draft.templateDefinition || draft.templateDefinition.allowedStatuses.includes("asignada");
   const status = draft.responsibleId && mayAssign && draft.status === "pendiente" ? "asignada" : draft.status;
   if (status !== current.status) changes.push(entry(at, "estado", `Estado: ${STATUS_LABELS[status]}`));
@@ -80,7 +95,8 @@ export function updateIncident(current: SpaceIncident, draft: IncidentDraft, at:
   if ((draft.comments?.length ?? current.comments?.length ?? 0) > (current.comments?.length ?? 0))
     changes.push(entry(at, "comentario", "Comentario añadido"));
   if (!changes.length) return current;
-  return { ...current, ...draft, title: draft.title.trim().slice(0, 100),
+  return { ...current, ...draft, detectedOn: draft.detectedOn ?? current.detectedOn ?? localDay(current.createdAt),
+    title: draft.title.trim().slice(0, 100),
     description: draft.description.trim().slice(0, 600), status, updatedAt: at,
     resolvedAt: status === "resuelta" ? current.resolvedAt ?? at : null,
     history: [...current.history, ...changes] };
@@ -91,9 +107,12 @@ export function changeIncidentStatus(current: SpaceIncident, status: IncidentSta
     title: current.title, description: current.description, category: current.category,
     priority: current.priority, status, responsibleId: current.responsibleId,
     plannedFor: current.plannedFor, dueOn: current.dueOn,
+    detectedOn: current.detectedOn,
     templateRef: current.templateRef, templateDefinition: current.templateDefinition,
     customValues: current.customValues,
     checklistDone: current.checklistDone,
+    attachments: current.attachments,
+    comments: current.comments,
   }, at);
 }
 

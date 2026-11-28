@@ -26,6 +26,7 @@ function isIncident(value: unknown): value is SpaceIncident {
   if (item.comments !== undefined && (!Array.isArray(item.comments) || !item.comments.every(comment =>
     !!comment && typeof comment.id === "string" && typeof comment.at === "string"
     && typeof comment.text === "string" && comment.text.length <= 500))) return false;
+  if (item.detectedOn !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(item.detectedOn)) return false;
   return typeof item.id === "string" && Number.isSafeInteger(item.number) && !!item.title
     && typeof item.createdAt === "string" && typeof item.updatedAt === "string"
     && ["pendiente", "asignada", "en_proceso", "resuelta", "reabierta"].includes(String(item.status))
