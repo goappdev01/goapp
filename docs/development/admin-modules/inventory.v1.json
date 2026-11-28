@@ -1,0 +1,1472 @@
+[
+  {
+    "key": "the_go",
+    "name": "THE GO",
+    "legacyState": "Terminado",
+    "assessment": {
+      "state": "development",
+      "percent": null,
+      "basis": "pending",
+      "rationale": "Landing y navegación existentes. No hay aceptación integral que acredite un porcentaje del alcance completo.",
+      "evidence": [
+        {
+          "source": "artifacts/go-app-mobile/app/index.tsx",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        },
+        {
+          "source": "artifacts/go-app-mobile/tests/landing-admin-direct.test.mjs",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        }
+      ],
+      "criteria": {
+        "scope": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "implementation": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "integration": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "tests": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "acceptance": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        }
+      }
+    },
+    "review": {
+      "state": "development",
+      "mode": "production",
+      "destination": "landing",
+      "finding": "Landing y navegación existentes. No hay aceptación integral que acredite un porcentaje del alcance completo.",
+      "sources": [
+        "artifacts/go-app-mobile/app/index.tsx",
+        "artifacts/go-app-mobile/tests/landing-admin-direct.test.mjs"
+      ]
+    },
+    "baseSha": "64ef315e6d4e2a26b518e375e60d24e4214ad3d1",
+    "reviewedAt": "2026-11-28"
+  },
+  {
+    "key": "reservas",
+    "name": "GO Reservas",
+    "legacyState": "Terminado / Visible en GO Empresa",
+    "assessment": {
+      "state": "development",
+      "percent": null,
+      "basis": "pending",
+      "rationale": "Motor y contratos reales de reservas; acceso desde ADMIN a la configuración DEMO del propietario. No acredita todos los sectores ni aceptación física.",
+      "evidence": [
+        {
+          "source": "artifacts/go-app-mobile/components/empresa/EmpresaPanel.tsx",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        },
+        {
+          "source": "artifacts/go-app-mobile/components/booking/GoReservasConfigScreen.tsx",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        },
+        {
+          "source": "artifacts/api-server/src/routes/bookingNegotiation.ts",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        },
+        {
+          "source": "artifacts/go-app-mobile/tests/demo-booking-circuit.test.mjs",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        }
+      ],
+      "criteria": {
+        "scope": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "implementation": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "integration": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "tests": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "acceptance": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        }
+      }
+    },
+    "review": {
+      "state": "development",
+      "mode": "demo",
+      "destination": "reservas-demo",
+      "ownerOnly": true,
+      "finding": "Motor y contratos reales de reservas; acceso desde ADMIN a la configuración DEMO del propietario. No acredita todos los sectores ni aceptación física.",
+      "sources": [
+        "artifacts/go-app-mobile/components/empresa/EmpresaPanel.tsx",
+        "artifacts/go-app-mobile/components/booking/GoReservasConfigScreen.tsx",
+        "artifacts/api-server/src/routes/bookingNegotiation.ts",
+        "artifacts/go-app-mobile/tests/demo-booking-circuit.test.mjs"
+      ]
+    },
+    "baseSha": "64ef315e6d4e2a26b518e375e60d24e4214ad3d1",
+    "reviewedAt": "2026-11-28"
+  },
+  {
+    "key": "marketplace",
+    "name": "GO Marketplace",
+    "legacyState": "Terminado visual / En desarrollo funcional",
+    "assessment": {
+      "state": "development",
+      "percent": null,
+      "basis": "pending",
+      "rationale": "Interfaz orbital y pantalla de historial localizadas; no se acredita un destino completo y autorizado del Marketplace comercial.",
+      "evidence": [
+        {
+          "source": "artifacts/go-app-mobile/app/index.tsx",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        },
+        {
+          "source": "artifacts/go-app-mobile/components/marketplace/MarketplaceHistorialScreen.tsx",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        }
+      ],
+      "criteria": {
+        "scope": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "implementation": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "integration": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "tests": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "acceptance": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        }
+      }
+    },
+    "review": {
+      "state": "development",
+      "mode": "design",
+      "finding": "Interfaz orbital y pantalla de historial localizadas; no se acredita un destino completo y autorizado del Marketplace comercial.",
+      "sources": [
+        "artifacts/go-app-mobile/app/index.tsx",
+        "artifacts/go-app-mobile/components/marketplace/MarketplaceHistorialScreen.tsx"
+      ]
+    },
+    "baseSha": "64ef315e6d4e2a26b518e375e60d24e4214ad3d1",
+    "reviewedAt": "2026-11-28"
+  },
+  {
+    "key": "etica_55",
+    "name": "GO Ética 55",
+    "legacyState": "Terminado / No tocar lógica",
+    "assessment": {
+      "state": "development",
+      "percent": null,
+      "basis": "pending",
+      "rationale": "Ventanas documentales de ética y revisión 11/99 existentes. No se certifica un motor de evaluación automática ni cumplimiento integral.",
+      "evidence": [
+        {
+          "source": "artifacts/go-app-mobile/components/empresa/GoEticaScreen.tsx",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        },
+        {
+          "source": "artifacts/go-app-mobile/components/empresa/GoEthicsPillarsScreen.tsx",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        },
+        {
+          "source": "artifacts/go-app-mobile/tests/ethics-pillars.test.mjs",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        }
+      ],
+      "criteria": {
+        "scope": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "implementation": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "integration": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "tests": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "acceptance": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        }
+      }
+    },
+    "review": {
+      "state": "development",
+      "mode": "documentation",
+      "destination": "ethics",
+      "finding": "Ventanas documentales de ética y revisión 11/99 existentes. No se certifica un motor de evaluación automática ni cumplimiento integral.",
+      "sources": [
+        "artifacts/go-app-mobile/components/empresa/GoEticaScreen.tsx",
+        "artifacts/go-app-mobile/components/empresa/GoEthicsPillarsScreen.tsx",
+        "artifacts/go-app-mobile/tests/ethics-pillars.test.mjs"
+      ]
+    },
+    "baseSha": "64ef315e6d4e2a26b518e375e60d24e4214ad3d1",
+    "reviewedAt": "2026-11-28"
+  },
+  {
+    "key": "comunicacion",
+    "name": "GO Comunicación / Mensajería",
+    "legacyState": "En desarrollo",
+    "assessment": {
+      "state": "development",
+      "percent": null,
+      "basis": "pending",
+      "rationale": "Mensajería existente y contratos de conversaciones de reservas. El acceso conserva la identidad y el contexto personal ADMIN; no habilita datos de otras empresas.",
+      "evidence": [
+        {
+          "source": "artifacts/go-app-mobile/components/MessagesScreen.tsx",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        },
+        {
+          "source": "artifacts/api-server/tests/booking-messages.test.mjs",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        }
+      ],
+      "criteria": {
+        "scope": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "implementation": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "integration": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "tests": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "acceptance": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        }
+      }
+    },
+    "review": {
+      "state": "development",
+      "mode": "production",
+      "destination": "messages",
+      "finding": "Mensajería existente y contratos de conversaciones de reservas. El acceso conserva la identidad y el contexto personal ADMIN; no habilita datos de otras empresas.",
+      "sources": [
+        "artifacts/go-app-mobile/components/MessagesScreen.tsx",
+        "artifacts/api-server/tests/booking-messages.test.mjs"
+      ]
+    },
+    "baseSha": "64ef315e6d4e2a26b518e375e60d24e4214ad3d1",
+    "reviewedAt": "2026-11-28"
+  },
+  {
+    "key": "turnos_multienvio",
+    "name": "GO Turnos / Multi-envío",
+    "legacyState": "En desarrollo",
+    "assessment": {
+      "state": "development",
+      "percent": null,
+      "basis": "pending",
+      "rationale": "Controles de turnos y envío múltiple en Landing. No se acredita una pantalla autónoma ni aceptación de todo el alcance.",
+      "evidence": [
+        {
+          "source": "artifacts/go-app-mobile/app/index.tsx",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        }
+      ],
+      "criteria": {
+        "scope": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "implementation": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "integration": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "tests": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "acceptance": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        }
+      }
+    },
+    "review": {
+      "state": "development",
+      "mode": "design",
+      "finding": "Controles de turnos y envío múltiple en Landing. No se acredita una pantalla autónoma ni aceptación de todo el alcance.",
+      "sources": [
+        "artifacts/go-app-mobile/app/index.tsx"
+      ]
+    },
+    "baseSha": "64ef315e6d4e2a26b518e375e60d24e4214ad3d1",
+    "reviewedAt": "2026-11-28"
+  },
+  {
+    "key": "humanity",
+    "name": "GO Humanity",
+    "legacyState": "En diseño / Núcleo TESO",
+    "assessment": {
+      "state": "design",
+      "percent": null,
+      "basis": "pending",
+      "rationale": "Ventana Humanity existente con arquitectura documental; no acredita activación de los servicios sociales planificados.",
+      "evidence": [
+        {
+          "source": "artifacts/go-app-mobile/components/HumanityScreen.tsx",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        },
+        {
+          "source": "artifacts/go-app-mobile/components/empresa/GoRoadmapScreen.tsx",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        }
+      ],
+      "criteria": {
+        "scope": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "implementation": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "integration": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "tests": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "acceptance": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        }
+      }
+    },
+    "review": {
+      "state": "design",
+      "mode": "documentation",
+      "destination": "humanity",
+      "finding": "Ventana Humanity existente con arquitectura documental; no acredita activación de los servicios sociales planificados.",
+      "sources": [
+        "artifacts/go-app-mobile/components/HumanityScreen.tsx",
+        "artifacts/go-app-mobile/components/empresa/GoRoadmapScreen.tsx"
+      ]
+    },
+    "baseSha": "64ef315e6d4e2a26b518e375e60d24e4214ad3d1",
+    "reviewedAt": "2026-11-28"
+  },
+  {
+    "key": "vecinos",
+    "name": "GO Vecinos",
+    "legacyState": "En diseño",
+    "assessment": {
+      "state": "design",
+      "percent": null,
+      "basis": "pending",
+      "rationale": "Definición en arquitectura; no se localiza una interfaz funcional independiente con navegación autorizada.",
+      "evidence": [
+        {
+          "source": "artifacts/go-app-mobile/components/empresa/GoRoadmapScreen.tsx",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        }
+      ],
+      "criteria": {
+        "scope": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "implementation": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "integration": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "tests": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "acceptance": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        }
+      }
+    },
+    "review": {
+      "state": "design",
+      "mode": "design",
+      "finding": "Definición en arquitectura; no se localiza una interfaz funcional independiente con navegación autorizada.",
+      "sources": [
+        "artifacts/go-app-mobile/components/empresa/GoRoadmapScreen.tsx"
+      ]
+    },
+    "baseSha": "64ef315e6d4e2a26b518e375e60d24e4214ad3d1",
+    "reviewedAt": "2026-11-28"
+  },
+  {
+    "key": "tengo_quiero_compartir",
+    "name": "GO Tengo / Quiero / Compartir",
+    "legacyState": "En diseño",
+    "assessment": {
+      "state": "design",
+      "percent": null,
+      "basis": "pending",
+      "rationale": "Definición del motor transversal en arquitectura. No se acredita un destino funcional específico del módulo.",
+      "evidence": [
+        {
+          "source": "artifacts/go-app-mobile/components/empresa/GoRoadmapScreen.tsx",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        }
+      ],
+      "criteria": {
+        "scope": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "implementation": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "integration": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "tests": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "acceptance": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        }
+      }
+    },
+    "review": {
+      "state": "design",
+      "mode": "design",
+      "finding": "Definición del motor transversal en arquitectura. No se acredita un destino funcional específico del módulo.",
+      "sources": [
+        "artifacts/go-app-mobile/components/empresa/GoRoadmapScreen.tsx"
+      ]
+    },
+    "baseSha": "64ef315e6d4e2a26b518e375e60d24e4214ad3d1",
+    "reviewedAt": "2026-11-28"
+  },
+  {
+    "key": "emergencias",
+    "name": "GO Emergencias",
+    "legacyState": "En desarrollo",
+    "assessment": {
+      "state": "development",
+      "percent": null,
+      "basis": "pending",
+      "rationale": "Contenido y alcance descritos en catálogo. No se acredita un flujo operativo completo ni se habilitan avisos reales.",
+      "evidence": [
+        {
+          "source": "lib/api-zod/src/admin-module-catalogue.ts",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        }
+      ],
+      "criteria": {
+        "scope": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "implementation": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "integration": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "tests": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "acceptance": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        }
+      }
+    },
+    "review": {
+      "state": "development",
+      "mode": "design",
+      "finding": "Contenido y alcance descritos en catálogo. No se acredita un flujo operativo completo ni se habilitan avisos reales.",
+      "sources": [
+        "lib/api-zod/src/admin-module-catalogue.ts"
+      ]
+    },
+    "baseSha": "64ef315e6d4e2a26b518e375e60d24e4214ad3d1",
+    "reviewedAt": "2026-11-28"
+  },
+  {
+    "key": "sport",
+    "name": "GO Sport / Deportes",
+    "legacyState": "Idea / En diseño",
+    "assessment": {
+      "state": "development",
+      "percent": null,
+      "basis": "pending",
+      "rationale": "La entrada ADMIN monta SportsEventsDemo; la persistencia preparada está separada y no se presenta como producción.",
+      "evidence": [
+        {
+          "source": "artifacts/go-app-mobile/components/sports/SportsEventsAdminPanel.tsx",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        },
+        {
+          "source": "artifacts/go-app-mobile/components/sports/SportsEventsDemo.tsx",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        },
+        {
+          "source": "artifacts/api-server/tests/sports-events.test.mjs",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        }
+      ],
+      "criteria": {
+        "scope": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "implementation": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "integration": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "tests": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "acceptance": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        }
+      }
+    },
+    "review": {
+      "state": "development",
+      "mode": "demo",
+      "destination": "sports-demo",
+      "finding": "La entrada ADMIN monta SportsEventsDemo; la persistencia preparada está separada y no se presenta como producción.",
+      "sources": [
+        "artifacts/go-app-mobile/components/sports/SportsEventsAdminPanel.tsx",
+        "artifacts/go-app-mobile/components/sports/SportsEventsDemo.tsx",
+        "artifacts/api-server/tests/sports-events.test.mjs"
+      ]
+    },
+    "baseSha": "64ef315e6d4e2a26b518e375e60d24e4214ad3d1",
+    "reviewedAt": "2026-11-28"
+  },
+  {
+    "key": "rutas",
+    "name": "GO Rutas",
+    "legacyState": "En desarrollo",
+    "assessment": {
+      "state": "development",
+      "percent": null,
+      "basis": "pending",
+      "rationale": "Menú de movilidad existente en Landing. Los submódulos de trabajo y transporte infantil conservan su información, sin atribuirles interfaces no verificadas.",
+      "evidence": [
+        {
+          "source": "artifacts/go-app-mobile/app/index.tsx",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        }
+      ],
+      "criteria": {
+        "scope": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "implementation": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "integration": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "tests": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "acceptance": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        }
+      }
+    },
+    "review": {
+      "state": "development",
+      "mode": "test",
+      "destination": "routes",
+      "finding": "Menú de movilidad existente en Landing. Los submódulos de trabajo y transporte infantil conservan su información, sin atribuirles interfaces no verificadas.",
+      "sources": [
+        "artifacts/go-app-mobile/app/index.tsx"
+      ]
+    },
+    "baseSha": "64ef315e6d4e2a26b518e375e60d24e4214ad3d1",
+    "reviewedAt": "2026-11-28"
+  },
+  {
+    "key": "transport",
+    "name": "GO Transport",
+    "legacyState": "En diseño",
+    "assessment": {
+      "state": "design",
+      "percent": null,
+      "basis": "pending",
+      "rationale": "GO Transport general está descrito en arquitectura. TAXI/Transporte público no equivalen al módulo completo de vehículos y conductores.",
+      "evidence": [
+        {
+          "source": "artifacts/go-app-mobile/components/empresa/GoRoadmapScreen.tsx",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        },
+        {
+          "source": "artifacts/go-app-mobile/data/localTransport.ts",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        }
+      ],
+      "criteria": {
+        "scope": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "implementation": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "integration": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "tests": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "acceptance": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        }
+      }
+    },
+    "review": {
+      "state": "design",
+      "mode": "design",
+      "finding": "GO Transport general está descrito en arquitectura. TAXI/Transporte público no equivalen al módulo completo de vehículos y conductores.",
+      "sources": [
+        "artifacts/go-app-mobile/components/empresa/GoRoadmapScreen.tsx",
+        "artifacts/go-app-mobile/data/localTransport.ts"
+      ]
+    },
+    "baseSha": "64ef315e6d4e2a26b518e375e60d24e4214ad3d1",
+    "reviewedAt": "2026-11-28"
+  },
+  {
+    "key": "go_proyecciones",
+    "name": "GO Proyecciones",
+    "legacyState": "Calculadora GO operativa · Extensiones por tipos pendientes",
+    "assessment": {
+      "state": "development",
+      "percent": null,
+      "basis": "pending",
+      "rationale": "Calculadora existente con documento financiero privado; extensiones de catálogo tipado pendientes. Producción de la calculadora no implica finalización del módulo completo.",
+      "evidence": [
+        {
+          "source": "artifacts/go-app-mobile/components/financial/FinancialPlanScreen.tsx",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        },
+        {
+          "source": "artifacts/api-server/src/routes/financial-plans.ts",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        },
+        {
+          "source": "docs/GO_PLAN_FINANCIERO_V1.md",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        }
+      ],
+      "criteria": {
+        "scope": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "implementation": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "integration": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "tests": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "acceptance": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        }
+      }
+    },
+    "review": {
+      "state": "development",
+      "mode": "production",
+      "destination": "financial",
+      "finding": "Calculadora existente con documento financiero privado; extensiones de catálogo tipado pendientes. Producción de la calculadora no implica finalización del módulo completo.",
+      "sources": [
+        "artifacts/go-app-mobile/components/financial/FinancialPlanScreen.tsx",
+        "artifacts/api-server/src/routes/financial-plans.ts",
+        "docs/GO_PLAN_FINANCIERO_V1.md"
+      ]
+    },
+    "baseSha": "64ef315e6d4e2a26b518e375e60d24e4214ad3d1",
+    "reviewedAt": "2026-11-28"
+  },
+  {
+    "key": "soporte",
+    "name": "Soporte",
+    "legacyState": "En desarrollo · Interfaz disponible / Conexión funcional pendiente",
+    "assessment": {
+      "state": "development",
+      "percent": null,
+      "basis": "pending",
+      "rationale": "Panel ADMIN y gateway existentes; se mantiene GO_SUPPORT_LIVE_ENABLED y no se activa una conexión deshabilitada por navegar.",
+      "evidence": [
+        {
+          "source": "artifacts/go-app-mobile/components/landing/SupportAdminPanel.tsx",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        },
+        {
+          "source": "artifacts/go-app-mobile/data/supportGateway.ts",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        },
+        {
+          "source": "artifacts/api-server/src/routes/support.ts",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        },
+        {
+          "source": "docs/GO_SUPPORT_CONTRACT.md",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        }
+      ],
+      "criteria": {
+        "scope": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "implementation": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "integration": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "tests": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "acceptance": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        }
+      }
+    },
+    "review": {
+      "state": "development",
+      "mode": "test",
+      "destination": "support",
+      "ownerOnly": true,
+      "finding": "Panel ADMIN y gateway existentes; se mantiene GO_SUPPORT_LIVE_ENABLED y no se activa una conexión deshabilitada por navegar.",
+      "sources": [
+        "artifacts/go-app-mobile/components/landing/SupportAdminPanel.tsx",
+        "artifacts/go-app-mobile/data/supportGateway.ts",
+        "artifacts/api-server/src/routes/support.ts",
+        "docs/GO_SUPPORT_CONTRACT.md"
+      ]
+    },
+    "baseSha": "64ef315e6d4e2a26b518e375e60d24e4214ad3d1",
+    "reviewedAt": "2026-11-28"
+  },
+  {
+    "key": "industry",
+    "name": "GO Industry",
+    "legacyState": "En diseño",
+    "assessment": {
+      "state": "design",
+      "percent": null,
+      "basis": "pending",
+      "rationale": "Árbol de submódulos documentado; no se acredita una interfaz de operación industrial independiente.",
+      "evidence": [
+        {
+          "source": "artifacts/go-app-mobile/components/empresa/GoRoadmapScreen.tsx",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        }
+      ],
+      "criteria": {
+        "scope": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "implementation": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "integration": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "tests": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "acceptance": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        }
+      }
+    },
+    "review": {
+      "state": "design",
+      "mode": "design",
+      "finding": "Árbol de submódulos documentado; no se acredita una interfaz de operación industrial independiente.",
+      "sources": [
+        "artifacts/go-app-mobile/components/empresa/GoRoadmapScreen.tsx"
+      ]
+    },
+    "baseSha": "64ef315e6d4e2a26b518e375e60d24e4214ad3d1",
+    "reviewedAt": "2026-11-28"
+  },
+  {
+    "key": "prl",
+    "name": "GO PRL",
+    "legacyState": "En desarrollo",
+    "assessment": {
+      "state": "development",
+      "percent": null,
+      "basis": "pending",
+      "rationale": "Alcance PRL documentado en Roadmap. La etiqueta de desarrollo no acredita una interfaz operativa ni aceptación.",
+      "evidence": [
+        {
+          "source": "artifacts/go-app-mobile/components/empresa/GoRoadmapScreen.tsx",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        }
+      ],
+      "criteria": {
+        "scope": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "implementation": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "integration": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "tests": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "acceptance": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        }
+      }
+    },
+    "review": {
+      "state": "development",
+      "mode": "design",
+      "finding": "Alcance PRL documentado en Roadmap. La etiqueta de desarrollo no acredita una interfaz operativa ni aceptación.",
+      "sources": [
+        "artifacts/go-app-mobile/components/empresa/GoRoadmapScreen.tsx"
+      ]
+    },
+    "baseSha": "64ef315e6d4e2a26b518e375e60d24e4214ad3d1",
+    "reviewedAt": "2026-11-28"
+  },
+  {
+    "key": "pack_fast",
+    "name": "GO Pack Fast",
+    "legacyState": "Idea / En diseño",
+    "assessment": {
+      "state": "idea",
+      "percent": null,
+      "basis": "pending",
+      "rationale": "Idea y alcance de catálogo; no se acredita ruta funcional ni pruebas de aceptación.",
+      "evidence": [
+        {
+          "source": "lib/api-zod/src/admin-module-catalogue.ts",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        }
+      ],
+      "criteria": {
+        "scope": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "implementation": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "integration": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "tests": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "acceptance": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        }
+      }
+    },
+    "review": {
+      "state": "idea",
+      "mode": "design",
+      "finding": "Idea y alcance de catálogo; no se acredita ruta funcional ni pruebas de aceptación.",
+      "sources": [
+        "lib/api-zod/src/admin-module-catalogue.ts"
+      ]
+    },
+    "baseSha": "64ef315e6d4e2a26b518e375e60d24e4214ad3d1",
+    "reviewedAt": "2026-11-28"
+  },
+  {
+    "key": "taquillas",
+    "name": "GO Taquillas Inteligentes",
+    "legacyState": "Idea / En diseño",
+    "assessment": {
+      "state": "idea",
+      "percent": null,
+      "basis": "pending",
+      "rationale": "Idea de taquillas inteligentes; no se acredita integración con dispositivos ni destino funcional.",
+      "evidence": [
+        {
+          "source": "lib/api-zod/src/admin-module-catalogue.ts",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        }
+      ],
+      "criteria": {
+        "scope": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "implementation": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "integration": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "tests": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "acceptance": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        }
+      }
+    },
+    "review": {
+      "state": "idea",
+      "mode": "design",
+      "finding": "Idea de taquillas inteligentes; no se acredita integración con dispositivos ni destino funcional.",
+      "sources": [
+        "lib/api-zod/src/admin-module-catalogue.ts"
+      ]
+    },
+    "baseSha": "64ef315e6d4e2a26b518e375e60d24e4214ad3d1",
+    "reviewedAt": "2026-11-28"
+  },
+  {
+    "key": "negocio",
+    "name": "GO Negocio",
+    "legacyState": "En desarrollo",
+    "assessment": {
+      "state": "development",
+      "percent": null,
+      "basis": "pending",
+      "rationale": "Paneles financieros y comerciales parciales no equivalen a un módulo unificado de contratación y activación. No se habilitan suscripciones.",
+      "evidence": [
+        {
+          "source": "artifacts/go-app-mobile/components/empresa/FacturacionScreen.tsx",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        },
+        {
+          "source": "lib/api-zod/src/admin-module-catalogue.ts",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        }
+      ],
+      "criteria": {
+        "scope": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "implementation": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "integration": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "tests": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "acceptance": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        }
+      }
+    },
+    "review": {
+      "state": "development",
+      "mode": "design",
+      "finding": "Paneles financieros y comerciales parciales no equivalen a un módulo unificado de contratación y activación. No se habilitan suscripciones.",
+      "sources": [
+        "artifacts/go-app-mobile/components/empresa/FacturacionScreen.tsx",
+        "lib/api-zod/src/admin-module-catalogue.ts"
+      ]
+    },
+    "baseSha": "64ef315e6d4e2a26b518e375e60d24e4214ad3d1",
+    "reviewedAt": "2026-11-28"
+  },
+  {
+    "key": "restauracion",
+    "name": "GO Restauración",
+    "legacyState": "En desarrollo",
+    "assessment": {
+      "state": "development",
+      "percent": null,
+      "basis": "pending",
+      "rationale": "Existen contratos y pruebas de reservas de restaurantes; no se acredita aquí un acceso dedicado al módulo completo ni su habilitación comercial.",
+      "evidence": [
+        {
+          "source": "artifacts/api-server/tests/restaurant-bookings.test.mjs",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        },
+        {
+          "source": "artifacts/go-app-mobile/components/empresa/EmpresaConfigScreen.tsx",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        }
+      ],
+      "criteria": {
+        "scope": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "implementation": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "integration": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "tests": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "acceptance": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        }
+      }
+    },
+    "review": {
+      "state": "development",
+      "mode": "backend",
+      "finding": "Existen contratos y pruebas de reservas de restaurantes; no se acredita aquí un acceso dedicado al módulo completo ni su habilitación comercial.",
+      "sources": [
+        "artifacts/api-server/tests/restaurant-bookings.test.mjs",
+        "artifacts/go-app-mobile/components/empresa/EmpresaConfigScreen.tsx"
+      ]
+    },
+    "baseSha": "64ef315e6d4e2a26b518e375e60d24e4214ad3d1",
+    "reviewedAt": "2026-11-28"
+  },
+  {
+    "key": "control_accesos",
+    "name": "GO Control Accesos",
+    "legacyState": "Idea",
+    "assessment": {
+      "state": "idea",
+      "percent": null,
+      "basis": "pending",
+      "rationale": "Idea y definición en catálogo; no confundir el QR comercial con un sistema operativo de control de entrada/salida.",
+      "evidence": [
+        {
+          "source": "lib/api-zod/src/admin-module-catalogue.ts",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        },
+        {
+          "source": "artifacts/go-app-mobile/components/empresa/CommercialQrAdminPanel.tsx",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        }
+      ],
+      "criteria": {
+        "scope": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "implementation": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "integration": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "tests": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "acceptance": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        }
+      }
+    },
+    "review": {
+      "state": "idea",
+      "mode": "design",
+      "finding": "Idea y definición en catálogo; no confundir el QR comercial con un sistema operativo de control de entrada/salida.",
+      "sources": [
+        "lib/api-zod/src/admin-module-catalogue.ts",
+        "artifacts/go-app-mobile/components/empresa/CommercialQrAdminPanel.tsx"
+      ]
+    },
+    "baseSha": "64ef315e6d4e2a26b518e375e60d24e4214ad3d1",
+    "reviewedAt": "2026-11-28"
+  },
+  {
+    "key": "ia",
+    "name": "GO IA",
+    "legacyState": "En diseño",
+    "assessment": {
+      "state": "development",
+      "percent": null,
+      "basis": "pending",
+      "rationale": "Conversación central existente para ADMIN con presupuesto y privacidad. Reservas por IA permanecen deshabilitadas; no se realizan inferencias al abrir el panel de progreso.",
+      "evidence": [
+        {
+          "source": "artifacts/go-app-mobile/components/booking-assistant/CentralAssistant.tsx",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        },
+        {
+          "source": "artifacts/api-server/src/routes/central-assistant.ts",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        },
+        {
+          "source": "docs/central-ai-v1-resume-20261127.md",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        }
+      ],
+      "criteria": {
+        "scope": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "implementation": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "integration": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "tests": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "acceptance": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        }
+      }
+    },
+    "review": {
+      "state": "development",
+      "mode": "production",
+      "destination": "central-ai",
+      "finding": "Conversación central existente para ADMIN con presupuesto y privacidad. Reservas por IA permanecen deshabilitadas; no se realizan inferencias al abrir el panel de progreso.",
+      "sources": [
+        "artifacts/go-app-mobile/components/booking-assistant/CentralAssistant.tsx",
+        "artifacts/api-server/src/routes/central-assistant.ts",
+        "docs/central-ai-v1-resume-20261127.md"
+      ]
+    },
+    "baseSha": "64ef315e6d4e2a26b518e375e60d24e4214ad3d1",
+    "reviewedAt": "2026-11-28"
+  },
+  {
+    "key": "alarmas",
+    "name": "GO Alarmas Inteligentes",
+    "legacyState": "En diseño / Requiere tablas 11–99",
+    "assessment": {
+      "state": "critical",
+      "percent": null,
+      "basis": "pending",
+      "rationale": "La definición declara dependencia de tablas 11–99. No se inventan reglas ni se equiparan recordatorios existentes al módulo inteligente completo.",
+      "evidence": [
+        {
+          "source": "lib/api-zod/src/admin-module-catalogue.ts",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        },
+        {
+          "source": "artifacts/go-app-mobile/components/empresa/GoRoadmapScreen.tsx",
+          "note": "Fuente localizada e inspeccionada; no acredita un porcentaje ni aceptación integral.",
+          "date": "2026-11-28"
+        }
+      ],
+      "criteria": {
+        "scope": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "implementation": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "integration": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "tests": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        },
+        "acceptance": {
+          "status": "pending",
+          "source": "",
+          "detail": "Pendiente de evaluación formal del alcance y de evidencias de aceptación."
+        }
+      }
+    },
+    "review": {
+      "state": "critical",
+      "mode": "design",
+      "finding": "La definición declara dependencia de tablas 11–99. No se inventan reglas ni se equiparan recordatorios existentes al módulo inteligente completo.",
+      "sources": [
+        "lib/api-zod/src/admin-module-catalogue.ts",
+        "artifacts/go-app-mobile/components/empresa/GoRoadmapScreen.tsx"
+      ]
+    },
+    "baseSha": "64ef315e6d4e2a26b518e375e60d24e4214ad3d1",
+    "reviewedAt": "2026-11-28"
+  }
+]

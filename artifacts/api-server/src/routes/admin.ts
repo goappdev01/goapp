@@ -1,4 +1,5 @@
 import { Router, type IRouter } from "express";
+import { registerAdminModuleProgress } from "./adminModuleProgress";
 import { requireAdmin, requireAdminPermission } from "../middleware/requireAdmin";
 import { TECHNICAL_PERMISSIONS } from "../lib/adminPermissions";
 import { bearerHeader, supabaseRequest, supabaseStorageRequest } from "../lib/supabase";
@@ -9,6 +10,7 @@ const router: IRouter = Router();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Every method/path in this namespace must pass the same server boundary.
 router.use(requireAdmin);
+registerAdminModuleProgress(router);
 router.get("/module-publication", requireAdminPermission("admin.access"), (_req, res) => {
   res.json({ publication: serverModulePublication(), sectors: GO_RESERVATION_SECTORS, stageLabels: GO_MODULE_STAGE_LABELS,
     configuration: "GO_MODULE_PUBLICATION", mutable: false });
