@@ -13,6 +13,7 @@ import { getBusinessDemoSetupState } from "@/data/businessDemoStore";
 import { createDemoBookingRepository, createDemoCatalogBookingRepository } from "@/data/demoBookingRepository";
 import { DemoCustomerCalendar } from "@/components/booking/DemoCustomerCalendar";
 import type { GoEntry } from "@/components/AgendaOperativa";
+import { loadHostedSpaceCalendar, type HostedSpaceCalendarEvent } from "@/components/espacios/goSpaceGateway";
 import { useGoLog } from "@/hooks/useGoLog";
 import { CONFIG_PANEL_KEYS, useConfigPanelPreference } from "@/hooks/useConfigPanelPreference";
 import { useBookingModulePublication } from "@/hooks/useBookingModulePublication";
@@ -4487,6 +4488,21 @@ function HomeScreenContent() {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
   });
+  const [spaceCalendarEvents, setSpaceCalendarEvents] = useState<HostedSpaceCalendarEvent[]>([]);
+  const [spaceCalendarError, setSpaceCalendarError] = useState("");
+  useEffect(() => {
+    let active = true;
+    setSpaceCalendarEvents([]);
+    setSpaceCalendarError("");
+    if (!calOpen || goView.view !== "ADMIN" || !adminAccess.allowed || adminAccess.checking || !adminAccess.userId) return () => { active = false; };
+    const userId = adminAccess.userId;
+    const year = Number(calBgViewMonth.slice(0, 4));
+    if (!Number.isInteger(year)) return () => { active = false; };
+    void loadHostedSpaceCalendar(userId, `${year - 1}-01-01`, `${year + 1}-12-31`)
+      .then(events => { if (active) setSpaceCalendarEvents(events); })
+      .catch(error => { if (active) setSpaceCalendarError(error instanceof Error ? error.message : "No se pudo consultar GO Espacios."); });
+    return () => { active = false; };
+  }, [calOpen, calBgViewMonth, goView.view, adminAccess.allowed, adminAccess.checking, adminAccess.userId]);
   const closeFieldSelectorPanel = () => {
     setFieldSelectorOpen(false);
     setFsLocationExpanded(false);
@@ -20367,6 +20383,7 @@ function HomeScreenContent() {
             >
               <View onLayout={event=>{const width=event.nativeEvent.layout.width;setCalendarHeaderSides(old=>old.left===width?old:{...old,left:width});}} style={{ flexDirection: "row", alignItems: "center", flexShrink: 0 }}><GoCalendarViewSelector compact value={calBgViewMode} onChange={changeCalendarView} />{demoBookingRepository && <TouchableOpacity accessibilityRole="button" testID="customer-calendar-shortcut" accessibilityLabel={lang === "en" ? "Customer calendar" : "Calendario cliente"} onPress={event => { event.stopPropagation(); setCalQuickCreateOpen(false); setCalPanelOpen(false); closeMonthGrid(); setDemoCustomerCalendarSelected(true); }} style={{paddingHorizontal:2,paddingVertical:8,width:44,minHeight:44,justifyContent:"center"}}><Feather name="calendar" size={14} color="#ff7474" /></TouchableOpacity>}</View>
               <View testID="calendar-header-center" style={{flex:1,minWidth:0,flexDirection:"row",flexWrap:"wrap",alignItems:"center",justifyContent:"center"}}>
+                {!!spaceCalendarError && goView.view === "ADMIN" && <Text accessibilityRole="alert" numberOfLines={1} style={{color:"#FFC78A",fontSize:10}}>GO Espacios: calendario sin conexión</Text>}
                 {calBgViewMode === "mes_lineal" && renderAdminCalendarBoard()}
                 {monthNavigation}
               </View>
@@ -20380,6 +20397,13 @@ function HomeScreenContent() {
                   if (isBusinessMode && id.startsWith("go_booking_cli_")) return false;
                   return true;
                 }).map(e => cambiosOpen && e.id === currentReceivedIdRef.current ? landingCurrentEntry(e) : e)}
+                externalEvents={spaceCalendarEvents}
+                onOpenExternalEvent={id => {
+                  const event = spaceCalendarEvents.find(item => item.id === id);
+                  if (!event) return;
+                  setCalOpen(false);
+                  router.push({ pathname: "/espacios", params: { incident: event.incidentId } });
+                }}
                 embedded
                 calSizeKey={calSize}
                 sortOrder={goSortOrder}

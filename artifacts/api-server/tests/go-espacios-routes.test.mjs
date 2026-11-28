@@ -29,7 +29,13 @@ test('GO Espacios API requires a live ADMIN session and confirms hosted config a
     if (u.pathname === '/rest/v1/admin_memberships')
       return Response.json([{ user_id: actor, level: 'owner', active: enabled, permissions: [] }]);
     if (u.pathname === '/rest/v1/go_space_template_state') return Response.json([]);
-    if (u.pathname === '/rest/v1/go_spaces') return Response.json([{ id: space }]);
+    if (u.pathname === '/rest/v1/go_spaces') return Response.json([
+      { id: space, import_key: 'go-espacios-demo-home', business_id: null }]);
+    if (u.pathname === '/rest/v1/go_space_incidents') return Response.json([
+      { space_id: space, id: 'incident-1', number: 1, title: 'Grieta', priority: 'alta', status: 'pendiente',
+        planned_for: '2026-11-30', due_on: '2026-12-06', anchor: { roomId: 'salon', surfaceId: 'wall-1' },
+        record: { description: 'Pared', responsibleId: 'ana' } },
+    ]);
     if (u.pathname === '/rest/v1/rpc/go_space_config_set') {
       const body = JSON.parse(init.body);
       return Response.json({ owner_id: actor, revision: 0, state: body.p_state });
@@ -67,6 +73,12 @@ test('GO Espacios API requires a live ADMIN session and confirms hosted config a
     const refs = await request(`/${space}/references`);
     assert.equal(refs.status, 200);
     assert.deepEqual((await refs.json()).references.map(row => row.id), ['plan-1']);
+    const calendar = await request('/calendar?from=2026-11-30&to=2026-12-06');
+    assert.equal(calendar.status, 200);
+    assert.deepEqual((await calendar.json()).events.map(row => [row.id, row.dateISO]), [
+      ['go-espacios:go-espacios-demo-home:incident-1:actuation', '2026-11-30'],
+      ['go-espacios:go-espacios-demo-home:incident-1:deadline', '2026-12-06'],
+    ]);
     const badFile = await request(`/${space}/media/media-1/content`, { method: 'POST',
       headers: { 'Content-Type': 'application/pdf' }, body: 'not a PDF' });
     assert.equal(badFile.status, 400);

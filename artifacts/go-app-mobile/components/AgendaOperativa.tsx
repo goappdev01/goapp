@@ -36,6 +36,7 @@ import {
   KeyboardAvoidingView,
   Modal,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -331,6 +332,9 @@ export type AgendaBoardProps = {
     setSelectionMode: React.Dispatch<React.SetStateAction<boolean>>;
   };
   goLog: GoEntry[];
+  /** Read-only events from hosted modules; never enter goLog's mutation/drag paths. */
+  externalEvents?: readonly { id: string; dateISO: string; title: string; description: string; source: string }[];
+  onOpenExternalEvent?: (id: string) => void;
   archiveNotes?: GoEntry[];
   onOpenNote?: (entry:GoEntry)=>void;
   renderNote?:(entry:GoEntry,onClose:()=>void,navigation?:{onGoToLanding?:()=>void;closeRequested?:boolean})=>React.ReactNode;
@@ -743,6 +747,8 @@ function resolveEstado(
 export function AgendaBoard({
   selection,
   goLog: calendarEntries,
+  externalEvents = [],
+  onOpenExternalEvent,
   archiveNotes,
   onOpenNote,
   renderNote,
@@ -2570,6 +2576,17 @@ export function AgendaBoard({
       : col.isCustom
       ? []
       : getItemsForDay(col.dateISO!);
+    const dayExternalEvents = col.dateISO && !col.isRetrasados && !col.isEliminados && !col.isCustom
+      ? externalEvents.filter(event => event.dateISO === col.dateISO) : [];
+    const renderExternalEvents = () => dayExternalEvents.length ? <View testID={`calendar-external-${col.dateISO}`} style={{ padding: 5, gap: 5 }}>
+      {dayExternalEvents.map(event => <Pressable key={event.id} accessibilityRole="button"
+        accessibilityLabel={`${event.title}. Abrir incidencia en GO Espacios`}
+        onPress={() => onOpenExternalEvent?.(event.id)}
+        style={{ minHeight: 44, borderRadius: 9, borderWidth: 1, borderColor: "#4A80BD", backgroundColor: "#13243A", padding: 8, justifyContent: "center" }}>
+        <Text numberOfLines={2} style={{ color: "#F5F9FF", fontSize: 12, fontWeight: "700" }}>{event.title}</Text>
+        {!!event.description && <Text numberOfLines={1} style={{ color: "#BDD3EC", fontSize: 10 }}>{event.description}</Text>}
+      </Pressable>)}
+    </View> : null;
 
     const isToday       = !col.isRetrasados && !col.isCustom && !col.isEliminados && col.dateISO === todayISO;
     const isSelectedDay = !col.isRetrasados && !col.isCustom && !col.isEliminados && col.dateISO === selectedDateISO;
@@ -2901,6 +2918,7 @@ export function AgendaBoard({
                   queueBookingFocus();
                 }}
               >
+                {renderExternalEvents()}
                 {untimedItems.length > 0 && (
                   <View style={{ padding: 5, gap: 5, borderBottomWidth: 1, borderBottomColor: colDnProgress >= 0.5 ? "rgba(0,0,0,0.07)" : "rgba(255,255,255,0.07)" }}>
                     {untimedItems.map((item) => renderItemCard(item, colDnProgress, colHumanMode, col.dateISO))}
@@ -3109,6 +3127,7 @@ export function AgendaBoard({
                 nestedScrollEnabled
                 scrollEnabled={scrollEnabledDuringDrag}
               >
+                {renderExternalEvents()}
                 {compactItems.map((item) => renderItemCard(item, colDnProgress, colHumanMode, col.dateISO, !!col.isRetrasados))}
               </ScrollView>
             );

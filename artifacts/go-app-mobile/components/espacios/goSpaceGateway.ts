@@ -6,6 +6,7 @@ import type { SpaceAttachment, SpaceIncident } from "./spatialTypes";
 import type { SectorTemplateState } from "./sectorTemplates";
 import type { CommercialDemoState } from "./commercialDemo";
 import type { SpaceReference } from "./spaceReferenceStoreCore";
+import type { SpaceCalendarEvent } from "./spaceCalendarEvents";
 
 const endpoint = "/supabase/admin/spaces";
 let hostedConfigUser: string | null = null;
@@ -15,6 +16,7 @@ export const hasHostedSpaceConfig = (userId: string) => hostedConfigUser === use
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export type HostedIncident = { id: string; space_id: string; record: SpaceIncident; revision: number; updated_at: string };
 export type HostedConfig<T> = { owner_id: string; revision: number; updated_at: string; value: T };
+export type HostedSpaceCalendarEvent = SpaceCalendarEvent & { spaceDbId: string };
 type ConfigKind = "templates" | "commercial";
 
 export async function loadHostedConfig<T extends SectorTemplateState | CommercialDemoState>(
@@ -41,6 +43,19 @@ export async function putHostedConfig<T extends SectorTemplateState | Commercial
   if (!row || row.owner_id !== userId || !Number.isSafeInteger(row.revision)
     || !saved || typeof saved !== "object") throw Error("No se confirmó la configuración alojada.");
   return { owner_id: row.owner_id, revision: row.revision, updated_at: row.updated_at, value: saved };
+}
+
+export async function loadHostedSpaceCalendar(userId: string, from: string, to: string): Promise<HostedSpaceCalendarEvent[]> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to)
+    throw Error("Intervalo de calendario inválido.");
+  const query = new URLSearchParams({ from, to });
+  const result = await checked<{ events: HostedSpaceCalendarEvent[] }>(userId, `/calendar?${query}`);
+  if (!Array.isArray(result.events) || result.events.some(event =>
+    event.source !== "go-espacios" || !uuid.test(event.spaceDbId)
+      || !["actuation", "deadline"].includes(event.kind) || !event.id?.startsWith("go-espacios:")
+      || typeof event.incidentId !== "string" || event.dateISO < from || event.dateISO > to))
+    throw Error("Los eventos alojados no superan la validación del calendario.");
+  return result.events;
 }
 
 async function checked<T>(userId: string, path: string, init: RequestInit = {}): Promise<T> {

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet,
   Text, TextInput, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import * as DocumentPicker from "expo-document-picker";
 import * as Sharing from "expo-sharing";
@@ -46,7 +46,9 @@ const todayLocal = () => {
 const goBack = () => { if (router.canGoBack()) router.back(); else router.replace("/"); };
 
 export function GoEspaciosScreen() {
+  const { incident: linkedIncidentId } = useLocalSearchParams<{ incident?: string }>();
   const access = useAdminAccess(), view = useGoView(), insets = useSafeAreaInsets();
+  const openedCalendarIncident = useRef<string | null>(null);
   const [verified, setVerified] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [incidents, setIncidents] = useState<SpaceIncident[]>([]);
@@ -116,6 +118,7 @@ export function GoEspaciosScreen() {
 
   useEffect(() => {
     // A different authenticated account must never inherit a local DEMO draft or its file references.
+    openedCalendarIncident.current = null;
     disableHostedSpaceConfig();
     setHostedSpaceId(null); setHostedError(""); hostedRevisions.current.clear(); hostedRequests.current.clear();
     unresolvedHostedConflict.current = false;
@@ -498,6 +501,14 @@ export function GoEspaciosScreen() {
     setViewMode("model");
     setFocusRequest({ key: Date.now(), camera: item.anchor.camera });
   };
+  useEffect(() => {
+    if (!allowed || !loaded || !linkedIncidentId || openedCalendarIncident.current === linkedIncidentId) return;
+    const item = incidents.find(row => row.id === linkedIncidentId);
+    if (!item) return;
+    openedCalendarIncident.current = linkedIncidentId;
+    focus(item);
+    begin(item.anchor, item);
+  }, [allowed, loaded, linkedIncidentId, incidents]);
   const enterRoomFromPlan = (room: RoomId) => {
     setViewMode("model");
     setFocusRequest({ key: Date.now(), camera: { position: ROOM_SPAWNS[room], yaw: ROOM_VIEW_YAW[room], pitch: 0 } });

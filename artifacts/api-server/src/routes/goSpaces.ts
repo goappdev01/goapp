@@ -45,8 +45,9 @@ async function request(req: { header(name: string): string | undefined }, path: 
   return { ok: true as const, payload };
 }
 const fail = (res: import("express").Response, status: number, code: string) => res.status(status).json({ code,
-  error: status === 409 ? "Otro cambio ya se guardó. Recarga la incidencia." : status === 403
-    ? "No tienes acceso a este espacio." : status === 400 ? "Revisa los datos de la incidencia."
+  error: status === 409 ? "Otro cambio ya se guardó. Recarga los datos." : status === 403
+    ? "No tienes acceso a este espacio." : status === 400 ? "Revisa los datos enviados."
+      : status === 404 ? "El archivo o espacio solicitado no existe."
       : "GO Espacios aún no está disponible en el servidor." });
 
 /** Creates only the caller's private DEMO home, once, under live ADMIN membership. */
@@ -93,6 +94,39 @@ router.put("/config/:kind", async (req, res) => {
     if (!row || row.owner_id !== res.locals.adminUserId || !Number.isSafeInteger(row.revision)
       || !(kind === "templates" ? row.state : row.configuration)) throw Error("Invalid configuration receipt");
     res.json({ configuration: row });
+  } catch { fail(res, 502, "SPACE_UNAVAILABLE"); }
+});
+
+/** Hosted, read-only feed for the existing GO calendar. Its IDs survive date changes. */
+router.get("/calendar", async (req, res) => {
+  const from = String(req.query.from ?? ""), to = String(req.query.to ?? "");
+  if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from) || to && !/^\d{4}-\d{2}-\d{2}$/.test(to)
+    || from && to && from > to) { fail(res, 400, "SPACE_INVALID"); return; }
+  try {
+    const spaces = await request(req, "/rest/v1/go_spaces?select=id,import_key,business_id&limit=100");
+    if (!spaces.ok) { fail(res, spaces.status, spaces.code); return; }
+    const incidents = await request(req, "/rest/v1/go_space_incidents?select=space_id,id,number,title,priority,status,planned_for,due_on,anchor,record&limit=1000");
+    if (!incidents.ok) { fail(res, incidents.status, incidents.code); return; }
+    if (!Array.isArray(spaces.payload) || !Array.isArray(incidents.payload)) throw Error("Invalid calendar feed");
+    const byId = new Map((spaces.payload as { id: string; import_key: string; business_id: string | null }[])
+      .filter(row => uuid.test(row.id)).map(row => [row.id, row]));
+    const events = (incidents.payload as { space_id: string; id: string; number: number; title: string;
+      priority: string; status: string; planned_for: string | null; due_on: string | null;
+      anchor: { roomId?: string }; record: { description?: string; responsibleId?: string | null } }[])
+      .filter(row => row.status !== "resuelta" && byId.has(row.space_id))
+      .flatMap(row => ([
+        { kind: "actuation", dateISO: row.planned_for, label: "Actuación" },
+        { kind: "deadline", dateISO: row.due_on, label: "Límite" },
+      ]).filter(item => !!item.dateISO && (!from || item.dateISO! >= from) && (!to || item.dateISO! <= to))
+        .map(item => ({ id: `go-espacios:${byId.get(row.space_id)!.import_key}:${row.id}:${item.kind}`,
+          source: "go-espacios", kind: item.kind, dateISO: item.dateISO,
+          spaceDbId: row.space_id, spaceId: byId.get(row.space_id)!.import_key,
+          businessId: byId.get(row.space_id)!.business_id, incidentId: row.id,
+          roomId: row.anchor?.roomId, title: `${item.label} · #${row.number} ${row.title}`,
+          description: row.record?.description ?? "", responsibleId: row.record?.responsibleId ?? null,
+          priority: row.priority, status: row.status, anchor: row.anchor })))
+      .sort((a, b) => String(a.dateISO).localeCompare(String(b.dateISO)) || a.id.localeCompare(b.id));
+    res.json({ events });
   } catch { fail(res, 502, "SPACE_UNAVAILABLE"); }
 });
 
