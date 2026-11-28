@@ -729,9 +729,10 @@ interface Props {
   onClose:  () => void;
   onOpenContext?: () => void;
   onOpenTools?: () => void;
+  onOpenEspacios?: () => void;
 }
 
-export function GoAdminDashboard({ visible, onClose, onOpenContext, onOpenTools }: Props) {
+export function GoAdminDashboard({ visible, onClose, onOpenContext, onOpenTools, onOpenEspacios }: Props) {
   const adminAccess = useAdminAccess();
   const goView = useGoView();
   const insets  = useSafeAreaInsets();
@@ -883,6 +884,24 @@ export function GoAdminDashboard({ visible, onClose, onOpenContext, onOpenTools 
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{ padding: 16, paddingBottom: fabBottom + 152 }}
           >
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Abrir GO Espacios DEMO ADMIN"
+              testID="admin-go-espacios-card" activeOpacity={0.82}
+              onPress={() => { void adminAccess.refresh().then(allowed => {
+                if (allowed && goView.isAdminView) onOpenEspacios?.();
+              }).catch(() => {}); }}
+              style={{ backgroundColor: CARD, borderRadius: 16, borderWidth: 1, borderColor: "#679bd0",
+                padding: 16, marginBottom: 14, flexDirection: "row", alignItems: "center", gap: 13 }}>
+              <View style={{ width: 48, height: 48, borderRadius: 14, backgroundColor: "#17304f",
+                alignItems: "center", justifyContent: "center" }}>
+                <Feather name="layers" size={26} color="#FFFFFF" />
+              </View>
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={{ color: TEXT, fontSize: 16, fontWeight: "800" }}>GO Espacios</Text>
+                <Text style={{ color: DESC, fontSize: 11 }}>Gestión interactiva de espacios, inspecciones e incidencias</Text>
+                <Text style={{ color: "#8fb7e7", fontSize: 10, fontWeight: "800" }}>DEMO · ADMIN</Text>
+              </View>
+              <Feather name="chevron-right" size={19} color="#8fb7e7" />
+            </TouchableOpacity>
             <View style={{ marginBottom: 18, backgroundColor: "rgba(124,105,190,0.10)", borderRadius: 14,
               padding: 14, borderWidth: 1, borderColor: "rgba(124,105,190,0.25)", flexDirection: "row",
               alignItems: "flex-start", gap: 10 }}>

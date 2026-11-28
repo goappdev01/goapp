@@ -73,7 +73,7 @@ import * as Speech from "expo-speech";
 import { GoAiIdentity } from "@/components/ai/GoAiIdentity";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Linking from "expo-linking";
-import { useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { claimCommercialAcquisition, resolveCommercialCode } from "@/data/commercialQr";
 import * as Location from "expo-location";
 import { StatusBar } from "expo-status-bar";
@@ -168,6 +168,8 @@ import { splitLandingAppointments, landingPanelFrames, landingActionPanelFrames,
 import { fitLandingScale, landingPresetScale, landingDockBounds, landingContentFrame,
   landingContentWidth, landingActionGrid, landingContentBottom, clampLandingControlBottom, LANDING_SATELLITE_DEGREES, landingShoppingShortcut, landingShoppingPreferred, fitLandingShoppingShortcut } from "@/components/landing/landingResponsiveLayout";
 import { LandingShoppingCart } from "@/components/landing/LandingShoppingCart";
+import { LandingEspaciosIcon } from "@/components/landing/LandingEspaciosIcon";
+import { landingEspaciosPlacement } from "@/components/landing/landingEspaciosPlacement";
 import {
   hasFullLandingArchitecture,
   isUserV1Landing,
@@ -14111,6 +14113,18 @@ function HomeScreenContent() {
       [...compactLandingGeometry.obstacles, ...compactLandingGeometry.fixedObstacles,
         compactLandingGeometry.help, landingNavigationCloseRect], list, food);
   })();
+  const landingEspaciosRect = (() => {
+    if (!adminAccess.allowed || adminAccess.checking || !goView.isAdminView
+      || !shoppingShortcutVisible || !compactLandingGeometry.fitted) return null;
+    const settings = compactLandingGeometry.obstacles.find(rect => rect.key === "settings");
+    const yellowShopping = compactLandingGeometry.obstacles.find(rect => rect.key === "orbit-6");
+    const go = compactLandingGeometry.obstacles.find(rect => rect.key === "GO");
+    if (!settings || !yellowShopping || !go) return null;
+    return landingEspaciosPlacement(settings, yellowShopping, go, shoppingShortcut.touchSize,
+      compactLandingGeometry.bounds, [...compactLandingGeometry.obstacles,
+        ...compactLandingGeometry.fixedObstacles, compactLandingGeometry.help,
+        landingNavigationCloseRect, ...(landingShoppingRect ? [{ ...landingShoppingRect, key: "cart" }] : [])]);
+  })();
   const qrBase = {
     company: { x: landingCenter.x + Math.cos(LANDING_SATELLITE_DEGREES.mas * Math.PI / 180) * microR - Math.max(44, microSz) / 2,
       y: landingCenter.y + landingOffsetY + Math.sin(LANDING_SATELLITE_DEGREES.mas * Math.PI / 180) * microR - Math.max(44, microSz) / 2,
@@ -18753,6 +18767,25 @@ function HomeScreenContent() {
             <LandingShoppingCart size={Math.round((shoppingShortcut.visualSize - 2) * 0.82)} />
           </TouchableOpacity>}
 
+          {landingEspaciosRect && <TouchableOpacity
+            testID="landing-go-espacios-shortcut"
+            accessibilityRole="button"
+            accessibilityLabel="Abrir GO Espacios DEMO ADMIN"
+            activeOpacity={0.8}
+            onPress={() => { void adminAccess.refresh().then(allowed => {
+              if (allowed) router.push("/espacios");
+            }).catch(() => {}); }}
+            style={{ position: "absolute",
+              left: orbitWrapSize / 2 + landingEspaciosRect.x - compactLandingGeometry.center.x,
+              top: orbitWrapSize / 2 + landingEspaciosRect.y - compactLandingGeometry.center.y,
+              width: shoppingShortcut.touchSize, height: shoppingShortcut.touchSize,
+              borderRadius: shoppingShortcut.touchSize / 2, borderWidth: 1.5, borderColor: "#747474",
+              backgroundColor: "#080808", alignItems: "center", justifyContent: "center",
+              shadowColor: "#000000", shadowOpacity: 0.3, shadowRadius: 5,
+              shadowOffset: { width: 0, height: 2 }, elevation: 5, zIndex: 5 }}>
+            <LandingEspaciosIcon size={Math.round((shoppingShortcut.visualSize - 2) * 0.82)} />
+          </TouchableOpacity>}
+
         </Animated.View>
       )}
 
@@ -20038,6 +20071,7 @@ function HomeScreenContent() {
         onClose={() => setAdminDashOpen(false)}
         onOpenContext={goView.isOwner ? openOwnerContextSelector : undefined}
         onOpenTools={() => { setAdminDashOpen(false); handleOpenOptions(); }}
+        onOpenEspacios={() => { setAdminDashOpen(false); router.push("/espacios"); }}
       />}
 
       {/* ── VERIFICACIÓN EMPRESA — subida de documentos y estado ──────── */}

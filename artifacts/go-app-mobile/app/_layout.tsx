@@ -89,6 +89,7 @@ export default function RootLayout() {
                     <OwnerContextSurface>
                     <Stack screenOptions={{ headerShown: false, orientation: "portrait" }}>
                       <Stack.Screen name="index" />
+                      <Stack.Screen name="espacios" options={{ gestureEnabled: false, fullScreenGestureEnabled: false }} />
                     </Stack>
                     </OwnerContextSurface>
                   </KeyboardProvider>
