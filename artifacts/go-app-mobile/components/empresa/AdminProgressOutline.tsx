@@ -16,12 +16,12 @@ export function AdminProgressOutline({ width, height, percent, color }: { width:
   </View>;
 }
 
-export function AdminProgressBadge({ percent, color, label }: { percent: number | null; color: string; label: string }) {
-  const radius = 27, length = 2 * Math.PI * radius;
-  return <View accessibilityLabel={label} accessible style={{ width: 64, height: 64, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-    <Svg width={64} height={64} style={{ position: "absolute", left: 0, top: 0 }} accessible={false}>
-      <Circle cx={32} cy={32} r={radius} fill="none" stroke="#626776" strokeWidth={3}/>
-      {percent !== null && percent > 0 && <Circle cx={32} cy={32} r={radius} fill="none" stroke={color} strokeWidth={3} rotation={-90} origin="32,32"
+export function AdminProgressBadge({ percent, color, label, size = 64 }: { percent: number | null; color: string; label: string; size?: number }) {
+  const centre = size / 2, radius = centre - 5, length = 2 * Math.PI * radius;
+  return <View accessibilityLabel={label} accessible style={{ width: size, height: size, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+    <Svg width={size} height={size} style={{ position: "absolute", left: 0, top: 0 }} accessible={false}>
+      <Circle cx={centre} cy={centre} r={radius} fill="none" stroke="#626776" strokeWidth={3}/>
+      {percent !== null && percent > 0 && <Circle cx={centre} cy={centre} r={radius} fill="none" stroke={color} strokeWidth={3} rotation={-90} origin={`${centre},${centre}`}
         strokeDasharray={`${length} ${length}`} strokeDashoffset={length * (1 - percent / 100)} strokeLinecap="butt"/>}
     </Svg>
     <Text maxFontSizeMultiplier={1.4} style={{ color: "#FFFFFF", fontSize: 14, fontWeight: "700", textAlign: "center" }}>{percent === null ? "—" : `${percent}%`}</Text>

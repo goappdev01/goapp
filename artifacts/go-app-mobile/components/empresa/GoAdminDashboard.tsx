@@ -1,12 +1,13 @@
 import { ADMIN_BUSINESS_MODULES, ADMIN_MODULE_REVIEW } from "@workspace/api-zod";
 import { AdminBusinessModulesPanel } from "./AdminBusinessModulesPanel";
+import { AdminModulesFrame } from "./AdminModulesFrame";
 import { GoEticaScreen } from "./GoEticaScreen";
 const MODULOS_EMPRESA_ROADMAP = ADMIN_BUSINESS_MODULES;
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
 import {GoNavigationRail} from "@/components/ui/GoNavigationRail";
 import {useGoNoteKeyboard} from "@/hooks/useGoNoteKeyboard";
 import { OwnerContextModal as Modal } from "@/components/debug/OwnerContextIndicator";
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import * as WebBrowser from "expo-web-browser";
 import {
   Alert,
@@ -260,6 +261,7 @@ export function GoAdminDashboard({ visible, onClose, onOpenContext, onOpenTools,
   const [section, setSection]           = useState<AdminSection>(initialBusinessModules ? "modulos_empresa" : "overview");
   const [roadmapStack, setRoadmapStack] = useState<RoadmapNode[]>([]);
   const [moduleOrigin, setModuleOrigin] = useState(false);
+  const businessModulesBack = useRef<(() => void) | null>(null);
   const [directProjection, setDirectProjection] = useState(false);
   const [infoPanel, setInfoPanel]       = useState<{ title: string; desc: string; scrollable?: boolean } | null>(null);
   const [bridgeOpening, setBridgeOpening] = useState(false);
@@ -307,6 +309,7 @@ export function GoAdminDashboard({ visible, onClose, onOpenContext, onOpenTools,
   };
 
   const handleBack = () => {
+    if (section === "modulos_empresa" && businessModulesBack.current) { businessModulesBack.current(); return; }
     if(moduleOrigin){setModuleOrigin(false);setDirectProjection(false);setRoadmapStack([]);setSection("modulos_empresa");return;}
     if (directProjection) {
       setDirectProjection(false); setRoadmapStack([]); setSection("overview"); return;
@@ -401,12 +404,13 @@ export function GoAdminDashboard({ visible, onClose, onOpenContext, onOpenTools,
           financialView ? <GoNavigationRail controls={navigationButtons} draggableScreenKey="financial_calculator" reservedBottom={64}>{roadmap}</GoNavigationRail> : roadmap
         )}
 
-        {section === "modulos_empresa" && <AdminBusinessModulesPanel modules={MODULOS_EMPRESA_ROADMAP} onInfo={setInfoPanel}
+        {section === "modulos_empresa" && <AdminModulesFrame controls={navigationButtons}><AdminBusinessModulesPanel modules={MODULOS_EMPRESA_ROADMAP} onInfo={setInfoPanel}
+          onBackChange={back => { businessModulesBack.current = back; }}
           canOpen={key => { const review=ADMIN_MODULE_REVIEW[key];return !!review?.destination && (!review.ownerOnly||adminAccess.isOwner) && (["financial","ethics"].includes(review.destination)||!!onOpenModule); }}
           onOpen={key => {const review=ADMIN_MODULE_REVIEW[key];if(!review?.destination||review.ownerOnly&&!adminAccess.isOwner)return;
             if(review.destination==="financial"){goSection("projections");setModuleOrigin(true);}
             else if(review.destination==="ethics"){setSection("module_ethics");setModuleOrigin(true);}
-            else void onOpenModule?.(key);}}/>}
+            else void onOpenModule?.(key);}}/></AdminModulesFrame>}
 
         {section === "siguientes_modulos" && (
           <ScrollView
@@ -576,7 +580,7 @@ export function GoAdminDashboard({ visible, onClose, onOpenContext, onOpenTools,
         )}
 
         {/* ── FABs flotantes ────────────────────────────────────────────────── */}
-        {!financialView && <DraggableFAB navigation screenKey="admin_dashboard"
+        {!financialView && section !== "modulos_empresa" && <DraggableFAB navigation screenKey="admin_dashboard"
           buttonKey="main"
           initialRight={20}
           initialBottom={fabBottom}

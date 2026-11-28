@@ -10,7 +10,7 @@ const source=readFileSync(file,'utf8');
 const sections=['Herramientas','Roadmap GO','Módulos empresariales','Siguientes módulos','Partners','Zonas y tarifas','Consumos','Publicidad','Facturación','Métricas','Empresas','Sistema'];
 function screen({allowed=true,adminView=true,owner=true,lang='es'}={}){
  const states=[];let cursor=0,tree,tools=0,context=0,closed=0;
- const react={createElement(type,props,...children){return{type,props:props||{},children:children.flat(Infinity)};},Fragment:'Fragment',useState(initial){const i=cursor++;if(!(i in states))states[i]=initial;return[states[i],next=>{states[i]=typeof next==='function'?next(states[i]):next;}];}};
+ const react={createElement(type,props,...children){return{type,props:props||{},children:children.flat(Infinity)};},Fragment:'Fragment',useRef(initial){const i=cursor++;if(!(i in states))states[i]={current:initial};return states[i];},useState(initial){const i=cursor++;if(!(i in states))states[i]=initial;return[states[i],next=>{states[i]=typeof next==='function'?next(states[i]):next;}];}};
  const native=Object.fromEntries(['SafeAreaView','ScrollView','Text','TouchableOpacity','View'].map(n=>[n,n]));native.Dimensions={get:()=>({width:390,height:844})};native.StyleSheet={create:s=>s};
  const modules={"@/components/ui/GoCloseButton":{GoCloseButton:"GoCloseButton"},"@/components/ui/GoNavigationRail":{GoNavigationRail:"GoNavigationRail"},react:{...react,default:react},'react-native':native,'@/components/debug/OwnerContextIndicator':{OwnerContextModal:'Modal'},'@expo/vector-icons':{Feather:'Icon'},'expo-web-browser':{openBrowserAsync:async()=>({type:'dismiss'})},'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:47,bottom:34})},'expo-status-bar':{StatusBar:'StatusBar'},'@/contexts/LanguageContext':{useLanguage:()=>({lang:'es'})},'@/contexts/GoAdminAccessContext':{useAdminAccess:()=>({allowed,userId:'SYNTHETIC',isOwner:owner})},'@/contexts/GoViewContext':{useGoView:()=>({isAdminView:adminView,isOwner:owner})}};
  modules['@/hooks/useGoNoteKeyboard']={useGoNoteKeyboard:()=>({visible:false,isActive:()=>false,dismiss:async()=>{}})};
@@ -20,7 +20,7 @@ function screen({allowed=true,adminView=true,owner=true,lang='es'}={}){
  vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React}}).outputText+'\nexports.catalogue=MODULOS_EMPRESA_ROADMAP;',c);
  const props={visible:true,onClose:()=>closed++,onOpenTools:()=>tools++,onOpenContext:()=>context++};
  function render(){cursor=0;tree=c.exports.GoAdminDashboard(props);return tree;}
- function* walk(n){if(!n||typeof n!=='object')return;yield n;for(const child of n.children||[])yield*walk(child);if(n.type==="GoNavigationRail")yield*walk(n.props.controls);}
+ function* walk(n){if(!n||typeof n!=='object')return;yield n;for(const child of n.children||[])yield*walk(child);if(n.type==="GoNavigationRail"||n.type==="AdminModulesFrame")yield*walk(n.props.controls);}
  function all(){render();return[...walk(tree)];}
  function button(label){const b=all().find(n=>n.props.accessibilityLabel===label);assert.ok(b,'Button '+label);return b;}
  return{render,all,button,catalogue:c.exports.catalogue,setVisible:value=>{props.visible=value;},tools:()=>tools,context:()=>context,closed:()=>closed};
@@ -107,6 +107,14 @@ test('only the financial view replaces persisted dragging with a rail and retain
 });
 
 test('closing the financial modal unmounts its orientation scope immediately',()=>{const h=screen();h.button('Roadmap GO').props.onPress();h.all().find(n=>n.type==='GoRoadmapScreen').props.setNavStack([{key:'plan_financiero_y_proyecciones',label:'Plan Financiero y Proyecciones'}]);h.setVisible(false);assert.equal(h.all().some(n=>n.type==='GoRoadmapScreen'),false);assert.deepEqual(Array.from(h.all().find(n=>n.type==='Modal').props.supportedOrientations),['portrait']);});
+
+test('the existing GO back button delegates details/evaluation to the module panel and still closes normally from the showcase',()=>{
+ const h=screen();h.button('Módulos empresariales').props.onPress();let steps=0;
+ const panel=h.all().find(n=>n.type==='AdminBusinessModulesPanel');panel.props.onBackChange(()=>steps++);
+ h.button('Volver al paso anterior').props.onPress();assert.equal(steps,1);assert.ok(h.all().find(n=>n.type==='AdminBusinessModulesPanel'));assert.equal(h.closed(),0);
+ panel.props.onBackChange(null);h.button('Volver al paso anterior').props.onPress();assert.ok(h.all().some(n=>n.children?.includes('MÓDULOS')));
+ h.button('Volver al Landing GO').props.onPress();assert.equal(h.closed(),1);
+});
 
 test('Soporte appears once in the ADMIN business catalogue with the existing card and translated information window',()=>{
  for(const lang of ['es','en']){
