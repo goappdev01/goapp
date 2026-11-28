@@ -450,7 +450,11 @@ export function GoEspaciosScreen() {
       case "photos": setViewMode("photos"); break;
       case "incidents": setListOpen(true); break;
       case "calendar": setCalendarOpen(true); break;
-      case "documents": setViewMode("plan"); break;
+      case "documents": Alert.alert("Documentación · GO Espacios", "Elige la documentación local de la DEMO.", [
+        { text: "Adjuntos de incidencias", onPress: () => setListOpen(true) },
+        { text: "Planos de referencia", onPress: () => setViewMode("plan") },
+        { text: "Cancelar", style: "cancel" },
+      ]); break;
       case "notices": setNoticesOpen(true); break;
       case "admin": Alert.alert("Admin · GO Espacios", "Gestión de la DEMO", [
         { text: "Tarifas y contratación", onPress: () => setCommercialOpen(true) },
