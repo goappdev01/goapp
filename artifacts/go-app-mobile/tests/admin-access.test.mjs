@@ -126,7 +126,7 @@ test('public account selection is Empresa then Usuario; every existing ADMIN ent
   assert.match(auth, /testIDPrefix="owner-view"/);
   assert.match(auth, /disabled=\{viewBusy \|\| !goView.isOwner\}/);
   const home = read('app/index.tsx');
-  assert.match(home, /if \(await adminAccess.refresh\(\)\)/);
+  assert.match(home, /if \(!await adminAccess.refresh\(\) \|\| revision !== adminEntryRevision.current \|\| !await isAuthIdentityCurrent\(identity\)\) return/);
   assert.match(home, /adminAccess.allowed && goView.isAdminView && <GoAdminDashboard/);
   assert.match(home, /role === "admin" \? "usuario" : role as AccountRole/);
   const panel = read('components/empresa/EmpresaPanel.tsx');

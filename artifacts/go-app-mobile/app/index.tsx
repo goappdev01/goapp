@@ -37,7 +37,7 @@ import { onSessionChanged } from "@/lib/sessionEvents";
 import { useGoAccountIdentity } from "@/hooks/useGoAccountIdentity";
 import { normalizePhoneForWhatsApp, resolveProposalDestination, type ProposalParticipant } from "@/lib/goMessageIdentity";
 import { recordAuthTrace } from "@/lib/authTrace";
-import { clearAuthSession, restoreStoredAuthentication, consumeAuthRecoveryNotice } from "@/lib/authSession";
+import { clearAuthSession, restoreStoredAuthentication, consumeAuthRecoveryNotice, captureAuthIdentity, isAuthIdentityCurrent } from "@/lib/authSession";
 import { getTaskUser, assertTaskUser } from "@/lib/goTaskAccess";
 import { isNativeReminderTask } from "@/lib/goNativeReminderScheduler";
 import { describeReminders } from "@/lib/goTaskReminders";
@@ -189,6 +189,8 @@ import {
   isEmpresaRole,
 } from "@/components/auth/LoginRegisterPanel";
 import { GoAdminDashboard } from "@/components/empresa/GoAdminDashboard";
+import { LandingAdminShortcut } from "@/components/landing/LandingAdminShortcut";
+import { placeLandingAdmin } from "@/components/landing/landingAdminPlacement";
 import { VerificacionEmpresaPanel } from "@/components/auth/VerificacionEmpresaPanel";
 import {
   type CuentaVerification,
@@ -2663,14 +2665,24 @@ function HomeScreenContent() {
   const [authBootstrapError, setAuthBootstrapError] = useState<string | null>(null);
   const authBootstrapRetryRef = useRef<(() => void) | null>(null);
   const [adminDashOpen, setAdminDashOpen] = useState(false);
+  const adminEntryRevision = useRef(0), adminEntryBusy = useRef(false);
+  useEffect(() => onSessionChanged(() => { adminEntryRevision.current++; setAdminDashOpen(false); }), []);
+  useEffect(() => () => { adminEntryRevision.current++; }, []);
 
   useEffect(() => { if (!goView.isAdminView && !adminAccess.checking && !adminAccess.unavailable) setAdminDashOpen(false); }, [goView.isAdminView, adminAccess.checking, adminAccess.unavailable]);
   const handleOpenAdmin = async () => {
-    if (goView.isOwner) { await handleSelectOwnerView("ADMIN"); return; }
-    if (await adminAccess.refresh()) {
+    if (adminEntryBusy.current || !adminAccess.allowed || adminAccess.checking || adminAccess.unavailable || !adminAccess.userId) return;
+    adminEntryBusy.current = true;
+    const revision = ++adminEntryRevision.current;
+    try {
+      const identity = await captureAuthIdentity();
+      if (!identity || identity.userId !== adminAccess.userId || revision !== adminEntryRevision.current) return;
+      if (goView.isOwner) { await handleSelectOwnerView("ADMIN"); return; }
+      if (!await adminAccess.refresh() || revision !== adminEntryRevision.current || !await isAuthIdentityCurrent(identity)) return;
       setGoAuthOpen(false);
-      setTimeout(() => setAdminDashOpen(true), 350);
-    }
+      setAdminDashOpen(true);
+    } catch { showToast("No se pudo comprobar el acceso administrativo. Inténtalo de nuevo.", "error"); }
+    finally { adminEntryBusy.current = false; }
   };
 
   const handleOpenOptions = () => {
@@ -14111,6 +14123,15 @@ function HomeScreenContent() {
       [...compactLandingGeometry.obstacles, ...compactLandingGeometry.fixedObstacles,
         compactLandingGeometry.help, landingNavigationCloseRect], list, food);
   })();
+  const landingAdminAuthorized = authBootstrapComplete && !goAuthOpen && !!adminAccess.userId
+    && adminAccess.allowed && !adminAccess.checking && !adminAccess.unavailable;
+  const landingAdminRect = landingAdminAuthorized && compactLandingActive && shoppingShortcutVisible && !adminDashOpen
+    ? placeLandingAdmin({ circles: compactLandingGeometry.obstacles,
+      obstacles: [...compactLandingGeometry.fixedObstacles, compactLandingGeometry.help, landingNavigationCloseRect,
+        ...(landingShoppingRect ? [landingShoppingRect] : []), ...(landingActionsRootRect ? [landingActionsRootRect] : [])],
+      bounds: { ...compactLandingGeometry.bounds, bottom: Math.min(compactLandingGeometry.bounds.bottom,
+        landingOrbitSafeBounds({ surface: { ...screen, ...landingSurfaceOrigin }, viewport: landingWindow, insets }).bottom) },
+      size: Math.max(44, microSz), mirrored: compactLandingGeometry.mirrored }) : null;
   const qrBase = {
     company: { x: landingCenter.x + Math.cos(LANDING_SATELLITE_DEGREES.mas * Math.PI / 180) * microR - Math.max(44, microSz) / 2,
       y: landingCenter.y + landingOffsetY + Math.sin(LANDING_SATELLITE_DEGREES.mas * Math.PI / 180) * microR - Math.max(44, microSz) / 2,
@@ -18735,6 +18756,12 @@ function HomeScreenContent() {
             );
           })()}
 
+          {landingAdminAuthorized && landingAdminRect && <LandingAdminShortcut
+            size={landingAdminRect.width}
+            left={orbitWrapSize / 2 + landingAdminRect.x - compactLandingGeometry.center.x}
+            top={orbitWrapSize / 2 + landingAdminRect.y - compactLandingGeometry.center.y}
+            label={lang === "en" ? "Open Admin GO" : "Abrir Admin GO"}
+            onPress={() => { Haptics.selectionAsync().catch(() => {}); void handleOpenAdmin(); }}/>}
           {shoppingShortcutVisible && landingShoppingRect && <TouchableOpacity
             testID="landing-shopping-shortcut"
             accessibilityRole="button"
