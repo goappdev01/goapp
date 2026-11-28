@@ -139,5 +139,32 @@ Pruebas modificadas/añadidas:
 
 La revisión automática rechazó el arranque de Metro de pruebas 8091 mediante
 `Start-Process` con **blocked by policy**. No se inició y no se reintentó por otra
-vía. La comprobación de bundle de los puertos autorizados existentes se realiza
-sin reiniciarlos. No se presenta 8091 como validado ni se eluden restricciones.
+vía. No se presenta 8091 como validado ni se eluden restricciones.
+
+### Publicación y recuperación de servido
+
+Código publicado y probado en `18b2796f1fcd3154a993c7d030d9c0e7f98e1486`.
+8088 se actualizó mediante fast-forward sin reinicio (PID 9724), conservando su
+configuración de API y el cambio generado local en `expo-env.d.ts`.
+
+8089 tenía el checkout histórico `ceafd940209c093e92a2f7bac5cd8d137aa375bd`.
+Tras la autorización expresa de actualización se conservó su copia independiente,
+sus archivos locales y sus dependencias. El proceso antiguo funcionaba con
+`CI=1`: no vigilaba el código y seguía devolviendo un bundle antiguo aun con
+el checkout actualizado. Se ajustó exclusivamente el SHA en su `owner-expo.json`
+local y se reinició mediante `Start-GO-Expo-8089.ps1`, sin modificar el lanzador,
+host, puerto, Tailscale, configuración de API ni el interruptor de la fábrica.
+
+La compilación nueva detectó que faltaba `expo-sharing`, incorporado a MAIN
+después de la antigua congelación. Se recuperó únicamente la versión 58.0.23
+desde el paquete ya disponible en la caché local de PC2, sin descargas,
+instalaciones generales, sustituciones o cambios del lockfile. Se refrescó
+8089 para que su mapa de archivos de CI detectara esa dependencia. PID final
+observado 13452; manifiesto y bundle iOS HTTP 200, con los identificadores de
+ADMIN y la URL autorizada de producción presentes.
+
+Railway `goapp-api`, production: despliegue `66691245-25d3-419f-b5bd-22e55815ce11`,
+SHA del código anterior, SUCCESS y arranque confirmado. `/api/healthz` HTTP 200;
+`/api/supabase/admin/access` y `/api/supabase/admin/module-publication` sin sesión
+responden HTTP 401. Ninguna de estas comprobaciones crea datos ni inferencias.
+Los commits posteriores exclusivamente documentales no cambian el JS probado.
