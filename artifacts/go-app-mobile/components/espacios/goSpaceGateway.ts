@@ -18,6 +18,8 @@ export type HostedIncident = { id: string; space_id: string; record: SpaceIncide
 export type HostedConfig<T> = { owner_id: string; revision: number; updated_at: string; value: T };
 export type HostedSpaceCalendarEvent = SpaceCalendarEvent & { spaceDbId: string };
 type ConfigKind = "templates" | "commercial";
+export type PrivateCaptureSpace = { id: string; import_key: string; name: string;
+  kind: "demo"; published: false; created_at: string };
 
 export async function loadHostedConfig<T extends SectorTemplateState | CommercialDemoState>(
   userId: string, kind: ConfigKind): Promise<HostedConfig<T> | null> {
@@ -74,6 +76,28 @@ export async function ensureHostedDemoSpace(userId: string): Promise<string> {
   return result.space.id;
 }
 
+/** Real private storage, still ADMIN-only and unpublished. */
+export async function loadPrivateCaptureSpaces(userId: string): Promise<PrivateCaptureSpace[]> {
+  const result = await checked<{ spaces: PrivateCaptureSpace[] }>(userId, "/private-captures");
+  if (!Array.isArray(result.spaces) || result.spaces.some(row => !uuid.test(row.id)
+    || !row.import_key?.startsWith("go-capture-") || row.kind !== "demo" || row.published !== false))
+    throw Error("Los espacios privados no son válidos.");
+  return result.spaces;
+}
+
+export async function createPrivateCaptureSpace(userId: string, name: string, requestId: string): Promise<PrivateCaptureSpace> {
+  const clean = name.trim();
+  if (!uuid.test(requestId) || !clean || clean.length > 160) throw Error("Nombre o petición inválida.");
+  const result = await checked<{ space: { id: string; importKey: string; name: string;
+    kind: "demo"; published: false } }>(userId, "/private-captures", { method: "POST",
+    body: JSON.stringify({ name: clean, requestId }) });
+  const row = result.space;
+  if (!uuid.test(row?.id ?? "") || row.importKey !== `go-capture-${requestId}` || row.name !== clean
+    || row.kind !== "demo" || row.published !== false) throw Error("El espacio privado no se confirmó.");
+  return { id: row.id, import_key: row.importKey, name: row.name, kind: row.kind,
+    published: row.published, created_at: new Date().toISOString() };
+}
+
 export async function loadHostedIncidents(userId: string, spaceId: string): Promise<HostedIncident[]> {
   if (!uuid.test(spaceId)) throw Error("Espacio inválido.");
   const result = await checked<{ incidents: HostedIncident[] }>(userId, `/${spaceId}/incidents`);
@@ -99,7 +123,26 @@ export async function putHostedIncident(userId: string, spaceId: string, inciden
 }
 
 const extensions: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png",
-  "image/webp": "webp", "image/heic": "heic", "application/pdf": "pdf" };
+  "image/webp": "webp", "image/heic": "heic", "application/pdf": "pdf",
+  "video/mp4": "mp4", "video/quicktime": "mov" };
+export async function loadHostedCaptureMedia(userId: string, spaceId: string): Promise<SpaceAttachment[]> {
+  if (!uuid.test(spaceId)) throw Error("Espacio inválido.");
+  const result = await checked<{ captures: { id: string; space_id: string; kind: string;
+    phase: string | null; mime_type: string; byte_size: number; created_at: string;
+    metadata: { name?: string; usage?: string } }[] }>(userId, `/${spaceId}/captures`);
+  if (!Array.isArray(result.captures)) throw Error("Las capturas alojadas no son válidas.");
+  return result.captures.map(row => {
+    const ext = extensions[row.mime_type];
+    if (row.space_id !== spaceId || !/^[a-z0-9][a-z0-9-]{0,119}$/.test(row.id)
+      || !["mp4", "mov"].includes(ext) || row.kind !== "video" || row.phase !== null
+      || row.metadata?.usage !== "capture" || !Number.isSafeInteger(row.byte_size)
+      || row.byte_size < 1 || row.byte_size > 40_000_000) throw Error("Una captura alojada es inválida.");
+    return { id: row.id, kind: "video", phase: null,
+      fileKey: `go-espacios-demo/${encodeURIComponent(userId)}/${row.id}.${ext}`,
+      name: row.metadata.name ?? `captura.${ext}`, mimeType: row.mime_type,
+      bytes: row.byte_size, createdAt: row.created_at };
+  });
+}
 export async function loadHostedReferences(userId: string, spaceId: string): Promise<SpaceReference[]> {
   if (!uuid.test(spaceId)) throw Error("Espacio inválido.");
   const result = await checked<{ references: { id: string; space_id: string; kind: SpaceAttachment["kind"];
@@ -124,9 +167,10 @@ export async function loadHostedReferences(userId: string, spaceId: string): Pro
 }
 
 export async function uploadHostedMedia(userId: string, spaceId: string, item: SpaceAttachment,
-  usage?: SpaceReference["usage"]): Promise<void> {
+  usage?: SpaceReference["usage"] | "capture"): Promise<void> {
   const uri = spaceMediaUri(userId, item);
-  if (!uuid.test(spaceId) || !uri || !await spaceMediaExists(userId, item)) throw Error("Falta el archivo local autorizado.");
+  if (!uuid.test(spaceId) || !uri || usage === "capture" && (item.kind !== "video" || item.phase !== null)
+    || !await spaceMediaExists(userId, item)) throw Error("Falta el archivo local autorizado.");
   const endpointUrl = `${getAuthApiBase()}${endpoint}/${spaceId}/media/${encodeURIComponent(item.id)}/content`;
   const send = (token: string) => FileSystem.uploadAsync(endpointUrl, uri, {
     httpMethod: "POST", uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT, mimeType: item.mimeType,

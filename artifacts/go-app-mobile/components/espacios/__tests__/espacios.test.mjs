@@ -8,6 +8,7 @@ import { spaceOrbitPositions } from '../spaceOrbit.ts';
 import { spaceCalendarEvents } from '../spaceCalendarEvents.ts';
 import { canTransferMeshAnchor, demoAnchorContract, validSpatialAnchor } from '../spaceAssetContract.ts';
 import { validatePreparedSpaceAction } from '../spaceAiContract.ts';
+import { pendingCaptureItems, validCaptureItem } from '../spaceCaptureQueue.ts';
 import { createIncident, updateIncident, changeIncidentStatus, deriveSpaceNotices,
   filterIncidents, incidentCounters, pendingCalendar, validDate, validateIncidentDates } from '../incidentWorkflow.ts';
 import { emptyCommercialDemo, validatePlan, contractable, snapshotTerms,
@@ -19,6 +20,18 @@ import { createSectorTemplateStore } from '../sectorTemplateStoreCore.ts';
 
 globalThis.document = { createElement: () => ({ width: 256, height: 256,
   getContext: () => ({ fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {} }) }) };
+
+test('private video queue rejects other accounts and resumes only unconfirmed uploads', () => {
+  const user = '11111111-1111-4111-8111-111111111111';
+  const item = { id: 'capture-1', kind: 'video', phase: null, mimeType: 'video/mp4', bytes: 200,
+    fileKey: `go-espacios-demo/${user}/capture-1.mp4`, name: 'Salón', createdAt: '2026-11-29T10:00:00Z' };
+  const other = { ...item, id: 'capture-2', fileKey: `go-espacios-demo/${user}/capture-2.mp4` };
+  assert.equal(validCaptureItem(user, item), true);
+  assert.equal(validCaptureItem('22222222-2222-4222-8222-222222222222', item), false);
+  assert.equal(validCaptureItem(user, { ...item, bytes: 40_000_001 }), false);
+  assert.equal(validCaptureItem(user, { ...item, fileKey: '../capture-1.mp4' }), false);
+  assert.deepEqual(pendingCaptureItems([item, other], [item]).map(row => row.id), ['capture-2']);
+});
 
 test('native GO orbit keeps eight reachable stations apart on narrow phones', () => {
   for (const width of [280, 320, 390, 430]) {
