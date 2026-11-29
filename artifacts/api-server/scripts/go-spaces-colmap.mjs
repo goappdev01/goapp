@@ -8,12 +8,17 @@ import { join, resolve } from 'node:path';
 const [mode, videoArg, outputArg, denseFlag] = process.argv.slice(2);
 const commands = ['ffmpeg', 'ffprobe', 'colmap'];
 const available = Object.fromEntries(commands.map(command => {
-  const check = spawnSync(command, ['-version'], { encoding: 'utf8', timeout: 10000, windowsHide: true });
+  const check = spawnSync(command, command === 'colmap' ? ['-h'] : ['-version'],
+    { encoding: 'utf8', timeout: 10000, windowsHide: true });
   return [command, !check.error && check.status === 0];
 }));
+const gpu = spawnSync('nvidia-smi', ['--query-gpu=memory.total', '--format=csv,noheader,nounits'],
+  { encoding: 'utf8', timeout: 10000, windowsHide: true });
+const gpuMemoryMB = gpu.status === 0 ? Number(gpu.stdout.trim().split(/\s+/)[0]) : null;
 if (mode === '--check') {
   console.log(JSON.stringify({ available, readyForSparse: Object.values(available).every(Boolean),
-    denseRequiresCompatibleGpu: true, calibratedMeters: false }));
+    gpuMemoryMB, readyForDense: Object.values(available).every(Boolean)
+      && gpuMemoryMB !== null && gpuMemoryMB >= 4096, calibratedMeters: false }));
   process.exit(0);
 }
 if (mode !== '--run' || !videoArg || !outputArg || (denseFlag && denseFlag !== '--dense')) {
@@ -23,6 +28,10 @@ if (mode !== '--run' || !videoArg || !outputArg || (denseFlag && denseFlag !== '
 const video = resolve(videoArg), output = resolve(outputArg);
 if (!existsSync(video) || !statSync(video).isFile() || !Object.values(available).every(Boolean)) {
   console.error('Falta el vídeo original o ffmpeg, ffprobe y colmap; no se ejecutó ninguna reconstrucción.');
+  process.exit(2);
+}
+if (denseFlag === '--dense' && (gpuMemoryMB === null || gpuMemoryMB < 4096)) {
+  console.error('La malla densa y textura requieren una GPU compatible de al menos 4 GB; PC1 no se sobrecargó.');
   process.exit(2);
 }
 if (existsSync(output)) {
@@ -66,6 +75,9 @@ if (denseFlag === '--dense') {
       '--input_type', 'geometric', '--output_path', join(output, 'dense', 'fused.ply')],
     ['poisson_mesher', '--input_path', join(output, 'dense', 'fused.ply'),
       '--output_path', join(output, 'dense', 'mesh.ply')],
+    ['mesh_texturer', '--workspace_path', join(output, 'dense'),
+      '--input_path', join(output, 'dense', 'mesh.ply'),
+      '--output_path', join(output, 'dense', 'textured')],
   ];
   for (const args of denseSteps) {
     const run = spawnSync('colmap', args, { stdio: 'inherit', timeout: 7200000, windowsHide: true });
@@ -74,6 +86,8 @@ if (denseFlag === '--dense') {
 }
 writeFileSync(join(output, 'manifest.json'), JSON.stringify({ provider: 'colmap-local',
   inputVideo: video, sparsePointCloud: 'sparse.ply', calibratedMeters: false,
-  mesh: denseFlag === '--dense' ? 'dense/mesh.ply' : null, textures: null, alignmentVerified: false,
-  note: 'Poses y nube reales. La malla opcional no tiene textura ni escala métrica; requiere revisión antes de publicar.' }, null, 2));
+  mesh: denseFlag === '--dense' ? 'dense/mesh.ply' : null,
+  texturedModelDirectory: denseFlag === '--dense' ? 'dense/textured' : null,
+  alignmentVerified: false,
+  note: 'Poses, nube y malla/textura opcionales son resultados reales; no tienen escala métrica verificada ni se publican sin revisión.' }, null, 2));
 console.log('Resultados locales guardados para revisión.');
