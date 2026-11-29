@@ -5,6 +5,11 @@ const contract={...load('../../lib/api-zod/src/go-boards.ts',{zod}),...load('../
 const {prepareBoardCommand}=load('src/lib/boardCommands.ts',{'node:crypto':require('node:crypto'),'@workspace/api-zod':contract});
 const owner='11111111-1111-4111-8111-111111111111',id=n=>`aaaaaaaa-aaaa-4aaa-8aaa-${String(n).padStart(12,'0')}`;
 const board=(n=1)=>({id:id(n),ownerUserId:owner,profile:'ADMIN',name:'Board '+n,description:'',cover:null,archived:false,position:n,version:1,columns:[{id:id(n+100),title:'Por hacer',archived:false}],cards:[],view:'columns',anchorDate:'2026-11-29'});
+test('server board tools resolve validation through the declared workspace contract, without undeclared zod dependency',()=>{
+ assert.doesNotMatch(fs.readFileSync('src/lib/centralAiBoardTools.ts','utf8'),/from\s+["']zod["']/);
+ assert.equal(contract.boardReadQuerySchema.safeParse({kind:'task',taskId:'stable-id'}).success,true);
+ assert.equal(contract.boardReadQuerySchema.safeParse({kind:'execute_code'}).success,false);
+});
 test('canonical command adapter prepares title-only private tasks, dates/time independently and full comments with author/time, without writes',async()=>{
  const b=board(),now=new Date('2026-11-29T12:00:00Z'),get=async()=>b;
  const p=await prepareBoardCommand({action:'createCard',boardId:b.id,columnId:b.columns[0].id,title:'Una idea',dateISO:'2026-12-02'},owner,get,now);

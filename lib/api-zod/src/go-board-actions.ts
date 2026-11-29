@@ -1,6 +1,7 @@
 import { z } from "zod";
 const id = z.string().uuid(), text = z.string().trim().min(1), task = z.string().min(1).max(160);
 const boardId = { boardId: id }, card = { ...boardId, taskId: task };
+export const boardReadQuerySchema=z.object({kind:z.enum(["list","board","task","history","open"]),id:id.optional(),taskId:task.optional(),search:z.string().max(160).optional(),offset:z.number().int().nonnegative().optional()}).strict();
 export const boardCommandSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("createBoard"), name: text.max(160), description: z.string().max(10000).optional() }),
   z.object({ action: z.literal("editBoard"), ...boardId, name: text.max(160).optional(), description: z.string().max(10000).optional(), archived: z.boolean().optional() }),
