@@ -1,7 +1,7 @@
 import React from "react";
 import { Pressable, Text, useWindowDimensions, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
-import { spaceOrbitPositions, type SpaceOrbitAction } from "./spaceOrbit";
+import { spaceOrbitPositions, spaceOrbitRadius, type SpaceOrbitAction } from "./spaceOrbit";
 
 type Props = { open: boolean; onToggle: () => void; onAction: (action: SpaceOrbitAction) => void;
   pending: number; notices: number };
@@ -10,7 +10,7 @@ type Props = { open: boolean; onToggle: () => void; onAction: (action: SpaceOrbi
 export function SpaceOrbitNavigation({ open, onToggle, onAction, pending, notices }: Props) {
   const { width } = useWindowDimensions();
   const stations = spaceOrbitPositions(width);
-  const radius = Math.max(80, Math.min(112, (width - 76) / 2));
+  const radius = spaceOrbitRadius(width);
   const diameter = Math.min(72, Math.max(64, 2 * radius * Math.sin(Math.PI / 8) - 8));
   return <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, bottom: 0,
     height: open ? radius * 2 + 90 : 72, zIndex: 20 }}>

@@ -1,0 +1,33 @@
+import React, { useContext } from "react";
+import { View, useWindowDimensions } from "react-native";
+import { GoCloseButton } from "@/components/ui/GoCloseButton";
+import { GoNavigationFloating } from "@/components/ui/GoNavigationFloating";
+import { GoNavigationHand } from "@/components/ui/GoNavigationHand";
+import { adminModulesNavigationLayout } from "@/components/empresa/AdminModulesFrame";
+
+type Props = {
+  screenKey: string;
+  onBack: () => void;
+  onExit: () => void;
+  disabled?: boolean;
+  protectedBottom?: number;
+};
+
+/** The same floating GO navigation pair used by the other modules. */
+export function SpaceFloatingNavigation({ screenKey, onBack, onExit, disabled = false,
+  protectedBottom = 0 }: Props) {
+  const { width, height } = useWindowDimensions();
+  const handedness = useContext(GoNavigationHand);
+  const layout = adminModulesNavigationLayout(width, height);
+  return <GoNavigationFloating screenKey={`go-espacios-${screenKey}`} buttonKey="navigation"
+    width={layout.navigationWidth} height={layout.navigationHeight}
+    protectedBottom={protectedBottom} initialRight={20} initialBottom={24}
+    keyboardResponsive>
+    <View style={{ flexDirection: layout.horizontal ? handedness === "left" ? "row-reverse" : "row" : "column", gap: 10 }}>
+      <GoCloseButton testID={`space-${screenKey}-back`} level="panel" appearance="light"
+        accessibilityLabel="Volver a la pantalla anterior" onPress={onBack} disabled={disabled} />
+      <GoCloseButton testID={`space-${screenKey}-close`} level="container" appearance="light"
+        accessibilityLabel="Cerrar GO Espacios" onPress={onExit} disabled={disabled} />
+    </View>
+  </GoNavigationFloating>;
+}
