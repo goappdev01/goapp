@@ -11,6 +11,7 @@ async function fixture({allowed=true,owner=true,request,lang='es'}={}){
  const rn=Object.fromEntries(['View','Text','ScrollView','TouchableOpacity','TextInput','ActivityIndicator'].map(name=>[name,native(name)]));rn.Keyboard={dismiss:()=>dismissed++};
  const requestMock=async(...args)=>{calls.push(args);return request?request(...args):args[3]?{history:[]}:{records:[row('reservas',7),row('the_go',50),row('alarmas',100)]};};
  const imports={'react-native':rn,'@workspace/api-zod':contract,'@/data/adminModuleProgress':{adminModuleProgressRequest:requestMock},'@/contexts/GoAdminAccessContext':{useAdminAccess:()=>identity},'@/contexts/GoViewContext':{useGoView:()=>({isAdminView:true})},'@/contexts/LanguageContext':{useLanguage:()=>({lang})},'react-native-safe-area-context':{useSafeAreaInsets:()=>({bottom:34})},'@expo/vector-icons':{Feather:()=>null}};
+ imports['./AdminModulesFrame']={AdminModuleScrollEndPaddingContext:React.createContext(178)};
  imports['./AdminModuleProgressEditor']=evaluate('components/empresa/AdminModuleProgressEditor.tsx',imports);
  imports['./adminProgressGeometry']=evaluate('components/empresa/adminProgressGeometry.ts',imports);
  imports['react-native-svg']={__esModule:true,default:native('Svg'),Circle:native('Circle'),Path:native('Path')};
@@ -96,8 +97,11 @@ test('all 24 compact cards preserve full descriptions, notes, sources and submod
 
 test('GO back follows evaluation → details → showcase, preserves scroll and never writes when cancelling',async()=>{
  const f=await fixture();try{
+  assert.equal(f.byId('admin-business-modules').nativeProps.contentContainerStyle.paddingBottom,178);
+  assert.equal(f.byId('admin-business-modules').nativeProps.style?.paddingBottom,undefined);
   await React.act(async()=>f.byId('admin-business-modules').nativeProps.onScroll({nativeEvent:{contentOffset:{y:850}}}));
-  await f.press(f.byId('admin-module-details-reservas'));await f.press(f.byId('admin-module-evaluate'));
+  await f.press(f.byId('admin-module-details-reservas'));assert.equal(f.byId('admin-module-details').nativeProps.contentContainerStyle.paddingBottom,178);await f.press(f.byId('admin-module-evaluate'));
+  assert.ok(f.byId('admin-module-editor').nativeProps.contentContainerStyle.paddingBottom>=178);
   assert.ok(f.byId('admin-module-editor'));await f.back();assert.ok(f.byId('admin-module-details'));
   await f.back();assert.equal(f.byId('admin-business-modules').nativeProps.contentOffset.y,850);assert.ok(f.calls.every(args=>!args[2]));
  }finally{await f.close();}

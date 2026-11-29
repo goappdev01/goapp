@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, Text, TouchableOpacity, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -9,6 +9,7 @@ import { ADMIN_MODULE_REVIEW, CATEGORIA_LABEL, CATEGORIA_LABEL_EN, compareAdminM
 import { adminModuleProgressRequest, type AdminModuleHistoryRow } from "@/data/adminModuleProgress";
 import { AdminProgressOutline, AdminProgressBadge } from "./AdminProgressOutline";
 import { AdminModuleProgressEditor } from "./AdminModuleProgressEditor";
+import { AdminModuleScrollEndPaddingContext } from "./AdminModulesFrame";
 
 const STATES = {
   complete: { label: "Terminado / Visible", en: "Complete / Visible", color: "#43D47C" },
@@ -37,6 +38,7 @@ export function AdminBusinessModulesPanel({ modules, onInfo, onOpen, canOpen, on
   onBackChange?: (back: (() => void) | null) => void;
 }) {
   const admin = useAdminAccess(), view = useGoView(), { lang } = useLanguage(), en = lang === "en";
+  const scrollEndPadding = useContext(AdminModuleScrollEndPaddingContext);
   const allowed = admin.allowed && !admin.checking && !admin.unavailable && view.isAdminView && !!admin.userId;
   const [snapshot, setSnapshot] = useState<{ userId: string; records: AdminModuleProgressRecord[] } | null>(null);
   const [loading, setLoading] = useState(false), [error, setError] = useState("");
@@ -93,7 +95,7 @@ export function AdminBusinessModulesPanel({ modules, onInfo, onOpen, canOpen, on
   </View>;
   const details = detailsKey ? modules.find(module => module.key === detailsKey) : undefined;
   if (details) return <AdminModuleDetails module={details} assessment={rowByKey.get(details.key)?.assessment ?? initialAdminModuleAssessment(details.key)}
-    official={officialReady} en={en} bottom={24} canOpen={canOpen(details.key)} onOpen={() => onOpen(details.key)}
+    official={officialReady} en={en} bottom={scrollEndPadding} canOpen={canOpen(details.key)} onOpen={() => onOpen(details.key)}
     canReview={!!rowByKey.get(details.key)} onReview={() => { void review(details.key); }} onInfo={onInfo} />;
 
   const showCriteria = () => onInfo({
@@ -105,7 +107,7 @@ export function AdminBusinessModulesPanel({ modules, onInfo, onOpen, canOpen, on
   const ordered = modules.map(module => ({ module, label: en ? (module.label_en ?? module.label) : module.label, assessment: rowByKey.get(module.key)?.assessment ?? initialAdminModuleAssessment(module.key) })).sort(compareAdminModuleProgress);
   return <ScrollView testID="admin-business-modules" keyboardShouldPersistTaps="handled" contentOffset={{ x: 0, y: scrollOffset.current }}
     onScroll={event => { scrollOffset.current = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={100}
-    contentContainerStyle={{ padding: 12, paddingBottom: 24, gap: 10 }}>
+    contentContainerStyle={{ padding: 12, paddingBottom: scrollEndPadding, gap: 10 }}>
     <View testID="admin-module-state-legend" accessibilityLabel={en ? "Development states" : "Estados de desarrollo"}
       style={{ padding: 10, borderRadius: 14, backgroundColor: "#1A1B1F", flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
       {Object.entries(STATES).map(([key, state]) => <View key={key} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
