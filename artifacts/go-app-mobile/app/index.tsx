@@ -14178,7 +14178,7 @@ function HomeScreenContent() {
       size: Math.max(44, microSz), mirrored: compactLandingGeometry.mirrored }) : null;
   const landingEspaciosRect = (() => {
     if (!landingAdminAuthorized || !goView.isAdminView
-      || !shoppingShortcutVisible || !compactLandingGeometry.fitted) return null;
+      || !shoppingShortcutVisible || !compactLandingActive) return null;
     const settings = compactLandingGeometry.obstacles.find(rect => rect.key === "settings");
     const yellowShopping = compactLandingGeometry.obstacles.find(rect => rect.key === "orbit-6");
     const go = compactLandingGeometry.obstacles.find(rect => rect.key === "GO");

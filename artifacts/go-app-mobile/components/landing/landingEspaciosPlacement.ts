@@ -11,14 +11,15 @@ export function landingEspaciosPlacement(settings: Rect, shopping: Rect, go: Rec
   const radius = size / 2, gap = 2;
   const first = settings.width / 2 + radius + gap;
   const second = shopping.width / 2 + radius + gap;
-  if (distance < 0.001 || distance > first + second || distance < Math.abs(first - second)) return null;
-  const along = (first * first - second * second + distance * distance) / (2 * distance);
-  const across = Math.sqrt(Math.max(0, first * first - along * along));
-  const mx = a.x + along * dx / distance, my = a.y + along * dy / distance;
-  const candidates = [
+  const intersect = distance >= 0.001 && distance <= first + second && distance >= Math.abs(first - second);
+  const along = intersect ? (first * first - second * second + distance * distance) / (2 * distance) : 0;
+  const across = intersect ? Math.sqrt(Math.max(0, first * first - along * along)) : 0;
+  const mx = intersect ? a.x + along * dx / distance : (a.x + b.x) / 2;
+  const my = intersect ? a.y + along * dy / distance : (a.y + b.y) / 2;
+  const candidates = (intersect ? [
     { x: mx - across * dy / distance, y: my + across * dx / distance },
     { x: mx + across * dy / distance, y: my - across * dx / distance },
-  ].sort((left, right) => Math.hypot(right.x - g.x, right.y - g.y) - Math.hypot(left.x - g.x, left.y - g.y));
+  ] : [{ x: mx, y: my }]).sort((left, right) => Math.hypot(right.x - g.x, right.y - g.y) - Math.hypot(left.x - g.x, left.y - g.y));
   const clear = (point: { x: number; y: number }) => {
     const rect = { x: point.x - radius, y: point.y - radius, width: size, height: size };
     if (rect.x < bounds.left || rect.y < bounds.top || rect.x + size > bounds.right || rect.y + size > bounds.bottom) return false;
@@ -33,6 +34,20 @@ export function landingEspaciosPlacement(settings: Rect, shopping: Rect, go: Rec
   };
   for (const candidate of candidates) {
     if (clear(candidate)) return { x: candidate.x - radius, y: candidate.y - radius, width: size, height: size };
+  }
+  // On a narrow screen the outer exact intersection can be off-screen while
+  // the inner one collides with an orbit. Keep the control reachable by
+  // searching outward from the preferred intersection, without moving or
+  // covering any existing control.
+  const preferred = candidates[0];
+  const maxDistance = Math.hypot(bounds.right - bounds.left, bounds.bottom - bounds.top);
+  for (let distanceFromPreferred = 8; distanceFromPreferred <= maxDistance; distanceFromPreferred += 8) {
+    for (let step = 0; step < 32; step++) {
+      const angle = step * Math.PI / 16;
+      const point = { x: preferred.x + Math.cos(angle) * distanceFromPreferred,
+        y: preferred.y + Math.sin(angle) * distanceFromPreferred };
+      if (clear(point)) return { x: point.x - radius, y: point.y - radius, width: size, height: size };
+    }
   }
   return null;
 }

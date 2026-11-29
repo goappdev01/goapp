@@ -312,12 +312,51 @@ test('GO Espacios remains reachable at the safe edge of a narrow iPhone with lar
     const shopping = orbit.obstacles.find(rect => rect.key === 'orbit-6');
     const go = orbit.obstacles.find(rect => rect.key === 'GO');
     const size = Math.max(44, Math.round(42 * scale));
-    assert.equal(landingEspaciosPlacement(settings, shopping, go, size, orbit.bounds,
-      [...orbit.obstacles, orbit.help]), null, 'the decorative inset is too strict');
     const placed = landingEspaciosPlacement(settings, shopping, go, size, bounds,
       [...orbit.obstacles, orbit.help]);
     assert.ok(placed, `${alignment} keeps the access inside the real safe area`);
     assert.ok(placed.x >= bounds.left && placed.x + placed.width <= bounds.right);
     assert.ok(placed.y >= bounds.top && placed.y + placed.height <= bounds.bottom);
   }
+});
+
+test('GO Espacios keeps a collision-free access on compact iPhone widths', () => {
+  for (const [width, scale] of [[320, 1], [344, 1.12], [360, 1.12]]) {
+    for (const alignment of ['left', 'right']) {
+      const bounds = { left: 0, right: width, top: 47, bottom: 778 };
+      const orbit = compactLandingOrbit({
+        goSize: Math.round(128 * scale), orbitRadius: Math.round(99 * scale),
+        orbitSize: Math.round(65 * scale), orbitCount: 8, orbitVisible: true,
+        satelliteRadius: Math.round(134 * scale), satelliteSize: Math.round(50 * scale),
+        satellites: Object.entries(LANDING_SATELLITE_DEGREES).filter(([key]) => key !== 'payment')
+          .map(([key, degrees]) => ({ key, degrees })),
+        helpSize: Math.round(50 * scale), alignment, bounds,
+      });
+      assert.equal(orbit.fitted, true);
+      const settings = orbit.obstacles.find(rect => rect.key === 'settings');
+      const shopping = orbit.obstacles.find(rect => rect.key === 'orbit-6');
+      const go = orbit.obstacles.find(rect => rect.key === 'GO');
+      const size = Math.max(44, Math.round(42 * scale));
+      const placed = landingEspaciosPlacement(settings, shopping, go, size, bounds,
+        [...orbit.obstacles, orbit.help]);
+      assert.ok(placed, `${width} pt · ${alignment}`);
+      assert.ok(placed.x >= bounds.left && placed.x + size <= bounds.right);
+      assert.ok(placed.y >= bounds.top && placed.y + size <= bounds.bottom);
+      const center = { x: placed.x + size / 2, y: placed.y + size / 2 };
+      for (const other of orbit.obstacles) assert.ok(Math.hypot(center.x - other.x - other.width / 2,
+        center.y - other.y - other.height / 2) >= size / 2 + other.width / 2 + 1.99);
+    }
+  }
+});
+
+test('GO Espacios remains reachable if the two exact placement circles do not intersect', () => {
+  const settings = { key: 'settings', x: 25, y: 110, width: 44, height: 44 };
+  const shopping = { key: 'orbit-6', x: 220, y: 110, width: 60, height: 60 };
+  const go = { key: 'GO', x: 130, y: 280, width: 90, height: 90 };
+  const bounds = { left: 0, right: 320, top: 0, bottom: 400 };
+  const placed = landingEspaciosPlacement(settings, shopping, go, 44, bounds,
+    [settings, shopping, go]);
+  assert.ok(placed);
+  assert.ok(placed.x >= bounds.left && placed.x + placed.width <= bounds.right);
+  assert.ok(placed.y >= bounds.top && placed.y + placed.height <= bounds.bottom);
 });
