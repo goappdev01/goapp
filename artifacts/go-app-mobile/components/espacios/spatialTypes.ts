@@ -33,6 +33,7 @@ export type SpaceAttachment = {
   createdAt: string;
   width?: number;
   height?: number;
+  durationSeconds?: number;
 };
 export type SpaceComment = { id: string; at: string; text: string };
 export type SpaceIncident = {

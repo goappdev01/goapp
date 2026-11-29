@@ -1,10 +1,17 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import * as Sharing from "expo-sharing";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { cacheHostedMedia, createPrivateCaptureSpace, deleteHostedMedia, loadHostedCaptureMedia,
-  loadPrivateCaptureSpaces, uploadHostedMedia, type PrivateCaptureSpace } from "./goSpaceGateway";
+  loadPrivateCaptureSpaces, uploadHostedMedia, loadSpaceReconstructionJobs,
+  refreshSpaceReconstructionJob, saveSpaceReconstructionResult, startSpaceReconstruction,
+  openSpaceReconstructionModel, loadModelIncidents, saveModelIncident,
+  type HostedModelIncident, type ModelIncidentRecord, type PrivateCaptureSpace,
+  type SpaceReconstructionJob } from "./goSpaceGateway";
+import SpaceModelReview from "./SpaceModelReview.dom";
+import { SpaceDateControl } from "./SpaceDateControl";
+import { validSpatialAnchor, type SpatialAnchorV2 } from "./spaceAssetContract";
 import { copySpaceMedia, deleteSpaceMedia, spaceMediaExists, spaceMediaUri } from "./localMediaStore";
 import { spaceCaptureDraftStore } from "./spaceCaptureDraftStore";
 import { pendingCaptureItems } from "./spaceCaptureQueue";
@@ -14,17 +21,33 @@ const newId = () => globalThis.crypto?.randomUUID?.() ?? "xxxxxxxx-xxxx-4xxx-yxx
   const n = Math.random() * 16 | 0; return (c === "x" ? n : (n & 3) | 8).toString(16);
 });
 const errorText = (value: unknown) => value instanceof Error ? value.message : "No se pudo completar la operación.";
+const localDay = () => { const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`; };
 
 type Props = { visible: boolean; userId: string; onClose: () => void };
 
-/** Private capture input library. Reconstruction and publication remain unavailable until authorized. */
+/** Private capture library and consent-gated reconstruction. Publication requires a separate review. */
 export function SpaceCapturePanel({ visible, userId, onClose }: Props) {
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const [spaces, setSpaces] = useState<PrivateCaptureSpace[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [remote, setRemote] = useState<SpaceAttachment[]>([]);
   const [pending, setPending] = useState<SpaceAttachment[]>([]);
+  const [jobs, setJobs] = useState<SpaceReconstructionJob[]>([]);
+  const [review, setReview] = useState<{ jobId: string; modelUrl: string; versionId: string } | null>(null);
+  const [modelIncidents, setModelIncidents] = useState<HostedModelIncident[]>([]);
+  const [focusRequest, setFocusRequest] = useState<{ token: number; anchor: SpatialAnchorV2 } | null>(null);
+  const [point, setPoint] = useState<SpatialAnchorV2 | null>(null);
+  const [pointTitle, setPointTitle] = useState("");
+  const [pointDescription, setPointDescription] = useState("");
+  const [pointPriority, setPointPriority] = useState<ModelIncidentRecord["priority"]>("media");
+  const [plannedFor, setPlannedFor] = useState("");
+  const [dueOn, setDueOn] = useState("");
+  const [datePicker, setDatePicker] = useState<"planned" | "due" | null>(null);
+  const [pointClearToken, setPointClearToken] = useState(0);
+  const incidentRequest = useRef<{ id: string; requestId: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -35,7 +58,9 @@ export function SpaceCapturePanel({ visible, userId, onClose }: Props) {
     if (!visible || !userId) return;
     let live = true;
     request.current = null;
-    setLoading(true); setError(""); setSpaces([]); setSelectedId(null); setRemote([]); setPending([]);
+    setLoading(true); setError(""); setSpaces([]); setSelectedId(null); setRemote([]); setPending([]); setJobs([]);
+    setReview(null); setPoint(null); setModelIncidents([]); setFocusRequest(null);
+    incidentRequest.current = null;
     void loadPrivateCaptureSpaces(userId).then(rows => {
       if (!live) return;
       setSpaces(rows); setSelectedId(rows[0]?.id ?? null);
@@ -57,6 +82,127 @@ export function SpaceCapturePanel({ visible, userId, onClose }: Props) {
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
   }, [visible, userId, selectedId]);
+
+  useEffect(() => {
+    if (!visible || !userId || !selectedId) return;
+    let live = true;
+    setJobs([]);
+    void loadSpaceReconstructionJobs(userId, selectedId)
+      .then(rows => { if (live) setJobs(rows); })
+      .catch(cause => { if (live) setError(errorText(cause)); });
+    return () => { live = false; };
+  }, [visible, userId, selectedId]);
+
+  useEffect(() => {
+    if (!visible || !userId || !selectedId || !jobs.some(row => ["queued", "processing"].includes(row.state))) return;
+    const timer = setInterval(() => {
+      for (const job of jobs.filter(row => ["queued", "processing"].includes(row.state))) {
+        void refreshSpaceReconstructionJob(userId, selectedId, job.id)
+          .then(updated => setJobs(current => current.map(row => row.id === updated.id ? updated : row)))
+          .catch(cause => setError(errorText(cause)));
+      }
+    }, 15_000);
+    return () => clearInterval(timer);
+  }, [visible, userId, selectedId, jobs]);
+
+  const openModel = async (job: SpaceReconstructionJob) => {
+    if (!selected || busy) return;
+    setBusy(true); setError("");
+    try {
+      const [access, incidents] = await Promise.all([
+        openSpaceReconstructionModel(userId, selected.id, job.id),
+        loadModelIncidents(userId, selected.id),
+      ]);
+      setPoint(null); incidentRequest.current = null;
+      setModelIncidents(incidents); setFocusRequest(null);
+      setReview({ jobId: job.id, modelUrl: access.modelUrl, versionId: access.versionId });
+    } catch (cause) { setError(errorText(cause)); }
+    finally { setBusy(false); }
+  };
+
+  const onModelMessage = (event: { nativeEvent: { data: string } }) => {
+    if (!review || !selected) return;
+    try {
+      const packet = JSON.parse(event.nativeEvent.data) as { type?: string; kind?: string; value?: unknown };
+      if (packet.type !== "GO_SPACE_MODEL") return;
+      if (packet.kind === "error") { setError("No se pudo mostrar el modelo privado."); return; }
+      if (packet.kind !== "selection" || !packet.value || typeof packet.value !== "object") return;
+      const anchor = packet.value as SpatialAnchorV2;
+      if (!validSpatialAnchor(anchor) || anchor.spaceId !== selected.id
+        || anchor.versionId !== review.versionId || anchor.location.mode !== "mesh3d"
+        || anchor.location.calibratedMeters !== false) throw Error("Punto espacial inválido.");
+      setPoint(anchor); setPointTitle(""); setPointDescription(""); setPointPriority("media");
+      setPlannedFor(""); setDueOn(""); setDatePicker(null);
+      incidentRequest.current = { id: newId(), requestId: newId() };
+    } catch (cause) { setError(errorText(cause)); }
+  };
+
+  const cancelPoint = () => {
+    setPoint(null); incidentRequest.current = null;
+    setPointClearToken(value => value + 1);
+  };
+
+  const savePoint = async () => {
+    if (!selected || !review || !point || point.location.mode !== "mesh3d"
+      || !pointTitle.trim() || !incidentRequest.current || busy) return;
+    if (plannedFor && dueOn && dueOn < plannedFor) {
+      setError("El límite no puede ser anterior a la actuación prevista."); return;
+    }
+    setBusy(true); setError("");
+    const command = incidentRequest.current;
+    try {
+      const existing = await loadModelIncidents(userId, selected.id);
+      if (existing.some(row => row.id === command.id)) { cancelPoint(); return; }
+      const number = Math.max(0, ...existing.map(row => row.record?.number ?? 0)) + 1;
+      const now = new Date().toISOString();
+      const location = point.location;
+      const record: ModelIncidentRecord = {
+        id: command.id, number, title: pointTitle.trim(), description: pointDescription.trim(),
+        status: "pendiente", priority: pointPriority, createdAt: now, updatedAt: now,
+        detectedOn: localDay(), responsibleId: userId,
+        ...(plannedFor ? { plannedFor } : {}), ...(dueOn ? { dueOn } : {}),
+        anchor: { homeId: selected.import_key, roomId: "sin_asignar",
+          surfaceId: location.surfaceId ?? "modelo", point: location.point, normal: location.normal,
+          camera: location.camera, modelVersion: `kiri-${review.jobId}` }, spatialAnchor: point,
+      };
+      const saved = await saveModelIncident(userId, selected.id, record, command.requestId);
+      setModelIncidents(current => [saved, ...current.filter(row => row.id !== saved.id)]);
+      cancelPoint();
+    } catch (cause) {
+      const recovered = await loadModelIncidents(userId, selected.id).catch(() => null);
+      const saved = recovered?.find(row => row.id === command.id);
+      if (saved) { setModelIncidents(current => [saved, ...current.filter(row => row.id !== saved.id)]); cancelPoint(); }
+      else setError(`No se confirmó la incidencia: ${errorText(cause)}. El punto y texto se conservan.`);
+    } finally { setBusy(false); }
+  };
+
+  const reconstruct = (item: SpaceAttachment) => {
+    if (!selected || busy || jobs.some(row => row.source_media_id === item.id)) return;
+    Alert.alert("Enviar a KIRI Engine", "Este vídeo privado saldrá de GO para crear una reconstrucción 3D. KIRI conservará el modelo hasta tres días. Se utilizará un crédito gratuito disponible. ¿Autorizas el envío de este vídeo?", [
+      { text: "Cancelar", style: "cancel" },
+      { text: "Autorizar y procesar", onPress: () => {
+        const spaceId = selected.id, requestId = newId();
+        setBusy(true); setError("");
+        void startSpaceReconstruction(userId, spaceId, item, requestId)
+          .then(job => setJobs(current => [job, ...current.filter(row => row.id !== job.id)]))
+          .catch(async cause => {
+            setError(`${errorText(cause)} Si el envío es incierto, consulta el registro antes de intentarlo de nuevo.`);
+            const rows = await loadSpaceReconstructionJobs(userId, spaceId).catch(() => null);
+            if (rows) setJobs(rows);
+          }).finally(() => setBusy(false));
+      } },
+    ]);
+  };
+
+  const materialize = async (job: SpaceReconstructionJob) => {
+    if (!selected || busy) return;
+    setBusy(true); setError("");
+    try {
+      const saved = await saveSpaceReconstructionResult(userId, selected.id, job.id);
+      setJobs(current => current.map(row => row.id === saved.id ? saved : row));
+    } catch (cause) { setError(errorText(cause)); }
+    finally { setBusy(false); }
+  };
 
   const create = async () => {
     const clean = name.trim();
@@ -98,7 +244,8 @@ export function SpaceCapturePanel({ visible, userId, onClose }: Props) {
         const mime = asset.mimeType ?? (asset.fileName?.toLowerCase().endsWith(".mov")
           ? "video/quicktime" : "video/mp4");
         const copied = await copySpaceMedia(userId, asset.uri, asset.fileName ?? `captura-${Date.now()}`,
-          mime, null);
+          mime, null, { width: asset.width, height: asset.height,
+            durationSeconds: asset.duration ? Math.ceil(asset.duration / 1000) : undefined });
         const next = [...queue, copied];
         try { await spaceCaptureDraftStore.save(userId, selected.id, next); }
         catch (cause) { await deleteSpaceMedia(userId, copied).catch(() => {}); throw cause; }
@@ -155,7 +302,7 @@ export function SpaceCapturePanel({ visible, userId, onClose }: Props) {
       <View style={styles.row}><Text style={styles.title}>Capturar espacio</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="Cerrar captura" onPress={onClose} style={styles.button}>
           <Text style={styles.buttonText}>Cerrar</Text></Pressable></View>
-      <Text style={styles.note}>Espacios privados de prueba ADMIN. Ningún vídeo se envía a un proveedor ni se publica.</Text>
+      <Text style={styles.note}>Espacios privados ADMIN. Solo se envía a KIRI el vídeo que autorices expresamente; ningún resultado se publica automáticamente.</Text>
       {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
       <View style={styles.row}><TextInput value={name} onChangeText={setName} maxLength={160}
           accessibilityLabel="Nombre del nuevo espacio" placeholder="Nombre del espacio" placeholderTextColor="#9CACBF"
@@ -169,7 +316,52 @@ export function SpaceCapturePanel({ visible, userId, onClose }: Props) {
           <Text style={styles.buttonText} numberOfLines={1}>{space.name}</Text></Pressable>)}
       </ScrollView>
       {loading && <ActivityIndicator color="#8DC5FF" />}
-      {selected ? <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
+      {selected && review ? <View style={{ flex: 1, gap: 10 }}>
+        <View style={styles.row}><Pressable accessibilityRole="button" onPress={() => { cancelPoint(); setReview(null); }}
+          style={styles.button}><Text style={styles.buttonText}>Volver a capturas</Text></Pressable>
+          <Text style={styles.heading}>Modelo privado · sin calibrar</Text></View>
+        <Text style={styles.note}>Gira con un dedo y amplía con dos. Mantén pulsado más de medio segundo, sin desplazar, para señalar un punto. La precisión métrica no está verificada.</Text>
+        <View style={{ height: Math.max(220, Math.min(windowHeight * 0.42, 420)), overflow: "hidden", borderRadius: 12 }}>
+          <SpaceModelReview sourceUrl={review.modelUrl} spaceId={selected.id} versionId={review.versionId}
+            clearSelectionToken={pointClearToken} focusRequest={focusRequest}
+            savedAnchors={modelIncidents.map(row => row.record?.spatialAnchor)
+              .filter((anchor): anchor is SpatialAnchorV2 => !!anchor && validSpatialAnchor(anchor))}
+            dom={{ useExpoDOMWebView: false, scrollEnabled: false, bounces: false,
+              onMessage: onModelMessage, style: { width: "100%", height: "100%" },
+              containerStyle: { width: "100%", height: "100%" } }} />
+        </View>
+        <ScrollView contentContainerStyle={{ gap: 10, paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
+        {point && <View style={{ gap: 8 }}>
+          <Text style={styles.heading}>Incidencia en punto seleccionado</Text>
+          <TextInput value={pointTitle} onChangeText={setPointTitle} maxLength={200}
+            accessibilityLabel="Título de la incidencia" placeholder="Título" placeholderTextColor="#9CACBF" style={styles.input} />
+          <TextInput value={pointDescription} onChangeText={setPointDescription} maxLength={3000}
+            accessibilityLabel="Descripción de la incidencia" placeholder="Descripción" placeholderTextColor="#9CACBF"
+            multiline style={[styles.input, { minHeight: 70, textAlignVertical: "top" }]} />
+          <View style={styles.row}>{(["baja", "media", "alta"] as const).map(priority =>
+            <Pressable key={priority} accessibilityRole="button" accessibilityState={{ selected: pointPriority === priority }}
+              onPress={() => setPointPriority(priority)} style={[styles.tab, pointPriority === priority && styles.selectedTab]}>
+              <Text style={styles.buttonText}>{priority}</Text></Pressable>)}</View>
+          <Text style={styles.note}>Responsable: tu cuenta ADMIN. No se asigna a terceros.</Text>
+          <SpaceDateControl label="Actuación prevista" value={plannedFor} onChange={setPlannedFor}
+            open={datePicker === "planned"} onToggle={() => setDatePicker(datePicker === "planned" ? null : "planned")}
+            onClose={() => setDatePicker(null)} optional />
+          <SpaceDateControl label="Límite de resolución" value={dueOn} onChange={setDueOn}
+            open={datePicker === "due"} onToggle={() => setDatePicker(datePicker === "due" ? null : "due")}
+            onClose={() => setDatePicker(null)} optional />
+          <View style={styles.row}><Pressable accessibilityRole="button" onPress={cancelPoint} style={styles.button}>
+            <Text style={styles.buttonText}>Cancelar punto</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={busy || !pointTitle.trim()} onPress={() => { void savePoint(); }}
+              style={styles.button}><Text style={styles.buttonText}>Guardar incidencia</Text></Pressable></View>
+        </View>}
+        {modelIncidents.filter(row => row.record?.spatialAnchor?.versionId === review.versionId)
+          .map(row => <Pressable key={row.id} accessibilityRole="button"
+            accessibilityLabel={`Ir al punto de ${row.record.title}`}
+            onPress={() => { setFocusRequest({ token: Date.now(), anchor: row.record.spatialAnchor }); }}
+            style={styles.file}><Text style={styles.buttonText}>
+              #{row.record.number} · {row.record.title} · Ir al punto</Text></Pressable>)}
+        </ScrollView>
+      </View> : selected ? <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
         <Text style={styles.heading}>{selected.name} · privado</Text>
         <Text style={styles.note}>Graba una habitación por recorrido corto o sube varios vídeos. Límite actual: 40 MB por archivo. Conserva zonas de unión entre estancias.</Text>
         <View style={styles.row}>
@@ -185,6 +377,11 @@ export function SpaceCapturePanel({ visible, userId, onClose }: Props) {
           .map(({ item, uploaded }) => <View key={item.id} style={styles.file}>
             <View style={{ flex: 1 }}><Text style={styles.buttonText} numberOfLines={1}>{item.name}</Text>
               <Text style={styles.note}>{(item.bytes / 1_000_000).toFixed(1)} MB · {uploaded ? "En GO privado" : "Pendiente de subir"}</Text></View>
+            {uploaded && item.mimeType === "video/mp4" && item.durationSeconds && item.width && item.height
+              && !jobs.some(row => row.source_media_id === item.id) &&
+              <Pressable accessibilityRole="button" accessibilityLabel={`Reconstruir ${item.name} con KIRI`}
+                disabled={busy} onPress={() => reconstruct(item)} style={styles.small}>
+                <Text style={styles.buttonText}>Procesar</Text></Pressable>}
             <Pressable accessibilityRole="button" accessibilityLabel={`Abrir ${item.name}`} disabled={busy}
               onPress={() => { void open(item); }} style={styles.small}><Text style={styles.buttonText}>Ver</Text></Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel={`Eliminar ${item.name}`} disabled={busy}
@@ -193,7 +390,21 @@ export function SpaceCapturePanel({ visible, userId, onClose }: Props) {
                   onPress: () => { void remove(item, uploaded); } }])} style={styles.small}>
               <Text style={styles.buttonText}>Quitar</Text></Pressable>
           </View>)}
-        <Text style={styles.note}>La reconstrucción automática y la publicación requieren un proveedor autorizado y revisión del resultado. Este espacio permanece privado.</Text>
+        {jobs.map(job => <View key={job.id} style={styles.file}>
+          <View style={{ flex: 1 }}><Text style={styles.buttonText}>Reconstrucción · {job.state}</Text>
+            <Text style={styles.note}>{job.state === "needs_review"
+              ? "Envío incierto: no se repetirá automáticamente."
+              : job.state === "review" ? "Malla privada guardada; requiere revisión y calibración."
+                : job.state === "provider_ready" ? "Resultado disponible en KIRI hasta tres días. Guárdalo en GO."
+                  : "Estado real del proveedor; permanece privado."}</Text></View>
+          {job.state === "provider_ready" && <Pressable accessibilityRole="button" disabled={busy}
+            onPress={() => { void materialize(job); }} style={styles.small}>
+            <Text style={styles.buttonText}>Guardar modelo</Text></Pressable>}
+          {job.state === "review" && <Pressable accessibilityRole="button" disabled={busy}
+            onPress={() => { void openModel(job); }} style={styles.small}>
+            <Text style={styles.buttonText}>Ver modelo</Text></Pressable>}
+        </View>)}
+        <Text style={styles.note}>La publicación y la precisión métrica exigen revisión del modelo. Un vídeo o una captura no equivalen a una reconstrucción validada.</Text>
       </ScrollView> : <Text style={styles.note}>Crea un espacio privado para comenzar la captura.</Text>}
     </View>
   </Modal>;
