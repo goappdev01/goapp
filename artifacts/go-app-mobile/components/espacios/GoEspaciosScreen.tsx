@@ -15,9 +15,9 @@ import SpaceScene from "./SpaceScene.dom";
 import { SpacePlan2D } from "./SpacePlan2D";
 import { SpaceDateControl } from "./SpaceDateControl";
 import { SpaceOrbitNavigation } from "./SpaceOrbitNavigation";
+import { SpaceFloatingNavigation } from "./SpaceFloatingNavigation";
 import { SpaceChoicePicker } from "./SpaceChoicePicker";
-import type { SpaceOrbitAction } from "./spaceOrbit";
-import { GoCloseButton } from "@/components/ui/GoCloseButton";
+import { spaceOrbitRadius, type SpaceOrbitAction } from "./spaceOrbit";
 import { CommercialDemoPanel } from "./CommercialDemoPanel";
 import { SectorTemplatesPanel } from "./SectorTemplatesPanel";
 import { SpaceCapturePanel } from "./SpaceCapturePanel";
@@ -47,6 +47,7 @@ const todayLocal = () => {
   return new Date(date.getTime() - offset * 60_000).toISOString().slice(0, 10);
 };
 const goBack = () => { if (router.canGoBack()) router.back(); else router.replace("/"); };
+const exitModule = () => router.replace("/");
 
 export function GoEspaciosScreen() {
   const { incident: linkedIncidentId } = useLocalSearchParams<{ incident?: string }>();
@@ -679,17 +680,14 @@ export function GoEspaciosScreen() {
         </View>
       </View>}
     </View>
-    <View pointerEvents="box-none" style={[styles.floatingNavigation, { top: insets.top + 8 }]}>
-      <GoCloseButton level="container" appearance="light" accessibilityLabel="Cerrar GO Espacios y volver a GO"
-        onPress={goBack} touchSize={46} preserveTouchSize iconSize={23} cornerRadius={23} />
-      {viewMode !== "model" && <GoCloseButton level="panel" appearance="light"
-        accessibilityLabel="Volver a la vivienda" onPress={() => setViewMode("model")}
-        touchSize={46} preserveTouchSize iconSize={22} cornerRadius={23} />}
-    </View>
+    <SpaceFloatingNavigation screenKey="viewer" onBack={() => {
+      if (viewMode !== "model") setViewMode("model"); else goBack();
+    }} onExit={exitModule}
+      protectedBottom={orbitOpen && sceneSize ? spaceOrbitRadius(sceneSize.width) * 2 + 90 : 0} />
     <SpaceOrbitNavigation open={orbitOpen} onToggle={() => setOrbitOpen(value => !value)}
       onAction={openOrbitAction} pending={counters.pending} notices={unread} />
     {access.userId && <SpaceCapturePanel visible={captureOpen} userId={access.userId}
-      onClose={() => setCaptureOpen(false)} />}
+      onClose={() => setCaptureOpen(false)} onExit={() => { setCaptureOpen(false); exitModule(); }} />}
 
     <Modal visible={!!anchor} transparent animationType="fade" onRequestClose={cancel}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.modalBackdrop}>
@@ -813,21 +811,19 @@ export function GoEspaciosScreen() {
             </View>
           </View>
         </ScrollView>
+        <SpaceFloatingNavigation screenKey="incident" onBack={cancel} onExit={() => {
+          cancel(); exitModule();
+        }} disabled={saving || mediaBusy} />
       </KeyboardAvoidingView>
     </Modal>
 
     <Modal visible={listOpen} animationType="slide" onRequestClose={() => setListOpen(false)}>
       <View style={[styles.screen, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
-        <View style={styles.header}>
-          <Text style={[styles.title, { flex: 1 }]}>Incidencias</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Cerrar registro" onPress={() => setListOpen(false)} style={styles.iconButton}>
-            <Feather name="x" size={22} color="#173a68" />
-          </Pressable>
-        </View>
+        <View style={styles.header}><Text style={styles.title}>Incidencias</Text></View>
         <Text style={styles.summary}>Pendientes {counters.pending} · Urgentes {counters.urgent} · Vencidas {counters.overdue}</Text>
         <TextInput accessibilityLabel="Buscar incidencias" placeholder="Buscar por número, estancia o texto"
           placeholderTextColor="#607b91" value={search} onChangeText={setSearch} style={[styles.input, { marginHorizontal: 16 }]} />
-        <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 50 }}>
+        <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 170 }}>
           <SpaceChoicePicker label="Estado" value={filter.status}
             options={[{ value: "todas", label: "Todas" }, ...INCIDENT_STATUSES.map(value =>
               ({ value, label: STATUS_LABELS[value] }))]}
@@ -879,16 +875,15 @@ export function GoEspaciosScreen() {
             </View>
           </View>)}
         </ScrollView>
+        <SpaceFloatingNavigation screenKey="incidents" onBack={() => setListOpen(false)}
+          onExit={() => { setListOpen(false); exitModule(); }} />
       </View>
     </Modal>
 
     <Modal visible={documentsOpen} animationType="slide" onRequestClose={() => setDocumentsOpen(false)}>
       <View style={[styles.screen, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
-        <View style={styles.header}><Text style={[styles.title, { flex: 1 }]}>Documentación · Casa</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Cerrar documentación"
-            onPress={() => setDocumentsOpen(false)} style={styles.iconButton}>
-            <Feather name="x" size={22} color="#173a68" /></Pressable></View>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 50 }}>
+        <View style={styles.header}><Text style={styles.title}>Documentación · Casa</Text></View>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 170 }}>
           <SpaceChoicePicker label="Tipo de documento" value={documentType}
             options={Object.entries(documentLabels).map(([value, label]) => ({ value, label }))}
             onChange={value => setDocumentType(value as typeof documentType)} />
@@ -929,15 +924,16 @@ export function GoEspaciosScreen() {
               <Text numberOfLines={1} style={[styles.detail, { flex: 1 }]}>#{incident.number} · {file.name}</Text>
             </Pressable>)}
         </ScrollView>
+        <SpaceFloatingNavigation screenKey="documents" onBack={() => setDocumentsOpen(false)}
+          onExit={() => { setDocumentsOpen(false); exitModule(); }}
+          disabled={referenceBusy} />
       </View>
     </Modal>
 
     <Modal visible={noticesOpen} animationType="slide" onRequestClose={() => setNoticesOpen(false)}>
       <View style={[styles.screen, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
-        <View style={styles.header}><Text style={[styles.title, { flex: 1 }]}>Avisos internos</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Cerrar avisos" onPress={() => setNoticesOpen(false)} style={styles.iconButton}>
-            <Feather name="x" size={22} color="#173a68" /></Pressable></View>
-        <ScrollView contentContainerStyle={{ padding: 16, gap: 10 }}>
+        <View style={styles.header}><Text style={styles.title}>Avisos internos</Text></View>
+        <ScrollView contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 170 }}>
           {!notices.length && <Text style={styles.detail}>Sin avisos por ahora.</Text>}
           {notices.map(notice => <Pressable key={notice.id} accessibilityRole="button"
             accessibilityLabel={`${notice.text}. Ir al punto de la incidencia`}
@@ -946,11 +942,14 @@ export function GoEspaciosScreen() {
             <Text style={styles.meta}>{new Date(notice.at).toLocaleString("es-ES")} · {upper(notice.kind)}</Text>
           </Pressable>)}
         </ScrollView>
+        <SpaceFloatingNavigation screenKey="notices" onBack={() => setNoticesOpen(false)}
+          onExit={() => { setNoticesOpen(false); exitModule(); }} />
       </View>
     </Modal>
-    <CommercialDemoPanel visible={commercialOpen} userId={access.userId ?? ""} onClose={() => setCommercialOpen(false)} />
+    <CommercialDemoPanel visible={commercialOpen} userId={access.userId ?? ""}
+      onClose={() => setCommercialOpen(false)} onExit={() => { setCommercialOpen(false); exitModule(); }} />
     <SectorTemplatesPanel visible={templatesOpen} userId={access.userId ?? ""}
-      onClose={() => setTemplatesOpen(false)}
+      onClose={() => setTemplatesOpen(false)} onExit={() => { setTemplatesOpen(false); exitModule(); }}
       onActiveChanged={() => { if (access.userId) void loadSectorTemplates(access.userId).then(setTemplateState); }} />
   </View>;
 }
@@ -971,7 +970,6 @@ const styles = StyleSheet.create({
   dateRow: { flexDirection: "row", gap: 8 },
   title: { color: "#172d51", fontSize: 22, fontWeight: "800" },
   subtitle: { color: "#416b8d", fontSize: 11, fontWeight: "700", letterSpacing: 0.6 },
-  iconButton: { width: 46, height: 46, borderRadius: 23, backgroundColor: "#fff", borderWidth: 1, borderColor: "#cfdeeb", alignItems: "center", justifyContent: "center" },
   scene: { flex: 1, overflow: "hidden" },
   sceneOverlay: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0,
     alignItems: "center", justifyContent: "center",
@@ -982,11 +980,10 @@ const styles = StyleSheet.create({
   loadingGlobe: { width: 104, height: 104, alignItems: "center", justifyContent: "center" },
   loadingGo: { position: "absolute", color: "#fff", fontSize: 30, fontWeight: "900",
     textShadowColor: "#07111f", textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 5 },
-  floatingNavigation: { position: "absolute", right: 10, alignItems: "center", gap: 7, zIndex: 25 },
   footer: { minHeight: 80, justifyContent: "flex-start", paddingHorizontal: 12, paddingTop: 4 },
   footerText: { color: "#b4c7d9", fontSize: 11, textAlign: "center" },
   modalBackdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.68)" },
-  modalScroll: { flexGrow: 1, justifyContent: "flex-end" },
+  modalScroll: { flexGrow: 1, justifyContent: "flex-end", paddingBottom: 150 },
   card: { backgroundColor: "#fff", borderColor: "#dce7f2", borderWidth: 1, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, gap: 10 },
   cardTitle: { color: "#17365f", fontSize: 17, fontWeight: "800" },
   location: { color: "#416b8d", fontSize: 12 },

@@ -6,6 +6,7 @@ import { contractable, demoMoney, parseDemoMoney,
   type AreaPlan, type CommercialDemoState, type DemoContract } from "./commercialDemo";
 import { loadCommercialDemo, updateCommercialDemo } from "./commercialDemoStore";
 import { validDate } from "./incidentWorkflow";
+import { SpaceFloatingNavigation } from "./SpaceFloatingNavigation";
 
 type PlanForm = { id: string; label: string; min: string; max: string; setup: string;
   monthly: string; annual: string; conditions: string; published: boolean };
@@ -13,7 +14,8 @@ const blankForm = (): PlanForm => ({ id: "", label: "", min: "", max: "", setup:
 const asText = (cents: number | null) => cents === null ? "" : (cents / 100).toFixed(2).replace(".", ",");
 const id = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
 
-export function CommercialDemoPanel({ visible, userId, onClose }: { visible: boolean; userId: string; onClose: () => void }) {
+export function CommercialDemoPanel({ visible, userId, onClose, onExit }: {
+  visible: boolean; userId: string; onClose: () => void; onExit: () => void }) {
   const insets = useSafeAreaInsets();
   const [data, setData] = useState<CommercialDemoState | null>(null);
   const [tab, setTab] = useState<"planes" | "espacios" | "consumo">("planes");
@@ -97,10 +99,10 @@ export function CommercialDemoPanel({ visible, userId, onClose }: { visible: boo
     accessibilityState={{ selected }} onPress={onPress} style={[s.chip, selected && s.chipSelected]}>
     <Text style={s.chipText}>{label}</Text></Pressable>;
 
-  return <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+  const back = () => { if (form) setForm(null); else onClose(); };
+  return <Modal visible={visible} animationType="slide" onRequestClose={back}>
     <View style={[s.screen, { paddingTop: insets.top + 10, paddingBottom: insets.bottom + 10 }]}>
-      <View style={s.header}><Text style={s.title}>Gestión comercial</Text>
-        <Pressable accessibilityRole="button" onPress={onClose} style={s.chip}><Text style={s.chipText}>Cerrar</Text></Pressable></View>
+      <View style={s.header}><Text style={s.title}>Gestión comercial</Text></View>
       <Text style={s.warning}>Vista de planificación. No genera contratos ni cobros.</Text>
       <View style={s.row}>{chip("Modalidades", tab === "planes", () => setTab("planes"))}
         {chip("Espacios", tab === "espacios", () => setTab("espacios"))}
@@ -172,6 +174,7 @@ export function CommercialDemoPanel({ visible, userId, onClose }: { visible: boo
           <Text style={s.detail}>Transferencia y coste de alojamiento: sin medir.</Text>
         </View>}
       </ScrollView>}
+      <SpaceFloatingNavigation screenKey="commercial" onBack={back} onExit={onExit} disabled={saving} />
     </View>
   </Modal>;
 }
@@ -181,7 +184,7 @@ const s = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 14, gap: 8 },
   title: { flex: 1, color: "#172d51", fontSize: 18, fontWeight: "800" },
   warning: { color: "#6b5871", fontSize: 11, paddingHorizontal: 16, paddingVertical: 8 },
-  content: { padding: 16, gap: 12, paddingBottom: 50 },
+  content: { padding: 16, gap: 12, paddingBottom: 170 },
   row: { flexDirection: "row", flexWrap: "wrap", gap: 7, paddingHorizontal: 12 },
   card: { borderRadius: 14, backgroundColor: "#fff", borderWidth: 1, borderColor: "#dce7f2", padding: 14, gap: 8 },
   cardTitle: { color: "#17365f", fontSize: 15, fontWeight: "800" },

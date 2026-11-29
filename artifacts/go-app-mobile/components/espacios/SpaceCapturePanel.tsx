@@ -16,6 +16,7 @@ import { copySpaceMedia, deleteSpaceMedia, spaceMediaExists, spaceMediaUri } fro
 import { spaceCaptureDraftStore } from "./spaceCaptureDraftStore";
 import { pendingCaptureItems } from "./spaceCaptureQueue";
 import type { SpaceAttachment } from "./spatialTypes";
+import { SpaceFloatingNavigation } from "./SpaceFloatingNavigation";
 
 const newId = () => globalThis.crypto?.randomUUID?.() ?? "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
   const n = Math.random() * 16 | 0; return (c === "x" ? n : (n & 3) | 8).toString(16);
@@ -24,10 +25,10 @@ const errorText = (value: unknown) => value instanceof Error ? value.message : "
 const localDay = () => { const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`; };
 
-type Props = { visible: boolean; userId: string; onClose: () => void };
+type Props = { visible: boolean; userId: string; onClose: () => void; onExit: () => void };
 
 /** Private capture library and consent-gated reconstruction. Publication requires a separate review. */
-export function SpaceCapturePanel({ visible, userId, onClose }: Props) {
+export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const [spaces, setSpaces] = useState<PrivateCaptureSpace[]>([]);
@@ -297,11 +298,14 @@ export function SpaceCapturePanel({ visible, userId, onClose }: Props) {
     finally { setBusy(false); }
   };
 
-  return <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+  const back = () => {
+    if (point) cancelPoint();
+    else if (review) setReview(null);
+    else onClose();
+  };
+  return <Modal visible={visible} animationType="slide" onRequestClose={back}>
     <View style={[styles.screen, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
-      <View style={styles.row}><Text style={styles.title}>Capturar espacio</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Cerrar captura" onPress={onClose} style={styles.button}>
-          <Text style={styles.buttonText}>Cerrar</Text></Pressable></View>
+      <View style={styles.row}><Text style={styles.title}>Capturar espacio</Text></View>
       <Text style={styles.note}>Tus espacios son privados. Los vídeos solo se envían para reconstrucción con tu autorización expresa.</Text>
       {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
       <View style={styles.row}><TextInput value={name} onChangeText={setName} maxLength={160}
@@ -317,9 +321,7 @@ export function SpaceCapturePanel({ visible, userId, onClose }: Props) {
       </ScrollView>
       {loading && <ActivityIndicator color="#8DC5FF" />}
       {selected && review ? <View style={{ flex: 1, gap: 10 }}>
-        <View style={styles.row}><Pressable accessibilityRole="button" onPress={() => { cancelPoint(); setReview(null); }}
-          style={styles.button}><Text style={styles.buttonText}>Volver a capturas</Text></Pressable>
-          <Text style={styles.heading}>Modelo privado · sin calibrar</Text></View>
+        <View style={styles.row}><Text style={styles.heading}>Modelo privado · sin calibrar</Text></View>
         <Text style={styles.note}>Gira con un dedo y amplía con dos. Mantén pulsado más de medio segundo, sin desplazar, para señalar un punto. La precisión métrica no está verificada.</Text>
         <View style={{ height: Math.max(220, Math.min(windowHeight * 0.42, 420)), overflow: "hidden", borderRadius: 12 }}>
           <SpaceModelReview sourceUrl={review.modelUrl} spaceId={selected.id} versionId={review.versionId}
@@ -330,7 +332,7 @@ export function SpaceCapturePanel({ visible, userId, onClose }: Props) {
               onMessage: onModelMessage, style: { width: "100%", height: "100%" },
               containerStyle: { width: "100%", height: "100%" } }} />
         </View>
-        <ScrollView contentContainerStyle={{ gap: 10, paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={{ gap: 10, paddingBottom: 170 }} keyboardShouldPersistTaps="handled">
         {point && <View style={{ gap: 8 }}>
           <Text style={styles.heading}>Incidencia en punto seleccionado</Text>
           <TextInput value={pointTitle} onChangeText={setPointTitle} maxLength={200}
@@ -361,7 +363,7 @@ export function SpaceCapturePanel({ visible, userId, onClose }: Props) {
             style={styles.file}><Text style={styles.buttonText}>
               #{row.record.number} · {row.record.title} · Ir al punto</Text></Pressable>)}
         </ScrollView>
-      </View> : selected ? <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
+      </View> : selected ? <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 170 }}>
         <Text style={styles.heading}>{selected.name} · privado</Text>
         <Text style={styles.note}>Graba en horizontal, a 1080p o menos, una habitación por recorrido corto, o sube varios vídeos. GO prepara MOV de iPhone antes de reconstruir. Límite: 40 MB y 3 minutos por archivo. Conserva zonas de unión entre estancias.</Text>
         <View style={styles.row}>
@@ -407,6 +409,7 @@ export function SpaceCapturePanel({ visible, userId, onClose }: Props) {
         </View>)}
         <Text style={styles.note}>La publicación y la precisión métrica exigen revisión del modelo. Un vídeo o una captura no equivalen a una reconstrucción validada.</Text>
       </ScrollView> : <Text style={styles.note}>Crea un espacio privado para comenzar la captura.</Text>}
+      <SpaceFloatingNavigation screenKey="capture" onBack={back} onExit={onExit} disabled={busy} />
     </View>
   </Modal>;
 }

@@ -11,9 +11,11 @@ export const SPACE_ORBIT_ACTIONS = [
 
 export type SpaceOrbitAction = typeof SPACE_ORBIT_ACTIONS[number]["id"];
 
+export const spaceOrbitRadius = (width: number) => Math.max(80, Math.min(112, (width - 76) / 2));
+
 /** Eight equal stations around GO; distances scale with usable width. */
 export function spaceOrbitPositions(width: number) {
-  const radius = Math.max(80, Math.min(112, (width - 76) / 2));
+  const radius = spaceOrbitRadius(width);
   const centerX = width / 2, centerY = radius + 42;
   return SPACE_ORBIT_ACTIONS.map((action, index) => {
     const angle = -Math.PI / 2 + index * Math.PI / 4;

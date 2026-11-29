@@ -7,6 +7,7 @@ import { assignTemplate, blankDefinition, duplicateTemplate, emptyTemplateState,
   reviseTemplate, validateTemplate, type SectorTemplate, type SectorTemplateState,
   type TemplateDefinition } from "./sectorTemplates";
 import { loadSectorTemplates, updateSectorTemplates } from "./sectorTemplateStore";
+import { SpaceFloatingNavigation } from "./SpaceFloatingNavigation";
 
 const uid = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 const lines = (text: string) => text.split("\n").map(item => item.trim()).filter(Boolean);
@@ -59,8 +60,8 @@ function parseForm(form: Form): SectorTemplate {
     createdAt: form.createdAt || new Date().toISOString(), definition };
 }
 
-export function SectorTemplatesPanel({ visible, userId, onClose, onActiveChanged }:
-  { visible: boolean; userId: string; onClose: () => void; onActiveChanged?: () => void }) {
+export function SectorTemplatesPanel({ visible, userId, onClose, onExit, onActiveChanged }:
+  { visible: boolean; userId: string; onClose: () => void; onExit: () => void; onActiveChanged?: () => void }) {
   const insets = useSafeAreaInsets();
   const [state, setState] = useState<SectorTemplateState>(emptyTemplateState);
   const [contracts, setContracts] = useState<DemoContract[]>([]);
@@ -149,10 +150,10 @@ export function SectorTemplatesPanel({ visible, userId, onClose, onActiveChanged
   const chip = (label: string, active: boolean, press: () => void) =>
     <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} onPress={press}
       style={[s.chip, active && s.selected]}><Text style={s.chipText}>{label}</Text></Pressable>;
-  return <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+  const back = () => { if (form) setForm(null); else onClose(); };
+  return <Modal visible={visible} animationType="slide" onRequestClose={back}>
     <View style={[s.screen, { paddingTop: insets.top + 10, paddingBottom: insets.bottom + 8 }]}>
-      <View style={s.header}><Text style={s.title}>Plantillas sectoriales</Text>
-        {chip("Cerrar", false, onClose)}</View>
+      <View style={s.header}><Text style={s.title}>Plantillas sectoriales</Text></View>
       <Text style={s.notice}>Estas plantillas se aplican a espacios de muestra. No crean contratos.</Text>
       <View style={s.row}>{chip("Plantillas", tab === "plantillas", () => setTab("plantillas"))}
         {chip("Espacios", tab === "empresas", () => setTab("empresas"))}</View>
@@ -228,6 +229,7 @@ export function SectorTemplatesPanel({ visible, userId, onClose, onActiveChanged
           </View>)}
         </>}
       </ScrollView>
+      <SpaceFloatingNavigation screenKey="templates" onBack={back} onExit={onExit} disabled={saving} />
     </View>
   </Modal>;
 }
@@ -236,7 +238,7 @@ const s = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 14, gap: 8 },
   title: { flex: 1, color: "#172d51", fontSize: 18, fontWeight: "800" },
   notice: { color: "#6b5871", paddingHorizontal: 16, paddingVertical: 8, fontSize: 11 },
-  content: { padding: 16, gap: 12, paddingBottom: 50 }, row: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
+  content: { padding: 16, gap: 12, paddingBottom: 170 }, row: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
   card: { borderRadius: 14, backgroundColor: "#fff", borderWidth: 1, borderColor: "#dce7f2",
     padding: 14, gap: 8 }, cardTitle: { color: "#17365f", fontSize: 15, fontWeight: "800" },
   detail: { color: "#304c64", fontSize: 12, lineHeight: 18 },
