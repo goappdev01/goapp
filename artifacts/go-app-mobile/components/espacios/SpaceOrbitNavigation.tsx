@@ -20,9 +20,9 @@ export function SpaceOrbitNavigation({ onAction, pending, notices }: Props) {
         borderWidth: 2, borderColor: "#acd8ff", alignItems: "center", justifyContent: "center" }}>
         <Feather name="layers" size={26} color="#fff" />
       </View>
-      <Text accessibilityRole="header" style={{ color: "#133361", fontSize: 25, fontWeight: "800" }}>GO Espacios</Text>
+      <Text accessibilityRole="header" style={{ color: "#133361", fontSize: window.width < 350 ? 20 : 25, fontWeight: "800" }}>GO Espacios</Text>
     </LinearGradient>
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingBottom: 170 }}
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingBottom: 140 }}
       showsVerticalScrollIndicator={false}>
       <View onLayout={event => {
         const { width, height } = event.nativeEvent.layout;

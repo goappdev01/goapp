@@ -43,12 +43,26 @@ test('internal GO Espacios landing fits eight full-size stations and the GO cent
     const diameter = layout.diameter;
     assert.equal(stations.length, 8);
     assert.ok(stations.every(item => item.x >= diameter / 2 && item.x <= width - diameter / 2));
-    assert.ok(stations.every(item => item.y >= diameter / 2 && item.y + diameter / 2 <= layout.minHeight));
+    assert.ok(stations.every(item => item.y >= diameter / 2 && item.y + diameter / 2 <= 600));
+    assert.ok(layout.centerY > 300, 'the orbital center remains in the lower half');
+    assert.ok(Math.abs(600 - Math.max(...stations.map(item => item.y + diameter / 2)) - 16) < 0.01);
     assert.ok(stations.every(item => Math.hypot(item.x - layout.centerX, item.y - layout.centerY)
       >= (diameter + layout.goDiameter) / 2 + 8));
     for (let i = 0; i < stations.length; i++) for (let j = i + 1; j < stations.length; j++) {
       assert.ok(Math.hypot(stations[i].x - stations[j].x, stations[i].y - stations[j].y) >= diameter + 4);
     }
+  }
+});
+
+test('short screens scroll the whole orbit without shrinking its touch circles', () => {
+  for (const width of [280, 320, 390, 430]) {
+    const height = 320;
+    const layout = spaceOrbitLayout(width, height);
+    const stations = spaceOrbitPositions(width, height);
+    assert.ok(stations.every(item => item.y - layout.diameter / 2 >= 0));
+    const contentHeight = Math.max(height, layout.minHeight);
+    assert.ok(stations.every(item => item.y + layout.diameter / 2 <= contentHeight));
+    assert.ok(Math.abs(contentHeight - Math.max(...stations.map(item => item.y + layout.diameter / 2)) - 16) < 0.01);
   }
 });
 

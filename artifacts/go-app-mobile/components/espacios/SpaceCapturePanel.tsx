@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import * as Sharing from "expo-sharing";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -300,15 +300,11 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
 
   const back = onClose;
   return <Modal visible={visible} animationType="slide" onRequestClose={back}>
-    <View style={[styles.screen, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
+    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}
+      style={[styles.screen, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
       <View style={styles.row}><Text style={styles.title}>Capturar espacio</Text></View>
       <Text style={styles.note}>Tus espacios son privados. Los vídeos solo se envían para reconstrucción con tu autorización expresa.</Text>
       {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-      <View style={styles.row}><TextInput value={name} onChangeText={setName} maxLength={160}
-          accessibilityLabel="Nombre del nuevo espacio" placeholder="Nombre del espacio" placeholderTextColor="#9CACBF"
-          style={styles.input} />
-        <Pressable accessibilityRole="button" disabled={busy || !name.trim()} onPress={() => { void create(); }}
-          style={styles.button}><Text style={styles.buttonText}>Crear</Text></Pressable></View>
       <ScrollView horizontal style={{ flexGrow: 0, marginVertical: 10 }} contentContainerStyle={{ gap: 8 }}>
         {spaces.map(space => <Pressable key={space.id} accessibilityRole="button"
           accessibilityLabel={`Abrir espacio privado ${space.name}`} onPress={() => setSelectedId(space.id)}
@@ -363,15 +359,9 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
             style={styles.file}><Text style={styles.buttonText}>
               #{row.record.number} · {row.record.title} · Ir al punto</Text></Pressable>)}
         </ScrollView>
-      </View> : selected ? <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 170 }}>
+      </View> : selected ? <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
         <Text style={styles.heading}>{selected.name} · privado</Text>
         <Text style={styles.note}>Graba en horizontal, a 1080p o menos, una habitación por recorrido corto, o sube varios vídeos. GO prepara MOV de iPhone antes de reconstruir. Límite: 40 MB y 3 minutos por archivo. Conserva zonas de unión entre estancias.</Text>
-        <View style={styles.row}>
-          <Pressable accessibilityRole="button" disabled={busy} onPress={() => { void pick(true); }} style={styles.button}>
-            <Text style={styles.buttonText}>Grabar vídeo</Text></Pressable>
-          <Pressable accessibilityRole="button" disabled={busy} onPress={() => { void pick(false); }} style={styles.button}>
-            <Text style={styles.buttonText}>Subir vídeos</Text></Pressable>
-        </View>
         {pending.length > 0 && <Pressable accessibilityRole="button" disabled={busy}
           onPress={() => { void retry(); }} style={styles.button}><Text style={styles.buttonText}>
             Reintentar carga · {pending.length}</Text></Pressable>}
@@ -408,9 +398,22 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
             <Text style={styles.buttonText}>Ver modelo</Text></Pressable>}
         </View>)}
         <Text style={styles.note}>La publicación y la precisión métrica exigen revisión del modelo. Un vídeo o una captura no equivalen a una reconstrucción validada.</Text>
-      </ScrollView> : <Text style={styles.note}>Crea un espacio privado para comenzar la captura.</Text>}
+      </ScrollView> : <View style={{ flex: 1, justifyContent: "center" }}><Text style={styles.note}>Crea un espacio privado para comenzar la captura.</Text></View>}
+      <View style={{ gap: 8, paddingBottom: 4 }}>
+        {selected && !review && <View style={styles.row}>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={() => { void pick(true); }} style={styles.button}>
+            <Text style={styles.buttonText}>Grabar vídeo</Text></Pressable>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={() => { void pick(false); }} style={styles.button}>
+            <Text style={styles.buttonText}>Subir vídeos</Text></Pressable>
+        </View>}
+        <View style={styles.row}><TextInput value={name} onChangeText={setName} maxLength={160}
+            accessibilityLabel="Nombre del nuevo espacio" placeholder="Nombre del espacio" placeholderTextColor="#9CACBF"
+            style={[styles.input, { flex: 1 }]} />
+          <Pressable accessibilityRole="button" disabled={busy || !name.trim()} onPress={() => { void create(); }}
+            style={styles.button}><Text style={styles.buttonText}>Crear</Text></Pressable></View>
+      </View>
       <SpaceFloatingNavigation screenKey="capture" onBack={back} onExit={onExit} disabled={busy} />
-    </View>
+    </KeyboardAvoidingView>
   </Modal>;
 }
 

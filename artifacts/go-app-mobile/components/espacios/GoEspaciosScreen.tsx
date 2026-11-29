@@ -889,16 +889,11 @@ export function GoEspaciosScreen() {
     <Modal visible={documentsOpen} animationType="slide" onRequestClose={() => { setDocumentsOpen(false); setViewMode("landing"); }}>
       <View style={[styles.screen, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
         <View style={styles.header}><Text style={styles.title}>Documentación · Casa</Text></View>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 170 }}>
+        <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 24 }}>
           <SpaceChoicePicker label="Tipo de documento" value={documentType}
             options={Object.entries(documentLabels).map(([value, label]) => ({ value, label }))}
             onChange={value => setDocumentType(value as typeof documentType)} />
-          <Pressable accessibilityRole="button" disabled={referenceBusy}
-            onPress={() => { void importReference("document", "pdf", documentType); }} style={styles.primary}>
-            <Text style={styles.primaryText}>+ Añadir PDF</Text></Pressable>
           <Text style={styles.fieldLabel}>Planos</Text>
-          <Pressable accessibilityRole="button" disabled={referenceBusy} onPress={offerPlanImport} style={styles.secondary}>
-            <Text style={styles.primaryText}>+ Añadir plano</Text></Pressable>
           {planReferences.map(item => <View key={item.attachment.id} style={styles.attachmentRow}>
             <Feather name="map" size={20} color="#316b9a" />
             <Pressable accessibilityRole="button" onPress={() => { void openReference(item); }} style={{ flex: 1 }}>
@@ -930,6 +925,13 @@ export function GoEspaciosScreen() {
               <Text numberOfLines={1} style={[styles.detail, { flex: 1 }]}>#{incident.number} · {file.name}</Text>
             </Pressable>)}
         </ScrollView>
+        <View style={[styles.actions, { paddingHorizontal: 16, paddingBottom: 8 }]}>
+          <Pressable accessibilityRole="button" disabled={referenceBusy}
+            onPress={() => { void importReference("document", "pdf", documentType); }} style={styles.primary}>
+            <Text style={styles.primaryText}>+ Añadir PDF</Text></Pressable>
+          <Pressable accessibilityRole="button" disabled={referenceBusy} onPress={offerPlanImport} style={styles.secondary}>
+            <Text style={styles.primaryText}>+ Añadir plano</Text></Pressable>
+        </View>
         <SpaceFloatingNavigation screenKey="documents" onBack={() => { setDocumentsOpen(false); setViewMode("landing"); }}
           onExit={() => { setDocumentsOpen(false); exitModule(); }}
           disabled={referenceBusy} />
