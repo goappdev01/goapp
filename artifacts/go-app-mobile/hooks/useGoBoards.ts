@@ -8,8 +8,10 @@ import { useAdminAccess } from "@/contexts/GoAdminAccessContext";
 import { supabaseApiRequest } from "@/data/booking";
 import { createBoardsStore } from "@/lib/goBoardsStore";
 import { configureBoardTaskAccess } from "@/lib/goTaskAccess";
-import { calendarChanges, projectBoardCalendar } from "@/lib/goBoards";
+import { calendarChanges, projectBoardCalendar, updateBoard } from "@/lib/goBoards";
 import { getGoLogSnapshot, readGoLog, subscribeGoLog, updateGoLog } from "@/lib/goLogStore";
+import { registerBoardReminderSource, notifyBoardReminderSource } from "@/lib/goBoardReminderSource";
+import { registerBoardTaskWriter } from "@/lib/goBoardTaskActions";
 
 export function useGoBoards() {
   const view = useGoView(), admin = useAdminAccess();
@@ -44,6 +46,23 @@ export function useGoBoards() {
     return () => { if (currentStore.current === store) currentStore.current = null; };
   }, [store]);
   const state = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
+  useEffect(()=>{
+    if(!allowed)return;
+    return registerBoardTaskWriter({owner:admin.userId!,active:()=>access.current.allowed&&access.current.user===admin.userId,complete:async(entry,status)=>{
+      const boardId=(entry as typeof entry&{boardId?:string}).boardId,doc=boardId&&store.cached(boardId);
+      const card=doc&&doc.cards.find(c=>c.entry.id===entry.id&&c.calendarLinked&&!c.archived);
+      if(!doc||!card||card.entry.ownerUserId!==admin.userId||["notes","detail","dateISO","time"].some(key=>JSON.stringify(card.entry[key])!==JSON.stringify((entry as unknown as Record<string,unknown>)[key])))
+        throw Error("La ficha de Tableros cambió. Revisa su contenido antes de confirmar.");
+      await store.save(updateBoard(doc,{type:"card",card:{...card,entry:{...card.entry,localResolutionStatus:status}}}),false,doc);
+    }});
+  },[allowed,admin.userId,store]);
+  useEffect(()=>{
+    if(!allowed)return;
+    const release=registerBoardReminderSource({owner:admin.userId!,active:()=>access.current.allowed&&access.current.user===admin.userId,
+      tasks:()=>store.allCached().filter(b=>!b.archived&&!b.removed).flatMap(b=>b.cards.filter(c=>!c.archived).map(c=>({...c.entry,boardId:b.id}))) });
+    return release;
+  },[allowed,admin.userId,store]);
+  useEffect(()=>{if(allowed)notifyBoardReminderSource();},[state.revision,allowed]);
   const projecting = useRef(0), refreshing = useRef<typeof store | null>(null);
   const [calendarStore, setCalendarStore] = useState<typeof store | null>(null);
   const [legacyDetected, setLegacyDetected] = useState(false);

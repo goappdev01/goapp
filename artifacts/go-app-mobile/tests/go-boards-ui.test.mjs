@@ -8,7 +8,7 @@ import lifecycle from './helpers/react-lifecycle.cjs';
 const {React,createRoot,document,req,ts}=lifecycle;
 const zod=createRequire(path.resolve('../../lib/api-zod/package.json'))('zod');
 function evaluate(file,imports,extra=''){
-const scope={exports:{},Date,Error,setTimeout,clearTimeout,console,require:name=>name==='react'?React:name in imports?imports[name]:(()=>{throw Error(name)})()};
+const scope={exports:{},Date,Error,setTimeout,clearTimeout,setInterval:()=>1,clearInterval(){},console,require:name=>name==='react'?React:name in imports?imports[name]:(()=>{throw Error(name)})()};
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{fileName:file,compilerOptions:{ alwaysStrict: false,target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React,esModuleInterop:true}}).outputText+extra,scope);return scope.exports;
 }
 const contract=evaluate('../../lib/api-zod/src/go-boards.ts',{zod}),model=evaluate('lib/goBoards.ts',{'@workspace/api-zod':contract});
@@ -33,6 +33,8 @@ function fixture(){
     '@/contexts/GoViewContext':{useGoView:()=>({view:profile})},
     '@/hooks/useGoBoards':{},'@/lib/goBoards':model,'@/lib/goLogStore':{updateGoLog:async()=>{}},
     '@/lib/goActionCompletion':{completionKey:()=>'',completionSchedule:()=>''},'@/lib/goActionCompletionStore':{updateCompletionDocument:async()=>{}},
+    './BoardAppearance':{BoardApi:React.createContext(null),BoardImage:host('image'),BoardBackdrop:host('background')},
+    './BoardUtilities':{BoardUtilities:host('utilities')},'@/lib/goBoardPreferences':evaluate('lib/goBoardPreferences.ts',{}),'@/components/GOChatScreen':{GOChatScreen:host('central')},'./BoardTaskExtras':{BoardTaskExtras:host('task-extras')},'@/lib/goTaskReminderRuntime':{refreshActiveNativeTaskReminders:async()=>{}},
     './BoardDragSurface':{BoardDragSurface:host('drag'),BoardDragItem:host('drag-item'),useBoardDragging:()=>false},
   },'\nexports.inspect={TaskEditor,BoardEditor,BoardContents};');
   const element=document.createElement('div'),root=createRoot(element);
@@ -42,14 +44,14 @@ function fixture(){
     async close(){await React.act(()=>root.unmount());},selectPhoto:v=>{picker=v}};
 }
 test('real module entry renders only for ADMIN and blocks profile changes',async()=>{
-  const f=fixture(),props={visible:true,onClose(){},manager:{state:{boards:[],pending:0,error:'',selected:null,remoteReady:true},store:{list:async()=>{}},allowed:true}};
+  const f=fixture(),props={visible:true,onClose(){},manager:{state:{boards:[],pending:0,error:'',selected:null,remoteReady:true},store:{list:async()=>{},reportError(){},cached:()=>null},allowed:true}};
   try{for(const profile of ['USER','BUSINESS']){f.setProfile(profile);await f.render(f.panel.GoBoardsPanel,props);assert.equal(f.element.textContent,'');}
     f.setProfile('ADMIN');await f.render(f.panel.GoBoardsPanel,props);assert.match(f.element.textContent,/GO Tableros/);
     f.deny();await f.render(f.panel.GoBoardsPanel,props);assert.equal(f.element.textContent,'');
   }finally{await f.close();}
 });
 test('an unavailable API leaves the local empty state and editor operable with one compact status',async()=>{
-  const f=fixture(),props={visible:true,onClose(){},manager:{state:{boards:[],pending:0,error:'La sincronización no está disponible.',localError:'',selected:null,remoteReady:false,localReady:true,conflicts:[]},store:{list:async()=>{}},refresh:async()=>{},allowed:true}};
+  const f=fixture(),props={visible:true,onClose(){},manager:{state:{boards:[],pending:0,error:'La sincronización no está disponible.',localError:'',selected:null,remoteReady:false,localReady:true,conflicts:[]},store:{list:async()=>{},reportError(){},cached:()=>null},refresh:async()=>{},allowed:true}};
   try{f.setProfile('ADMIN');await f.render(f.panel.GoBoardsPanel,props);
     assert.match(f.element.textContent,/Guardado en este dispositivo · Pendiente de sincronizar/);
     assert.doesNotMatch(f.element.textContent,/Sincronización de Tableros pendiente|La sincronización no está disponible/);
@@ -59,13 +61,13 @@ test('an unavailable API leaves the local empty state and editor operable with o
 });
 
 test('a failed local read protects existing data instead of offering an empty writable cache',async()=>{
-  const f=fixture(),props={visible:true,onClose(){},manager:{state:{boards:[],pending:0,error:'',localError:'No se pudo leer la copia local.',selected:null,remoteReady:false,localReady:false,conflicts:[]},store:{list:async()=>{}},refresh:async()=>{},allowed:true}};
+  const f=fixture(),props={visible:true,onClose(){},manager:{state:{boards:[],pending:0,error:'',localError:'No se pudo leer la copia local.',selected:null,remoteReady:false,localReady:false,conflicts:[]},store:{list:async()=>{},reportError(){},cached:()=>null},refresh:async()=>{},allowed:true}};
   try{await f.render(f.panel.GoBoardsPanel,props);assert.ok(f.button('Reintentar lectura local'));assert.equal(f.button('Crear tablero'),undefined);assert.doesNotMatch(f.element.textContent,/Guardado en este dispositivo/);}
   finally{await f.close();}
 });
 
 test('a failed local save never displays a saved or synchronized confirmation',async()=>{
-  const f=fixture(),props={visible:true,onClose(){},manager:{state:{boards:[],pending:0,error:'',localError:'No se ha guardado el cambio en este dispositivo.',selected:null,remoteReady:true,localReady:true,conflicts:[]},store:{list:async()=>{}},refresh:async()=>{},allowed:true}};
+  const f=fixture(),props={visible:true,onClose(){},manager:{state:{boards:[],pending:0,error:'',localError:'No se ha guardado el cambio en este dispositivo.',selected:null,remoteReady:true,localReady:true,conflicts:[]},store:{list:async()=>{},reportError(){},cached:()=>null},refresh:async()=>{},allowed:true}};
   try{await f.render(f.panel.GoBoardsPanel,props);assert.match(f.element.textContent,/No se ha guardado/);assert.doesNotMatch(f.element.textContent,/Guardado en este dispositivo|Sincronizado/);assert.ok(f.button('Crear tablero'));}
   finally{await f.close();}
 });

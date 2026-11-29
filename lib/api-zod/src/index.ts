@@ -17,3 +17,6 @@ export * from "./privacy-controls";
 export * from "./admin-module-catalogue";
 export * from "./admin-module-progress";
 export * from "./admin-module-review";
+
+export * from "./go-roadmap";
+export * from "./go-board-actions";

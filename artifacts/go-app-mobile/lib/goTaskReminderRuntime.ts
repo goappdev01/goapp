@@ -2,13 +2,15 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { readGoLog } from "./goLogStore";
 import { effectiveNoteReminderEntry } from "./goNoteTools";
 import { getTaskUser } from "./goTaskAccess";
-import { reminderOffsets, reminderTaskInstant, type TaskScope } from "./goTaskReminders";
+import { reminderOffsets, reminderDeliveryInstant, type TaskScope } from "./goTaskReminders";
 import { createNativeReminderScheduler, nativeReminderTaskInScope, type NativeReminderReport } from "./goNativeReminderScheduler";
 import { createExpoReminderPorts } from "./goNativeNotificationAdapter";
 import { clearTaskNotificationFocus, focusTaskFromNotification } from "./goTaskNotificationFocus";
 import type { AlertMode } from "@/contexts/GoNotificationContext";
 import { inQuietHours, type GoAlertSettings } from "./goAlertPreferences";
 import { recordAlarmReconciliation, recordAlarmAttempt } from "./goAlarmIncidents";
+import { withBoardReminderTasks, subscribeBoardReminderSource } from "./goBoardReminderSource";
+const readReminderTasks = async () => withBoardReminderTasks(await readGoLog());
 
 type CompletionPolicy = {
   requests(scope: TaskScope): Promise<import("./goNativeReminderScheduler").NativeReminderRequest[]>;
@@ -39,7 +41,7 @@ function publish(reports: NativeReminderReport[] = emptyReports) {
   for (const listener of listeners) listener();
 }
 const ports = createExpoReminderPorts({
-  readTasks: readGoLog, now: () => Date.now(),
+  readTasks: readReminderTasks, now: () => Date.now(),
   readCompletionRequests: expected => completionPolicy?.requests(expected) ?? Promise.resolve([]),
   async scopeValid(expected) { return isNativeTaskScopeActive(expected) && await getTaskUser() === expected.userId && isNativeTaskScopeActive(expected); },
 });
@@ -137,7 +139,7 @@ export async function openNativeReminderTask(data: Record<string, unknown>): Pro
     const opened = await completionPolicy?.open(expected, data);
     return !!opened && isNativeTaskScopeActive(expected) && await getTaskUser() === expected.userId;
   }
-  const rows = (await readGoLog()).filter(task => task.id === data.taskId);
+  const rows = (await readReminderTasks()).filter(task => task.id === data.taskId);
   if (rows.length !== 1 || !nativeReminderTaskInScope(rows[0], expected) || rows[0].deleted || rows[0].estado === "rechazado"
     || !isNativeTaskScopeActive(expected) || await getTaskUser() !== expected.userId || !isNativeTaskScopeActive(expected)) return false;
   focusTaskFromNotification({ task: rows[0], scope: expected });
@@ -148,7 +150,7 @@ export async function canPresentNativeTaskReminder(data: Record<string, unknown>
   if (typeof data.userId !== "string" || typeof data.context !== "string" || typeof data.taskId !== "string" || typeof data.minutes !== "number") return false;
   const expected = { userId: data.userId, context: data.context };
   if (!isNativeTaskScopeActive(expected)) return false;
-  const [owner, rows, preference] = await Promise.all([getTaskUser(), readGoLog(), persistedMode()]);
+  const [owner, rows, preference] = await Promise.all([getTaskUser(), readReminderTasks(), persistedMode()]);
   if (owner !== expected.userId || preference === "silent" || currentPreferences?.categories.task === false
     || (currentPreferences && inQuietHours(currentPreferences, Date.now())) || !isNativeTaskScopeActive(expected)) return false;
   if (data.goActionCompletion === true) {
@@ -160,15 +162,16 @@ export async function canPresentNativeTaskReminder(data: Record<string, unknown>
     || task.notificationsEnabled === false || !reminderOffsets(task).includes(data.minutes)) return false;
   try {
     const signature = JSON.parse(String(data.signature));
-    return signature[0] === reminderTaskInstant(task) - data.minutes * 60000
+    return signature[0] === reminderDeliveryInstant(task,data.minutes)
       && signature[1] === Intl.DateTimeFormat().resolvedOptions().timeZone && signature[2] === (task.notes || "Tarea")
       && await getTaskUser() === expected.userId && isNativeTaskScopeActive(expected);
   } catch { return false; }
 }
 
-export async function refreshActiveNativeTaskReminders(): Promise<void> {
-  if (scope) await refreshNativeTaskReminders({ ...scope });
+export async function refreshActiveNativeTaskReminders(requestPermission = false): Promise<void> {
+  if (scope) await refreshNativeTaskReminders({ ...scope },requestPermission);
 }
+subscribeBoardReminderSource(()=>{void refreshActiveNativeTaskReminders().catch(()=>{});});
 
 export function pauseNativeTaskReminderRuntime(): void {
   ++revision; scope = null; currentPreferences = null; schedulerActivated = false; publish(); clearTaskNotificationFocus(); scheduler.pause();

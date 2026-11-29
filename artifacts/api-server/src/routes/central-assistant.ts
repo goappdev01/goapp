@@ -4,7 +4,7 @@ import {requireAdmin} from "../middleware/requireAdmin";
 import {bearerHeader,supabaseRequest} from "../lib/supabase";
 import {centralSettings,centralControl,centralBookingsEnabled,CentralAiError} from "../lib/centralAiBudget";
 import {respondCentral} from "../lib/centralAiResponse";
-import {confirmCentralBooking} from "../lib/centralAiBookingTools";
+import {confirmCentralBooking,centralGoApi} from "../lib/centralAiBookingTools";
 import {centralAiTimeZone} from "../lib/centralAiTemporal";
 
 const router:IRouter=Router();
@@ -37,6 +37,11 @@ router.post("/proposal/confirm",async(req,res)=>{
   if(req.body?.consent!==true||req.body?.confirmed!==true||typeof req.body?.id!=="string"
     ||!centralHistoryId(req.body.id)||Object.keys(req.body).some(key=>!["id","confirmed","consent"].includes(key))){res.status(400).json({error:"Confirma expresamente los datos exactos de la propuesta."});return;}
   try{res.json(await confirmCentralBooking(req.header("authorization"),req.body.id));}catch(error){failure(res,error);}
+});
+router.post("/boards/proposal/:operation",async(req,res)=>{
+  const operation=String(req.params.operation);
+  if(!["current","cancel","confirm"].includes(operation)||req.body?.consent!==true){res.status(400).json({error:"Autoriza la operación exacta de Tableros."});return;}
+  try{res.json(await centralGoApi(req.header("authorization"),`/supabase/boards/actions/${operation}`,req.body));}catch(error){failure(res,error);}
 });
 const centralHistoryId=(id:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
 
@@ -89,7 +94,7 @@ router.post("/respond",async(req,res)=>{
   const disconnected=()=>{if(!res.writableEnded)controller.abort();};res.on("close",disconnected);
   try{
     const result=await respondCentral(req.header("authorization"),conversation.data.messages,controller.signal,
-      conversation.data.requestId,conversation.data.timeZone,conversation.data.spaceIncidentId);
+      conversation.data.requestId,conversation.data.timeZone,conversation.data.spaceIncidentId,conversation.data.boardId);
     res.json({...result,metrics:{...result.metrics,latencyMs:Date.now()-started}});
   }catch(error){if(!res.destroyed)failure(res,error);}
   finally{clearTimeout(timer);res.off("close",disconnected);}

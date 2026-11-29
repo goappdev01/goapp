@@ -27,7 +27,9 @@ function fixture() {
   const api=async(route,method='GET',body,headers)=>{
     calls.push({route,method});if(!online)throw Error('Sin conexión');
     const url=new URL('http://test.invalid'+route),id=url.pathname.slice(1);
+    if(method==='POST'&&url.pathname==='/media')return {reference:`go-board-media:${uid}/${body.boardId}/${uuid(9000)}.jpeg`};
     if(method==='GET'&&url.pathname==='/')return [...remote.values()].filter(b=>!b.removed&&(url.searchParams.get('archived')==='all'||b.archived===(url.searchParams.get('archived')==='true'))).slice(Number(url.searchParams.get('offset')),Number(url.searchParams.get('offset'))+30).map(clone);
+    if(method==='POST'&&url.pathname==='/sync')return [...remote.values()].filter(d=>d.version>(body.known[d.id]||0)).slice(0,30).map(clone);
     if(method==='GET'&&url.pathname==='/calendar')return [...remote.values()].slice(Number(url.searchParams.get('offset')),Number(url.searchParams.get('offset'))+30).map(clone);
     if(method==='GET'){if(!remote.has(id))throw Error('No encontrado');return clone(remote.get(id));}
     if(method==='PUT'){
@@ -138,7 +140,7 @@ test('session/profile switches block writes and never discard another identity c
 test('archiving, recovery, views, covers and explicit deletion remain persistent',async()=>{
   const f=fixture(),s=f.make();await s.load();await s.save(board(1));
   await s.change({type:'settings',patch:{archived:true,view:'month',cover:'data:image/jpeg;base64,YQ=='}});
-  const next=f.make();await next.load();await next.open(uuid(1));assert.equal(next.snapshot().selected.view,'month');assert.equal(next.snapshot().selected.archived,true);
+  await s.sync();await s.sync();const next=f.make();await next.load();await next.open(uuid(1));assert.equal(next.snapshot().selected.view,'month');assert.equal(next.snapshot().selected.archived,true);
   await next.change({type:'settings',patch:{archived:false}});await next.sync();await next.remove(next.snapshot().selected);await next.sync();assert.equal([...f.remote.values()].filter(b=>!b.removed).length,0);
 });
 test('transfer changes association atomically while preserving the same task',async()=>{
@@ -148,7 +150,7 @@ test('transfer changes association atomically while preserving the same task',as
   assert.equal(f.remote.get(source.id).cards.length,0);assert.equal(f.remote.get(target.id).cards.length,1);assert.equal(f.remote.get(target.id).cards[0].entry.id,'task-1');
 });
 test('integration adds its entry only inside Calendar actions and leaves Landing render untouched',()=>{
-  const source=fs.readFileSync('app/index.tsx','utf8'),start=source.indexOf('testID="calendar-actions"'),button=source.indexOf('accessibilityLabel="Tablero"');
+  const source=fs.readFileSync('app/index.tsx','utf8'),start=source.indexOf('const renderAdminCalendarBoard'),button=source.indexOf('accessibilityLabel="Tablero"');
   assert.ok(button>start);assert.ok(source.slice(start,button).includes('goView.view === "ADMIN" && adminAccess.allowed && !adminAccess.checking'));
   assert.ok(source.includes('<GoBoardsPanel visible={boardsOpen && calOpen}'));
 });

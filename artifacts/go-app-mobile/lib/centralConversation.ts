@@ -1,7 +1,7 @@
-import {centralMessageSchema,centralProposalSchema,type CentralMessage,type CentralProposal} from "@workspace/api-zod";
+import {centralMessageSchema,centralProposalSchema,centralBoardProposalSchema,type CentralMessage,type CentralProposal,type CentralBoardProposal} from "@workspace/api-zod";
 import {centralSpeechPreferences,type CentralSpeechPreferences} from "./centralVoicePreferences";
 
-export type CentralReply={answer:string;proposal?:CentralProposal;metrics?:{latencyMs?:number;inputTokens?:number;outputTokens?:number;
+export type CentralReply={answer:string;proposal?:CentralProposal;boardProposal?:CentralBoardProposal;boardOpenId?:string;metrics?:{latencyMs?:number;inputTokens?:number;outputTokens?:number;
   actualMicroUsd?:number;estimatedMaximumMicroUsd?:number;chargedMicroUsd?:number;remainingMicroUsd?:number}};
 
 export type CentralConversationDependencies={
@@ -9,6 +9,8 @@ export type CentralConversationDependencies={
   respond:(messages:CentralMessage[],signal:AbortSignal)=>Promise<CentralReply>;
   confirm?:(id:string)=>Promise<{bookingId:string;status:string}>;
   cancelProposal?:()=>Promise<unknown>;
+  confirmBoard?:(id:string)=>Promise<Array<{id:string;version:number}>>;
+  cancelBoard?:()=>Promise<unknown>;
   speak:(text:string,onStart:()=>void,onDone:()=>void,onError:()=>void)=>void;stop:()=>void;
   pause?:()=>Promise<void>;resume?:()=>Promise<void>;
   cloud?:{read:()=>Promise<{revision:number;messages:CentralMessage[]}>;
@@ -23,6 +25,7 @@ export class CentralConversation{
   speech=centralSpeechPreferences(null);
   usage={inputTokens:0,outputTokens:0,lastLatencyMs:0,measuredCalls:0};
   proposal:CentralProposal|null=null;submitting=false;
+  boardProposal:CentralBoardProposal|null=null;boardOpenId:string|null=null;
   budget:{actualMicroUsd:number;estimatedMaximumMicroUsd:number;chargedMicroUsd:number;remainingMicroUsd:number}|null=null;
   private epoch=0;private speechEpoch=0;private completionTimer:ReturnType<typeof setTimeout>|null=null;private controller:AbortController|null=null;private writes=Promise.resolve();
   private cloudRevision=0;private cloudEpoch=0;
@@ -34,6 +37,18 @@ export class CentralConversation{
   private change(){for(const listener of this.listeners)listener();}
   get revision(){return this.epoch;}
   restoreProposal(value:unknown,revision=this.epoch){if(revision!==this.epoch||this.busy||this.submitting)return;this.proposal=value==null?null:centralProposalSchema.parse(value);this.change();}
+  restoreBoardProposal(value:unknown,revision=this.epoch){if(revision!==this.epoch||this.busy||this.submitting)return;this.boardProposal=value==null?null:centralBoardProposalSchema.parse(value);this.change();}
+  async cancelBoardProposal(){if(this.submitting)return;await this.deps.cancelBoard?.();this.boardProposal=null;this.change();}
+  async confirmBoardProposal(){
+    if(this.submitting||this.busy||!this.consent||!this.boardProposal||!this.deps.confirmBoard)throw Error("Revisa y confirma el cambio exacto de Tableros.");
+    const proposal=this.boardProposal;this.submitting=true;this.notice="Comprobando el cambio en GO…";this.change();
+    try{const result=await this.deps.confirmBoard(proposal.id);
+      if(!Array.isArray(result)||result.length!==proposal.boardIds.length||result.some(r=>!proposal.boardIds.includes(r.id)||!Number.isInteger(r.version)||r.version<1))throw Error("GO no confirmó las revisiones del cambio.");
+      this.boardProposal=null;this.notice="Cambio guardado y verificado en GO. Las fichas conservan su identidad y el historial.";
+      this.messages=[...this.messages,{role:"assistant" as const,text:this.notice}].slice(-20);void this.persist();
+    }catch(e){this.notice=e instanceof Error?e.message:"Resultado pendiente de comprobar; reintenta la misma referencia.";if([400,403,409].includes((e as {status?:number}).status||0))this.boardProposal=null;throw e;}
+    finally{this.submitting=false;this.change();}
+  }
   restore(){if(this.ready)return Promise.resolve();return this.restoring??=this.restoreStored().finally(()=>{this.restoring=null;});}
   private async restoreStored(){const epoch=this.epoch;try{const [raw,preferences]=await Promise.all([this.deps.read(this.key),this.deps.read(this.key+":preferences")]);if(epoch!==this.epoch)return;
     const prefs=preferences?JSON.parse(preferences):null;
@@ -78,7 +93,9 @@ export class CentralConversation{
   async disableCloud(){await this.deps.remove(this.key+":cloud");this.cloudEnabled=false;this.cloudEpoch++;this.change();}
   private persistPreferences(){if(!this.ready)return;const saved=JSON.stringify({consentVersion:CENTRAL_CONSENT_VERSION,consent:this.consent,remember:this.remember,voice:this.voice,speech:this.speech});
     this.writes=this.writes.then(()=>this.deps.write(this.key+":preferences",saved)).catch(()=>{this.notice="No se pudo guardar la preferencia. Compruébala al volver a entrar.";this.change();});}
-  setConsent(value:boolean){if(!this.ready)return;this.consent=value;this.consentReviewed=true;if(!value)this.interrupt();this.persistPreferences();this.change();}
+  setConsent(value:boolean){if(!this.ready)return;this.consent=value;this.consentReviewed=true;if(!value){this.interrupt();const hadBoard=!!this.boardProposal;this.boardProposal=null;this.boardOpenId=null;
+    if(hadBoard)void this.deps.cancelBoard?.().catch(()=>{this.notice="No se pudo comprobar la retirada de la propuesta de Tableros. No se ejecutará sin autorización.";this.change();});
+  }this.persistPreferences();this.change();}
   setRemember(value:boolean){if(!this.ready||this.cloudEnabled&&!value)return;this.remember=value;this.persistPreferences();void this.persist();this.change();}
   setVoice(value:boolean){if(!this.ready)return;this.voice=value;if(!value)this.stopSpeech();this.persistPreferences();this.change();}
   setSpeech(value:Partial<CentralSpeechPreferences>){if(!this.ready)return;this.speech=centralSpeechPreferences({...this.speech,...value});this.persistPreferences();this.change();}
@@ -99,7 +116,8 @@ export class CentralConversation{
     catch{if(token===this.speechEpoch){this.speechError="Este dispositivo no permite reanudar la lectura.";this.change();}}}
   private finish(){this.completed=true;this.change();if(this.completionTimer)clearTimeout(this.completionTimer);this.completionTimer=setTimeout(()=>{this.completed=false;this.completionTimer=null;this.change();},900);}
   interrupt(){this.epoch++;if(this.completionTimer)clearTimeout(this.completionTimer);this.completionTimer=null;this.completed=false;this.controller?.abort();this.controller=null;this.busy=false;this.stopSpeech();this.change();}
-  clear(){if(this.submitting)return;const hadProposal=!!this.proposal;this.interrupt();this.messages=[];this.proposal=null;this.notice="";
+  clear(){if(this.submitting)return;const hadProposal=!!this.proposal;const hadBoard=!!this.boardProposal;this.interrupt();this.messages=[];this.proposal=null;this.boardProposal=null;this.boardOpenId=null;this.notice="";
+    if(hadBoard)void this.deps.cancelBoard?.().catch(()=>{this.notice="No se pudo comprobar la retirada del cambio de Tableros.";this.change();});
     if(hadProposal)void this.deps.cancelProposal?.().catch(()=>{this.notice="No se pudo confirmar la retirada de la propuesta. Ninguna reserva se cancela al borrar el chat.";this.change();});
     void this.persist();this.change();}
   async cancelProposal(){if(this.submitting)return;await this.deps.cancelProposal?.();this.proposal=null;this.change();}
@@ -122,12 +140,14 @@ export class CentralConversation{
     if(this.submitting)throw Error("Espera el resultado de la reserva antes de cambiar la propuesta.");
     if(!this.ready||!this.consent)throw Error("Autoriza el envío de los mensajes a OpenAI para conversar.");
     if(!text.trim()||text.length>4000)throw Error("Escribe un mensaje de hasta 4.000 caracteres.");
-    this.interrupt();const epoch=this.epoch,controller=new AbortController();this.controller=controller;this.busy=true;this.proposal=null;this.notice="";this.change();
+    this.interrupt();const epoch=this.epoch,controller=new AbortController();this.controller=controller;this.busy=true;this.proposal=null;this.boardProposal=null;this.boardOpenId=null;this.notice="";this.change();
     const input:CentralMessage[]=[...this.messages,{role:"user",text:text.trim()}];
     while(input.length>19||input.reduce((n,m)=>n+m.text.length,0)>8000)input.shift();
     try{const result=await this.deps.respond(input,controller.signal);if(epoch!==this.epoch)throw Error("Consulta interrumpida.");
       const answer=centralMessageSchema.parse({role:"assistant",text:result.answer});
       this.proposal=result.proposal?centralProposalSchema.parse(result.proposal):null;
+      this.boardProposal=result.boardProposal?centralBoardProposalSchema.parse(result.boardProposal):null;
+      this.boardOpenId=typeof result.boardOpenId==="string"&&/^[0-9a-f-]{36}$/i.test(result.boardOpenId)?result.boardOpenId:null;
       const cost=result.metrics;
       if(cost&&[cost.actualMicroUsd,cost.estimatedMaximumMicroUsd,cost.chargedMicroUsd,cost.remainingMicroUsd].every(n=>Number.isSafeInteger(n)&&Number(n)>=0))
         this.budget={actualMicroUsd:cost.actualMicroUsd!,estimatedMaximumMicroUsd:cost.estimatedMaximumMicroUsd!,chargedMicroUsd:cost.chargedMicroUsd!,remainingMicroUsd:cost.remainingMicroUsd!};

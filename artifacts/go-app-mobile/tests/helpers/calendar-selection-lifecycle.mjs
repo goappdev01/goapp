@@ -10,7 +10,7 @@ export async function calendarSelectionFixture(source=fs.readFileSync('component
   const projected=evaluate('hooks/useGoCalendarEntries.ts',{
     './useActionCompletion':{useCompletionDocument:()=>({doc:null})},
     '@/lib/goActionCompletion':{},
-    '@/lib/goTaskAccess':{getTaskUser:async()=> 'owner',isPersonalTask:e=>e.type==='TAREA_INTERNA'},
+    '@/lib/goTaskAccess':{getTaskUser:async()=> 'owner',isPersonalTask:e=>e.type==='TAREA_INTERNA',canReadBoardTask:e=>!e.boardId},
     '@/lib/sessionEvents':{onSessionChanged:()=>()=>{}},
   });
   let snapshot,renders=0;

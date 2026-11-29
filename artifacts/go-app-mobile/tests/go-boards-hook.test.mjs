@@ -12,6 +12,7 @@ function load(file,imports){
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{fileName:file,compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,esModuleInterop:true}}).outputText,scope);return scope.exports;
 }
 const contract=load('../../lib/api-zod/src/go-boards.ts',{zod}),model=load('lib/goBoards.ts',{'@workspace/api-zod':contract});
+const boardActions=load('lib/goBoardTaskActions.ts',{});
 const storeApi=load('lib/goBoardsStore.ts',{'@workspace/api-zod':contract,'./goBoards':model});
 const uid='11111111-1111-4111-8111-111111111111',bid='22222222-2222-4222-8222-222222222222',cid='33333333-3333-4333-8333-333333333333';
 const board=()=>model.newBoard(bid,uid,'Local de prueba',cid,'2026-11-16');
@@ -28,7 +29,7 @@ function fixture({calendarFails=false,seed=null,legacy=false,strict=false}={}){
     '@/contexts/GoViewContext':{useGoView:()=>({view:profile})},
     '@/contexts/GoAdminAccessContext':{useAdminAccess:()=>({allowed,checking:false,userId:user,refresh:async()=>{refreshes++;allowed=false;}})},
     '@/data/booking':{supabaseApiRequest:async(route,init)=>{calls.push({route,init});if(apiError)throw apiError;return []; }},
-    '@/lib/goBoardsStore':storeApi,'@/lib/goTaskAccess':{configureBoardTaskAccess(){}},'@/lib/goBoards':model,
+    '@/lib/goBoardsStore':storeApi,'@/lib/goBoardTaskActions':boardActions,'@/lib/goBoardReminderSource':load('lib/goBoardReminderSource.ts',{}),'@/lib/goTaskAccess':{configureBoardTaskAccess(){}},'@/lib/goBoards':model,
     '@/lib/goLogStore':{readGoLog:async()=>{if(calendarFails)throw Error('Calendario ilegible');return copy(entries)},getGoLogSnapshot:()=>entries,
       subscribeGoLog:fn=>{listeners.add(fn);return()=>listeners.delete(fn)},
       updateGoLog:async(fn,guard)=>{guard?.();const next=fn(copy(entries));entries=next.entries;for(const fn of listeners)fn();}},
@@ -94,4 +95,12 @@ test('Expo development StrictMode keeps the live store usable and unmount revoke
   try{await f.render();store=f.manager.store;assert.equal(f.manager.state.localReady,true);await f.act(()=>store.save(board()));assert.equal(store.snapshot().boards.length,1);}
   finally{await f.close();}
   await assert.rejects(()=>store.save(board()),/perfil/);
+});
+test('Calendar completion updates the same canonical linked card and projection, while a profile switch blocks the writer',async()=>{
+ const f=fixture();try{await f.render();const b=board();b.cards=[{entry:model.newBoardTask('linked-completion',uid,'Una sola tarea'),columnId:cid,calendarLinked:true,archived:false}];
+  await f.act(()=>f.manager.store.save(b));const entry=f.entries.find(e=>e.id==='linked-completion');assert.ok(entry);
+  await f.act(()=>boardActions.writeBoardCompletion({userId:uid,context:'live:ADMIN'},entry,'done'));
+  assert.equal(f.manager.store.cached(b.id).cards[0].entry.localResolutionStatus,'done');assert.equal(f.entries.filter(e=>e.id===entry.id).length,1);assert.equal(f.entries.find(e=>e.id===entry.id).localResolutionStatus,'done');
+  f.setProfile('USER');await f.render();await assert.rejects(()=>boardActions.writeBoardCompletion({userId:uid,context:'live:ADMIN'},entry,'pending'),/ADMIN/);
+ }finally{await f.close();}
 });
