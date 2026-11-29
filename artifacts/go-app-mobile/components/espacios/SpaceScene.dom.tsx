@@ -68,7 +68,7 @@ export default function SpaceScene({ incidents, provisionalAnchor, focusRequest,
     const buildStarted = performance.now();
     let world: ReturnType<typeof buildHouse>;
     try { world = buildHouse(); }
-    catch { renderer.dispose(); restoreDocument(); reportError("No se pudo cargar la geometría de la vivienda DEMO."); return; }
+    catch { renderer.dispose(); restoreDocument(); reportError("No se pudo abrir la casa."); return; }
     worldRef.current = world;
     const ceilings = world.surfaces.filter(mesh => mesh.userData.surfaceId.endsWith(".techo"));
     ceilings.forEach(mesh => { mesh.visible = false; });
@@ -110,6 +110,9 @@ export default function SpaceScene({ incidents, provisionalAnchor, focusRequest,
     const observer = new ResizeObserver(resize); observer.observe(root);
 
     let down: { pointerId: number; startX: number; startY: number; x: number; y: number; moved: boolean } | null = null;
+    let longPressTimer: ReturnType<typeof setTimeout> | null = null;
+    let longPressFired = false;
+    const cancelLongPress = () => { if (longPressTimer) clearTimeout(longPressTimer); longPressTimer = null; };
     const pointers = new Map<number, { x: number; y: number }>();
     let pinchDistance = 0;
     const distanceBetweenPointers = () => {
@@ -122,7 +125,18 @@ export default function SpaceScene({ incidents, provisionalAnchor, focusRequest,
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (pointers.size === 1) down = { pointerId: event.pointerId,
         startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, moved: false };
-      else { if (down) down.moved = true; pinchDistance = distanceBetweenPointers(); }
+      else { cancelLongPress(); if (down) down.moved = true; pinchDistance = distanceBetweenPointers(); }
+      if (pointers.size === 1) {
+        longPressFired = false;
+        const { clientX, clientY } = event;
+        longPressTimer = setTimeout(() => {
+          longPressTimer = null;
+          if (down && !down.moved && pointers.size === 1) {
+            longPressFired = true;
+            selectAt(clientX, clientY);
+          }
+        }, 550);
+      }
       canvas.setPointerCapture(event.pointerId);
     });
     canvas.addEventListener("pointermove", event => {
@@ -141,7 +155,9 @@ export default function SpaceScene({ incidents, provisionalAnchor, focusRequest,
       }
       if (!down || down.pointerId !== event.pointerId) return;
       const dx = event.clientX - down.x, dy = event.clientY - down.y;
-      if (Math.hypot(event.clientX - down.startX, event.clientY - down.startY) > 6) down.moved = true;
+      if (Math.hypot(event.clientX - down.startX, event.clientY - down.startY) > 6) {
+        down.moved = true; cancelLongPress();
+      }
       if (down.moved) {
         if (modeRef.current === "overview") {
           overviewRef.current.yaw -= dx * 0.005;
@@ -153,7 +169,7 @@ export default function SpaceScene({ incidents, provisionalAnchor, focusRequest,
       }
       down.x = event.clientX; down.y = event.clientY;
     });
-    const selectAt = (clientX: number, clientY: number) => {
+    const selectAt = (clientX: number, clientY: number, allowSurface = true) => {
       if (!worldRef.current) return;
       const rect = canvas.getBoundingClientRect();
       const mouse = new THREE.Vector2((clientX - rect.left) / rect.width * 2 - 1,
@@ -169,8 +185,9 @@ export default function SpaceScene({ incidents, provisionalAnchor, focusRequest,
       }
       const metadata = hit.object.userData as { roomId?: RoomId; surfaceId?: string };
       if (!metadata.roomId || !metadata.surfaceId || !hit.face) return;
-      // In the dollhouse view a tap enters the actual room hit by the ray.
+      // In the dollhouse view a tap enters the room; inspection takes place inside it.
       if (modeRef.current === "overview") { jumpToRoomRef.current(metadata.roomId); return; }
+      if (!allowSurface) return;
       const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
       const anchor: SurfaceAnchor = {
         homeId: "go-espacios-demo-home", roomId: metadata.roomId, surfaceId: metadata.surfaceId,
@@ -187,12 +204,13 @@ export default function SpaceScene({ incidents, provisionalAnchor, focusRequest,
       selectAt(rect.left + rect.width / 2, rect.top + rect.height / 2);
     };
     canvas.addEventListener("pointerup", event => {
+      cancelLongPress();
       pointers.delete(event.pointerId); pinchDistance = distanceBetweenPointers();
-      const tapped = !!down && down.pointerId === event.pointerId && !down.moved && pointers.size === 0;
+      const tapped = !!down && down.pointerId === event.pointerId && !down.moved && !longPressFired && pointers.size === 0;
       if (down?.pointerId === event.pointerId || pointers.size === 0) down = null;
-      if (tapped) selectAt(event.clientX, event.clientY);
+      if (tapped) selectAt(event.clientX, event.clientY, false);
     });
-    canvas.addEventListener("pointercancel", event => { pointers.delete(event.pointerId); down = null; pinchDistance = 0; });
+    canvas.addEventListener("pointercancel", event => { cancelLongPress(); pointers.delete(event.pointerId); down = null; pinchDistance = 0; });
     canvas.addEventListener("wheel", event => {
       event.preventDefault();
       if (modeRef.current === "overview") overviewRef.current.distance = THREE.MathUtils.clamp(
@@ -253,6 +271,7 @@ export default function SpaceScene({ incidents, provisionalAnchor, focusRequest,
     };
     frame = requestAnimationFrame(render);
     return () => {
+      cancelLongPress();
       cancelAnimationFrame(frame); observer.disconnect();
       inspectTargetRef.current = null;
       restoreDocument();
@@ -368,7 +387,7 @@ export default function SpaceScene({ incidents, provisionalAnchor, focusRequest,
     <div ref={rootRef} style={styles.canvas} aria-label="Vivienda tridimensional interactiva" />
     {error && <div role="alert" style={styles.error}>{error}</div>}
     <div style={styles.top}>
-      <span style={styles.room}>{location === "overview" ? "Vivienda DEMO · 88 m²" : ROOM_LABELS[location]}</span>
+      <span style={styles.room}>{location === "overview" ? "Casa · 88 m²" : ROOM_LABELS[location]}</span>
       <select aria-label="Vista general o estancia" value={location}
         onChange={event => jumpToRoom(event.target.value as RoomId | "overview")} style={styles.select}>
         <option value="overview">Vista general · 88 m²</option>
@@ -392,7 +411,7 @@ export default function SpaceScene({ incidents, provisionalAnchor, focusRequest,
     <div style={styles.hint}>{location === "overview"
       ? "Arrastra para girar · toca una estancia para entrar"
       : inspecting ? "Acércate despacio · apunta con la retícula · marca el punto"
-      : "Arrastra para mirar · pellizca para acercar · toca una superficie"}</div>
+      : "Arrastra para mirar · pellizca para acercar · mantén pulsado para marcar"}</div>
     {location !== "overview" && <div style={styles.pad}>
       <div>{control("↑", "forward", "Avanzar")}</div>
       <div style={{ display: "flex", gap: 5 }}>
@@ -405,10 +424,10 @@ export default function SpaceScene({ incidents, provisionalAnchor, focusRequest,
 const styles: Record<string, React.CSSProperties> = {
   root: { width: "100%", height: "100vh", position: "relative", overflow: "hidden", background: "#172235", fontFamily: "system-ui, sans-serif", color: "white" },
   canvas: { position: "absolute", inset: 0 },
-  top: { position: "absolute", left: 12, right: 12, top: 12, display: "flex", justifyContent: "space-between", gap: 8, pointerEvents: "none" },
+  top: { position: "absolute", left: 12, right: 68, top: 12, display: "flex", justifyContent: "space-between", gap: 8, pointerEvents: "none" },
   room: { background: "rgba(7,12,24,.78)", border: "1px solid #83b8ed", padding: "7px 11px", borderRadius: 12, fontWeight: 700, fontSize: 13 },
   select: { pointerEvents: "auto", background: "#111b2b", color: "white", border: "1px solid #83b8ed", borderRadius: 12, padding: "7px", maxWidth: "48%" },
-  actions: { position: "absolute", left: 12, right: 12, top: 56, display: "flex", gap: 8, justifyContent: "space-between" },
+  actions: { position: "absolute", left: 12, right: 68, top: 56, display: "flex", gap: 8, justifyContent: "space-between" },
   action: { minHeight: 38, padding: "6px 10px", borderRadius: 10, border: "1px solid #83b8ed", background: "rgba(7,12,24,.82)", color: "white", fontWeight: 700 },
   zoomControls: { position: "absolute", right: 12, top: 110, display: "flex", flexDirection: "column", gap: 7 },
   zoomButton: { width: 44, height: 44, borderRadius: 11, border: "1px solid #83b8ed", background: "rgba(7,12,24,.82)", color: "white", fontSize: 27, lineHeight: "30px" },

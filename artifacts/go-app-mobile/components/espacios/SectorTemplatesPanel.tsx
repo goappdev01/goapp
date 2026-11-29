@@ -108,7 +108,7 @@ export function SectorTemplatesPanel({ visible, userId, onClose, onActiveChanged
     const candidate = { ...item, published: true };
     const error = validateTemplate(candidate, state.templates);
     if (error) { Alert.alert("No publicable", error); return; }
-    Alert.alert("Publicar plantilla DEMO", "Quedará inmutable. Los cambios posteriores crearán otra versión.", [
+    Alert.alert("Publicar plantilla", "Quedará inmutable. Los cambios posteriores crearán otra versión.", [
       { text: "Cancelar", style: "cancel" },
       { text: "Publicar", onPress: () => { void commit(current => ({ ...current,
         templates: current.templates.map(row => row.id === item.id ? candidate : row) })); } },
@@ -151,17 +151,16 @@ export function SectorTemplatesPanel({ visible, userId, onClose, onActiveChanged
       style={[s.chip, active && s.selected]}><Text style={s.chipText}>{label}</Text></Pressable>;
   return <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
     <View style={[s.screen, { paddingTop: insets.top + 10, paddingBottom: insets.bottom + 8 }]}>
-      <View style={s.header}><Text style={s.title}>Plantillas sectoriales · DEMO</Text>
+      <View style={s.header}><Text style={s.title}>Plantillas sectoriales</Text>
         {chip("Cerrar", false, onClose)}</View>
-      <Text style={s.notice}>Administración local. Sin publicación comercial, permisos remotos ni contratos reales.</Text>
+      <Text style={s.notice}>Estas plantillas se aplican a espacios de muestra. No crean contratos.</Text>
       <View style={s.row}>{chip("Plantillas", tab === "plantillas", () => setTab("plantillas"))}
-        {chip("Empresas DEMO", tab === "empresas", () => setTab("empresas"))}</View>
+        {chip("Espacios", tab === "empresas", () => setTab("empresas"))}</View>
       <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
         {tab === "plantillas" && <>
-          <Text style={s.detail}>No hay sectores predefinidos. ADMIN crea cada plantilla y publica una versión explícita.</Text>
           {state.templates.map(item => <View key={item.id} style={s.card}>
             <Text style={s.cardTitle}>{item.name} · v{item.version}</Text>
-            <Text style={s.detail}>{item.sector} · {item.published ? "Publicada DEMO" : "Borrador"}</Text>
+            <Text style={s.detail}>{item.sector} · {item.published ? "Publicada" : "Borrador"}</Text>
             <Text style={s.detail}>{item.definition.categories.length} categorías · {item.definition.fields.length} campos · {item.definition.checklist.length} comprobaciones</Text>
             <View style={s.row}>
               {!item.published && chip("Editar", false, () => setForm(formFrom(item)))}
@@ -178,7 +177,7 @@ export function SectorTemplatesPanel({ visible, userId, onClose, onActiveChanged
           </View>)}
           {!form ? chip("+ Nueva plantilla", false, () => setForm(blankForm())) : <View style={s.card}>
             <Text style={s.cardTitle}>{form.id ? `Editar borrador v${form.version}` : "Nueva plantilla"}</Text>
-            <Text style={s.notice}>Operativos en esta DEMO: categorías, campos, checklist, estados y plazo inicial. Protocolos, roles, escalado, documentos, indicadores e informes quedan registrados como configuración; sus automatismos no están activos.</Text>
+            <Text style={s.notice}>Categorías, campos, comprobaciones, estados y plazos se aplican a las incidencias. Las demás reglas se guardan para revisión.</Text>
             {field("Nombre de plantilla", "name")}{field("Sector", "sector")}
             {field("Categorías · una por línea", "categories", true)}
             <Text style={s.hint}>Campos JSON: [&#123;"id":"referencia","label":"Referencia","kind":"texto","required":true,"options":[]&#125;]</Text>
@@ -201,17 +200,16 @@ export function SectorTemplatesPanel({ visible, userId, onClose, onActiveChanged
           </View>}
         </>}
         {tab === "empresas" && <>
-          <Text style={s.detail}>Asistente local: crea antes un espacio DEMO en Comercial, luego asigna una plantilla publicada. Cada empresa conserva una copia de la versión y sus opciones.</Text>
+          <Text style={s.detail}>Selecciona un espacio de muestra y una plantilla publicada.</Text>
           <Text style={s.label}>Espacio y cliente ficticios</Text>
           <View style={s.row}>{contracts.map(item => chip(`${item.spaceRef} · ${item.clientRef}`,
             selectedContractId === item.id, () => setSelectedContractId(item.id)))}</View>
-          {!contracts.length && <Text style={s.detail}>No hay espacios DEMO contratados. Crea uno desde Comercial.</Text>}
           <Text style={s.label}>Plantilla publicada</Text>
           <View style={s.row}>{state.templates.filter(item => item.published).map(item =>
             chip(`${item.sector} · ${item.name} v${item.version}`, selectedTemplateId === item.id,
               () => chooseTemplate(item)))}</View>
           {selected && <View style={s.card}>
-            <Text style={s.cardTitle}>Adaptación permitida por ADMIN</Text>
+            <Text style={s.cardTitle}>Adaptar plantilla</Text>
             <Text style={s.label}>Categorías habilitadas</Text>
             <View style={s.row}>{selected.definition.categories.map(value => chip(value,
               categories.includes(value), () => toggle(categories, value, setCategories)))}</View>
@@ -221,10 +219,10 @@ export function SectorTemplatesPanel({ visible, userId, onClose, onActiveChanged
             <Text style={s.label}>Funcionalidades con tarifa publicada</Text>
             <View style={s.row}>{selected.definition.addOns.filter(value => value.published).map(value =>
               chip(value.label, addOns.includes(value.id), () => toggle(addOns, value.id, setAddOns)))}</View>
-            {chip("Guardar asignación DEMO", false, () => { void assign(); })}
+            {chip("Guardar asignación", false, () => { void assign(); })}
           </View>}
           {state.assignments.map(row => <View key={row.contractId} style={s.card}>
-            <Text style={s.cardTitle}>{contracts.find(item => item.id === row.contractId)?.spaceRef ?? "Espacio DEMO anterior"}</Text>
+            <Text style={s.cardTitle}>{contracts.find(item => item.id === row.contractId)?.spaceRef ?? "Espacio anterior"}</Text>
             <Text style={s.detail}>Plantilla v{row.version} · {row.selectedCategories.join(", ")} · {row.enabledFields.length} campos</Text>
             <Text style={s.detail}>Copia de configuración guardada; cambios posteriores de plantilla no la alteran.</Text>
           </View>)}
@@ -234,21 +232,21 @@ export function SectorTemplatesPanel({ visible, userId, onClose, onActiveChanged
   </Modal>;
 }
 const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#080d18" },
+  screen: { flex: 1, backgroundColor: "#f7fbff" },
   header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 14, gap: 8 },
-  title: { flex: 1, color: "#fff", fontSize: 18, fontWeight: "800" },
-  notice: { color: "#f6cf82", paddingHorizontal: 16, paddingVertical: 8, fontSize: 11 },
+  title: { flex: 1, color: "#172d51", fontSize: 18, fontWeight: "800" },
+  notice: { color: "#6b5871", paddingHorizontal: 16, paddingVertical: 8, fontSize: 11 },
   content: { padding: 16, gap: 12, paddingBottom: 50 }, row: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
-  card: { borderRadius: 14, backgroundColor: "#142034", borderWidth: 1, borderColor: "#416890",
-    padding: 14, gap: 8 }, cardTitle: { color: "#fff", fontSize: 15, fontWeight: "800" },
-  detail: { color: "#e8f2fd", fontSize: 12, lineHeight: 18 },
-  label: { color: "#a9c7e7", fontSize: 11, marginBottom: 3 },
-  hint: { color: "#b8cde3", fontSize: 11 },
-  input: { minHeight: 42, paddingHorizontal: 10, borderRadius: 9, color: "#fff",
-    backgroundColor: "#0a1525", borderWidth: 1, borderColor: "#557394" },
+  card: { borderRadius: 14, backgroundColor: "#fff", borderWidth: 1, borderColor: "#dce7f2",
+    padding: 14, gap: 8 }, cardTitle: { color: "#17365f", fontSize: 15, fontWeight: "800" },
+  detail: { color: "#304c64", fontSize: 12, lineHeight: 18 },
+  label: { color: "#607b91", fontSize: 11, marginBottom: 3 },
+  hint: { color: "#607b91", fontSize: 11 },
+  input: { minHeight: 42, paddingHorizontal: 10, borderRadius: 9, color: "#29465e",
+    backgroundColor: "#fff", borderWidth: 1, borderColor: "#cfdeeb" },
   multi: { minHeight: 70, textAlignVertical: "top" },
   chip: { minHeight: 39, justifyContent: "center", paddingHorizontal: 10, borderRadius: 11,
-    backgroundColor: "#233853", borderWidth: 1, borderColor: "#6687ac" },
-  selected: { backgroundColor: "#275d9f", borderColor: "#aed7ff" },
-  chipText: { color: "#fff", fontSize: 11, fontWeight: "700" },
+    backgroundColor: "#fff", borderWidth: 1, borderColor: "#dce7f2" },
+  selected: { backgroundColor: "#e5f0fa", borderColor: "#8bc1ea" },
+  chipText: { color: "#173a68", fontSize: 11, fontWeight: "700" },
 });

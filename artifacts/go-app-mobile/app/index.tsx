@@ -2493,8 +2493,9 @@ export default function HomeScreen() {
 
 function HomeScreenContent() {
   const insets = useSafeAreaInsets();
-  const { commercialCode, commercialRef, spaceIncident, spaceContextToken } = useLocalSearchParams<{
-    commercialCode?: string; commercialRef?: string; spaceIncident?: string; spaceContextToken?: string }>();
+  const { commercialCode, commercialRef, spaceIncident, spaceContextToken, openGoCalendar, calendarToken } = useLocalSearchParams<{
+    commercialCode?: string; commercialRef?: string; spaceIncident?: string; spaceContextToken?: string;
+    openGoCalendar?: string; calendarToken?: string }>();
   const { t, lang, locale, setLang } = useLanguage();
 
   const localizeLabel = (label: string): string => {
@@ -4500,6 +4501,14 @@ function HomeScreenContent() {
   });
   const [spaceCalendarEvents, setSpaceCalendarEvents] = useState<HostedSpaceCalendarEvent[]>([]);
   const [spaceCalendarError, setSpaceCalendarError] = useState("");
+  const openedSpaceCalendarToken = useRef<string | null>(null);
+  useEffect(() => {
+    if (openGoCalendar !== "espacios" || !calendarToken || openedSpaceCalendarToken.current === calendarToken
+      || goView.view !== "ADMIN" || !adminAccess.allowed || adminAccess.checking) return;
+    openedSpaceCalendarToken.current = calendarToken;
+    setCalOpen(true);
+    router.setParams({ openGoCalendar: "", calendarToken: "" });
+  }, [openGoCalendar, calendarToken, goView.view, adminAccess.allowed, adminAccess.checking]);
   useEffect(() => {
     let active = true;
     setSpaceCalendarEvents([]);

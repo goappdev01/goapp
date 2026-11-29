@@ -6,15 +6,15 @@ export const SPACE_ORBIT_ACTIONS = [
   { id: "calendar", label: "Calendario", icon: "calendar" },
   { id: "documents", label: "Documentos", icon: "file-text" },
   { id: "notices", label: "Avisos", icon: "bell" },
-  { id: "admin", label: "Admin", icon: "settings" },
+  { id: "admin", label: "Gestión", icon: "settings" },
 ] as const;
 
 export type SpaceOrbitAction = typeof SPACE_ORBIT_ACTIONS[number]["id"];
 
 /** Eight equal stations around GO; distances scale with usable width. */
 export function spaceOrbitPositions(width: number) {
-  const radius = Math.max(82, Math.min(112, (width - 72) / 2));
-  const centerX = width / 2, centerY = radius + 34;
+  const radius = Math.max(80, Math.min(112, (width - 76) / 2));
+  const centerX = width / 2, centerY = radius + 42;
   return SPACE_ORBIT_ACTIONS.map((action, index) => {
     const angle = -Math.PI / 2 + index * Math.PI / 4;
     return { ...action, x: centerX + Math.cos(angle) * radius,

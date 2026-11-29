@@ -99,17 +99,17 @@ export function CommercialDemoPanel({ visible, userId, onClose }: { visible: boo
 
   return <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
     <View style={[s.screen, { paddingTop: insets.top + 10, paddingBottom: insets.bottom + 10 }]}>
-      <View style={s.header}><Text style={s.title}>GO Espacios · Comercial DEMO</Text>
+      <View style={s.header}><Text style={s.title}>Gestión comercial</Text>
         <Pressable accessibilityRole="button" onPress={onClose} style={s.chip}><Text style={s.chipText}>Cerrar</Text></Pressable></View>
-      <Text style={s.warning}>Solo planificación local ADMIN. Sin contratos, cobros, publicación ni métricas de infraestructura reales.</Text>
+      <Text style={s.warning}>Vista de planificación. No genera contratos ni cobros.</Text>
       <View style={s.row}>{chip("Modalidades", tab === "planes", () => setTab("planes"))}
         {chip("Espacios", tab === "espacios", () => setTab("espacios"))}
         {chip("Consumo", tab === "consumo", () => setTab("consumo"))}</View>
-      {!data ? <Text style={s.detail}>Cargando datos locales…</Text> : <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+      {!data ? <Text style={s.detail}>Cargando…</Text> : <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
         {tab === "planes" && <>
-          <Text style={s.detail}>Los tramos y precios comienzan vacíos. Solo ADMIN puede crear y publicar una modalidad DEMO.</Text>
+          <Text style={s.detail}>Crea modalidades y tarifas para la planificación.</Text>
           {data.plans.map(plan => <View key={plan.id} style={s.card}>
-            <Text style={s.cardTitle}>{plan.label} · {plan.published ? "Publicada DEMO" : "Sin publicar"}</Text>
+            <Text style={s.cardTitle}>{plan.label} · {plan.published ? "Disponible en planificación" : "Sin publicar"}</Text>
             <Text style={s.detail}>{plan.minM2}–{plan.maxM2 ?? "sin tope"} m² · Inicial {demoMoney(plan.setupCents)}</Text>
             <Text style={s.detail}>Mensual {demoMoney(plan.monthlyCents)} · Anual {demoMoney(plan.annualCents)}</Text>
             {!!plan.conditions && <Text style={s.detail}>{plan.conditions}</Text>}
@@ -123,8 +123,8 @@ export function CommercialDemoPanel({ visible, userId, onClose }: { visible: boo
             <View style={s.row}>{input("Inicial €", form.setup, value => setForm({ ...form, setup: value }), true)}
               {input("Mensual €", form.monthly, value => setForm({ ...form, monthly: value }), true)}
               {input("Anual €", form.annual, value => setForm({ ...form, annual: value }), true)}</View>
-            {input("Condiciones DEMO", form.conditions, value => setForm({ ...form, conditions: value }))}
-            {chip(form.published ? "Publicada DEMO ✓" : "Sin publicar", form.published,
+            {input("Condiciones", form.conditions, value => setForm({ ...form, conditions: value }))}
+            {chip(form.published ? "Disponible en planificación ✓" : "Sin publicar", form.published,
               () => setForm({ ...form, published: !form.published }))}
             <View style={s.row}>{chip("Cancelar", false, () => setForm(null))}
               {chip(saving ? "Guardando…" : "Guardar modalidad", false, () => { void savePlan(); })}</View>
@@ -133,11 +133,11 @@ export function CommercialDemoPanel({ visible, userId, onClose }: { visible: boo
         {tab === "espacios" && <>
           <Text style={s.detail}>Clientes y espacios ficticios. Los importes son proyecciones, nunca facturación.</Text>
           <View style={s.card}>
-            <Text style={s.cardTitle}>Añadir espacio DEMO</Text>
+            <Text style={s.cardTitle}>Añadir espacio de muestra</Text>
             <View style={s.row}>{chip("Particular", clientKind === "particular", () => setClientKind("particular"))}
               {chip("Empresa", clientKind === "empresa", () => setClientKind("empresa"))}</View>
             <Text style={s.label}>Cliente ficticio</Text>
-            <View style={s.row}>{chip("Nuevo cliente DEMO", clientRef === "nuevo", () => setClientRef("nuevo"))}
+            <View style={s.row}>{chip("Nuevo cliente de muestra", clientRef === "nuevo", () => setClientRef("nuevo"))}
               {clients.map(ref => chip(ref, clientRef === ref, () => setClientRef(ref)))}</View>
             {input("Superficie contratada m²", area, setArea, true)}
             <Text style={s.label}>Modalidad publicada y cuota</Text>
@@ -147,7 +147,7 @@ export function CommercialDemoPanel({ visible, userId, onClose }: { visible: boo
             <View style={s.row}>{input("Contrato AAAA-MM-DD", signedOn, setSignedOn)}
               {input("Renovación", renewOn, setRenewOn)}{input("Vencimiento", expiresOn, setExpiresOn)}</View>
             {input("Coste técnico estimado €", cost, setCost, true)}
-            {chip("Crear contrato DEMO", false, () => { void addSpace(); })}
+            {chip("Crear planificación", false, () => { void addSpace(); })}
           </View>
           {data.contracts.map(row => {
             const margin = theoreticalMargin(row);
@@ -158,18 +158,18 @@ export function CommercialDemoPanel({ visible, userId, onClose }: { visible: boo
               <Text style={s.detail}>Inicial pactado {demoMoney(row.agreed.setupCents)} · Cuota {demoMoney(row.agreed.recurringCents)} / {row.agreed.cadence}</Text>
               <Text style={s.detail}>Ingreso teórico primer año {demoMoney(margin.revenueCents)} · Coste estimado {demoMoney(row.costEstimateCents)} · Margen teórico {demoMoney(margin.marginCents)}</Text>
               <View style={s.row}>{chip("Borrador", row.state === "borrador", () => changeSpaceState(row, "borrador"))}
-                {chip("Publicado DEMO", row.state === "publicado_demo", () => changeSpaceState(row, "publicado_demo"))}
-                {chip("Suspendido DEMO", row.state === "suspendido_demo", () => changeSpaceState(row, "suspendido_demo"))}</View>
+                {chip("Visible en planificación", row.state === "publicado_demo", () => changeSpaceState(row, "publicado_demo"))}
+                {chip("Suspendido", row.state === "suspendido_demo", () => changeSpaceState(row, "suspendido_demo"))}</View>
             </View>;
           })}
         </>}
         {tab === "consumo" && <View style={s.card}>
-          <Text style={s.cardTitle}>Vivienda DEMO · medición local</Text>
-          <Text style={s.detail}>Superficie representada: {data.usage.representedM2} m² · Visitas locales: {data.usage.visits}</Text>
+          <Text style={s.cardTitle}>Casa · consumo estimado</Text>
+          <Text style={s.detail}>Superficie representada: {data.usage.representedM2} m² · Visitas: {data.usage.visits}</Text>
           <Text style={s.detail}>Geometría en memoria: {data.usage.modelBytes ?? "sin medir"} bytes</Text>
           <Text style={s.detail}>Texturas procedurales en memoria: {data.usage.textureBytes ?? "sin medir"} bytes</Text>
-          <Text style={s.detail}>Preparación del modelo: {data.usage.processingMs ?? "sin medir"} ms · Incidencias: {data.usage.incidentBytes} bytes locales estimados</Text>
-          <Text style={s.detail}>Transferencia y coste alojado: sin medir. No hay publicación ni backend para esta DEMO.</Text>
+          <Text style={s.detail}>Preparación del modelo: {data.usage.processingMs ?? "sin medir"} ms · Incidencias: {data.usage.incidentBytes} bytes estimados</Text>
+          <Text style={s.detail}>Transferencia y coste de alojamiento: sin medir.</Text>
         </View>}
       </ScrollView>}
     </View>
@@ -177,19 +177,19 @@ export function CommercialDemoPanel({ visible, userId, onClose }: { visible: boo
 }
 
 const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#080d18" },
+  screen: { flex: 1, backgroundColor: "#f7fbff" },
   header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 14, gap: 8 },
-  title: { flex: 1, color: "#FFFFFF", fontSize: 18, fontWeight: "800" },
-  warning: { color: "#f6cf82", fontSize: 11, paddingHorizontal: 16, paddingVertical: 8 },
+  title: { flex: 1, color: "#172d51", fontSize: 18, fontWeight: "800" },
+  warning: { color: "#6b5871", fontSize: 11, paddingHorizontal: 16, paddingVertical: 8 },
   content: { padding: 16, gap: 12, paddingBottom: 50 },
   row: { flexDirection: "row", flexWrap: "wrap", gap: 7, paddingHorizontal: 12 },
-  card: { borderRadius: 14, backgroundColor: "#142034", borderWidth: 1, borderColor: "#416890", padding: 14, gap: 8 },
-  cardTitle: { color: "#FFFFFF", fontSize: 15, fontWeight: "800" },
-  detail: { color: "#E8F2FD", fontSize: 12, lineHeight: 18 },
-  label: { color: "#A9C7E7", fontSize: 11, marginBottom: 3 },
-  input: { minHeight: 42, paddingHorizontal: 10, borderRadius: 9, color: "#FFFFFF", backgroundColor: "#0a1525", borderWidth: 1, borderColor: "#557394" },
+  card: { borderRadius: 14, backgroundColor: "#fff", borderWidth: 1, borderColor: "#dce7f2", padding: 14, gap: 8 },
+  cardTitle: { color: "#17365f", fontSize: 15, fontWeight: "800" },
+  detail: { color: "#304c64", fontSize: 12, lineHeight: 18 },
+  label: { color: "#607b91", fontSize: 11, marginBottom: 3 },
+  input: { minHeight: 42, paddingHorizontal: 10, borderRadius: 9, color: "#29465e", backgroundColor: "#fff", borderWidth: 1, borderColor: "#cfdeeb" },
   chip: { minHeight: 39, justifyContent: "center", paddingHorizontal: 10, borderRadius: 11,
-    backgroundColor: "#233853", borderWidth: 1, borderColor: "#6687ac" },
-  chipSelected: { backgroundColor: "#275d9f", borderColor: "#aed7ff" },
-  chipText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
+    backgroundColor: "#fff", borderWidth: 1, borderColor: "#dce7f2" },
+  chipSelected: { backgroundColor: "#e5f0fa", borderColor: "#8bc1ea" },
+  chipText: { color: "#173a68", fontSize: 11, fontWeight: "700" },
 });

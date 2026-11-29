@@ -3,7 +3,7 @@ import type { DemoResponsibleId, IncidentCategory, IncidentHistoryEntry, Inciden
   IncidentStatus, RoomId, SpaceAttachment, SpaceComment, SpaceIncident, SurfaceAnchor } from "./spatialTypes";
 
 export const DEMO_RESPONSIBLES: { id: Exclude<DemoResponsibleId, null>; name: string }[] = [
-  { id: "ana", name: "Ana · DEMO" }, { id: "leo", name: "Leo · DEMO" }, { id: "maria", name: "María · DEMO" },
+  { id: "ana", name: "Ana" }, { id: "leo", name: "Leo" }, { id: "maria", name: "María" },
 ];
 export const STATUS_LABELS: Record<IncidentStatus, string> = {
   pendiente: "Pendiente", asignada: "Asignada", en_proceso: "En proceso",
@@ -67,7 +67,7 @@ export function createIncident(anchor: SurfaceAnchor, number: number, draft: Inc
     customValues: draft.customValues,
     checklistDone: draft.checklistDone,
     attachments: draft.attachments ?? [], comments: draft.comments ?? [],
-    history: [entry(at, "creada", "Incidencia registrada en la DEMO"),
+    history: [entry(at, "creada", "Incidencia registrada"),
       ...(draft.attachments?.length ? [entry(at, "adjunto", `${draft.attachments.length} archivo(s) adjunto(s)`)] : []),
       ...(draft.comments?.length ? [entry(at, "comentario", `${draft.comments.length} comentario(s) registrado(s)`)] : []),
       ...(draft.responsibleId ? [entry(at, "asignada", `Responsable: ${responsibleName(draft.responsibleId)}`)] : [])],

@@ -16,26 +16,26 @@ type Props = {
 /** The same cross-platform GO calendar used by Notes; dates remain local ISO day strings. */
 export function SpaceDateControl({ label, value, onChange, open, onToggle, onClose, optional = false }: Props) {
   return <View style={{ gap: 7 }}>
-    <Text style={{ color: "#eaf2ff", fontWeight: "700", fontSize: 14 }}>{label}</Text>
+    <Text style={{ color: "#17365f", fontWeight: "700", fontSize: 14 }}>{label}</Text>
     <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
       <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${value ? noteDateLabel(value) : "sin fecha"}`}
         onPress={onToggle} style={{ flex: 1, minHeight: 48, borderRadius: 10, borderWidth: 1,
-          borderColor: open ? "#83b8ed" : "#526783", backgroundColor: "#18283b",
+          borderColor: open ? "#83b8ed" : "#cfdeeb", backgroundColor: "#fff",
           paddingHorizontal: 12, flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-        <Text style={{ color: "#ffffff", fontSize: 15 }}>{value ? noteDateLabel(value) : "Sin fecha"}</Text>
-        <Feather name="calendar" size={19} color="#a9d1fa" />
+        <Text style={{ color: "#29465e", fontSize: 15 }}>{value ? noteDateLabel(value) : "Sin fecha"}</Text>
+        <Feather name="calendar" size={19} color="#316b9a" />
       </Pressable>
       {optional && !!value && <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${label}`}
         onPress={() => onChange("")} style={{ width: 48, height: 48, alignItems: "center", justifyContent: "center" }}>
-        <Feather name="x" size={19} color="#ffffff" />
+        <Feather name="x" size={19} color="#316b9a" />
       </Pressable>}
     </View>
-    {open && <View style={{ height: 348, borderRadius: 12, borderWidth: 1, borderColor: "#526783",
-      backgroundColor: "#132235", padding: 10, gap: 4 }}>
-      <GoNoteDatePicker value={value} onChange={day => { onChange(day); onClose(); }} />
+    {open && <View style={{ height: 348, borderRadius: 12, borderWidth: 1, borderColor: "#cfdeeb",
+      backgroundColor: "#fff", padding: 10, gap: 4 }}>
+      <GoNoteDatePicker light value={value} onChange={day => { onChange(day); onClose(); }} />
       <Pressable accessibilityRole="button" accessibilityLabel="Cerrar selector de fecha" onPress={onClose}
         style={{ minHeight: 44, alignItems: "center", justifyContent: "center" }}>
-        <Text style={{ color: "#a9d1fa", fontWeight: "700" }}>Cerrar calendario</Text>
+        <Text style={{ color: "#316b9a", fontWeight: "700" }}>Cerrar calendario</Text>
       </Pressable>
     </View>}
   </View>;

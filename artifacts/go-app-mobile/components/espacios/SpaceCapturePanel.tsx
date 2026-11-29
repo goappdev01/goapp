@@ -302,7 +302,7 @@ export function SpaceCapturePanel({ visible, userId, onClose }: Props) {
       <View style={styles.row}><Text style={styles.title}>Capturar espacio</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="Cerrar captura" onPress={onClose} style={styles.button}>
           <Text style={styles.buttonText}>Cerrar</Text></Pressable></View>
-      <Text style={styles.note}>Espacios privados ADMIN. Solo se envía a KIRI el vídeo que autorices expresamente; ningún resultado se publica automáticamente.</Text>
+      <Text style={styles.note}>Tus espacios son privados. Los vídeos solo se envían para reconstrucción con tu autorización expresa.</Text>
       {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
       <View style={styles.row}><TextInput value={name} onChangeText={setName} maxLength={160}
           accessibilityLabel="Nombre del nuevo espacio" placeholder="Nombre del espacio" placeholderTextColor="#9CACBF"
@@ -313,7 +313,7 @@ export function SpaceCapturePanel({ visible, userId, onClose }: Props) {
         {spaces.map(space => <Pressable key={space.id} accessibilityRole="button"
           accessibilityLabel={`Abrir espacio privado ${space.name}`} onPress={() => setSelectedId(space.id)}
           style={[styles.tab, space.id === selectedId && styles.selectedTab]}>
-          <Text style={styles.buttonText} numberOfLines={1}>{space.name}</Text></Pressable>)}
+          <Text style={styles.tabText} numberOfLines={1}>{space.name}</Text></Pressable>)}
       </ScrollView>
       {loading && <ActivityIndicator color="#8DC5FF" />}
       {selected && review ? <View style={{ flex: 1, gap: 10 }}>
@@ -341,8 +341,8 @@ export function SpaceCapturePanel({ visible, userId, onClose }: Props) {
           <View style={styles.row}>{(["baja", "media", "alta"] as const).map(priority =>
             <Pressable key={priority} accessibilityRole="button" accessibilityState={{ selected: pointPriority === priority }}
               onPress={() => setPointPriority(priority)} style={[styles.tab, pointPriority === priority && styles.selectedTab]}>
-              <Text style={styles.buttonText}>{priority}</Text></Pressable>)}</View>
-          <Text style={styles.note}>Responsable: tu cuenta ADMIN. No se asigna a terceros.</Text>
+              <Text style={styles.tabText}>{priority}</Text></Pressable>)}</View>
+          <Text style={styles.note}>Responsable: tu cuenta.</Text>
           <SpaceDateControl label="Actuación prevista" value={plannedFor} onChange={setPlannedFor}
             open={datePicker === "planned"} onToggle={() => setDatePicker(datePicker === "planned" ? null : "planned")}
             onClose={() => setDatePicker(null)} optional />
@@ -412,21 +412,22 @@ export function SpaceCapturePanel({ visible, userId, onClose }: Props) {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#0B1423", paddingHorizontal: 16, gap: 10 },
+  screen: { flex: 1, backgroundColor: "#f7fbff", paddingHorizontal: 16, gap: 10 },
   row: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
-  title: { flex: 1, color: "#FFFFFF", fontSize: 23, fontWeight: "800" },
-  heading: { color: "#FFFFFF", fontSize: 18, fontWeight: "700" },
-  note: { color: "#C6D4E6", fontSize: 13, lineHeight: 19 },
-  error: { color: "#FFD38A", fontSize: 13 },
-  input: { flex: 1, minWidth: 150, minHeight: 44, borderRadius: 10, borderColor: "#537398",
-    borderWidth: 1, paddingHorizontal: 12, color: "#FFFFFF" },
+  title: { flex: 1, color: "#172d51", fontSize: 23, fontWeight: "800" },
+  heading: { color: "#17365f", fontSize: 18, fontWeight: "700" },
+  note: { color: "#304c64", fontSize: 13, lineHeight: 19 },
+  error: { color: "#a32932", fontSize: 13 },
+  input: { flex: 1, minWidth: 150, minHeight: 44, borderRadius: 10, borderColor: "#cfdeeb",
+    borderWidth: 1, paddingHorizontal: 12, color: "#29465e", backgroundColor: "#fff" },
   button: { minHeight: 44, borderRadius: 11, paddingHorizontal: 13, justifyContent: "center",
-    alignItems: "center", backgroundColor: "#174B7E" },
+    alignItems: "center", backgroundColor: "#087def" },
   buttonText: { color: "#FFFFFF", fontSize: 13, fontWeight: "700" },
-  tab: { minHeight: 42, maxWidth: 180, paddingHorizontal: 13, borderRadius: 12, backgroundColor: "#1A293B",
+  tabText: { color: "#17365f", fontSize: 13, fontWeight: "700" },
+  tab: { minHeight: 42, maxWidth: 180, paddingHorizontal: 13, borderRadius: 12, backgroundColor: "#e5f0fa",
     justifyContent: "center" },
-  selectedTab: { backgroundColor: "#174B7E", borderColor: "#8DC5FF", borderWidth: 1 },
+  selectedTab: { backgroundColor: "#cde7fa", borderColor: "#8DC5FF", borderWidth: 1 },
   file: { flexDirection: "row", alignItems: "center", gap: 8, padding: 10, borderRadius: 12,
-    backgroundColor: "#14253A" },
+    backgroundColor: "#fff", borderWidth: 1, borderColor: "#dce7f2" },
   small: { minHeight: 40, paddingHorizontal: 8, justifyContent: "center" },
 });

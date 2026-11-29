@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet,
+import { Alert, Animated, Easing, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet,
   Text, TextInput, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
@@ -15,8 +15,8 @@ import SpaceScene from "./SpaceScene.dom";
 import { SpacePlan2D } from "./SpacePlan2D";
 import { SpaceDateControl } from "./SpaceDateControl";
 import { SpaceOrbitNavigation } from "./SpaceOrbitNavigation";
+import { SpaceChoicePicker } from "./SpaceChoicePicker";
 import type { SpaceOrbitAction } from "./spaceOrbit";
-import { spaceCalendarEvents } from "./spaceCalendarEvents";
 import { GoCloseButton } from "@/components/ui/GoCloseButton";
 import { CommercialDemoPanel } from "./CommercialDemoPanel";
 import { SectorTemplatesPanel } from "./SectorTemplatesPanel";
@@ -39,6 +39,8 @@ import type { DemoResponsibleId, IncidentCategory, IncidentPriority, IncidentSta
 
 const categories: IncidentCategory[] = ["acabados", "instalaciones", "mobiliario", "seguridad", "otra"];
 const priorities: IncidentPriority[] = ["baja", "media", "alta"];
+const documentLabels = { manual: "Manuales", certificate: "Certificados",
+  warranty: "Garantías", other: "Otros documentos" } as const;
 const upper = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 const todayLocal = () => {
   const date = new Date(), offset = date.getTimezoneOffset();
@@ -58,8 +60,10 @@ export function GoEspaciosScreen() {
   const hostedRevisions = useRef(new Map<string, number>());
   const hostedRequests = useRef(new Map<string, string>());
   const unresolvedHostedConflict = useRef(false);
+  const hostedConflictIds = useRef(new Set<string>());
   const [listOpen, setListOpen] = useState(false);
-  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [documentsOpen, setDocumentsOpen] = useState(false);
+  const [documentType, setDocumentType] = useState<"manual" | "certificate" | "warranty" | "other">("manual");
   const [noticesOpen, setNoticesOpen] = useState(false);
   const [commercialOpen, setCommercialOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
@@ -76,7 +80,6 @@ export function GoEspaciosScreen() {
   const [today, setToday] = useState(todayLocal);
   const [readNoticeIds, setReadNoticeIds] = useState<string[]>([]);
   const [anchor, setAnchor] = useState<SurfaceAnchor | null>(null);
-  const [pendingAnchor, setPendingAnchor] = useState<SurfaceAnchor | null>(null);
   const [editing, setEditing] = useState<SpaceIncident | null>(null);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -95,6 +98,7 @@ export function GoEspaciosScreen() {
   const [plannedFor, setPlannedFor] = useState("");
   const [dueOn, setDueOn] = useState("");
   const [datePicker, setDatePicker] = useState<"detected" | "planned" | "due" | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [filterDatePicker, setFilterDatePicker] = useState<"from" | "to" | null>(null);
   const [saving, setSaving] = useState(false);
   const [focusRequest, setFocusRequest] = useState<{ key: number; camera: SurfaceAnchor["camera"] } | null>(null);
@@ -108,7 +112,7 @@ export function GoEspaciosScreen() {
   const [selectedReferenceId, setSelectedReferenceId] = useState<string | null>(null);
   const [referenceBusy, setReferenceBusy] = useState(false);
   const [sceneError, setSceneError] = useState("");
-  const [metricsWarning, setMetricsWarning] = useState("");
+  const loadingSpin = useRef(new Animated.Value(0)).current;
   const sceneKeyRef = useRef(sceneKey); sceneKeyRef.current = sceneKey;
   const accountRef = useRef(access.userId); accountRef.current = access.userId;
   const countedVisit = useRef<string | null>(null);
@@ -117,17 +121,27 @@ export function GoEspaciosScreen() {
     const timer = setInterval(() => setToday(todayLocal()), 60_000);
     return () => clearInterval(timer);
   }, []);
+  useEffect(() => {
+    if (sceneStatus !== "loading") return;
+    const motion = Animated.loop(Animated.timing(loadingSpin,
+      { toValue: 1, duration: 8500, easing: Easing.linear, useNativeDriver: true }));
+    motion.start();
+    return () => { motion.stop(); loadingSpin.setValue(0); };
+  }, [sceneStatus, loadingSpin]);
+  useEffect(() => {
+    if (hostedError) console.info("GO_ESPACIOS_SYNC_ATTENTION", hostedSpaceId ? "hosted" : "offline");
+  }, [hostedError, hostedSpaceId]);
 
   useEffect(() => {
     // A different authenticated account must never inherit a local DEMO draft or its file references.
     openedCalendarIncident.current = null;
     disableHostedSpaceConfig();
     setHostedSpaceId(null); setHostedError(""); hostedRevisions.current.clear(); hostedRequests.current.clear();
-    unresolvedHostedConflict.current = false;
-    setAnchor(null); setPendingAnchor(null); setEditing(null); setAttachments([]); setComments([]); setReferences([]);
+    unresolvedHostedConflict.current = false; hostedConflictIds.current.clear();
+    setAnchor(null); setEditing(null); setAttachments([]); setComments([]); setReferences([]);
     setSelectedReferenceId(null);
     setNewAttachments([]); setRemovedAttachments([]); setMissingMediaIds([]);
-    setListOpen(false); setCalendarOpen(false); setNoticesOpen(false); setOrbitOpen(false);
+    setListOpen(false); setDocumentsOpen(false); setNoticesOpen(false); setOrbitOpen(false);
   }, [access.userId]);
 
   useEffect(() => {
@@ -162,7 +176,7 @@ export function GoEspaciosScreen() {
             continue;
           }
           try {
-            await uploadHostedMedia(userId, spaceId, reference.attachment, reference.usage);
+            await uploadHostedMedia(userId, spaceId, reference.attachment, reference.usage, reference.documentType);
             effectiveReferences.push(reference);
           } catch { effectiveReferences.push(reference); unsyncedReferences++; }
         }
@@ -182,7 +196,9 @@ export function GoEspaciosScreen() {
         let divergent = false;
         for (const local of saved) {
           if (revisionMap.has(local.id)) {
-            if (JSON.stringify(hostedById.get(local.id)) !== JSON.stringify(local)) divergent = true;
+            if (JSON.stringify(hostedById.get(local.id)) !== JSON.stringify(local)) {
+              divergent = true; hostedConflictIds.current.add(local.id);
+            }
             continue;
           }
           try {
@@ -200,7 +216,7 @@ export function GoEspaciosScreen() {
           hostedRevisions.current = revisionMap;
           unresolvedHostedConflict.current = divergent;
           setHostedSpaceId(spaceId);
-          if (divergent) setHostedError("Hay una versión local distinta conservada en este dispositivo. Revisa la incidencia antes de sustituirla.");
+          if (divergent) setHostedError("Hay cambios de incidencias pendientes de revisión.");
           else if (revisionMap.size !== merged.length) setHostedError("Hay incidencias locales pendientes de sincronizar; se conservaron en este dispositivo.");
           else if (divergentReferences || unsyncedReferences)
             setHostedError("Hay planos o fotos locales pendientes de reconciliar; se conservaron en este dispositivo.");
@@ -237,14 +253,14 @@ export function GoEspaciosScreen() {
   const notices = useMemo(() => deriveSpaceNotices(incidents, today), [incidents, today]);
   const unread = notices.filter(notice => !readNoticeIds.includes(notice.id)).length;
   const counters = incidentCounters(incidents, today);
-  const calendar = useMemo(() => spaceCalendarEvents(incidents,
-    { spaceId: "go-espacios-demo-home", businessId: null }), [incidents]);
   const planReferences = references.filter(item => item.usage === "plan");
   const photoReferences = references.filter(item => item.usage === "photo");
+  const documentReferences = references.filter(item => item.usage === "document");
   const selectedPhoto = photoReferences.find(item => item.attachment.id === selectedReferenceId) ?? photoReferences[0];
 
   const begin = (nextAnchor: SurfaceAnchor, incident: SpaceIncident | null = null) => {
     setAnchor(nextAnchor); setEditing(incident);
+    setDetailsOpen(false);
     const active = templateState.templates.find(item =>
       item.id === templateState.activeTemplateId && item.published);
     const selected = incident ? (incident.templateDefinition
@@ -277,10 +293,10 @@ export function GoEspaciosScreen() {
   };
   const onSpatialEvent = async (event: SpatialSelectionEvent) => {
     if (!allowed || saving) return;
-    if (event.kind === "surface") setPendingAnchor(event.anchor);
+    if (event.kind === "surface") begin(event.anchor);
     else {
       const found = incidents.find(item => item.id === event.id);
-      if (found) { setPendingAnchor(null); begin(found.anchor, found); }
+      if (found) begin(found.anchor, found);
     }
   };
   const persist = async (next: SpaceIncident[]) => {
@@ -289,10 +305,13 @@ export function GoEspaciosScreen() {
     setSaving(true);
     try {
       let cacheOk = true;
+      if (!hostedSpaceId) throw Error("No se pudo conectar con GO. Reinténtalo; el formulario conserva tus datos.");
       if (hostedSpaceId) {
         const changed = next.filter(item => JSON.stringify(incidents.find(old => old.id === item.id)) !== JSON.stringify(item));
         if (changed.length !== 1) throw Error("Solo puede guardarse una incidencia por operación.");
         const item = changed[0], fingerprint = `${item.id}:${JSON.stringify(item)}`;
+        if (hostedConflictIds.current.has(item.id))
+          throw Error("Esta incidencia tiene cambios en otro dispositivo. Revísala antes de guardarla.");
         const requestId = hostedRequests.current.get(fingerprint) ?? globalThis.crypto?.randomUUID?.() ??
           "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
             const n = Math.random() * 16 | 0; return (c === "x" ? n : (n & 3) | 8).toString(16);
@@ -306,14 +325,13 @@ export function GoEspaciosScreen() {
       }
       try { await localSpaceIncidentRepository.save(userId, next); }
       catch (cacheFailure) {
-        if (!hostedSpaceId) throw cacheFailure;
         cacheOk = false;
         setHostedError("El cambio se guardó en GO, pero la caché de este dispositivo no pudo actualizarse.");
       }
       void updateCommercialDemo(userId, current => ({ ...current,
         usage: { ...current.usage, incidentBytes: JSON.stringify(next).length * 2 } })).catch(() => {});
       if (accountRef.current !== userId) return false;
-      if (hostedSpaceId && cacheOk && !unresolvedHostedConflict.current && hostedRevisions.current.size === next.length) setHostedError("");
+      if (cacheOk && !unresolvedHostedConflict.current && hostedRevisions.current.size === next.length) setHostedError("");
       setIncidents(next); return true;
     } catch (cause) {
       Alert.alert("No se guardó la incidencia", cause instanceof Error ? cause.message :
@@ -323,7 +341,7 @@ export function GoEspaciosScreen() {
   };
   const attachFromDevice = async (kind: "photo" | "video" | "document", phase: SpaceAttachment["phase"], camera = false) => {
     if (!access.userId || mediaBusy || !anchor) return;
-    if (Platform.OS === "web") { Alert.alert("Archivos locales", "Esta captura se comprueba en Expo Go móvil."); return; }
+    if (Platform.OS === "web") { Alert.alert("No disponible", "Abre esta función desde GO en el móvil."); return; }
     if (attachments.length >= 12) { Alert.alert("Límite de archivos", "Máximo 12 archivos por incidencia."); return; }
     setMediaBusy(true);
     try {
@@ -350,7 +368,7 @@ export function GoEspaciosScreen() {
           asset.width && asset.height ? { width: asset.width, height: asset.height } : undefined);
         if (totalBytes + saved.bytes > 80_000_000) {
           await deleteSpaceMedia(access.userId, saved);
-          throw new Error("Esta incidencia supera 80 MB de archivos locales.");
+          throw new Error("Esta incidencia supera el límite de 80 MB de archivos.");
         }
         totalBytes += saved.bytes;
         setAttachments(previous => [...previous, saved]); setNewAttachments(previous => [...previous, saved]);
@@ -359,9 +377,7 @@ export function GoEspaciosScreen() {
       Alert.alert("No se adjuntó el archivo", cause instanceof Error ? cause.message : "Vuelve a intentarlo.");
     } finally { setMediaBusy(false); }
   };
-  const offerPhoto = (phase: "before" | "after") => Alert.alert(`Fotografía del ${phase === "before" ? "antes" : "después"}`,
-    hostedSpaceId ? "El archivo se conservará en el almacenamiento privado de GO al guardar la incidencia."
-      : "El archivo quedará guardado solo en esta DEMO del dispositivo.", [
+  const offerPhoto = (phase: "before" | "after") => Alert.alert("Añadir fotografía", "Elige el origen.", [
       { text: "Cámara", onPress: () => { void attachFromDevice("photo", phase, true); } },
       { text: "Galería", onPress: () => { void attachFromDevice("photo", phase); } },
       { text: "Cancelar", style: "cancel" },
@@ -383,7 +399,7 @@ export function GoEspaciosScreen() {
   const openAttachment = async (item: SpaceAttachment) => {
     if (!access.userId) return;
     const uri = spaceMediaUri(access.userId, item);
-    if (!uri) { Alert.alert("Archivo", "No pertenece a esta cuenta DEMO."); return; }
+    if (!uri) { Alert.alert("Archivo", "No pertenece a esta cuenta."); return; }
     try {
       if (!await spaceMediaExists(access.userId, item) && hostedSpaceId) {
         await cacheHostedMedia(access.userId, hostedSpaceId, item);
@@ -396,11 +412,13 @@ export function GoEspaciosScreen() {
       await Sharing.shareAsync(uri, { mimeType: item.mimeType, dialogTitle: item.name }); }
     catch (cause) { Alert.alert("Archivo", cause instanceof Error ? cause.message : "No se pudo abrir."); }
   };
-  const importReference = async (usage: SpaceReference["usage"], fileType: "image" | "pdf") => {
+  const importReference = async (usage: SpaceReference["usage"], fileType: "image" | "pdf",
+    kind?: SpaceReference["documentType"]) => {
     if (!allowed || !access.userId || referenceBusy) return;
-    if (Platform.OS === "web") { Alert.alert("Importación local", "Esta importación se comprueba en Expo Go móvil."); return; }
+    if (!hostedSpaceId) { Alert.alert("No se pudo añadir", "Conéctate con GO e inténtalo de nuevo."); return; }
+    if (Platform.OS === "web") { Alert.alert("No disponible", "Abre esta función desde GO en el móvil."); return; }
     if (references.filter(item => item.usage === usage).length >= 12) {
-      Alert.alert("Límite de referencias", "Máximo 12 archivos por modalidad en esta DEMO."); return;
+      Alert.alert("Límite de archivos", "Puedes añadir hasta 12 archivos de este tipo."); return;
     }
     setReferenceBusy(true);
     let copied: SpaceAttachment | null = null;
@@ -423,8 +441,8 @@ export function GoEspaciosScreen() {
       }
       copied = await copySpaceMedia(access.userId, source.uri, source.name, source.mimeType, null,
         source.width && source.height ? { width: source.width, height: source.height } : undefined);
-      if (hostedSpaceId) { await uploadHostedMedia(access.userId, hostedSpaceId, copied, usage); uploaded = true; }
-      const next = [...references, { usage, attachment: copied }];
+      await uploadHostedMedia(access.userId, hostedSpaceId, copied, usage, kind); uploaded = true;
+      const next = [...references, { usage, ...(kind ? { documentType: kind } : {}), attachment: copied }];
       await localSpaceReferenceStore.save(access.userId, next);
       setReferences(next); setSelectedReferenceId(copied.id);
     } catch (cause) {
@@ -432,9 +450,7 @@ export function GoEspaciosScreen() {
       Alert.alert("No se importó", cause instanceof Error ? cause.message : "El archivo no se pudo conservar.");
     } finally { setReferenceBusy(false); }
   };
-  const offerPlanImport = () => Alert.alert("Plano de referencia", hostedSpaceId
-    ? "El plano se conserva en el espacio privado de GO sin calibración espacial."
-    : "El plano se guarda localmente sin calibración espacial.", [
+  const offerPlanImport = () => Alert.alert("Añadir plano", "Selecciona el formato del archivo.", [
     { text: "Imagen", onPress: () => { void importReference("plan", "image"); } },
     { text: "PDF", onPress: () => { void importReference("plan", "pdf"); } },
     { text: "Cancelar", style: "cancel" },
@@ -464,11 +480,11 @@ export function GoEspaciosScreen() {
     finally { setReferenceBusy(false); }
   };
   const save = async () => {
-    if (!anchor || !title.trim() || saving || mediaBusy) return;
+    if (!anchor || !(title.trim() || description.trim()) || saving || mediaBusy) return;
     const fieldError = validateCustomValues(incidentTemplate?.definition?.fields ?? [], customValues);
-    if (fieldError) { Alert.alert("Campo no válido", fieldError); return; }
+    if (fieldError) { setDetailsOpen(true); Alert.alert("Campo no válido", fieldError); return; }
     if (incidentTemplate?.definition && !incidentTemplate.definition.categories.includes(category)) {
-      Alert.alert("Categoría no válida", "Selecciona una categoría de la plantilla."); return;
+      setDetailsOpen(true); Alert.alert("Categoría no válida", "Selecciona una categoría de la plantilla."); return;
     }
     const planned = plannedFor.trim() || null, due = dueOn.trim() || null;
     const dateError = validateIncidentDates(detectedOn, planned, due);
@@ -476,7 +492,8 @@ export function GoEspaciosScreen() {
     const now = new Date().toISOString();
     const finalComments = commentText.trim() ? [...comments, { id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
       at: now, text: commentText.trim().slice(0, 500) }] : comments;
-    const draft = { title, description, detectedOn, category, priority, status, responsibleId,
+    const incidentTitle = (title.trim() || description.trim().split(/[.!?\n]/, 1)[0] || description.trim()).slice(0, 100);
+    const draft = { title: incidentTitle, description, detectedOn, category, priority, status, responsibleId,
       plannedFor: planned, dueOn: due, templateRef: incidentTemplate?.ref,
       templateDefinition: incidentTemplate?.definition, customValues, checklistDone, attachments, comments: finalComments };
     const record: SpaceIncident = editing ? updateIncident(editing, draft, now)
@@ -499,7 +516,7 @@ export function GoEspaciosScreen() {
     await persist(next);
   };
   const focus = (item: SpaceIncident) => {
-    setAnchor(null); setEditing(null); setPendingAnchor(null); setListOpen(false); setCalendarOpen(false); setNoticesOpen(false);
+    setAnchor(null); setEditing(null); setListOpen(false); setNoticesOpen(false);
     setViewMode("model");
     setFocusRequest({ key: Date.now(), camera: item.anchor.camera });
   };
@@ -528,8 +545,8 @@ export function GoEspaciosScreen() {
     if (!userId) return;
     // Resolve the DOM bridge callback immediately. AsyncStorage may finish after its WebView unmounts.
     void updateCommercialDemo(userId, current => ({ ...current,
-      usage: { ...current.usage, ...metrics } })).catch(cause => {
-      setMetricsWarning(cause instanceof Error ? cause.message : "No se pudo guardar la medición local.");
+      usage: { ...current.usage, ...metrics } })).catch(() => {
+      console.info("GO_ESPACIOS_METRICS_CACHE_UNAVAILABLE");
     });
   };
   const sceneHandlers = useRef({ onSpatialEvent, onMetrics });
@@ -558,19 +575,19 @@ export function GoEspaciosScreen() {
           void sceneHandlers.current.onSpatialEvent(event);
         }
       }
-    } catch (cause) {
-      setSceneError(cause instanceof Error ? cause.message : "Mensaje inválido del visor.");
+    } catch {
+      console.info("GO_ESPACIOS_VIEWER_MESSAGE_INVALID");
     }
   }, [sceneKey]);
   // Retain the Expo DOM view on native-only status changes. Recreating it during a bridge reply
   // can leave Expo trying to inject JavaScript into an obsolete native view tag.
   const sceneView = useMemo(() => sceneSize ? <SpaceScene key={sceneKey} active={viewMode === "model"}
-    incidents={incidents} provisionalAnchor={pendingAnchor ?? (anchor && !editing ? anchor : null)}
+    incidents={incidents} provisionalAnchor={anchor && !editing ? anchor : null}
     focusRequest={focusRequest} overviewToken={overviewToken}
     dom={{ useExpoDOMWebView: false, scrollEnabled: false, bounces: false,
       onMessage: onSceneMessage, style: { width: sceneSize.width, height: sceneSize.height },
       containerStyle: { width: sceneSize.width, height: sceneSize.height } }} /> : null,
-  [sceneSize, sceneKey, viewMode, incidents, pendingAnchor, anchor, editing, focusRequest, overviewToken, onSceneMessage]);
+  [sceneSize, sceneKey, viewMode, incidents, anchor, editing, focusRequest, overviewToken, onSceneMessage]);
 
   const openOrbitAction = (action: SpaceOrbitAction) => {
     setOrbitOpen(false);
@@ -579,14 +596,11 @@ export function GoEspaciosScreen() {
       case "plan": setViewMode("plan"); break;
       case "photos": setViewMode("photos"); break;
       case "incidents": setListOpen(true); break;
-      case "calendar": setCalendarOpen(true); break;
-      case "documents": Alert.alert("Documentación · GO Espacios", "Elige la documentación local de la DEMO.", [
-        { text: "Adjuntos de incidencias", onPress: () => setListOpen(true) },
-        { text: "Planos de referencia", onPress: () => setViewMode("plan") },
-        { text: "Cancelar", style: "cancel" },
-      ]); break;
+      case "calendar": router.push({ pathname: "/", params: {
+        openGoCalendar: "espacios", calendarToken: String(Date.now()) } }); break;
+      case "documents": setDocumentsOpen(true); break;
       case "notices": setNoticesOpen(true); break;
-      case "admin": Alert.alert("Admin · GO Espacios", "Gestión de la DEMO", [
+      case "admin": Alert.alert("Opciones de espacio", "Selecciona una gestión.", [
         { text: "Capturar espacio privado", onPress: () => setCaptureOpen(true) },
         { text: "Tarifas y contratación", onPress: () => setCommercialOpen(true) },
         { text: "Plantillas sectoriales", onPress: () => setTemplatesOpen(true) },
@@ -598,20 +612,12 @@ export function GoEspaciosScreen() {
   if (!allowed) return <View style={[styles.denied, { paddingTop: insets.top + 24 }]}>
     <Text style={styles.title}>GO Espacios</Text>
     <Text style={styles.detail}>{access.checking || !loaded && access.allowed
-      ? "Verificando acceso ADMIN y registros locales…"
-      : "Acceso exclusivo de ADMIN autorizado. La DEMO no se abrió."}</Text>
+      ? "Abriendo GO Espacios…"
+      : "No tienes acceso a GO Espacios con esta sesión."}</Text>
     <Pressable accessibilityRole="button" onPress={goBack} style={styles.primary}><Text style={styles.primaryText}>Volver a GO</Text></Pressable>
   </View>;
 
   return <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-    <View style={styles.header}>
-      <GoCloseButton level="container" accessibilityLabel="Cerrar GO Espacios y volver a GO"
-        onPress={goBack} touchSize={46} preserveTouchSize iconSize={23} cornerRadius={23} />
-      <View style={{ flex: 1 }}><Text style={styles.title}>GO Espacios</Text><Text style={styles.subtitle}>Vivienda interactiva · DEMO ADMIN</Text></View>
-    </View>
-    <Text style={styles.summary}>Pendientes {counters.pending} · Urgentes {counters.urgent} · Vencidas {counters.overdue}</Text>
-    {!!hostedError && <Text accessibilityRole="alert" style={[styles.meta, { color: "#FFD38A", marginHorizontal: 14 }]}>
-      {hostedSpaceId ? "Sincronización parcial: " : "Solo DEMO local: "}{hostedError}</Text>}
     <View style={styles.scene} onLayout={event => {
       const { width, height } = event.nativeEvent.layout;
       if (width > 1 && height > 1) setSceneSize(previous => previous?.width === width && previous.height === height
@@ -631,7 +637,7 @@ export function GoEspaciosScreen() {
               <Pressable accessibilityRole="button" accessibilityLabel={`Abrir ${item.attachment.name}`} onPress={() => { void openReference(item); }}>
                 <Text numberOfLines={1} style={styles.meta}>{item.attachment.name}</Text></Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${item.attachment.name}`} onPress={() => { void removeReference(item); }}>
-                <Feather name="x" size={16} color="#FFFFFF" /></Pressable>
+                <Feather name="x" size={16} color="#173a68" /></Pressable>
             </View>)}
           </ScrollView>
         </View>
@@ -645,13 +651,13 @@ export function GoEspaciosScreen() {
                   ((selectedPhoto.attachment.width ?? 1) / (selectedPhoto.attachment.height ?? 1)) * ((sceneSize?.height ?? 400) * 0.65))),
                   height: (sceneSize?.height ?? 400) * 0.65 }} />
             </ScrollView>
-          : <View style={{ flex: 1, justifyContent: "center" }}><Text style={styles.detail}>Aún no hay fotografías del espacio en esta DEMO.</Text></View>}
+          : <View style={{ flex: 1, justifyContent: "center" }}><Text style={styles.detail}>Aún no hay fotografías de este espacio.</Text></View>}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7, paddingVertical: 6 }}>
           {photoReferences.map(item => <View key={item.attachment.id} style={styles.referenceEntry}>
             <Pressable accessibilityRole="button" onPress={() => setSelectedReferenceId(item.attachment.id)}>
               <Text numberOfLines={1} style={styles.meta}>{item.attachment.name}</Text></Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${item.attachment.name}`} onPress={() => { void removeReference(item); }}>
-              <Feather name="x" size={16} color="#FFFFFF" /></Pressable>
+              <Feather name="x" size={16} color="#173a68" /></Pressable>
           </View>)}
         </ScrollView>
         <Pressable accessibilityRole="button" disabled={referenceBusy} onPress={() => { void importReference("photo", "image"); }} style={styles.referenceButton}>
@@ -661,29 +667,25 @@ export function GoEspaciosScreen() {
       </View>}
       {viewMode === "model" && sceneStatus !== "ready" && <View style={styles.sceneOverlay}>
         <View style={styles.sceneStatusCard}>
-          {sceneStatus === "loading" && <ActivityIndicator size="large" color="#88beff" />}
-          <Text style={styles.sceneStatusText}>{sceneStatus === "loading"
-            ? "Preparando vivienda 3D de 88 m²…" : sceneError}</Text>
+          {sceneStatus === "loading" ? <View style={styles.loadingGlobe}>
+            <Animated.Image source={require("@/assets/images/humanity_globe.png")}
+              style={{ width: 104, height: 104, borderRadius: 52,
+                transform: [{ rotate: loadingSpin.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] }) }] }} />
+            <Text style={styles.loadingGo}>GO</Text>
+          </View> : <Text style={styles.sceneStatusText}>{sceneError}</Text>}
           {sceneStatus === "error" && <Pressable accessibilityRole="button" onPress={() => {
             setSceneError(""); setSceneStatus("loading"); setSceneKey(value => value + 1);
           }} style={styles.secondary}><Text style={styles.primaryText}>Reintentar visor</Text></Pressable>}
         </View>
       </View>}
-      {viewMode === "model" && sceneStatus === "ready" && pendingAnchor && <View style={styles.pendingPanel}>
-        <Text style={styles.pendingText}>Punto marcado · {ROOM_LABELS[pendingAnchor.roomId]} · ajusta tocando otro punto</Text>
-        <View style={styles.pendingActions}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Cancelar punto marcado" onPress={() => setPendingAnchor(null)} style={styles.pendingCancel}>
-            <Text style={styles.primaryText}>Cancelar</Text></Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Confirmar ubicación de incidencia" onPress={() => {
-            begin(pendingAnchor); setPendingAnchor(null);
-          }} style={styles.pendingConfirm}><Text style={styles.primaryText}>Confirmar punto</Text></Pressable>
-        </View>
-      </View>}
     </View>
-    <View style={styles.footer}><Text style={styles.footerText}>{metricsWarning
-      ? `Medición local: ${metricsWarning}` : hostedSpaceId
-        ? "Punto exacto = coordenadas 3D · Incidencias en el espacio privado de GO"
-        : "Punto exacto = coordenadas 3D · Incidencias solo en este dispositivo"}</Text></View>
+    <View pointerEvents="box-none" style={[styles.floatingNavigation, { top: insets.top + 8 }]}>
+      <GoCloseButton level="container" appearance="light" accessibilityLabel="Cerrar GO Espacios y volver a GO"
+        onPress={goBack} touchSize={46} preserveTouchSize iconSize={23} cornerRadius={23} />
+      {viewMode !== "model" && <GoCloseButton level="panel" appearance="light"
+        accessibilityLabel="Volver a la vivienda" onPress={() => setViewMode("model")}
+        touchSize={46} preserveTouchSize iconSize={22} cornerRadius={23} />}
+    </View>
     <SpaceOrbitNavigation open={orbitOpen} onToggle={() => setOrbitOpen(value => !value)}
       onAction={openOrbitAction} pending={counters.pending} notices={unread} />
     {access.userId && <SpaceCapturePanel visible={captureOpen} userId={access.userId}
@@ -695,37 +697,53 @@ export function GoEspaciosScreen() {
           <View style={styles.card}>
             <Text style={styles.cardTitle}>{editing ? `Editar incidencia #${editing.number}` : "Nueva incidencia"}</Text>
             <Text style={styles.location}>{anchor && `${ROOM_LABELS[anchor.roomId]} · ${anchor.surfaceId}`}</Text>
-            <TextInput accessibilityLabel="Título de la incidencia" placeholder="Título" placeholderTextColor="#93a6be"
-              value={title} onChangeText={setTitle} maxLength={100} style={styles.input} />
-            <TextInput accessibilityLabel="Descripción de la incidencia" placeholder="Descripción" placeholderTextColor="#93a6be"
+            <TextInput accessibilityLabel="Descripción de la incidencia" placeholder="¿Qué ocurre en este punto?" placeholderTextColor="#93a6be"
               value={description} onChangeText={setDescription} maxLength={600} multiline style={[styles.input, styles.textArea]} />
-            <Text style={styles.fieldLabel}>Fotografías, vídeo y documentos · {hostedSpaceId ? "espacio privado GO" : "solo DEMO local"}</Text>
+            <Text style={styles.fieldLabel}>Añadir evidencia (opcional)</Text>
             <View style={styles.chips}>
               <Pressable accessibilityRole="button" disabled={mediaBusy || attachments.length >= 12} onPress={() => offerPhoto("before")} style={styles.chip}>
-                <Text style={styles.chipText}>+ Foto antes</Text></Pressable>
-              <Pressable accessibilityRole="button" disabled={mediaBusy || attachments.length >= 12} onPress={() => offerPhoto("after")} style={styles.chip}>
-                <Text style={styles.chipText}>+ Foto después</Text></Pressable>
+                <Text style={styles.chipText}>+ Foto</Text></Pressable>
               <Pressable accessibilityRole="button" disabled={mediaBusy || attachments.length >= 12}
                 onPress={() => { void attachFromDevice("video", "before"); }} style={styles.chip}>
                 <Text style={styles.chipText}>+ Vídeo</Text></Pressable>
-              <Pressable accessibilityRole="button" disabled={mediaBusy || attachments.length >= 12}
-                onPress={() => { void attachFromDevice("document", null); }} style={styles.chip}>
-                <Text style={styles.chipText}>+ PDF</Text></Pressable>
             </View>
-            {mediaBusy && <Text style={styles.meta}>Conservando archivo en el dispositivo…</Text>}
+            {mediaBusy && <Text style={styles.meta}>Preparando archivo…</Text>}
             {attachments.map(item => <View key={item.id} style={styles.attachmentRow}>
               {item.kind === "photo" && access.userId && spaceMediaUri(access.userId, item) && !missingMediaIds.includes(item.id)
                 ? <Image source={{ uri: spaceMediaUri(access.userId, item)! }} style={styles.attachmentImage}
                     onError={() => setMissingMediaIds(previous => [...new Set([...previous, item.id])])} />
-                : <Feather name={item.kind === "video" ? "film" : "file-text"} size={22} color="#A7D2FF" />}
+                : <Feather name={item.kind === "video" ? "film" : "file-text"} size={22} color="#316b9a" />}
               <Pressable accessibilityRole="button" accessibilityLabel={`Abrir ${item.name}`} onPress={() => { void openAttachment(item); }} style={{ flex: 1 }}>
                 <Text numberOfLines={1} style={styles.detail}>{item.name}</Text>
-                <Text style={styles.meta}>{missingMediaIds.includes(item.id) ? "Archivo local no disponible" :
+                <Text style={styles.meta}>{missingMediaIds.includes(item.id) ? "Archivo no disponible en este dispositivo" :
                   `${item.phase === "before" ? "Antes" : item.phase === "after" ? "Después" : "Documento"} · ${Math.round(item.bytes / 1024)} KB`}</Text>
               </Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${item.name}`} onPress={() => removeAttachment(item)} style={styles.attachmentRemove}>
-                <Feather name="x" size={18} color="#FFFFFF" /></Pressable>
+                <Feather name="x" size={18} color="#a32932" /></Pressable>
             </View>)}
+            <SpaceChoicePicker label="Responsable (opcional)" value={responsibleId ?? ""}
+              options={[{ value: "", label: "Sin asignar" }, ...DEMO_RESPONSIBLES.map(person =>
+                ({ value: person.id, label: person.name }))]}
+              onChange={value => setResponsibleId(value ? value as DemoResponsibleId : null)} searchable />
+            <SpaceDateControl label="Actuación prevista (opcional)" value={plannedFor} onChange={setPlannedFor} optional
+              open={datePicker === "planned"} onToggle={() => setDatePicker(datePicker === "planned" ? null : "planned")}
+              onClose={() => setDatePicker(null)} />
+            {!hostedSpaceId && <Text accessibilityRole="alert" style={styles.detail}>
+              No se puede guardar ahora. El formulario conservará lo que escribas.</Text>}
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded: detailsOpen }}
+              onPress={() => setDetailsOpen(value => !value)} style={styles.chip}>
+              <Text style={styles.chipText}>{detailsOpen ? "Menos detalles" : "Más detalles"}</Text>
+            </Pressable>
+            {detailsOpen && <>
+            <TextInput accessibilityLabel="Título de la incidencia" placeholder="Título (opcional)" placeholderTextColor="#93a6be"
+              value={title} onChangeText={setTitle} maxLength={100} style={styles.input} />
+            <View style={styles.chips}>
+              <Pressable accessibilityRole="button" disabled={mediaBusy || attachments.length >= 12} onPress={() => offerPhoto("after")} style={styles.chip}>
+                <Text style={styles.chipText}>+ Foto después</Text></Pressable>
+              <Pressable accessibilityRole="button" disabled={mediaBusy || attachments.length >= 12}
+                onPress={() => { void attachFromDevice("document", null); }} style={styles.chip}>
+                <Text style={styles.chipText}>+ PDF</Text></Pressable>
+            </View>
             <Text style={styles.fieldLabel}>Comentarios</Text>
             {comments.map(comment => <Text key={comment.id} style={styles.detail}>
               {new Date(comment.at).toLocaleString("es-ES")} · {comment.text}</Text>)}
@@ -740,7 +758,7 @@ export function GoEspaciosScreen() {
               accessibilityState={{ selected: category === value }} onPress={() => setCategory(value)}
               style={[styles.chip, category === value && styles.chipActive]}><Text style={styles.chipText}>{upper(value)}</Text></Pressable>)}</View>
             {!!incidentTemplate?.definition && <>
-              <Text style={styles.meta}>Plantilla {incidentTemplate.ref?.name} · versión {incidentTemplate.ref?.version} · copia asociada a esta incidencia</Text>
+              <Text style={styles.meta}>Plantilla: {incidentTemplate.ref?.name}</Text>
               {incidentTemplate.definition.fields.map(field => <View key={field.id}>
                 <Text style={styles.fieldLabel}>{field.label}{field.required ? " *" : ""}</Text>
                 {field.kind === "opcion" || field.kind === "si_no"
@@ -770,18 +788,10 @@ export function GoEspaciosScreen() {
             <View style={styles.chips}>{priorities.map(value => <Pressable key={value} accessibilityRole="button"
               accessibilityState={{ selected: priority === value }} onPress={() => setPriority(value)}
               style={[styles.chip, priority === value && styles.chipActive]}><Text style={styles.chipText}>{upper(value)}</Text></Pressable>)}</View>
-            <Text style={styles.fieldLabel}>Responsable ficticio</Text>
-            <View style={styles.chips}>{[{ id: null, name: "Sin asignar" }, ...DEMO_RESPONSIBLES].map(person => <Pressable
-              key={person.id ?? "none"} accessibilityRole="button" accessibilityState={{ selected: responsibleId === person.id }}
-              onPress={() => setResponsibleId(person.id as DemoResponsibleId)}
-              style={[styles.chip, responsibleId === person.id && styles.chipActive]}>
-              <Text style={styles.chipText}>{person.name}</Text></Pressable>)}</View>
-            <SpaceDateControl label="Detección" value={detectedOn} onChange={setDetectedOn}
-              open={datePicker === "detected"} onToggle={() => setDatePicker(datePicker === "detected" ? null : "detected")}
-              onClose={() => setDatePicker(null)} />
-            <SpaceDateControl label="Actuación prevista" value={plannedFor} onChange={setPlannedFor} optional
-              open={datePicker === "planned"} onToggle={() => setDatePicker(datePicker === "planned" ? null : "planned")}
-              onClose={() => setDatePicker(null)} />
+            {editing ? <Text style={styles.detail}>Detección: {detectedOn.split("-").reverse().join("/")}</Text>
+              : <SpaceDateControl label="Detección" value={detectedOn} onChange={setDetectedOn}
+                open={datePicker === "detected"} onToggle={() => setDatePicker(datePicker === "detected" ? null : "detected")}
+                onClose={() => setDatePicker(null)} />}
             <SpaceDateControl label="Límite de resolución" value={dueOn} onChange={setDueOn} optional
               open={datePicker === "due"} onToggle={() => setDatePicker(datePicker === "due" ? null : "due")}
               onClose={() => setDatePicker(null)} />
@@ -795,10 +805,11 @@ export function GoEspaciosScreen() {
               <Text style={styles.fieldLabel}>Historial de actuaciones</Text>
               {[...editing.history].sort((a, b) => a.at.localeCompare(b.at)).map(event => <Text key={event.id} style={styles.detail}>
                 {new Date(event.at).toLocaleString("es-ES")} · {event.summary}</Text>)}
-            </> : <Text style={styles.meta}>Estado inicial: pendiente</Text>}
+            </> : null}
+            </>}
             <View style={styles.actions}>
               <Pressable accessibilityRole="button" disabled={saving || mediaBusy} onPress={cancel} style={styles.secondary}><Text style={styles.primaryText}>Cancelar</Text></Pressable>
-              <Pressable accessibilityRole="button" disabled={saving || mediaBusy || !title.trim()} onPress={() => { void save(); }} style={styles.primary}><Text style={styles.primaryText}>{saving ? "Guardando…" : "Guardar"}</Text></Pressable>
+              <Pressable accessibilityRole="button" disabled={saving || mediaBusy || !(title.trim() || description.trim())} onPress={() => { void save(); }} style={styles.primary}><Text style={styles.primaryText}>{saving ? "Guardando…" : "Guardar"}</Text></Pressable>
             </View>
           </View>
         </ScrollView>
@@ -810,29 +821,30 @@ export function GoEspaciosScreen() {
         <View style={styles.header}>
           <Text style={[styles.title, { flex: 1 }]}>Incidencias</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="Cerrar registro" onPress={() => setListOpen(false)} style={styles.iconButton}>
-            <Feather name="x" size={22} color="#FFFFFF" />
+            <Feather name="x" size={22} color="#173a68" />
           </Pressable>
         </View>
+        <Text style={styles.summary}>Pendientes {counters.pending} · Urgentes {counters.urgent} · Vencidas {counters.overdue}</Text>
         <TextInput accessibilityLabel="Buscar incidencias" placeholder="Buscar por número, estancia o texto"
-          placeholderTextColor="#93a6be" value={search} onChangeText={setSearch} style={[styles.input, { marginHorizontal: 16 }]} />
+          placeholderTextColor="#607b91" value={search} onChangeText={setSearch} style={[styles.input, { marginHorizontal: 16 }]} />
         <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 50 }}>
-          <Text style={styles.fieldLabel}>Estado</Text>
-          <View style={styles.chips}>{(["todas", ...INCIDENT_STATUSES] as const).map(value => <Pressable key={value} accessibilityRole="button"
-            accessibilityState={{ selected: filter.status === value }} onPress={() => setFilter(previous => ({ ...previous, status: value }))}
-            style={[styles.chip, filter.status === value && styles.chipActive]}><Text style={styles.chipText}>{value === "todas" ? "Todas" : STATUS_LABELS[value]}</Text></Pressable>)}</View>
-          <Text style={styles.fieldLabel}>Habitación</Text>
-          <View style={styles.chips}>{(["todas", ...Object.keys(ROOM_LABELS)] as const).map(value => <Pressable key={value} accessibilityRole="button"
-            accessibilityState={{ selected: filter.room === value }} onPress={() => setFilter(previous => ({ ...previous, room: value as RoomId | "todas" }))}
-            style={[styles.chip, filter.room === value && styles.chipActive]}><Text style={styles.chipText}>{value === "todas" ? "Todas" : ROOM_LABELS[value as RoomId]}</Text></Pressable>)}</View>
-          <Text style={styles.fieldLabel}>Responsable</Text>
-          <View style={styles.chips}>{[{ id: "todos", name: "Todos" }, { id: null, name: "Sin asignar" }, ...DEMO_RESPONSIBLES].map(person => <Pressable
-            key={person.id ?? "none"} accessibilityRole="button" accessibilityState={{ selected: filter.responsible === person.id }}
-            onPress={() => setFilter(previous => ({ ...previous, responsible: person.id as DemoResponsibleId | "todos" }))}
-            style={[styles.chip, filter.responsible === person.id && styles.chipActive]}><Text style={styles.chipText}>{person.name}</Text></Pressable>)}</View>
-          <Text style={styles.fieldLabel}>Prioridad</Text>
-          <View style={styles.chips}>{(["todas", ...priorities] as const).map(value => <Pressable key={value} accessibilityRole="button"
-            accessibilityState={{ selected: filter.priority === value }} onPress={() => setFilter(previous => ({ ...previous, priority: value }))}
-            style={[styles.chip, filter.priority === value && styles.chipActive]}><Text style={styles.chipText}>{upper(value)}</Text></Pressable>)}</View>
+          <SpaceChoicePicker label="Estado" value={filter.status}
+            options={[{ value: "todas", label: "Todas" }, ...INCIDENT_STATUSES.map(value =>
+              ({ value, label: STATUS_LABELS[value] }))]}
+            onChange={value => setFilter(previous => ({ ...previous, status: value as IncidentFilter["status"] }))} />
+          <SpaceChoicePicker label="Estancia" value={filter.room}
+            options={[{ value: "todas", label: "Todas" }, ...(Object.keys(ROOM_LABELS) as RoomId[]).map(value =>
+              ({ value, label: ROOM_LABELS[value] }))]}
+            onChange={value => setFilter(previous => ({ ...previous, room: value as IncidentFilter["room"] }))} />
+          <SpaceChoicePicker label="Responsable" value={filter.responsible ?? ""} searchable
+            options={[{ value: "todos", label: "Todos" }, { value: "", label: "Sin asignar" },
+              ...DEMO_RESPONSIBLES.map(person => ({ value: person.id, label: person.name }))]}
+            onChange={value => setFilter(previous => ({ ...previous,
+              responsible: value ? value as IncidentFilter["responsible"] : null }))} />
+          <SpaceChoicePicker label="Prioridad" value={filter.priority}
+            options={[{ value: "todas", label: "Todas" }, ...priorities.map(value =>
+              ({ value, label: upper(value) }))]}
+            onChange={value => setFilter(previous => ({ ...previous, priority: value as IncidentFilter["priority"] }))} />
           <Text style={styles.fieldLabel}>Registro · desde / hasta</Text>
           <SpaceDateControl label="Desde" value={filter.from} optional
             onChange={value => setFilter(previous => ({ ...previous, from: value }))}
@@ -870,21 +882,52 @@ export function GoEspaciosScreen() {
       </View>
     </Modal>
 
-    <Modal visible={calendarOpen} animationType="slide" onRequestClose={() => setCalendarOpen(false)}>
+    <Modal visible={documentsOpen} animationType="slide" onRequestClose={() => setDocumentsOpen(false)}>
       <View style={[styles.screen, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
-        <View style={styles.header}><Text style={[styles.title, { flex: 1 }]}>Agenda de Espacios · DEMO</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Cerrar calendario" onPress={() => setCalendarOpen(false)} style={styles.iconButton}>
-            <Feather name="x" size={22} color="#FFFFFF" /></Pressable></View>
-        <ScrollView contentContainerStyle={{ padding: 16, gap: 10 }}>
-          {!calendar.length && <Text style={styles.detail}>No hay actuaciones ni plazos programados.</Text>}
-          {calendar.map(entry => <Pressable key={entry.id} accessibilityRole="button"
-            accessibilityLabel={`${entry.title}, ${entry.dateISO}. Ir a ubicación`}
-            onPress={() => { const item = incidents.find(row => row.id === entry.incidentId); if (item) focus(item); }}
-            style={styles.listCard}>
-            <Text style={styles.cardTitle}>{entry.dateISO.split("-").reverse().join("/")} · {entry.kind === "actuation" ? "Actuación" : "Límite"}</Text>
-            <Text style={styles.listTitle}>{entry.title}</Text>
-            <Text style={styles.detail}>{ROOM_LABELS[entry.roomId]} · {responsibleName(entry.responsibleId)}</Text>
-          </Pressable>)}
+        <View style={styles.header}><Text style={[styles.title, { flex: 1 }]}>Documentación · Casa</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Cerrar documentación"
+            onPress={() => setDocumentsOpen(false)} style={styles.iconButton}>
+            <Feather name="x" size={22} color="#173a68" /></Pressable></View>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 50 }}>
+          <SpaceChoicePicker label="Tipo de documento" value={documentType}
+            options={Object.entries(documentLabels).map(([value, label]) => ({ value, label }))}
+            onChange={value => setDocumentType(value as typeof documentType)} />
+          <Pressable accessibilityRole="button" disabled={referenceBusy}
+            onPress={() => { void importReference("document", "pdf", documentType); }} style={styles.primary}>
+            <Text style={styles.primaryText}>+ Añadir PDF</Text></Pressable>
+          <Text style={styles.fieldLabel}>Planos</Text>
+          <Pressable accessibilityRole="button" disabled={referenceBusy} onPress={offerPlanImport} style={styles.secondary}>
+            <Text style={styles.primaryText}>+ Añadir plano</Text></Pressable>
+          {planReferences.map(item => <View key={item.attachment.id} style={styles.attachmentRow}>
+            <Feather name="map" size={20} color="#316b9a" />
+            <Pressable accessibilityRole="button" onPress={() => { void openReference(item); }} style={{ flex: 1 }}>
+              <Text numberOfLines={1} style={styles.detail}>{item.attachment.name}</Text></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${item.attachment.name}`}
+              onPress={() => { void removeReference(item); }} style={styles.attachmentRemove}>
+              <Feather name="x" size={18} color="#a32932" /></Pressable>
+          </View>)}
+          {Object.entries(documentLabels).map(([kind, label]) => <View key={kind} style={{ gap: 8 }}>
+            <Text style={styles.fieldLabel}>{label}</Text>
+            {documentReferences.filter(item => item.documentType === kind).map(item =>
+              <View key={item.attachment.id} style={styles.attachmentRow}>
+                <Feather name="file-text" size={20} color="#316b9a" />
+                <Pressable accessibilityRole="button" onPress={() => { void openReference(item); }} style={{ flex: 1 }}>
+                  <Text numberOfLines={1} style={styles.detail}>{item.attachment.name}</Text></Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${item.attachment.name}`}
+                  onPress={() => { void removeReference(item); }} style={styles.attachmentRemove}>
+                  <Feather name="x" size={18} color="#a32932" /></Pressable>
+              </View>)}
+          </View>)}
+          {!!incidents.some(item => item.attachments?.some(file => file.kind === "document")) &&
+            <Text style={styles.fieldLabel}>Documentos de incidencias</Text>}
+          {incidents.flatMap(item => (item.attachments ?? []).filter(file => file.kind === "document")
+            .map(file => ({ incident: item, file }))).map(({ incident, file }) =>
+            <Pressable key={`${incident.id}:${file.id}`} accessibilityRole="button"
+              accessibilityLabel={`Abrir ${file.name} de la incidencia ${incident.number}`}
+              onPress={() => { void openAttachment(file); }} style={styles.attachmentRow}>
+              <Feather name="file-text" size={20} color="#316b9a" />
+              <Text numberOfLines={1} style={[styles.detail, { flex: 1 }]}>#{incident.number} · {file.name}</Text>
+            </Pressable>)}
         </ScrollView>
       </View>
     </Modal>
@@ -893,8 +936,7 @@ export function GoEspaciosScreen() {
       <View style={[styles.screen, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
         <View style={styles.header}><Text style={[styles.title, { flex: 1 }]}>Avisos internos</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="Cerrar avisos" onPress={() => setNoticesOpen(false)} style={styles.iconButton}>
-            <Feather name="x" size={22} color="#FFFFFF" /></Pressable></View>
-        <Text style={[styles.meta, { marginHorizontal: 16 }]}>Solo en esta DEMO · sin push ni entrega remota</Text>
+            <Feather name="x" size={22} color="#173a68" /></Pressable></View>
         <ScrollView contentContainerStyle={{ padding: 16, gap: 10 }}>
           {!notices.length && <Text style={styles.detail}>Sin avisos por ahora.</Text>}
           {notices.map(notice => <Pressable key={notice.id} accessibilityRole="button"
@@ -914,22 +956,22 @@ export function GoEspaciosScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#080d18" },
-  denied: { flex: 1, backgroundColor: "#080d18", paddingHorizontal: 24, gap: 20 },
+  screen: { flex: 1, backgroundColor: "#f7fbff" },
+  denied: { flex: 1, backgroundColor: "#f7fbff", paddingHorizontal: 24, gap: 20 },
   header: { minHeight: 64, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", gap: 12 },
-  summary: { minHeight: 30, paddingHorizontal: 16, paddingBottom: 5, color: "#c5def5",
-    fontSize: 11, fontWeight: "700", backgroundColor: "#0e1a2b" },
+  summary: { minHeight: 30, paddingHorizontal: 16, paddingBottom: 5, color: "#416b8d",
+    fontSize: 11, fontWeight: "700", backgroundColor: "#f7fbff" },
   referenceBar: { minHeight: 54, padding: 7, flexDirection: "row", alignItems: "center", gap: 8,
-    backgroundColor: "#0e1a2b", borderTopWidth: 1, borderColor: "#29496d" },
+    backgroundColor: "#f7fbff", borderTopWidth: 1, borderColor: "#dce7f2" },
   referenceButton: { minHeight: 42, justifyContent: "center", paddingHorizontal: 12, borderRadius: 9,
     backgroundColor: "#2766ab" },
   referenceEntry: { minHeight: 40, maxWidth: 135, flexDirection: "row", alignItems: "center", gap: 6,
-    paddingHorizontal: 8, borderRadius: 8, borderWidth: 1, borderColor: "#557394" },
-  photoPanel: { flex: 1, padding: 10, gap: 8, backgroundColor: "#132235" },
+    paddingHorizontal: 8, borderRadius: 8, borderWidth: 1, borderColor: "#cfdeeb", backgroundColor: "#fff" },
+  photoPanel: { flex: 1, padding: 10, gap: 8, backgroundColor: "#f7fbff" },
   dateRow: { flexDirection: "row", gap: 8 },
-  title: { color: "#FFFFFF", fontSize: 22, fontWeight: "800" },
-  subtitle: { color: "#8fb7e7", fontSize: 11, fontWeight: "700", letterSpacing: 0.6 },
-  iconButton: { width: 46, height: 46, borderRadius: 23, backgroundColor: "#17243a", borderWidth: 1, borderColor: "#4b78b3", alignItems: "center", justifyContent: "center" },
+  title: { color: "#172d51", fontSize: 22, fontWeight: "800" },
+  subtitle: { color: "#416b8d", fontSize: 11, fontWeight: "700", letterSpacing: 0.6 },
+  iconButton: { width: 46, height: 46, borderRadius: 23, backgroundColor: "#fff", borderWidth: 1, borderColor: "#cfdeeb", alignItems: "center", justifyContent: "center" },
   scene: { flex: 1, overflow: "hidden" },
   sceneOverlay: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0,
     alignItems: "center", justifyContent: "center",
@@ -937,40 +979,36 @@ const styles = StyleSheet.create({
   sceneStatusCard: { maxWidth: 330, alignItems: "center", gap: 14, padding: 20,
     borderRadius: 16, borderWidth: 1, borderColor: "#547faf", backgroundColor: "#17243a" },
   sceneStatusText: { color: "#FFFFFF", fontSize: 14, lineHeight: 21, textAlign: "center" },
-  pendingPanel: { position: "absolute", top: 104, left: 10, right: 10, borderRadius: 12,
-    borderWidth: 1, borderColor: "#79c5ef", backgroundColor: "rgba(10,24,40,0.94)", padding: 9, gap: 7 },
-  pendingText: { color: "#FFFFFF", fontSize: 12, fontWeight: "700" },
-  pendingActions: { flexDirection: "row", justifyContent: "flex-end", gap: 8 },
-  pendingCancel: { minHeight: 42, justifyContent: "center", paddingHorizontal: 12,
-    borderRadius: 9, borderWidth: 1, borderColor: "#71839a" },
-  pendingConfirm: { minHeight: 42, justifyContent: "center", paddingHorizontal: 12,
-    borderRadius: 9, backgroundColor: "#2766ab" },
+  loadingGlobe: { width: 104, height: 104, alignItems: "center", justifyContent: "center" },
+  loadingGo: { position: "absolute", color: "#fff", fontSize: 30, fontWeight: "900",
+    textShadowColor: "#07111f", textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 5 },
+  floatingNavigation: { position: "absolute", right: 10, alignItems: "center", gap: 7, zIndex: 25 },
   footer: { minHeight: 80, justifyContent: "flex-start", paddingHorizontal: 12, paddingTop: 4 },
   footerText: { color: "#b4c7d9", fontSize: 11, textAlign: "center" },
   modalBackdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.68)" },
   modalScroll: { flexGrow: 1, justifyContent: "flex-end" },
-  card: { backgroundColor: "#111c2d", borderColor: "#679bd0", borderWidth: 1, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, gap: 10 },
-  cardTitle: { color: "#FFFFFF", fontSize: 17, fontWeight: "800" },
-  location: { color: "#8fb7e7", fontSize: 12 },
-  input: { minHeight: 46, borderRadius: 10, borderWidth: 1, borderColor: "#557394", backgroundColor: "#0b1422", color: "#FFFFFF", paddingHorizontal: 12, paddingVertical: 8, fontSize: 15 },
+  card: { backgroundColor: "#fff", borderColor: "#dce7f2", borderWidth: 1, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, gap: 10 },
+  cardTitle: { color: "#17365f", fontSize: 17, fontWeight: "800" },
+  location: { color: "#416b8d", fontSize: 12 },
+  input: { minHeight: 46, borderRadius: 10, borderWidth: 1, borderColor: "#cfdeeb", backgroundColor: "#fff", color: "#29465e", paddingHorizontal: 12, paddingVertical: 8, fontSize: 15 },
   attachmentRow: { minHeight: 56, flexDirection: "row", alignItems: "center", gap: 9, borderRadius: 9,
-    borderWidth: 1, borderColor: "#46698e", padding: 6 },
+    borderWidth: 1, borderColor: "#dce7f2", backgroundColor: "#f8fbff", padding: 6 },
   attachmentImage: { width: 44, height: 44, borderRadius: 6 },
   attachmentRemove: { width: 42, height: 42, alignItems: "center", justifyContent: "center", borderRadius: 9,
-    borderWidth: 1, borderColor: "#9e5050" },
+    borderWidth: 1, borderColor: "#d8a0a6" },
   commentRow: { flexDirection: "row", alignItems: "flex-end", gap: 7 },
   textArea: { minHeight: 84, textAlignVertical: "top" },
-  fieldLabel: { color: "#FFFFFF", fontSize: 13, fontWeight: "700", marginTop: 3 },
+  fieldLabel: { color: "#17365f", fontSize: 13, fontWeight: "700", marginTop: 3 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
-  chip: { minHeight: 38, borderRadius: 20, paddingHorizontal: 11, justifyContent: "center", backgroundColor: "#17243a", borderWidth: 1, borderColor: "#557394" },
-  chipActive: { backgroundColor: "#285c9c", borderColor: "#a7d2ff" },
-  chipText: { color: "#FFFFFF", fontSize: 12, fontWeight: "700" },
+  chip: { minHeight: 40, borderRadius: 20, paddingHorizontal: 11, justifyContent: "center", backgroundColor: "#fff", borderWidth: 1, borderColor: "#cfdeeb" },
+  chipActive: { backgroundColor: "#e5f0fa", borderColor: "#8bc1ea" },
+  chipText: { color: "#173a68", fontSize: 12, fontWeight: "700" },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 5 },
   primary: { minHeight: 44, borderRadius: 10, paddingHorizontal: 16, justifyContent: "center", backgroundColor: "#2766ab" },
-  secondary: { minHeight: 44, borderRadius: 10, paddingHorizontal: 12, justifyContent: "center", backgroundColor: "#26374d", borderWidth: 1, borderColor: "#647f9e" },
+  secondary: { minHeight: 44, borderRadius: 10, paddingHorizontal: 12, justifyContent: "center", backgroundColor: "#316b9a", borderWidth: 1, borderColor: "#24577e" },
   primaryText: { color: "#FFFFFF", fontSize: 13, fontWeight: "800" },
-  listCard: { backgroundColor: "#142034", borderRadius: 14, borderWidth: 1, borderColor: "#3e638e", padding: 14, gap: 8 },
-  listTitle: { color: "#FFFFFF", fontSize: 15, fontWeight: "700" },
-  detail: { color: "#E8F2FD", fontSize: 13, lineHeight: 19 },
-  meta: { color: "#A7C2DE", fontSize: 11 },
+  listCard: { backgroundColor: "#fff", borderRadius: 14, borderWidth: 1, borderColor: "#dce7f2", padding: 14, gap: 8 },
+  listTitle: { color: "#17365f", fontSize: 15, fontWeight: "700" },
+  detail: { color: "#304c64", fontSize: 13, lineHeight: 19 },
+  meta: { color: "#607b91", fontSize: 11 },
 });

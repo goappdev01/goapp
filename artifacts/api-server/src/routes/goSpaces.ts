@@ -512,7 +512,8 @@ router.get("/:spaceId/references", async (req, res) => {
     if (!result.ok) { fail(res, result.status, result.code); return; }
     if (!Array.isArray(result.payload)) throw Error("Invalid media list");
     const references = result.payload.filter((row: { metadata?: { usage?: unknown } }) =>
-      row?.metadata?.usage === "plan" || row?.metadata?.usage === "photo");
+      row?.metadata?.usage === "plan" || row?.metadata?.usage === "photo"
+      || row?.metadata?.usage === "document");
     res.json({ references });
   } catch { fail(res, 502, "SPACE_UNAVAILABLE"); }
 });
@@ -524,6 +525,7 @@ router.post("/:spaceId/media/:mediaId/content", express.raw({ type: "*/*", limit
   const format = formats[mime], body = req.body as Buffer;
   const phase = req.header("x-go-space-phase") || null;
   const usage = req.header("x-go-space-usage") || null;
+  const documentType = req.header("x-go-space-document-type") || null;
   const width = Number(req.header("x-go-space-width")), height = Number(req.header("x-go-space-height"));
   const durationSeconds = Number(req.header("x-go-space-duration"));
   let name: string;
@@ -533,8 +535,11 @@ router.post("/:spaceId/media/:mediaId/content", express.raw({ type: "*/*", limit
     || body.length < 1 || body.length > format.limit || !matchesFile(body, mime)
     || phase !== null && !["before", "after"].includes(phase)
     || format?.kind === "document" && phase !== null
-    || usage !== null && !["plan", "photo", "capture"].includes(usage)
+    || usage !== null && !["plan", "photo", "document", "capture"].includes(usage)
     || usage === "photo" && format.kind !== "photo"
+    || usage === "document" && (format.kind !== "document"
+      || !["manual", "certificate", "warranty", "other"].includes(documentType ?? ""))
+    || usage !== "document" && documentType !== null
     || usage === "capture" && format.kind !== "video"
     || usage !== null && phase !== null) { fail(res, 400, "SPACE_INVALID"); return; }
   try {
@@ -551,9 +556,10 @@ router.post("/:spaceId/media/:mediaId/content", express.raw({ type: "*/*", limit
       previous.ok ? "SPACE_UNAVAILABLE" : previous.code); return; }
     if (previous.payload.length) {
       const existing = previous.payload[0] as { object_path?: string; mime_type?: string; byte_size?: number;
-        phase?: string | null; metadata?: { usage?: string | null } };
+        phase?: string | null; metadata?: { usage?: string | null; documentType?: string | null } };
       if (existing.object_path !== objectPath || existing.mime_type !== mime || existing.byte_size !== body.length
-        || (existing.phase ?? null) !== phase || (existing.metadata?.usage ?? null) !== usage) {
+        || (existing.phase ?? null) !== phase || (existing.metadata?.usage ?? null) !== usage
+        || (existing.metadata?.documentType ?? null) !== documentType) {
         fail(res, 409, "SPACE_CHANGED"); return;
       }
       res.json({ media: existing }); return;
@@ -566,6 +572,7 @@ router.post("/:spaceId/media/:mediaId/content", express.raw({ type: "*/*", limit
       headers: { ...bearerHeader(req.header("authorization")), "Content-Type": "application/json", Prefer: "return=representation" },
       body: JSON.stringify({ id: mediaId, space_id: spaceId, kind: format.kind, phase, object_path: objectPath,
         mime_type: mime, byte_size: body.length, metadata: { name, ...(usage ? { usage } : {}),
+          ...(documentType ? { documentType } : {}),
           ...(Number.isSafeInteger(width) && width > 0 && Number.isSafeInteger(height) && height > 0
             ? { width, height } : {}),
           ...(format.kind === "video" && Number.isSafeInteger(durationSeconds) && durationSeconds > 0
