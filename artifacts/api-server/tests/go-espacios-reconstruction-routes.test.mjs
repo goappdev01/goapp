@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-test('a private ADMIN video is submitted once; replay and missing consent never spend another credit', async () => {
+for (const sourceType of ['video/mp4', 'video/quicktime']) test(`a private ADMIN ${sourceType} is submitted once; replay and missing consent never spend another credit`, async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'space-reconstruct-'));
   const saved = { fetch: globalThis.fetch, supabase: process.env.SUPABASE_URL,
     key: process.env.SUPABASE_PUBLISHABLE_KEY, kiri: process.env.KIRI_API_KEY };
@@ -14,7 +14,14 @@ test('a private ADMIN video is submitted once; replay and missing consent never 
   try {
     const outfile = path.join(dir, 'router.mjs');
     await build({ entryPoints: ['src/routes/goSpaces.ts'], outfile, bundle: true,
-      platform: 'node', format: 'esm', banner: { js:
+      platform: 'node', format: 'esm', plugins: [{ name: 'synthetic-video-preparation', setup(builder) {
+        builder.onResolve({ filter: /spaceVideoPrepare$/ }, args =>
+          ({ path: args.path, namespace: 'synthetic-video-preparation' }));
+        builder.onLoad({ filter: /.*/, namespace: 'synthetic-video-preparation' }, () => ({
+          contents: 'export async function prepareKiriVideo(bytes) { return {bytes, durationSeconds:30, width:1280, height:720, fileName:"captura.mp4"} }',
+          loader: 'js',
+        }));
+      } }], banner: { js:
         `import {createRequire as createRequireForTest} from 'node:module';const require=createRequireForTest(import.meta.url);` } });
     const { default: router } = await import(pathToFileURL(outfile));
     const { default: express } = await import('express');
@@ -34,7 +41,10 @@ test('a private ADMIN video is submitted once; replay and missing consent never 
       if (u.hostname === '127.0.0.1') return saved.fetch(url, init);
       if (u.hostname === 'api.kiriengine.app') {
         if (u.pathname.endsWith('/balance')) return Response.json({ code: 0, data: { balance: 10 } });
-        if (u.pathname.endsWith('/3dgs/video')) { providerPosts++;
+        if (u.pathname.endsWith('/3dgs/video')) {
+          assert.equal(init.body.get('videoFile').type, 'video/mp4');
+          assert.equal(init.body.get('videoFile').name, 'captura.mp4');
+          providerPosts++;
           return Response.json({ code: 0, data: { serialize: 'kiri-task-1234' } }); }
         return Response.json({ code: 0, data: { serialize: 'kiri-task-1234', status: 0 } });
       }
@@ -45,8 +55,10 @@ test('a private ADMIN video is submitted once; replay and missing consent never 
         { id: space, kind: 'demo', published: false, business_id: null }]);
       if (u.pathname === '/rest/v1/go_space_media') return Response.json([
         { id: mediaId, space_id: space, kind: 'video', phase: null,
-          object_path: `${space}/${mediaId}.mp4`, mime_type: 'video/mp4', byte_size: mp4.length,
-          metadata: { usage: 'capture', name: 'salon.mp4', durationSeconds: 30, width: 1280, height: 720 } }]);
+          object_path: `${space}/${mediaId}.${sourceType === 'video/mp4' ? 'mp4' : 'mov'}`,
+          mime_type: sourceType, byte_size: mp4.length,
+          metadata: { usage: 'capture', name: `salon.${sourceType === 'video/mp4' ? 'mp4' : 'mov'}`,
+            durationSeconds: 30, width: 1280, height: 720 } }]);
       if (u.pathname === '/rest/v1/go_space_reconstruction_jobs' && init.method === 'POST') {
         inserts++;
         if (job) return Response.json([]);

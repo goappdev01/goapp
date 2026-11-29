@@ -363,7 +363,7 @@ export function SpaceCapturePanel({ visible, userId, onClose }: Props) {
         </ScrollView>
       </View> : selected ? <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
         <Text style={styles.heading}>{selected.name} · privado</Text>
-        <Text style={styles.note}>Graba una habitación por recorrido corto o sube varios vídeos. Límite actual: 40 MB por archivo. Conserva zonas de unión entre estancias.</Text>
+        <Text style={styles.note}>Graba en horizontal, a 1080p o menos, una habitación por recorrido corto, o sube varios vídeos. GO prepara MOV de iPhone antes de reconstruir. Límite: 40 MB y 3 minutos por archivo. Conserva zonas de unión entre estancias.</Text>
         <View style={styles.row}>
           <Pressable accessibilityRole="button" disabled={busy} onPress={() => { void pick(true); }} style={styles.button}>
             <Text style={styles.buttonText}>Grabar vídeo</Text></Pressable>
@@ -377,7 +377,8 @@ export function SpaceCapturePanel({ visible, userId, onClose }: Props) {
           .map(({ item, uploaded }) => <View key={item.id} style={styles.file}>
             <View style={{ flex: 1 }}><Text style={styles.buttonText} numberOfLines={1}>{item.name}</Text>
               <Text style={styles.note}>{(item.bytes / 1_000_000).toFixed(1)} MB · {uploaded ? "En GO privado" : "Pendiente de subir"}</Text></View>
-            {uploaded && item.mimeType === "video/mp4" && item.durationSeconds && item.width && item.height
+            {uploaded && ["video/mp4", "video/quicktime"].includes(item.mimeType)
+              && item.durationSeconds && item.width && item.height
               && !jobs.some(row => row.source_media_id === item.id) &&
               <Pressable accessibilityRole="button" accessibilityLabel={`Reconstruir ${item.name} con KIRI`}
                 disabled={busy} onPress={() => reconstruct(item)} style={styles.small}>

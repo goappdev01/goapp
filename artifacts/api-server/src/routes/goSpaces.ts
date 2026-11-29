@@ -5,6 +5,7 @@ import { bearerHeader, supabaseRequest, supabaseStorageRequest } from "../lib/su
 import { createKiriVideoAdapter } from "../lib/spaceReconstructionProvider";
 import { extractKiriModels } from "../lib/spaceModelArchive";
 import { downloadKiriArchive } from "../lib/spaceModelDownload";
+import { prepareKiriVideo } from "../lib/spaceVideoPrepare";
 
 const router: IRouter = Router();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -208,7 +209,8 @@ router.post("/:spaceId/reconstructions", async (req, res) => {
       metadata?: { usage?: string; name?: string; durationSeconds?: number; width?: number; height?: number };
       kind: string; phase: string | null };
     if (source.kind !== "video" || source.phase !== null || source.metadata?.usage !== "capture"
-      || source.mime_type !== "video/mp4" || !source.object_path.startsWith(`${spaceId}/`)
+      || !["video/mp4", "video/quicktime"].includes(source.mime_type)
+      || !source.object_path.startsWith(`${spaceId}/`)
       || source.byte_size < 1 || source.byte_size > 40_000_000
       || source.metadata.durationSeconds !== duration || source.metadata.width !== width
       || source.metadata.height !== height) {
@@ -236,6 +238,7 @@ router.post("/:spaceId/reconstructions", async (req, res) => {
     let job = inserted[0];
     if (job.id !== requestId || job.space_id !== spaceId || job.state !== "submitting")
       throw Error("Invalid reconstruction claim receipt");
+    let prepared;
     try {
       const stored = await supabaseStorageRequest(
         `/storage/v1/object/authenticated/go-space-files/${source.object_path}`,
@@ -244,8 +247,17 @@ router.post("/:spaceId/reconstructions", async (req, res) => {
       const video = new Uint8Array(await stored.arrayBuffer());
       if (video.byteLength !== source.byte_size || Buffer.from(video.subarray(4, 8)).toString("ascii") !== "ftyp")
         throw Error("Private capture failed integrity checks");
-      const task = await provider.submit({ video, fileName: source.metadata?.name ?? "captura.mp4",
-        mimeType: "video/mp4", durationSeconds: duration, width, height,
+      prepared = await prepareKiriVideo(video, source.mime_type);
+    } catch {
+      await advanceReconstruction(req, job, "failed").catch(() => {});
+      res.status(422).json({ code: "RECONSTRUCTION_VIDEO_INVALID",
+        error: "No se pudo verificar o preparar el vídeo. La captura privada se conserva; no se envió a KIRI." });
+      return;
+    }
+    try {
+      const task = await provider.submit({ video: prepared.bytes, fileName: prepared.fileName,
+        mimeType: "video/mp4", durationSeconds: prepared.durationSeconds,
+        width: prepared.width, height: prepared.height,
         consentToExternalTransfer: true });
       job = await advanceReconstruction(req, job, task.state, task.taskId);
       res.status(202).json({ job });
