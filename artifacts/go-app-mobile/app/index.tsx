@@ -2493,9 +2493,9 @@ export default function HomeScreen() {
 
 function HomeScreenContent() {
   const insets = useSafeAreaInsets();
-  const { commercialCode, commercialRef, spaceIncident, spaceContextToken, openGoCalendar, calendarToken } = useLocalSearchParams<{
+  const { commercialCode, commercialRef, spaceIncident, spaceContextToken, openGoCalendar, calendarToken, openSpaceAi, spaceAiToken } = useLocalSearchParams<{
     commercialCode?: string; commercialRef?: string; spaceIncident?: string; spaceContextToken?: string;
-    openGoCalendar?: string; calendarToken?: string }>();
+    openGoCalendar?: string; calendarToken?: string; openSpaceAi?: string; spaceAiToken?: string }>();
   const { t, lang, locale, setLang } = useLanguage();
 
   const localizeLabel = (label: string): string => {
@@ -2901,6 +2901,8 @@ function HomeScreenContent() {
   const [goChatOpen, setGoChatOpen] = useState(false);
   const [spaceAiIncidentId, setSpaceAiIncidentId] = useState<string | null>(null);
   const openedSpaceAiContext = useRef<string | null>(null);
+  const openedSpaceAiHomeToken = useRef<string | null>(null);
+  const spaceAiHomeOriginRef = useRef(false);
   const [goChatListenRequest, setGoChatListenRequest] = useState<number | undefined>();
   const goChatListenSequence = useRef(0);
   const pendingCalendarGoListenRef = useRef(false);
@@ -6248,6 +6250,19 @@ function HomeScreenContent() {
     setSpaceAiIncidentId(spaceIncident);
     setGoChatOpen(true);
   }, [spaceIncident, spaceContextToken, authBootstrapComplete, goView.isAdminView,
+    adminAccess.allowed, adminAccess.checking, adminAccess.userId]);
+
+  useEffect(() => {
+    if (openSpaceAi !== "espacios" || !spaceAiToken || openedSpaceAiHomeToken.current === spaceAiToken
+      || !authBootstrapComplete || !goView.isAdminView || !adminAccess.allowed
+      || adminAccess.checking || !adminAccess.userId) return;
+    openedSpaceAiHomeToken.current = spaceAiToken;
+    spaceAiHomeOriginRef.current = true;
+    setSpaceAiIncidentId(null);
+    setGoChatListenRequest(undefined);
+    setGoChatOpen(true);
+    router.setParams({ openSpaceAi: "", spaceAiToken: "" });
+  }, [openSpaceAi, spaceAiToken, authBootstrapComplete, goView.isAdminView,
     adminAccess.allowed, adminAccess.checking, adminAccess.userId]);
 
   const completeCalendarGoOpen = () => {
@@ -13630,6 +13645,7 @@ function HomeScreenContent() {
     setDirectLandingExit(false);
   };
   const goDirectlyToLanding = () => {
+    spaceAiHomeOriginRef.current = false;
     adminModuleReturnRef.current = null;
     setAdminModulesLandingReturn(false);
     if (directLandingRef.current) return;
@@ -14483,6 +14499,13 @@ function HomeScreenContent() {
         onClose={() => {
           setGoChatOpen(false);
           setSpaceAiIncidentId(null);
+          if (spaceAiHomeOriginRef.current) {
+            spaceAiHomeOriginRef.current = false;
+            setTimeout(() => {
+              if (router.canGoBack()) router.back();
+              else router.replace("/espacios");
+            }, Platform.OS === "ios" ? 350 : 0);
+          }
           // IA already commits to the same observable GO record.
         }}
       />);
