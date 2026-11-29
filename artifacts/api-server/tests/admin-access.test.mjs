@@ -66,9 +66,15 @@ test('ADMIN namespace uses independent live memberships, scoped permissions and 
     membership = { user_id: id, level: 'owner', permissions: [], active: true };
     let allowed = await request();
     assert.equal(allowed.status, 200); assert.equal(allowed.headers.get('cache-control'), 'no-store');
+    assert.equal(allowed.headers.get('etag'), null);
     const ownerAccess = await allowed.json();
     assert.equal(ownerAccess.level, 'owner'); assert.equal(ownerAccess.allowed, true);
     assert.ok(ownerAccess.permissions.includes('ownership.manage'));
+    const conditional = await originalFetch(`http://127.0.0.1:${server.address().port}/api/supabase/admin/access`, {
+      headers: { Authorization: 'Bearer test-only', 'If-None-Match': '*' },
+    });
+    assert.equal(conditional.status, 200);
+    assert.equal((await conditional.json()).userId, id);
     assert.equal((await request('/memberships')).status, 200);
     assert.equal((await request('/audit')).status, 200);
     const grant = { level: 'technical', active: true, permissions: ['admin.access', 'diagnostics'], reason: 'owner authorization' };

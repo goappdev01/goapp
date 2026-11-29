@@ -14183,8 +14183,10 @@ function HomeScreenContent() {
     const yellowShopping = compactLandingGeometry.obstacles.find(rect => rect.key === "orbit-6");
     const go = compactLandingGeometry.obstacles.find(rect => rect.key === "GO");
     if (!settings || !yellowShopping || !go) return null;
+    // The compact orbit adds a decorative 4 pt side inset. This satellite may
+    // safely use that inset when the large preset would otherwise hide it.
     return landingEspaciosPlacement(settings, yellowShopping, go, shoppingShortcut.touchSize,
-      compactLandingGeometry.bounds, [...compactLandingGeometry.obstacles,
+      compactLandingBounds, [...compactLandingGeometry.obstacles,
         ...compactLandingGeometry.fixedObstacles, compactLandingGeometry.help,
         landingNavigationCloseRect, ...(landingShoppingRect ? [{ ...landingShoppingRect, key: "cart" }] : []),
         ...(landingAdminRect ? [{ ...landingAdminRect, key: "admin" }] : [])]);
