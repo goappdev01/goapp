@@ -167,9 +167,10 @@ import { LandingPanelCommands } from "@/components/landing/LandingPanelCommands"
 import { compactLandingOrbit, landingOrbitSafeBounds, redistributeLandingLowerArc } from "@/components/landing/landingLowerArc";
 import { splitLandingAppointments, landingPanelFrames, landingActionPanelFrames, landingActionsBesideNote, landingScrollPanelSpace, placeLandingClose, landingCurrentEntry } from "@/components/landing/landingPanels";
 import { fitLandingScale, landingPresetScale, landingDockBounds, landingContentFrame,
-  landingContentWidth, landingActionGrid, landingContentBottom, clampLandingControlBottom, LANDING_SATELLITE_DEGREES, landingShoppingShortcut, landingShoppingPreferred, fitLandingShoppingShortcut } from "@/components/landing/landingResponsiveLayout";
+  landingContentWidth, landingActionGrid, landingContentBottom, clampLandingControlBottom, LANDING_SATELLITE_DEGREES, landingShoppingShortcut, landingFourthLevelSize, landingShoppingPreferred, fitLandingShoppingShortcut } from "@/components/landing/landingResponsiveLayout";
 import { LandingShoppingCart } from "@/components/landing/LandingShoppingCart";
 import { LandingEspaciosIcon } from "@/components/landing/LandingEspaciosIcon";
+import { LandingFourthLevelShortcut } from "@/components/landing/LandingFourthLevelShortcut";
 import { landingEspaciosPlacement } from "@/components/landing/landingEspaciosPlacement";
 import {
   hasFullLandingArchitecture,
@@ -11940,6 +11941,7 @@ function HomeScreenContent() {
   const microR   = orbitRadius + Math.round(35 * uiScaleFactor);
   const microSz  = Math.round(50 * uiScaleFactor);
   const shoppingShortcut = landingShoppingShortcut(uiScaleFactor);
+  const fourthLevel = landingFourthLevelSize(microSz);
   const shoppingShortcutVisible = !supportMode && !rutasMode && orbitSecondLevel === null
     && !reservasOrbitalOpen && !categorySelected && !otroSelected && !isActivelyCreating && !anyOverlayOpen;
   const systemBoundingRadius = Math.max(
@@ -14175,17 +14177,15 @@ function HomeScreenContent() {
         ...(landingShoppingRect ? [landingShoppingRect] : []), ...(landingActionsRootRect ? [landingActionsRootRect] : [])],
       bounds: { ...compactLandingGeometry.bounds, bottom: Math.min(compactLandingGeometry.bounds.bottom,
         landingOrbitSafeBounds({ surface: { ...screen, ...landingSurfaceOrigin }, viewport: landingWindow, insets }).bottom) },
-      size: Math.max(44, microSz), mirrored: compactLandingGeometry.mirrored }) : null;
+      size: fourthLevel.touchSize, mirrored: compactLandingGeometry.mirrored }) : null;
   const landingEspaciosRect = (() => {
     if (!landingAdminAuthorized || !goView.isAdminView
       || !shoppingShortcutVisible || !compactLandingActive) return null;
     const settings = compactLandingGeometry.obstacles.find(rect => rect.key === "settings");
-    const yellowShopping = compactLandingGeometry.obstacles.find(rect => rect.key === "orbit-6");
+    const sport = compactLandingGeometry.obstacles.find(rect => rect.key === "orbit-5");
     const go = compactLandingGeometry.obstacles.find(rect => rect.key === "GO");
-    if (!settings || !yellowShopping || !go) return null;
-    // The compact orbit adds a decorative 4 pt side inset. This satellite may
-    // safely use that inset when the large preset would otherwise hide it.
-    return landingEspaciosPlacement(settings, yellowShopping, go, shoppingShortcut.touchSize,
+    if (!settings || !sport || !go) return null;
+    return landingEspaciosPlacement(settings, sport, go, fourthLevel.touchSize,
       compactLandingBounds, [...compactLandingGeometry.obstacles,
         ...compactLandingGeometry.fixedObstacles, compactLandingGeometry.help,
         landingNavigationCloseRect, ...(landingShoppingRect ? [{ ...landingShoppingRect, key: "cart" }] : []),
@@ -18861,7 +18861,7 @@ function HomeScreenContent() {
           })()}
 
           {landingAdminAuthorized && landingAdminRect && <LandingAdminShortcut
-            size={landingAdminRect.width}
+            touchSize={fourthLevel.touchSize} visualSize={fourthLevel.visualSize}
             left={orbitWrapSize / 2 + landingAdminRect.x - compactLandingGeometry.center.x}
             top={orbitWrapSize / 2 + landingAdminRect.y - compactLandingGeometry.center.y}
             label={lang === "en" ? "Open Admin GO" : "Abrir Admin GO"}
@@ -18884,24 +18884,17 @@ function HomeScreenContent() {
             <LandingShoppingCart size={Math.round((shoppingShortcut.visualSize - 2) * 0.82)} />
           </TouchableOpacity>}
 
-          {landingEspaciosRect && <TouchableOpacity
+          {landingEspaciosRect && <LandingFourthLevelShortcut
             testID="landing-go-espacios-shortcut"
-            accessibilityRole="button"
-            accessibilityLabel="Abrir GO Espacios DEMO ADMIN"
-            activeOpacity={0.8}
+            label="Abrir GO Espacios DEMO ADMIN"
+            touchSize={fourthLevel.touchSize} visualSize={fourthLevel.visualSize}
+            left={orbitWrapSize / 2 + landingEspaciosRect.x - compactLandingGeometry.center.x}
+            top={orbitWrapSize / 2 + landingEspaciosRect.y - compactLandingGeometry.center.y}
             onPress={() => { void adminAccess.refresh().then(allowed => {
               if (allowed) router.push("/espacios");
-            }).catch(() => {}); }}
-            style={{ position: "absolute",
-              left: orbitWrapSize / 2 + landingEspaciosRect.x - compactLandingGeometry.center.x,
-              top: orbitWrapSize / 2 + landingEspaciosRect.y - compactLandingGeometry.center.y,
-              width: shoppingShortcut.touchSize, height: shoppingShortcut.touchSize,
-              borderRadius: shoppingShortcut.touchSize / 2, borderWidth: 1.5, borderColor: "#747474",
-              backgroundColor: "#080808", alignItems: "center", justifyContent: "center",
-              shadowColor: "#000000", shadowOpacity: 0.3, shadowRadius: 5,
-              shadowOffset: { width: 0, height: 2 }, elevation: 5, zIndex: 5 }}>
-            <LandingEspaciosIcon size={Math.round((shoppingShortcut.visualSize - 2) * 0.82)} />
-          </TouchableOpacity>}
+            }).catch(() => {}); }}>
+            <LandingEspaciosIcon size={Math.round(fourthLevel.visualSize * 0.72)} />
+          </LandingFourthLevelShortcut>}
 
         </Animated.View>
       )}

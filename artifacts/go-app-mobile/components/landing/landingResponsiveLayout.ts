@@ -18,6 +18,13 @@ export function landingShoppingShortcut(scale: number) {
   return { touchSize, visualSize };
 }
 
+/** Exterior ADMIN satellites are visually smaller than the common third ring,
+ * while their separate hit target retains the minimum accessible size. */
+export function landingFourthLevelSize(thirdLevelSize: number) {
+  const visualSize = Math.round(thirdLevelSize * 0.88);
+  return { visualSize, touchSize: Math.max(44, visualSize) };
+}
+
 type ShoppingRect = { x: number; y: number; width: number; height: number };
 /** Intersect the two circles whose radii include the cart and the measured
  * clearance of LIST to its two neighbouring orbits. Choose the outer corner. */

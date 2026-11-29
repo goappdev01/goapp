@@ -5,7 +5,7 @@ import { buildHouse } from '../houseScene.ts';
 import { ROOM_SPAWNS } from '../rooms.ts';
 import { landingEspaciosPlacement } from '../../landing/landingEspaciosPlacement.ts';
 import { compactLandingOrbit } from '../../landing/landingLowerArc.ts';
-import { LANDING_SATELLITE_DEGREES } from '../../landing/landingResponsiveLayout.ts';
+import { LANDING_SATELLITE_DEGREES, landingFourthLevelSize } from '../../landing/landingResponsiveLayout.ts';
 import { spaceOrbitPositions } from '../spaceOrbit.ts';
 import { spaceCalendarEvents } from '../spaceCalendarEvents.ts';
 import { canTransferMeshAnchor, demoAnchorContract, validSpatialAnchor } from '../spaceAssetContract.ts';
@@ -284,15 +284,23 @@ test('published sector templates reload per ADMIN account and cannot be silently
 
 test('Landing button is placed by orbit geometry without touching its neighbours', () => {
   const settings = { key: 'settings', x: 48, y: 102, width: 44, height: 44 };
-  const shopping = { key: 'orbit-6', x: 101, y: 45, width: 72, height: 72 };
+  const sport = { key: 'orbit-5', x: 101, y: 45, width: 72, height: 72 };
   const go = { key: 'GO', x: 150, y: 135, width: 145, height: 145 };
-  const rect = landingEspaciosPlacement(settings, shopping, go, 44,
-    { left: 0, right: 320, top: 0, bottom: 320 }, [settings, shopping, go]);
+  const rect = landingEspaciosPlacement(settings, sport, go, 44,
+    { left: 0, right: 320, top: 0, bottom: 320 }, [settings, sport, go]);
   assert.ok(rect);
   const c = { x: rect.x + 22, y: rect.y + 22 };
-  for (const neighbour of [settings, shopping]) {
+  for (const neighbour of [settings, sport]) {
     const n = { x: neighbour.x + neighbour.width / 2, y: neighbour.y + neighbour.height / 2 };
     assert.ok(Math.hypot(c.x - n.x, c.y - n.y) >= 22 + neighbour.width / 2 + 1.99);
+  }
+});
+
+test('the fourth level shares a smaller visual diameter without shrinking touch access', () => {
+  for (const thirdLevel of [43, 50, 56]) {
+    const fourth = landingFourthLevelSize(thirdLevel);
+    assert.ok(fourth.visualSize / thirdLevel >= 0.85 && fourth.visualSize / thirdLevel <= 0.90);
+    assert.ok(fourth.touchSize >= 44);
   }
 });
 
@@ -309,10 +317,10 @@ test('GO Espacios remains reachable at the safe edge of a narrow iPhone with lar
     });
     assert.equal(orbit.fitted, true);
     const settings = orbit.obstacles.find(rect => rect.key === 'settings');
-    const shopping = orbit.obstacles.find(rect => rect.key === 'orbit-6');
+    const sport = orbit.obstacles.find(rect => rect.key === 'orbit-5');
     const go = orbit.obstacles.find(rect => rect.key === 'GO');
-    const size = Math.max(44, Math.round(42 * scale));
-    const placed = landingEspaciosPlacement(settings, shopping, go, size, bounds,
+    const size = landingFourthLevelSize(Math.round(50 * scale)).touchSize;
+    const placed = landingEspaciosPlacement(settings, sport, go, size, bounds,
       [...orbit.obstacles, orbit.help]);
     assert.ok(placed, `${alignment} keeps the access inside the real safe area`);
     assert.ok(placed.x >= bounds.left && placed.x + placed.width <= bounds.right);
@@ -334,10 +342,10 @@ test('GO Espacios keeps a collision-free access on compact iPhone widths', () =>
       });
       assert.equal(orbit.fitted, true);
       const settings = orbit.obstacles.find(rect => rect.key === 'settings');
-      const shopping = orbit.obstacles.find(rect => rect.key === 'orbit-6');
+      const sport = orbit.obstacles.find(rect => rect.key === 'orbit-5');
       const go = orbit.obstacles.find(rect => rect.key === 'GO');
-      const size = Math.max(44, Math.round(42 * scale));
-      const placed = landingEspaciosPlacement(settings, shopping, go, size, bounds,
+      const size = landingFourthLevelSize(Math.round(50 * scale)).touchSize;
+      const placed = landingEspaciosPlacement(settings, sport, go, size, bounds,
         [...orbit.obstacles, orbit.help]);
       assert.ok(placed, `${width} pt · ${alignment}`);
       assert.ok(placed.x >= bounds.left && placed.x + size <= bounds.right);
@@ -349,13 +357,13 @@ test('GO Espacios keeps a collision-free access on compact iPhone widths', () =>
   }
 });
 
-test('GO Espacios remains reachable if the two exact placement circles do not intersect', () => {
+test('GO Espacios remains reachable if the settings and sport clearance circles do not intersect', () => {
   const settings = { key: 'settings', x: 25, y: 110, width: 44, height: 44 };
-  const shopping = { key: 'orbit-6', x: 220, y: 110, width: 60, height: 60 };
+  const sport = { key: 'orbit-5', x: 220, y: 110, width: 60, height: 60 };
   const go = { key: 'GO', x: 130, y: 280, width: 90, height: 90 };
   const bounds = { left: 0, right: 320, top: 0, bottom: 400 };
-  const placed = landingEspaciosPlacement(settings, shopping, go, 44, bounds,
-    [settings, shopping, go]);
+  const placed = landingEspaciosPlacement(settings, sport, go, 44, bounds,
+    [settings, sport, go]);
   assert.ok(placed);
   assert.ok(placed.x >= bounds.left && placed.x + placed.width <= bounds.right);
   assert.ok(placed.y >= bounds.top && placed.y + placed.height <= bounds.bottom);
