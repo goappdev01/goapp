@@ -1,46 +1,68 @@
-import React from "react";
-import { Pressable, Text, useWindowDimensions, View } from "react-native";
+import React, { useState } from "react";
+import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
-import { spaceOrbitPositions, spaceOrbitRadius, type SpaceOrbitAction } from "./spaceOrbit";
+import { LinearGradient } from "expo-linear-gradient";
+import { spaceOrbitLayout, spaceOrbitPositions, type SpaceOrbitAction } from "./spaceOrbit";
 
-type Props = { open: boolean; onToggle: () => void; onAction: (action: SpaceOrbitAction) => void;
-  pending: number; notices: number };
+type Props = { onAction: (action: SpaceOrbitAction) => void; pending: number; notices: number };
 
-/** GO's native thumb-accessible orbit; the 3D view keeps its dimensions while this opens. */
-export function SpaceOrbitNavigation({ open, onToggle, onAction, pending, notices }: Props) {
-  const { width } = useWindowDimensions();
-  const stations = spaceOrbitPositions(width);
-  const radius = spaceOrbitRadius(width);
-  const diameter = Math.min(72, Math.max(64, 2 * radius * Math.sin(Math.PI / 8) - 8));
-  return <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, bottom: 0,
-    height: open ? radius * 2 + 90 : 72, zIndex: 20 }}>
-    {open && <>
-      <Pressable accessibilityRole="button" accessibilityLabel="Cerrar órbita de GO Espacios"
-        onPress={onToggle} style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0,
-          backgroundColor: "rgba(247,251,255,.96)", borderTopLeftRadius: 26, borderTopRightRadius: 26 }} />
-      <View pointerEvents="none" style={{ position: "absolute", width: radius * 2, height: radius * 2,
-        borderRadius: radius, borderWidth: 2, borderColor: "#b9d8f1", left: width / 2 - radius,
-        top: 42 }} />
-      {stations.map(station => <Pressable key={station.id} testID={`space-orbit-${station.id}`}
-        accessibilityRole="button" accessibilityLabel={station.label + (station.id === "incidents" && pending
-          ? `, ${pending} pendientes` : station.id === "notices" && notices ? `, ${notices} sin leer` : "")}
-        onPress={() => onAction(station.id)} style={{ position: "absolute", left: station.x - diameter / 2,
-          top: station.y - diameter / 2, width: diameter, height: diameter, borderRadius: diameter / 2, borderWidth: 1.5,
-          borderColor: "#c9dfef", backgroundColor: "#ffffff", alignItems: "center",
-          justifyContent: "center", paddingHorizontal: 3, gap: 2 }}>
-        <Feather name={station.icon} size={23} color="#173a68" />
-        <Text numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.84}
-          style={{ color: "#173a68", fontSize: 10.5, lineHeight: 12, textAlign: "center", fontWeight: "700" }}>{station.label}</Text>
-      </Pressable>)}
-    </>}
-    <Pressable testID="space-orbit-go" accessibilityRole="button"
-      accessibilityLabel={open ? "Cerrar menú GO Espacios" : "Abrir menú GO Espacios"}
-      accessibilityState={{ expanded: open }} onPress={onToggle}
-      style={{ position: "absolute", left: width / 2 - 35,
-        top: open ? radius + 7 : 2, width: 70, height: 70, borderRadius: 35,
-        backgroundColor: "#f5c948", borderWidth: 3, borderColor: "#fff0ad",
-        alignItems: "center", justifyContent: "center" }}>
-      <Text style={{ color: "#143761", fontSize: 27, fontWeight: "900" }}>GO</Text>
-    </Pressable>
+/** GO Compras' light orbital language, with the eight space destinations always visible. */
+export function SpaceOrbitNavigation({ onAction, pending, notices }: Props) {
+  const window = useWindowDimensions();
+  const [size, setSize] = useState({ width: window.width, height: window.height });
+  const layout = spaceOrbitLayout(size.width, size.height);
+  const stations = spaceOrbitPositions(size.width, size.height);
+  return <View testID="space-landing" style={{ flex: 1, backgroundColor: "#fff" }}>
+    <LinearGradient colors={["#ffffff", "#e9f4ff", "#cfe8ff"]}
+      style={{ minHeight: 78, borderRadius: 24, borderWidth: 1, borderColor: "#dbeafa",
+        marginHorizontal: 14, marginTop: 8, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", gap: 12 }}>
+      <View style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: "#087deb",
+        borderWidth: 2, borderColor: "#acd8ff", alignItems: "center", justifyContent: "center" }}>
+        <Feather name="layers" size={26} color="#fff" />
+      </View>
+      <Text accessibilityRole="header" style={{ color: "#133361", fontSize: 25, fontWeight: "800" }}>GO Espacios</Text>
+    </LinearGradient>
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingBottom: 170 }}
+      showsVerticalScrollIndicator={false}>
+      <View onLayout={event => {
+        const { width, height } = event.nativeEvent.layout;
+        setSize(old => old.width === width && old.height === height ? old : { width, height });
+      }} style={{ flexGrow: 1, minHeight: layout.minHeight, position: "relative" }}>
+        <View pointerEvents="none" style={{ position: "absolute", left: layout.centerX - layout.radius,
+          top: layout.centerY - layout.radius, width: layout.radius * 2, height: layout.radius * 2,
+          borderRadius: layout.radius, borderWidth: 3, borderColor: "#cfe8ff" }} />
+        {stations.map(station => {
+          const count = station.id === "incidents" ? pending : station.id === "notices" ? notices : 0;
+          return <Pressable key={station.id} testID={`space-orbit-${station.id}`}
+            accessibilityRole="button" accessibilityLabel={`${station.label}${count ? `, ${count}` : ""}`}
+            onPress={() => onAction(station.id)} style={{ position: "absolute",
+              left: station.x - layout.diameter / 2, top: station.y - layout.diameter / 2,
+              width: layout.diameter, height: layout.diameter, borderRadius: layout.diameter / 2,
+              borderWidth: 2, borderColor: "#fff", backgroundColor: "#fff",
+              shadowColor: "#2776b0", shadowOpacity: 0.22, shadowRadius: 8,
+              shadowOffset: { width: 0, height: 4 }, elevation: 3,
+              alignItems: "center", justifyContent: "center", paddingHorizontal: 3, gap: 2 }}>
+            <Feather name={station.icon} size={layout.diameter >= 80 ? 27 : 23} color="#17365f" />
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}
+              style={{ width: "100%", color: "#17365f", fontSize: layout.diameter >= 80 ? 11.5 : 10.5,
+                fontWeight: "800", textAlign: "center" }}>{station.label}</Text>
+            {!!count && <View style={{ position: "absolute", right: 0, top: 0, minWidth: 21, height: 21,
+              borderRadius: 11, backgroundColor: "#087deb", paddingHorizontal: 3,
+              justifyContent: "center", alignItems: "center" }}><Text style={{ color: "#fff", fontSize: 10,
+                fontWeight: "800" }}>{count}</Text></View>}
+          </Pressable>;
+        })}
+        <Pressable testID="space-orbit-go" accessibilityRole="button" accessibilityLabel="GO: abrir espacios"
+          onPress={() => onAction("home")} style={{ position: "absolute",
+            left: layout.centerX - layout.goDiameter / 2, top: layout.centerY - layout.goDiameter / 2,
+            width: layout.goDiameter, height: layout.goDiameter, borderRadius: layout.goDiameter / 2,
+            backgroundColor: "#f9cb55", borderWidth: 5, borderColor: "#fff2ba",
+            shadowColor: "#2875b3", shadowOpacity: 0.3, shadowRadius: 14,
+            shadowOffset: { width: 0, height: 5 }, elevation: 4,
+            alignItems: "center", justifyContent: "center" }}>
+          <Text style={{ color: "#123466", fontSize: layout.goDiameter * 0.39, fontWeight: "900" }}>GO</Text>
+        </Pressable>
+      </View>
+    </ScrollView>
   </View>;
 }
