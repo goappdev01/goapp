@@ -11,14 +11,12 @@ export const LANDING_SATELLITE_DEGREES: Record<string, number> = {
   contacts: 67.5, messages: 112.5, settings: 157.5, payment: 157.5, mas: 202.5,
 };
 
-/** Only the cart size is new; all orbital centers and radii remain frozen. */
+/** Match the other fourth-level satellites while keeping the cart's orbital placement. */
 export function landingShoppingShortcut(scale: number) {
-  const visualSize = Math.max(34, Math.round(42 * scale));
-  const touchSize = Math.max(44, visualSize);
-  return { touchSize, visualSize };
+  return landingFourthLevelSize(Math.round(50 * scale));
 }
 
-/** Exterior ADMIN satellites are visually smaller than the common third ring,
+/** Exterior fourth-level satellites are visually smaller than the common third ring,
  * while their separate hit target retains the minimum accessible size. */
 export function landingFourthLevelSize(thirdLevelSize: number) {
   const visualSize = Math.round(thirdLevelSize * 0.88);

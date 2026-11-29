@@ -13,6 +13,10 @@ const separated = (a, b, gap = 3.9) => a.x + a.width + gap <= b.x || b.x + b.wid
 test('cart circle intersection follows actual LIST, REUNIÓN and COMIDA radii', () => {
   for (const hand of ['right', 'left']) for (const device of devices) {
     const f = fixture(device, 'estandar', 'USER', hand);
+    assert.equal(f.ctx.shoppingShortcut.visualSize,
+      f.ctx.landingFourthLevelSize(f.ctx.microSz).visualSize);
+    assert.equal(f.ctx.shoppingShortcut.touchSize,
+      f.ctx.landingFourthLevelSize(f.ctx.microSz).touchSize);
     const geometry = f.compactLandingGeometry;
     const list = geometry.obstacles.find(rect => rect.key === 'list');
     const reunion = geometry.obstacles.find(rect => rect.key === 'orbit-0');
@@ -107,13 +111,15 @@ test('Landing opens the existing GO Compras product orbit and closes directly ba
   assert.equal(calls.length, 1);
   assert.equal(calls[0].shopping, true);
   assert.equal(shoppingFromLanding.current, true);
-  const shortcut = source.slice(source.indexOf('testID="landing-shopping-shortcut"'), source.indexOf('</TouchableOpacity>', source.indexOf('testID="landing-shopping-shortcut"')));
+  const shortcut = source.slice(source.indexOf('testID="landing-shopping-shortcut"'), source.indexOf('</LandingFourthLevelShortcut>', source.indexOf('testID="landing-shopping-shortcut"')));
   assert.ok(shortcut.includes('openLandingShopping()'));
   assert.ok(source.includes('if(shoppingFromLanding.current){shoppingFromLanding.current=false;setNotesOpen(false)'));
-  assert.match(shortcut, /backgroundColor: "#080808"/);
-  assert.doesNotMatch(shortcut, /LinearGradient/);
+  assert.match(source, /<LandingFourthLevelShortcut\s+testID="landing-shopping-shortcut"/);
+  const pearl = fs.readFileSync('components/landing/LandingFourthLevelShortcut.tsx', 'utf8');
+  assert.match(pearl, /colors=\{\["#FFFFFF", "#F1F4F8", "#DFE5EC"\]\}/);
   const cartArt = fs.readFileSync('components/landing/LandingShoppingCart.tsx', 'utf8');
-  assert.match(cartArt, /stroke="#FFFFFF"/);
+  assert.match(cartArt, /stroke="#07111F"/);
+  assert.doesNotMatch(cartArt, /stroke="#FFFFFF"/);
   assert.doesNotMatch(cartArt, /LinearGradient|<Rect|fill="#[0-9A-F]{6}"/);
   assert.match(shortcut, /<LandingShoppingCart size=\{Math\.round\(\(shoppingShortcut\.visualSize - 2\) \* 0\.82\)\}/);
   const shopping = fs.readFileSync('components/notes/GoShoppingNote.tsx', 'utf8');
