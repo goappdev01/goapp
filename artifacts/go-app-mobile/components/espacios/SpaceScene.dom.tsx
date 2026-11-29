@@ -429,7 +429,7 @@ const styles: Record<string, React.CSSProperties> = {
   select: { pointerEvents: "auto", background: "#111b2b", color: "white", border: "1px solid #83b8ed", borderRadius: 12, padding: "7px", maxWidth: "48%" },
   actions: { position: "absolute", left: 12, right: 68, top: 56, display: "flex", gap: 8, justifyContent: "space-between" },
   action: { minHeight: 38, padding: "6px 10px", borderRadius: 10, border: "1px solid #83b8ed", background: "rgba(7,12,24,.82)", color: "white", fontWeight: 700 },
-  zoomControls: { position: "absolute", right: 12, top: 110, display: "flex", flexDirection: "column", gap: 7 },
+  zoomControls: { position: "absolute", right: 12, top: 174, display: "flex", flexDirection: "column", gap: 7 },
   zoomButton: { width: 44, height: 44, borderRadius: 11, border: "1px solid #83b8ed", background: "rgba(7,12,24,.82)", color: "white", fontSize: 27, lineHeight: "30px" },
   reticle: { position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)", color: "#7ad8ff", fontSize: 32, fontWeight: 300, textShadow: "0 1px 4px #000", pointerEvents: "none" },
   markPoint: { position: "absolute", right: 12, bottom: 18, minHeight: 44, padding: "8px 12px", borderRadius: 10, border: "1px solid #7ad8ff", background: "rgba(7,30,49,.9)", color: "white", fontWeight: 700 },
