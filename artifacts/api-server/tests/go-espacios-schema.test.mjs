@@ -5,6 +5,7 @@ import { PGlite } from '@electric-sql/pglite';
 
 const sql = readFileSync('supabase/migrations/20261128211237_go_espacios_v1.sql', 'utf8');
 const anchorSql = readFileSync('supabase/migrations/20261128212541_go_espacios_anchor_guard_v1.sql', 'utf8');
+const captureSql = readFileSync('supabase/migrations/20261129033000_go_space_private_capture_v1.sql', 'utf8');
 const admin = '11111111-1111-4111-8111-111111111111';
 const other = '22222222-2222-4222-8222-222222222222';
 const company = '33333333-3333-4333-8333-333333333333';
@@ -35,8 +36,28 @@ async function setup() {
     grant select,insert,delete on storage.objects to authenticated;`);
   await db.exec(sql);
   await db.exec(anchorSql);
+  await db.exec(captureSql);
   return db;
 }
+
+test('private capture creation is atomic, idempotent, ADMIN-only and unpublished', async () => {
+  const db = await setup();
+  try {
+    const request = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    const create = (user, name = 'Vivienda propia') => as(db, user, () => db.query(
+      'select public.go_space_create_private_capture($1,$2) as space', [request, name]));
+    const first = (await create(admin)).rows[0].space;
+    assert.deepEqual((await create(admin)).rows[0].space, first);
+    assert.equal(first.importKey, `go-capture-${request}`);
+    assert.equal(first.published, false);
+    assert.equal((await as(db, admin, () => db.query('select count(*)::int as n from public.go_space_rooms'))).rows[0].n, 1);
+    assert.equal((await as(db, admin, () => db.query('select count(*)::int as n from public.go_space_versions'))).rows[0].n, 1);
+    assert.equal((await as(db, other, () => db.query('select count(*)::int as n from public.go_spaces'))).rows[0].n, 0);
+    await assert.rejects(create(other), /Administrator access required/);
+    await assert.rejects(create(admin, 'Otro nombre'), /Capture request conflicts/);
+    assert.equal((await as(db, admin, () => db.query('select count(*)::int as n from public.go_spaces'))).rows[0].n, 1);
+  } finally { await db.close(); }
+});
 async function as(db, user, action) {
   await db.query('select set_config($1,$2,false)', ['request.jwt.claim.sub', user]);
   await db.exec('set role authenticated');

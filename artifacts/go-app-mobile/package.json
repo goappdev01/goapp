@@ -8,6 +8,7 @@
     "build": "node scripts/build.js",
     "serve": "node server/serve.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "check:espacios-webview": "node scripts/check-espacios-webview.mjs",
     "start": "expo start --lan",
     "start:tunnel": "expo start --tunnel"
   },
