@@ -102,3 +102,12 @@ test('GO back follows evaluation → details → showcase, preserves scroll and 
   await f.back();assert.equal(f.byId('admin-business-modules').nativeProps.contentOffset.y,850);assert.ok(f.calls.every(args=>!args[2]));
  }finally{await f.close();}
 });
+
+test('compact percentage badge keeps long decimal values on one line within the circle',async()=>{
+ const f=await fixture({request:async()=>({records:[row('reservas',99.9)]})});try{
+  const card=f.byId('admin-module-card-reservas');
+  const value=walk(card).find(n=>n.nativeProps?.name==='Text'&&n.textContent==='99.9%');assert.ok(value);
+  assert.equal(value.nativeProps.numberOfLines,1);assert.equal(value.nativeProps.adjustsFontSizeToFit,true);assert.equal(value.nativeProps.style.maxWidth,38);
+  assert.ok(value.nativeProps.maxFontSizeMultiplier>=1.4);
+ }finally{await f.close();}
+});

@@ -24,6 +24,7 @@ export function AdminProgressBadge({ percent, color, label, size = 64 }: { perce
       {percent !== null && percent > 0 && <Circle cx={centre} cy={centre} r={radius} fill="none" stroke={color} strokeWidth={3} rotation={-90} origin={`${centre},${centre}`}
         strokeDasharray={`${length} ${length}`} strokeDashoffset={length * (1 - percent / 100)} strokeLinecap="butt"/>}
     </Svg>
-    <Text maxFontSizeMultiplier={1.4} style={{ color: "#FFFFFF", fontSize: 14, fontWeight: "700", textAlign: "center" }}>{percent === null ? "—" : `${percent}%`}</Text>
+    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={1.4}
+      style={{ color: "#FFFFFF", fontSize: size < 64 ? 13 : 14, maxWidth: size - 14, fontWeight: "700", textAlign: "center" }}>{percent === null ? "—" : `${percent}%`}</Text>
   </View>;
 }
