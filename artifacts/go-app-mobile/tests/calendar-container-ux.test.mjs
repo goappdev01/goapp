@@ -181,6 +181,12 @@ test('GO Espacios adds a contextual Back to the one shared calendar while Close 
   });
   const buttons = nodes(tree, node => node.type === 'GoCloseButton');
   assert.deepEqual(buttons.map(button => button.props.level), ['panel', 'container']);
+  assert.equal(tree.props.vertical, true);
+  assert.equal(tree.props.width, 64);
+  assert.equal(tree.props.height, 188);
+  assert.equal(tree.props.screenKey, 'space-calendar-navigation-vertical');
+  assert.deepEqual(tree.children.filter(child => child?.type).map(child => child.props.testID ?? child.type),
+    ['TouchableOpacity', 'space-calendar-back', 'GoCloseButton'], 'date, Back and Close follow the shared vertical navigation order');
   assert.equal(buttons[0].props.accessibilityLabel, 'Volver a GO Espacios');
   buttons[0].props.onPress();
   buttons[1].props.onPress();
