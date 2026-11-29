@@ -4,6 +4,7 @@ import { GoCloseButton } from "@/components/ui/GoCloseButton";
 import { GoNavigationFloating } from "@/components/ui/GoNavigationFloating";
 import { GoNavigationHand } from "@/components/ui/GoNavigationHand";
 import { adminModulesNavigationLayout } from "@/components/empresa/AdminModulesFrame";
+import { spaceLandingNavInset } from "./spaceOrbit";
 
 type Props = {
   screenKey: string;
@@ -22,9 +23,9 @@ export function SpaceFloatingNavigation({ screenKey, onBack, onExit,
   const handedness = useContext(GoNavigationHand);
   const layout = adminModulesNavigationLayout(width, height);
   const landing = screenKey === "landing";
-  return <GoNavigationFloating screenKey={landing ? "go-espacios-landing-lower-v3" : `go-espacios-${screenKey}-upper-v2`} buttonKey="navigation"
+  return <GoNavigationFloating screenKey={landing ? "go-espacios-landing-floor-v4" : `go-espacios-${screenKey}-upper-v2`} buttonKey="navigation"
     width={layout.navigationWidth} height={layout.navigationHeight}
-    protectedBottom={protectedBottom} initialRight={landing ? 12 : 20}
+    protectedBottom={protectedBottom} initialRight={landing ? spaceLandingNavInset(width) : 20}
     {...(landing ? { initialBottom: 0 } : { initialTop: 12 })}
     keyboardResponsive>
     <View style={{ flexDirection: layout.horizontal ? handedness === "left" ? "row-reverse" : "row" : "column", gap: 10 }}>
