@@ -1,11 +1,13 @@
-/** Provider boundary only. No GO route calls this until external processing is authorized. */
+/** Provider boundary. Video submission requires explicit per-capture consent in the GO route. */
 export type ReconstructionState = "uploading" | "queued" | "processing" | "provider_ready" | "failed" | "expired";
 export type ReconstructionInput = { video: Uint8Array; fileName: string; mimeType: "video/mp4";
   durationSeconds: number; width: number; height: number; consentToExternalTransfer: boolean };
 export type ReconstructionTask = { provider: "kiri"; taskId: string; state: ReconstructionState };
 export interface SpaceReconstructionProvider {
+  balance(): Promise<number>;
   submit(input: ReconstructionInput): Promise<ReconstructionTask>;
   status(taskId: string): Promise<ReconstructionTask>;
+  resultZipUrl(taskId: string): Promise<URL>;
 }
 
 type Fetcher = typeof fetch;
@@ -21,6 +23,15 @@ export function createKiriVideoAdapter(apiKey: string, fetcher: Fetcher = fetch)
   if (!apiKey.trim()) throw Error("Falta la clave de reconstrucción del servidor.");
   const headers = { Authorization: `Bearer ${apiKey}` };
   return {
+    async balance() {
+      const response = await fetcher(`${KIRI_URL}/balance`, { headers, signal: AbortSignal.timeout(15_000) });
+      checkResponse(response);
+      const payload = await response.json() as { code?: number; data?: { balance?: number } };
+      const balance = payload.data?.balance;
+      if (payload.code !== 0 || !Number.isSafeInteger(balance) || balance! < 0)
+        throw Error("No se pudo verificar el saldo del proveedor.");
+      return balance!;
+    },
     async submit(input) {
       if (!input.consentToExternalTransfer) throw Error("Falta autorización para enviar el vídeo al proveedor.");
       if (input.mimeType !== "video/mp4" || !input.video.length || input.video.length > 40_000_000
@@ -32,7 +43,8 @@ export function createKiriVideoAdapter(apiKey: string, fetcher: Fetcher = fetch)
       form.set("isMesh", "1"); form.set("isMask", "0"); form.set("fileFormat", "glb");
       form.set("videoFile", new Blob([Uint8Array.from(input.video)], { type: input.mimeType }),
         input.fileName.slice(0, 100) || "captura.mp4");
-      const response = await fetcher(`${KIRI_URL}/3dgs/video`, { method: "POST", headers, body: form });
+      const response = await fetcher(`${KIRI_URL}/3dgs/video`, { method: "POST", headers, body: form,
+        signal: AbortSignal.timeout(180_000) });
       checkResponse(response);
       const payload = await response.json() as { code?: number; data?: { serialize?: string } };
       if (payload.code !== 0 || !taskIdPattern.test(payload.data?.serialize ?? ""))
@@ -41,7 +53,8 @@ export function createKiriVideoAdapter(apiKey: string, fetcher: Fetcher = fetch)
     },
     async status(taskId) {
       if (!taskIdPattern.test(taskId)) throw Error("Identificador de reconstrucción inválido.");
-      const response = await fetcher(`${KIRI_URL}/model/getStatus?serialize=${encodeURIComponent(taskId)}`, { headers });
+      const response = await fetcher(`${KIRI_URL}/model/getStatus?serialize=${encodeURIComponent(taskId)}`,
+        { headers, signal: AbortSignal.timeout(15_000) });
       checkResponse(response);
       const payload = await response.json() as { code?: number; data?: { serialize?: string; status?: number } };
       if (payload.code !== 0 || payload.data?.serialize !== taskId) throw Error("Estado de proveedor no verificable.");
@@ -51,6 +64,19 @@ export function createKiriVideoAdapter(apiKey: string, fetcher: Fetcher = fetch)
       const state = states[payload.data.status ?? NaN];
       if (!state) throw Error("Estado de proveedor desconocido.");
       return { provider: "kiri", taskId, state };
+    },
+    async resultZipUrl(taskId) {
+      if (!taskIdPattern.test(taskId)) throw Error("Identificador de reconstrucción inválido.");
+      const response = await fetcher(`${KIRI_URL}/model/getModelZip?serialize=${encodeURIComponent(taskId)}`,
+        { headers, signal: AbortSignal.timeout(15_000) });
+      checkResponse(response);
+      const payload = await response.json() as { code?: number; data?: { serialize?: string; modelUrl?: string } };
+      if (payload.code !== 0 || payload.data?.serialize !== taskId || !payload.data.modelUrl)
+        throw Error("El proveedor no confirmó el archivo de reconstrucción.");
+      const url = new URL(payload.data.modelUrl);
+      if (url.protocol !== "https:" || url.username || url.password)
+        throw Error("El enlace de reconstrucción no es seguro.");
+      return url;
     },
   };
 }

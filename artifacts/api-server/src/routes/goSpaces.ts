@@ -1,6 +1,10 @@
 import express, { Router, type IRouter } from "express";
+import { createHash } from "node:crypto";
 import { requireAdmin, requireAdminPermission } from "../middleware/requireAdmin";
 import { bearerHeader, supabaseRequest, supabaseStorageRequest } from "../lib/supabase";
+import { createKiriVideoAdapter } from "../lib/spaceReconstructionProvider";
+import { extractKiriModels } from "../lib/spaceModelArchive";
+import { downloadKiriArchive } from "../lib/spaceModelDownload";
 
 const router: IRouter = Router();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -14,6 +18,8 @@ const formats: Record<string, { kind: string; ext: string; limit: number }> = {
   "video/mp4": { kind: "video", ext: "mp4", limit: 40_000_000 },
   "video/quicktime": { kind: "video", ext: "mov", limit: 40_000_000 },
   "application/pdf": { kind: "document", ext: "pdf", limit: 10_000_000 },
+  "model/gltf-binary": { kind: "model", ext: "glb", limit: 40_000_000 },
+  "application/octet-stream": { kind: "model", ext: "ply", limit: 40_000_000 },
 };
 function matchesFile(body: Buffer, mime: string) {
   if (mime === "application/pdf") return body.subarray(0, 5).toString("ascii") === "%PDF-";
@@ -23,6 +29,8 @@ function matchesFile(body: Buffer, mime: string) {
   if (mime === "image/heic") return body.subarray(4, 8).toString("ascii") === "ftyp"
     && ["heic", "heix", "hevc", "hevx", "mif1", "msf1"].includes(body.subarray(8, 12).toString("ascii"));
   if (mime === "video/mp4" || mime === "video/quicktime") return body.subarray(4, 8).toString("ascii") === "ftyp";
+  if (mime === "model/gltf-binary") return body.subarray(0, 4).toString("ascii") === "glTF";
+  if (mime === "application/octet-stream") return body.subarray(0, 4).toString("ascii") === "ply\n";
   return false;
 }
 router.use(requireAdmin, requireAdminPermission("admin.access"));
@@ -49,6 +57,66 @@ const fail = (res: import("express").Response, status: number, code: string) => 
     ? "No tienes acceso a este espacio." : status === 400 ? "Revisa los datos enviados."
       : status === 404 ? "El archivo o espacio solicitado no existe."
       : "GO Espacios aún no está disponible en el servidor." });
+
+type ReconstructionRow = { id: string; space_id: string; owner_id: string; source_media_id: string;
+  state: string; provider_task_id: string | null; duration_seconds: number; width: number; height: number;
+  result_media_id: string | null; created_at: string; updated_at: string };
+const reconstructionSelect = "id,space_id,owner_id,source_media_id,state,provider_task_id,duration_seconds,width,height,result_media_id,created_at,updated_at";
+function reconstructionProvider() {
+  const key = process.env.KIRI_API_KEY;
+  if (!key) throw Error("Reconstrucción no configurada en el servidor.");
+  return createKiriVideoAdapter(key);
+}
+async function reconstructionJob(req: import("express").Request, spaceId: string, jobId: string) {
+  const query = new URLSearchParams({ space_id: `eq.${spaceId}`, id: `eq.${jobId}`,
+    select: reconstructionSelect, limit: "1" });
+  const result = await request(req, `/rest/v1/go_space_reconstruction_jobs?${query}`);
+  if (!result.ok || !Array.isArray(result.payload) || result.payload.length > 1)
+    throw Error("Reconstruction registry unavailable");
+  return result.payload[0] as ReconstructionRow | undefined;
+}
+async function advanceReconstruction(req: import("express").Request, row: ReconstructionRow,
+  state: string, taskId: string | null = row.provider_task_id, resultMediaId: string | null = null) {
+  const result = await request(req, "/rest/v1/rpc/go_space_reconstruction_advance", {
+    p_job_id: row.id, p_expected_state: row.state, p_state: state,
+    p_provider_task_id: taskId, p_result_media_id: resultMediaId,
+  });
+  if (!result.ok || (result.payload as ReconstructionRow)?.id !== row.id)
+    throw Error("Reconstruction state was not confirmed");
+  return result.payload as ReconstructionRow;
+}
+async function storeReconstructionModel(req: import("express").Request, row: ReconstructionRow,
+  id: string, extension: string, mimeType: string, bytes: Uint8Array, versionId: string, role: string) {
+  const path = `${row.space_id}/${id}.${extension}`;
+  const query = new URLSearchParams({ space_id: `eq.${row.space_id}`, id: `eq.${id}`,
+    select: "id,object_path,mime_type,byte_size,metadata", limit: "1" });
+  const existing = await request(req, `/rest/v1/go_space_media?${query}`);
+  if (!existing.ok || !Array.isArray(existing.payload)) throw Error("Model registry unavailable");
+  if (existing.payload.length) {
+    const item = existing.payload[0] as { object_path: string; mime_type: string;
+      byte_size: number; metadata?: { jobId?: string } };
+    if (item.object_path !== path || item.mime_type !== mimeType || item.byte_size !== bytes.length
+      || item.metadata?.jobId !== row.id) throw Error("Model registry conflict");
+    return;
+  }
+  const auth = req.header("authorization");
+  const upload = await supabaseStorageRequest(`/storage/v1/object/go-space-files/${path}`, auth,
+    { method: "POST", contentType: mimeType, body: Uint8Array.from(bytes) });
+  if (!upload.ok) {
+    if (upload.status !== 409) throw Error("Private model upload failed");
+    const stored = await supabaseStorageRequest(`/storage/v1/object/authenticated/go-space-files/${path}`, auth);
+    if (!stored.ok || createHash("sha256").update(Buffer.from(await stored.arrayBuffer())).digest("hex")
+      !== createHash("sha256").update(bytes).digest("hex")) throw Error("Private model conflict");
+  }
+  const saved = await supabaseRequest("/rest/v1/go_space_media", { method: "POST",
+    headers: { ...bearerHeader(auth), "Content-Type": "application/json", Prefer: "return=representation" },
+    body: JSON.stringify({ id, space_id: row.space_id, kind: "model", phase: null,
+      object_path: path, mime_type: mimeType, byte_size: bytes.length,
+      metadata: { usage: "reconstruction", provider: "kiri", jobId: row.id, versionId, role } }),
+  });
+  if (!saved.ok || !Array.isArray(await saved.json().catch(() => null)))
+    throw Error("Model registry was not confirmed");
+}
 
 /** Creates only the caller's private DEMO home, once, under live ADMIN membership. */
 router.post("/demo", async (req, res) => {
@@ -89,6 +157,204 @@ router.post("/private-captures", async (req, res) => {
       || row.name !== name || row.kind !== "demo" || row.published !== false)
       throw Error("Invalid capture workspace receipt");
     res.json({ space: row });
+  } catch { fail(res, 502, "SPACE_UNAVAILABLE"); }
+});
+
+/** Read-only, non-billable provider preflight. Never returns the API key. */
+router.get("/reconstruction/balance", async (_req, res) => {
+  try { res.json({ provider: "kiri", balance: await reconstructionProvider().balance() }); }
+  catch { res.status(503).json({ code: "RECONSTRUCTION_UNAVAILABLE",
+    error: "No se pudo verificar la conexión o el saldo de reconstrucción." }); }
+});
+
+router.get("/:spaceId/reconstructions", async (req, res) => {
+  const spaceId = String(req.params.spaceId);
+  if (!uuid.test(spaceId)) { fail(res, 400, "SPACE_INVALID"); return; }
+  try {
+    const query = new URLSearchParams({ space_id: `eq.${spaceId}`, select: reconstructionSelect,
+      order: "created_at.desc", limit: "100" });
+    const result = await request(req, `/rest/v1/go_space_reconstruction_jobs?${query}`);
+    if (!result.ok) { fail(res, result.status, result.code); return; }
+    if (!Array.isArray(result.payload) || result.payload.some(row => row.space_id !== spaceId))
+      throw Error("Invalid reconstruction list");
+    res.json({ jobs: result.payload });
+  } catch { fail(res, 502, "SPACE_UNAVAILABLE"); }
+});
+
+/** Inserting the unique DB row claims a capture. Only the insert winner may call KIRI. */
+router.post("/:spaceId/reconstructions", async (req, res) => {
+  const spaceId = String(req.params.spaceId), body = req.body ?? {};
+  const requestId = String(body.requestId ?? ""), mediaId = String(body.mediaId ?? "");
+  const duration = Number(body.durationSeconds), width = Number(body.width), height = Number(body.height);
+  if (!uuid.test(spaceId) || !uuid.test(requestId) || !fileId.test(mediaId)
+    || body.consentToExternalTransfer !== true || !Number.isInteger(duration) || duration < 1 || duration > 180
+    || !Number.isInteger(width) || width < 1 || width > 1920
+    || !Number.isInteger(height) || height < 1 || height > 1080) {
+    fail(res, 400, "SPACE_INVALID"); return;
+  }
+  try {
+    const spaces = await request(req, `/rest/v1/go_spaces?${new URLSearchParams({ id: `eq.${spaceId}`,
+      select: "id,kind,published,business_id", limit: "1" })}`);
+    if (!spaces.ok || !Array.isArray(spaces.payload) || spaces.payload.length !== 1
+      || spaces.payload[0].kind !== "demo" || spaces.payload[0].published !== false
+      || spaces.payload[0].business_id !== null) { fail(res, 403, "SPACE_FORBIDDEN"); return; }
+    const media = await request(req, `/rest/v1/go_space_media?${new URLSearchParams({
+      space_id: `eq.${spaceId}`, id: `eq.${mediaId}`,
+      select: "id,object_path,mime_type,byte_size,metadata,kind,phase", limit: "1" })}`);
+    if (!media.ok || !Array.isArray(media.payload) || media.payload.length !== 1) {
+      fail(res, 404, "SPACE_NOT_FOUND"); return;
+    }
+    const source = media.payload[0] as { object_path: string; mime_type: string; byte_size: number;
+      metadata?: { usage?: string; name?: string; durationSeconds?: number; width?: number; height?: number };
+      kind: string; phase: string | null };
+    if (source.kind !== "video" || source.phase !== null || source.metadata?.usage !== "capture"
+      || source.mime_type !== "video/mp4" || !source.object_path.startsWith(`${spaceId}/`)
+      || source.byte_size < 1 || source.byte_size > 40_000_000
+      || source.metadata.durationSeconds !== duration || source.metadata.width !== width
+      || source.metadata.height !== height) {
+      fail(res, 400, "SPACE_INVALID"); return;
+    }
+    const provider = reconstructionProvider();
+    if (await provider.balance() < 1) { res.status(409).json({ code: "RECONSTRUCTION_NO_CREDIT" }); return; }
+    const created = await supabaseRequest("/rest/v1/go_space_reconstruction_jobs?on_conflict=id", {
+      method: "POST", headers: { ...bearerHeader(req.header("authorization")),
+        "Content-Type": "application/json", Prefer: "resolution=ignore-duplicates,return=representation" },
+      body: JSON.stringify({ id: requestId, space_id: spaceId, owner_id: res.locals.adminUserId,
+        source_media_id: mediaId, consent_at: new Date().toISOString(), duration_seconds: duration,
+        width, height }),
+    });
+    if (!created.ok) { fail(res, created.status === 409 ? 409 : created.status === 403 ? 403 : 502,
+      created.status === 409 ? "SPACE_CHANGED" : created.status === 403 ? "SPACE_FORBIDDEN" : "SPACE_UNAVAILABLE"); return; }
+    const inserted = await created.json() as ReconstructionRow[];
+    if (!Array.isArray(inserted) || inserted.length > 1) throw Error("Invalid reconstruction claim");
+    if (!inserted.length) {
+      const existing = await reconstructionJob(req, spaceId, requestId);
+      if (!existing || existing.source_media_id !== mediaId || existing.duration_seconds !== duration
+        || existing.width !== width || existing.height !== height) { fail(res, 409, "SPACE_CHANGED"); return; }
+      res.status(202).json({ job: existing }); return;
+    }
+    let job = inserted[0];
+    if (job.id !== requestId || job.space_id !== spaceId || job.state !== "submitting")
+      throw Error("Invalid reconstruction claim receipt");
+    try {
+      const stored = await supabaseStorageRequest(
+        `/storage/v1/object/authenticated/go-space-files/${source.object_path}`,
+        req.header("authorization"));
+      if (!stored.ok) throw Error("Private capture could not be read");
+      const video = new Uint8Array(await stored.arrayBuffer());
+      if (video.byteLength !== source.byte_size || Buffer.from(video.subarray(4, 8)).toString("ascii") !== "ftyp")
+        throw Error("Private capture failed integrity checks");
+      const task = await provider.submit({ video, fileName: source.metadata?.name ?? "captura.mp4",
+        mimeType: "video/mp4", durationSeconds: duration, width, height,
+        consentToExternalTransfer: true });
+      job = await advanceReconstruction(req, job, task.state, task.taskId);
+      res.status(202).json({ job });
+    } catch {
+      await advanceReconstruction(req, job, "needs_review").catch(() => {});
+      res.status(502).json({ code: "RECONSTRUCTION_UNCERTAIN",
+        error: "No se confirmó el envío. No se repetirá automáticamente para evitar consumir otro crédito." });
+    }
+  } catch { fail(res, 502, "SPACE_UNAVAILABLE"); }
+});
+
+router.get("/:spaceId/reconstructions/:jobId", async (req, res) => {
+  const spaceId = String(req.params.spaceId), jobId = String(req.params.jobId);
+  if (!uuid.test(spaceId) || !uuid.test(jobId)) { fail(res, 400, "SPACE_INVALID"); return; }
+  try {
+    let job = await reconstructionJob(req, spaceId, jobId);
+    if (!job) { fail(res, 404, "SPACE_NOT_FOUND"); return; }
+    if (job.provider_task_id && ["queued", "processing"].includes(job.state)) {
+      const current = await reconstructionProvider().status(job.provider_task_id);
+      if (current.state !== job.state && ["queued", "processing", "provider_ready", "failed", "expired"].includes(current.state))
+        job = await advanceReconstruction(req, job, current.state);
+    }
+    res.json({ job });
+  } catch { fail(res, 502, "SPACE_UNAVAILABLE"); }
+});
+
+/** Copy an actual provider result into existing private Storage before its 3-day expiry. */
+router.post("/:spaceId/reconstructions/:jobId/materialize", async (req, res) => {
+  const spaceId = String(req.params.spaceId), jobId = String(req.params.jobId);
+  if (!uuid.test(spaceId) || !uuid.test(jobId)) { fail(res, 400, "SPACE_INVALID"); return; }
+  try {
+    let job = await reconstructionJob(req, spaceId, jobId);
+    if (!job || !job.provider_task_id) { fail(res, 404, "SPACE_NOT_FOUND"); return; }
+    const taskId = job.provider_task_id;
+    if (job.state === "review" && job.result_media_id) { res.json({ job }); return; }
+    const provider = reconstructionProvider();
+    const live = await provider.status(taskId);
+    if (live.state !== "provider_ready") {
+      res.status(409).json({ code: "RECONSTRUCTION_NOT_READY", state: live.state }); return;
+    }
+    if (job.state !== "provider_ready") job = await advanceReconstruction(req, job, "provider_ready");
+    const files = extractKiriModels(await downloadKiriArchive(await provider.resultZipUrl(taskId)));
+    const versionKey = `kiri-${job.id}`;
+    const versionQuery = new URLSearchParams({ space_id: `eq.${spaceId}`, version_key: `eq.${versionKey}`,
+      select: "id,space_id,version_key,calibrated", limit: "1" });
+    let version = await request(req, `/rest/v1/go_space_versions?${versionQuery}`);
+    if (!version.ok || !Array.isArray(version.payload)) throw Error("Model version unavailable");
+    if (!version.payload.length) {
+      const created = await supabaseRequest("/rest/v1/go_space_versions?on_conflict=space_id,version_key", {
+        method: "POST", headers: { ...bearerHeader(req.header("authorization")),
+          "Content-Type": "application/json", Prefer: "resolution=ignore-duplicates,return=representation" },
+        body: JSON.stringify({ space_id: spaceId, version_key: versionKey, calibrated: false,
+          coordinate_frame: { provider: "kiri", scaleKnown: false, alignmentVerified: false } }),
+      });
+      if (!created.ok) throw Error("Model version could not be created");
+      version = await request(req, `/rest/v1/go_space_versions?${versionQuery}`);
+    }
+    const versionRow = Array.isArray(version.payload) && version.payload.length === 1
+      ? version.payload[0] as { id?: unknown; calibrated?: unknown } : null;
+    const versionId = String(versionRow?.id ?? "");
+    if (!uuid.test(versionId) || versionRow?.calibrated !== false)
+      throw Error("Uncalibrated model version could not be verified");
+    for (const file of files) {
+      const id = `${job.id.replace(/-/g, "")}-${file.kind}`;
+      await storeReconstructionModel(req, job, id, file.extension, file.mimeType,
+        file.bytes, versionId, file.kind);
+    }
+    const meshId = `${job.id.replace(/-/g, "")}-mesh`;
+    job = await advanceReconstruction(req, job, "review", taskId, meshId);
+    res.json({ job, versionId, assets: files.map(file => file.kind) });
+  } catch { res.status(502).json({ code: "RECONSTRUCTION_RESULT_UNAVAILABLE",
+    error: "El resultado no pudo conservarse en GO. Sigue privado y requiere revisión; no se repetirá el procesamiento." }); }
+});
+
+/** A five-minute, read-only Storage URL lets the isolated DOM viewer load a private GLB. */
+router.post("/:spaceId/reconstructions/:jobId/view", async (req, res) => {
+  const spaceId = String(req.params.spaceId), jobId = String(req.params.jobId);
+  if (!uuid.test(spaceId) || !uuid.test(jobId)) { fail(res, 400, "SPACE_INVALID"); return; }
+  try {
+    const job = await reconstructionJob(req, spaceId, jobId);
+    if (!job || job.state !== "review" || !job.result_media_id) {
+      fail(res, 404, "SPACE_NOT_FOUND"); return;
+    }
+    const query = new URLSearchParams({ space_id: `eq.${spaceId}`, id: `eq.${job.result_media_id}`,
+      select: "object_path,mime_type,metadata", limit: "1" });
+    const result = await request(req, `/rest/v1/go_space_media?${query}`);
+    if (!result.ok || !Array.isArray(result.payload) || result.payload.length !== 1)
+      throw Error("Private model metadata unavailable");
+    const model = result.payload[0] as { object_path: string; mime_type: string;
+      metadata?: { versionId?: string; jobId?: string; role?: string } };
+    if (model.object_path !== `${spaceId}/${job.id.replace(/-/g, "")}-mesh.glb`
+      || model.mime_type !== "model/gltf-binary" || model.metadata?.jobId !== job.id
+      || model.metadata?.role !== "mesh" || !uuid.test(model.metadata?.versionId ?? ""))
+      throw Error("Private model metadata invalid");
+    const signed = await supabaseRequest(`/storage/v1/object/sign/go-space-files/${model.object_path}`, {
+      method: "POST", headers: { ...bearerHeader(req.header("authorization")),
+        "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn: 300 }),
+    });
+    if (!signed.ok) { fail(res, signed.status === 403 ? 403 : 502,
+      signed.status === 403 ? "SPACE_FORBIDDEN" : "SPACE_UNAVAILABLE"); return; }
+    const payload = await signed.json() as { signedURL?: string };
+    const base = process.env.SUPABASE_URL;
+    const signedPath = payload.signedURL?.startsWith("/storage/v1/object/sign/")
+      ? payload.signedURL : payload.signedURL?.startsWith("/object/sign/")
+        ? `/storage/v1${payload.signedURL}` : "";
+    if (!base || !signedPath.startsWith(`/storage/v1/object/sign/go-space-files/${model.object_path}?`))
+      throw Error("Private model URL invalid");
+    res.json({ modelUrl: `${base.replace(/\/$/, "")}${signedPath}`,
+      spaceId, jobId, versionId: model.metadata.versionId, expiresIn: 300 });
   } catch { fail(res, 502, "SPACE_UNAVAILABLE"); }
 });
 
@@ -247,10 +513,11 @@ router.post("/:spaceId/media/:mediaId/content", express.raw({ type: "*/*", limit
   const phase = req.header("x-go-space-phase") || null;
   const usage = req.header("x-go-space-usage") || null;
   const width = Number(req.header("x-go-space-width")), height = Number(req.header("x-go-space-height"));
+  const durationSeconds = Number(req.header("x-go-space-duration"));
   let name: string;
   try { name = decodeURIComponent(req.header("x-go-space-file-name") ?? `archivo.${format?.ext ?? "bin"}`).trim().slice(0, 100); }
   catch { fail(res, 400, "SPACE_INVALID"); return; }
-  if (!uuid.test(spaceId) || !fileId.test(mediaId) || !format || !Buffer.isBuffer(body)
+  if (!uuid.test(spaceId) || !fileId.test(mediaId) || !format || format.kind === "model" || !Buffer.isBuffer(body)
     || body.length < 1 || body.length > format.limit || !matchesFile(body, mime)
     || phase !== null && !["before", "after"].includes(phase)
     || format?.kind === "document" && phase !== null
@@ -288,7 +555,9 @@ router.post("/:spaceId/media/:mediaId/content", express.raw({ type: "*/*", limit
       body: JSON.stringify({ id: mediaId, space_id: spaceId, kind: format.kind, phase, object_path: objectPath,
         mime_type: mime, byte_size: body.length, metadata: { name, ...(usage ? { usage } : {}),
           ...(Number.isSafeInteger(width) && width > 0 && Number.isSafeInteger(height) && height > 0
-            ? { width, height } : {}) } }),
+            ? { width, height } : {}),
+          ...(format.kind === "video" && Number.isSafeInteger(durationSeconds) && durationSeconds > 0
+            ? { durationSeconds } : {}) } }),
     });
     if (!metadata.ok) {
       await supabaseStorageRequest(`/storage/v1/object/go-space-files/${objectPath}`,
@@ -339,6 +608,11 @@ router.delete("/:spaceId/media/:mediaId", async (req, res) => {
     }
     const item = metadata.payload[0] as { object_path: string };
     if (!item.object_path.startsWith(`${spaceId}/`)) throw Error("Invalid media metadata");
+    const linked = await request(req, `/rest/v1/go_space_reconstruction_jobs?${new URLSearchParams({
+      space_id: `eq.${spaceId}`, or: `(source_media_id.eq.${mediaId},result_media_id.eq.${mediaId})`,
+      select: "id", limit: "1" })}`);
+    if (!linked.ok || !Array.isArray(linked.payload)) { fail(res, 502, "SPACE_UNAVAILABLE"); return; }
+    if (linked.payload.length) { fail(res, 409, "SPACE_CHANGED"); return; }
     const removed = await supabaseStorageRequest(`/storage/v1/object/go-space-files/${item.object_path}`,
       req.header("authorization"), { method: "DELETE" });
     if (!removed.ok && removed.status !== 404) { fail(res, removed.status === 403 ? 403 : 502,

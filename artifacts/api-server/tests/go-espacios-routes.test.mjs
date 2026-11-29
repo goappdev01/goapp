@@ -10,10 +10,10 @@ test('GO Espacios API requires a live ADMIN session and confirms hosted config a
   const dir = await mkdtemp(path.join(tmpdir(), 'go-space-routes-'));
   const outfile = path.join(dir, 'router.mjs');
   await build({ entryPoints: ['src/routes/goSpaces.ts'], outfile, bundle: true, platform: 'node', format: 'esm',
-    banner: { js: `import {createRequire} from 'node:module';const require=createRequire(import.meta.url);` } });
+    banner: { js: `import {createRequire as createRequireForTest} from 'node:module';const require=createRequireForTest(import.meta.url);` } });
   const toolOutfile = path.join(dir, 'space-tool.mjs');
   await build({ entryPoints: ['src/lib/centralAiSpaceTools.ts'], outfile: toolOutfile, bundle: true, platform: 'node', format: 'esm',
-    banner: { js: `import {createRequire} from 'node:module';const require=createRequire(import.meta.url);` } });
+    banner: { js: `import {createRequire as createRequireForTest} from 'node:module';const require=createRequireForTest(import.meta.url);` } });
   const { default: router } = await import(pathToFileURL(outfile));
   const { readCentralSpaceContext } = await import(pathToFileURL(toolOutfile));
   const { default: express } = await import('express');

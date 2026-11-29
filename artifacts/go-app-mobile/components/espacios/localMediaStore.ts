@@ -21,7 +21,7 @@ const safeKey = (userId: string, key: string) =>
 
 /** Files live in the app's document directory; records store relative keys, never temporary picker URIs. */
 export async function copySpaceMedia(userId: string, sourceUri: string, name: string, mimeType: string,
-  phase: SpaceAttachment["phase"], dimensions?: { width: number; height: number }): Promise<SpaceAttachment> {
+  phase: SpaceAttachment["phase"], dimensions?: { width: number; height: number; durationSeconds?: number }): Promise<SpaceAttachment> {
   if (!userId || !/^(file|content):\/\//.test(sourceUri)) throw new Error("El archivo seleccionado no es local.");
   const format = formats[mimeType.toLowerCase()];
   if (!format) throw new Error("Formato no admitido. Usa JPEG, PNG, WebP, HEIC, MP4, MOV o PDF.");
@@ -37,7 +37,8 @@ export async function copySpaceMedia(userId: string, sourceUri: string, name: st
       throw new Error(`El archivo no se pudo conservar o supera ${Math.round(format.maxBytes / 1_000_000)} MB.`);
     return { id, kind: format.kind, phase, fileKey, name: name.trim().slice(0, 100) || `archivo.${format.extension}`,
       mimeType: mimeType.toLowerCase(), bytes: saved.size, createdAt: new Date().toISOString(),
-      ...(dimensions?.width && dimensions?.height ? { width: dimensions.width, height: dimensions.height } : {}) };
+      ...(dimensions?.width && dimensions?.height ? { width: dimensions.width, height: dimensions.height } : {}),
+      ...(format.kind === "video" && dimensions?.durationSeconds ? { durationSeconds: dimensions.durationSeconds } : {}) };
   } catch (cause) {
     await FileSystem.deleteAsync(destination, { idempotent: true }).catch(() => {});
     throw cause;

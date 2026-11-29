@@ -7,6 +7,7 @@ import type { SectorTemplateState } from "./sectorTemplates";
 import type { CommercialDemoState } from "./commercialDemo";
 import type { SpaceReference } from "./spaceReferenceStoreCore";
 import type { SpaceCalendarEvent } from "./spaceCalendarEvents";
+import { validSpatialAnchor, type SpatialAnchorV2 } from "./spaceAssetContract";
 
 const endpoint = "/supabase/admin/spaces";
 let hostedConfigUser: string | null = null;
@@ -20,6 +21,86 @@ export type HostedSpaceCalendarEvent = SpaceCalendarEvent & { spaceDbId: string 
 type ConfigKind = "templates" | "commercial";
 export type PrivateCaptureSpace = { id: string; import_key: string; name: string;
   kind: "demo"; published: false; created_at: string };
+export type SpaceReconstructionJob = { id: string; space_id: string; source_media_id: string;
+  state: "submitting" | "queued" | "processing" | "provider_ready" | "review" | "failed"
+    | "expired" | "cancelled" | "needs_review"; result_media_id: string | null;
+  created_at: string; updated_at: string };
+
+export async function loadSpaceReconstructionJobs(userId: string, spaceId: string) {
+  if (!uuid.test(spaceId)) throw Error("Espacio inválido.");
+  const result = await checked<{ jobs: SpaceReconstructionJob[] }>(userId, `/${spaceId}/reconstructions`);
+  if (!Array.isArray(result.jobs) || result.jobs.some(job => job.space_id !== spaceId || !uuid.test(job.id)))
+    throw Error("El registro de reconstrucción no se pudo verificar.");
+  return result.jobs;
+}
+export async function refreshSpaceReconstructionJob(userId: string, spaceId: string, jobId: string) {
+  if (!uuid.test(spaceId) || !uuid.test(jobId)) throw Error("Reconstrucción inválida.");
+  const result = await checked<{ job: SpaceReconstructionJob }>(userId,
+    `/${spaceId}/reconstructions/${jobId}`);
+  if (result.job?.id !== jobId || result.job.space_id !== spaceId)
+    throw Error("La reconstrucción no se pudo verificar.");
+  return result.job;
+}
+export async function startSpaceReconstruction(userId: string, spaceId: string,
+  item: SpaceAttachment, requestId: string) {
+  if (!uuid.test(spaceId) || !uuid.test(requestId) || item.kind !== "video"
+    || item.mimeType !== "video/mp4" || !item.durationSeconds || !item.width || !item.height)
+    throw Error("El vídeo necesita formato MP4, duración y dimensiones verificadas.");
+  const result = await checked<{ job: SpaceReconstructionJob }>(userId,
+    `/${spaceId}/reconstructions`, { method: "POST", body: JSON.stringify({
+      requestId, mediaId: item.id, durationSeconds: item.durationSeconds,
+      width: item.width, height: item.height, consentToExternalTransfer: true }) });
+  if (result.job?.id !== requestId || result.job.space_id !== spaceId
+    || result.job.source_media_id !== item.id) throw Error("El envío no se pudo verificar.");
+  return result.job;
+}
+export async function saveSpaceReconstructionResult(userId: string, spaceId: string, jobId: string) {
+  if (!uuid.test(spaceId) || !uuid.test(jobId)) throw Error("Reconstrucción inválida.");
+  const result = await checked<{ job: SpaceReconstructionJob }>(userId,
+    `/${spaceId}/reconstructions/${jobId}/materialize`, { method: "POST", body: "{}" });
+  if (result.job?.id !== jobId || result.job.space_id !== spaceId || result.job.state !== "review")
+    throw Error("La malla privada no se pudo confirmar.");
+  return result.job;
+}
+export async function openSpaceReconstructionModel(userId: string, spaceId: string, jobId: string) {
+  if (!uuid.test(spaceId) || !uuid.test(jobId)) throw Error("Modelo inválido.");
+  const result = await checked<{ modelUrl: string; spaceId: string; jobId: string;
+    versionId: string; expiresIn: number }>(userId,
+    `/${spaceId}/reconstructions/${jobId}/view`, { method: "POST", body: "{}" });
+  if (result.spaceId !== spaceId || result.jobId !== jobId || !uuid.test(result.versionId)
+    || !result.modelUrl?.startsWith("https://") || result.expiresIn !== 300)
+    throw Error("El acceso privado al modelo no se pudo verificar.");
+  return result;
+}
+export type ModelIncidentRecord = { id: string; number: number; title: string; description: string;
+  status: "pendiente" | "asignada" | "en_proceso" | "resuelta" | "reabierta";
+  priority: "baja" | "media" | "alta"; createdAt: string; updatedAt: string;
+  anchor: { homeId: string; roomId: "sin_asignar"; surfaceId: string;
+    point: { x: number; y: number; z: number }; normal: { x: number; y: number; z: number };
+    camera: { position: { x: number; y: number; z: number }; yaw: number; pitch: number };
+    modelVersion: string }; spatialAnchor: SpatialAnchorV2;
+  detectedOn?: string; plannedFor?: string; dueOn?: string; responsibleId?: string | null };
+export type HostedModelIncident = Omit<HostedIncident, "record"> & { record: ModelIncidentRecord };
+export async function loadModelIncidents(userId: string, spaceId: string): Promise<HostedModelIncident[]> {
+  if (!uuid.test(spaceId)) throw Error("Espacio inválido.");
+  const result = await checked<{ incidents: HostedModelIncident[] }>(userId, `/${spaceId}/incidents`);
+  if (!Array.isArray(result.incidents) || result.incidents.some(row => row.space_id !== spaceId))
+    throw Error("Las incidencias del modelo no se pudieron verificar.");
+  return result.incidents;
+}
+export async function saveModelIncident(userId: string, spaceId: string,
+  record: ModelIncidentRecord, requestId: string) {
+  if (!uuid.test(spaceId) || !uuid.test(requestId) || !validSpatialAnchor(record.spatialAnchor)
+    || record.spatialAnchor.spaceId !== spaceId || record.anchor.roomId !== "sin_asignar"
+    || !record.anchor.modelVersion.startsWith("kiri-"))
+    throw Error("El punto espacial no se pudo verificar.");
+  const result = await checked<{ incident: HostedModelIncident }>(userId,
+    `/${spaceId}/incidents/${encodeURIComponent(record.id)}`, { method: "PUT",
+      body: JSON.stringify({ expectedRevision: -1, requestId, record }) });
+  if (result.incident?.id !== record.id || result.incident.space_id !== spaceId)
+    throw Error("No se confirmó la incidencia espacial.");
+  return result.incident;
+}
 
 export async function loadHostedConfig<T extends SectorTemplateState | CommercialDemoState>(
   userId: string, kind: ConfigKind): Promise<HostedConfig<T> | null> {
@@ -129,7 +210,7 @@ export async function loadHostedCaptureMedia(userId: string, spaceId: string): P
   if (!uuid.test(spaceId)) throw Error("Espacio inválido.");
   const result = await checked<{ captures: { id: string; space_id: string; kind: string;
     phase: string | null; mime_type: string; byte_size: number; created_at: string;
-    metadata: { name?: string; usage?: string } }[] }>(userId, `/${spaceId}/captures`);
+    metadata: { name?: string; usage?: string; width?: number; height?: number; durationSeconds?: number } }[] }>(userId, `/${spaceId}/captures`);
   if (!Array.isArray(result.captures)) throw Error("Las capturas alojadas no son válidas.");
   return result.captures.map(row => {
     const ext = extensions[row.mime_type];
@@ -140,7 +221,9 @@ export async function loadHostedCaptureMedia(userId: string, spaceId: string): P
     return { id: row.id, kind: "video", phase: null,
       fileKey: `go-espacios-demo/${encodeURIComponent(userId)}/${row.id}.${ext}`,
       name: row.metadata.name ?? `captura.${ext}`, mimeType: row.mime_type,
-      bytes: row.byte_size, createdAt: row.created_at };
+      bytes: row.byte_size, createdAt: row.created_at,
+      ...(row.metadata.width && row.metadata.height ? { width: row.metadata.width, height: row.metadata.height } : {}),
+      ...(row.metadata.durationSeconds ? { durationSeconds: row.metadata.durationSeconds } : {}) };
   });
 }
 export async function loadHostedReferences(userId: string, spaceId: string): Promise<SpaceReference[]> {
@@ -178,7 +261,8 @@ export async function uploadHostedMedia(userId: string, spaceId: string, item: S
       "x-go-space-phase": item.phase ?? "", "x-go-space-file-name": encodeURIComponent(item.name),
       ...(usage ? { "x-go-space-usage": usage } : {}),
       ...(item.width && item.height ? { "x-go-space-width": String(item.width),
-        "x-go-space-height": String(item.height) } : {}) },
+        "x-go-space-height": String(item.height) } : {}),
+      ...(item.durationSeconds ? { "x-go-space-duration": String(item.durationSeconds) } : {}) },
   });
   let session = await ensureAuthSession();
   if (!session || session.user.id !== userId) throw Error("La sesión ha cambiado.");
