@@ -6,6 +6,7 @@ import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),ts=require('typescript');
 const {fixture,devices,source,ast,decl,transpile,load}=require('./helpers/landing-qr-fixture.cjs');
 const {placeLandingAdmin}=load('components/landing/landingAdminPlacement.ts');
+const {landingEspaciosPlacement}=load('components/landing/landingEspaciosPlacement.ts');
 const expression=name=>decl(name).initializer.getText(ast);
 const plain=x=>JSON.parse(JSON.stringify(x));
 
@@ -48,12 +49,12 @@ test('double press and a late permission response after account change or unmoun
  assert.match(source,/useEffect\(\(\) => \(\) => \{ adminEntryRevision.current\+\+; \}, \[\]\)/);
 });
 
-test('new circle keeps the secondary diameter, never moves existing orbits and fits both lateralities and usual screens',()=>{
+test('ADMIN fourth-level hit area never moves existing orbits and fits both lateralities and usual screens',()=>{
  for(const d of devices)for(const preset of ['compacto','estandar','grande'])for(const profile of ['ADMIN','USER'])for(const hand of ['right','left']){
   const f=fixture(d,preset,profile,hand),g=f.compactLandingGeometry,before=JSON.stringify(g);
   const obstacles=[...g.fixedObstacles,g.help,f.landingNavigationCloseRect,...(f.landingShoppingRect?[f.landingShoppingRect]:[])];
   const safeBounds={...g.bounds,bottom:Math.min(g.bounds.bottom,d.height-d.insets.bottom)};
-  const size=Math.max(44,f.ctx.microSz),rect=placeLandingAdmin({circles:g.obstacles,obstacles,bounds:safeBounds,size,mirrored:g.mirrored});
+  const size=Math.max(44,Math.round(f.ctx.microSz*0.88)),rect=placeLandingAdmin({circles:g.obstacles,obstacles,bounds:safeBounds,size,mirrored:g.mirrored});
   assert.ok(rect,`${d.width} ${preset} ${profile} ${hand}`);assert.equal(rect.width,size);assert.equal(rect.height,size);assert.equal(JSON.stringify(g),before);
   assert.ok(rect.x>=g.bounds.left&&rect.y>=g.bounds.top&&rect.x+size<=g.bounds.right&&rect.y+size<=safeBounds.bottom);
   for(const c of g.obstacles)assert.ok(Math.hypot(rect.x+size/2-c.x-c.width/2,rect.y+size/2-c.y-c.height/2)>=(size+c.width)/2+1.999,`circle ${c.key}`);
@@ -62,6 +63,34 @@ test('new circle keeps the secondary diameter, never moves existing orbits and f
   if(d.width===390&&preset==='estandar'){
    assert.ok(rect.y>settings.y);if(chat)assert.ok(g.mirrored?rect.x>chat.x:rect.x<chat.x);
   }
+ }
+});
+
+test('GO Espacios uses the exterior AJUSTES–DEPORTE gap without colliding with ADMIN',()=>{
+ for(const d of devices)for(const preset of ['compacto','estandar','grande'])for(const hand of ['right','left']){
+  const f=fixture(d,preset,'ADMIN',hand),g=f.compactLandingGeometry;
+  const size=Math.max(44,Math.round(f.ctx.microSz*0.88));
+  const base=[...g.fixedObstacles,g.help,f.landingNavigationCloseRect,...(f.landingShoppingRect?[f.landingShoppingRect]:[])];
+  const admin=placeLandingAdmin({circles:g.obstacles,obstacles:base,bounds:g.bounds,size,mirrored:g.mirrored});
+  const settings=g.obstacles.find(c=>c.key==='settings'),sport=g.obstacles.find(c=>c.key==='orbit-5'),go=g.obstacles.find(c=>c.key==='GO');
+  const placed=landingEspaciosPlacement(settings,sport,go,size,g.bounds,[...g.obstacles,...base,...(admin?[{...admin,key:'admin'}]:[])]);
+  assert.ok(placed,`${d.width} ${preset} ${hand}`);
+  assert.ok(placed.x>=g.bounds.left&&placed.y>=g.bounds.top&&placed.x+size<=g.bounds.right&&placed.y+size<=g.bounds.bottom);
+  const pc={x:placed.x+size/2,y:placed.y+size/2};
+  for(const c of [...g.obstacles,...(admin?[{...admin,key:'admin'}]:[])])
+   assert.ok(Math.hypot(pc.x-c.x-c.width/2,pc.y-c.y-c.height/2)>=(size+c.width)/2+1.999,`${d.width} ${preset} ${hand} vs ${c.key}`);
+ }
+});
+
+test('the fourth-level size keeps ADMIN centered in its existing AJUSTES–COMPRAS slot',()=>{
+ for(const d of devices.filter(item=>[375,390,430].includes(item.width))){
+  const f=fixture(d,'estandar','ADMIN','right'),g=f.compactLandingGeometry;
+  const obstacles=[...g.fixedObstacles,g.help,f.landingNavigationCloseRect,...(f.landingShoppingRect?[f.landingShoppingRect]:[])];
+  const oldSize=Math.max(44,f.ctx.microSz),newSize=Math.max(44,Math.round(f.ctx.microSz*0.88));
+  const args={circles:g.obstacles,obstacles,bounds:g.bounds,mirrored:g.mirrored};
+  const before=placeLandingAdmin({...args,size:oldSize}),after=placeLandingAdmin({...args,size:newSize});
+  assert.ok(before&&after);
+  assert.ok(Math.hypot(before.x+oldSize/2-after.x-newSize/2,before.y+oldSize/2-after.y-newSize/2)<3);
  }
 });
 
@@ -76,5 +105,6 @@ test('the existing Admin GO panel, protected routes and user-switch wording rema
  const server=fs.readFileSync('../api-server/src/middleware/requireAdmin.ts','utf8');assert.match(server,/\/auth\/v1\/user/);assert.match(server,/admin_memberships/);assert.match(server,/active !== true/);
  const translations=fs.readFileSync('i18n/translations.ts','utf8');assert.match(translations,/context_change: "Cambiar de usuario"/);assert.match(translations,/context_change: "Switch user"/);
  assert.ok(!translations.includes('context_change: "Cambiar de contexto"'));
- const ui=fs.readFileSync('components/landing/LandingAdminShortcut.tsx','utf8');assert.match(ui,/borderRadius: size \/ 2/);assert.match(ui,/name="shield"/);assert.match(ui,/ADMIN<\/Text>/);
+ const ui=fs.readFileSync('components/landing/LandingAdminShortcut.tsx','utf8');assert.match(ui,/LandingFourthLevelShortcut/);assert.match(ui,/name="shield"/);assert.match(ui,/ADMIN<\/Text>/);
+ const shared=fs.readFileSync('components/landing/LandingFourthLevelShortcut.tsx','utf8');assert.match(shared,/"#DFE5EC"/);assert.match(shared,/width: touchSize/);
 });
