@@ -18,11 +18,13 @@ import supportRouter from "./support";
 import sportsEventsRouter from "./sports-events";
 import shoppingRouter from "./shopping";
 import commercialQrRouter from "./commercialQr";
+import goSpacesRouter from "./goSpaces";
 
 const router: IRouter = Router();
 
 router.use(healthRouter);
 router.use("/supabase/admin/finance", financialPlansRouter);
+router.use("/supabase/admin/spaces", goSpacesRouter);
 router.use("/supabase/admin", adminRouter);
 router.use("/supabase/boards", boardsRouter);
 router.use("/supabase/shopping", shoppingRouter);

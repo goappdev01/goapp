@@ -36,6 +36,7 @@ function fixture(){const calls=[],ledger=[],providers=[],reserved=new Set();let 
   if(target.endsWith('/businesses'))return Response.json([{id:B,name:'Peluquería María',verified:true,booking_enabled:true,timezone:'Europe/Madrid',ui_metadata:{category:'peluqueria'}}]);
   if(target.endsWith('/services'))return Response.json([{id:S,name:'Corte',active:true,duration_minutes:30,price:12,currency:'EUR'}]);
   if(target.endsWith('/catalog/quote'))return Response.json({ready:true,serviceIds:[S],lines:[{name:'Corte'}],totalPrice:12,currency:'EUR'});
+  if(target.endsWith('/spaces/incidents/incident-1/context'))return Response.json({incident:{id:'incident-1',spaceId:'space-private',roomId:'salon',number:1,title:'Grieta',description:'Pared',status:'pendiente',priority:'alta'}});
   if(target.includes('/booking-availability?'))return Response.json({timezone:'Europe/Madrid',slots:[
    {startsAt:'2026-12-02T09:00:00Z',endsAt:'2026-12-02T09:30:00Z',staffId:null},
    {startsAt:'2026-12-02T10:30:00Z',endsAt:'2026-12-02T11:00:00Z',staffId:null}]});
@@ -47,8 +48,9 @@ function fixture(){const calls=[],ledger=[],providers=[],reserved=new Set();let 
  globals.process.env.GO_CENTRAL_AI_BOOKINGS_ENABLED='true';
  const budget=load('artifacts/api-server/src/lib/centralAiBudget.ts',{'node:crypto':require('node:crypto'),'./supabase':supabase},globals);
  const tools=load('artifacts/api-server/src/lib/centralAiBookingTools.ts',{'node:crypto':require('node:crypto'),'./supabase':supabase,'./centralAiBudget':budget,'@workspace/api-zod':contract},globals);
+ const spaceTools=load('artifacts/api-server/src/lib/centralAiSpaceTools.ts',{'./centralAiBookingTools':tools,'@workspace/api-zod':contract},globals);
  const temporal=load('artifacts/api-server/src/lib/centralAiTemporal.ts',{},globals);
- const response=load('artifacts/api-server/src/lib/centralAiResponse.ts',{'./centralAiBudget':budget,'./centralAiBookingTools':tools,'./centralAiTemporal':temporal},globals);
+ const response=load('artifacts/api-server/src/lib/centralAiResponse.ts',{'./centralAiBudget':budget,'./centralAiBookingTools':tools,'./centralAiSpaceTools':spaceTools,'./centralAiTemporal':temporal},globals);
  return {calls,ledger,providers,budget,tools,response,authorization,setBookingsEnabled:value=>{globals.process.env.GO_CENTRAL_AI_BOOKINGS_ENABLED=value;},setExhausted:v=>exhausted=v,setUnknown:v=>unknown=v,setOpeningError:v=>openingError=v,setReply:v=>providerReply=v};
 }
 
@@ -62,6 +64,20 @@ test('conversation keeps read-only catalogue tools when booking execution is dis
  await assert.rejects(()=>f.tools.centralBookingTools(f.authorization,R,[B],new AbortController().signal).run('prepare_booking','{}'),/no está habilitada/);
  await assert.rejects(()=>f.tools.confirmCentralBooking(f.authorization,K),/no están habilitadas/);
  assert.equal(f.ledger.some(entry=>entry.p_operation==='claim'),false);
+});
+
+test('selected GO Espacios incident is read through GO authorization and cannot write from AI',async()=>{
+ const f=fixture();f.setBookingsEnabled('false');
+ f.setReply((_body,count)=>count===1?{status:'completed',usage:{input_tokens:120,output_tokens:16},output:[
+  {type:'function_call',name:'read_space_context',call_id:'space-1',arguments:'{}'}]}:
+  {status:'completed',usage:{input_tokens:150,output_tokens:20},output:[{type:'message',role:'assistant',content:[
+   {type:'output_text',text:'La incidencia sigue pendiente. Puedo sugerir una actuación; no he modificado nada.'}]}]});
+ const reply=await f.response.respondCentral(f.authorization,[{role:'user',text:'¿Qué ocurre con esta incidencia?'}],
+  new AbortController().signal,R,'Europe/Madrid','incident-1');
+ assert.match(reply.answer,/no he modificado nada/i);
+ assert.ok(f.providers[0].tools.some(tool=>tool.name==='read_space_context'));
+ assert.equal(f.calls.filter(call=>call.url.endsWith('/spaces/incidents/incident-1/context')).length,1);
+ assert.equal(f.calls.filter(call=>call.body).length,0);
 });
 
 test('server time context crosses month, year and daylight-saving changes without asking for tomorrow',()=>{

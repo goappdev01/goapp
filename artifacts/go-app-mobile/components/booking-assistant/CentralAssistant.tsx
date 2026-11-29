@@ -1,6 +1,6 @@
 import React,{useEffect,useMemo,useReducer,useRef,useState} from "react";
 import {AppState,Text,TouchableOpacity,View} from "react-native";
-import {centralConversationFor} from "@/lib/centralConversationRuntime";
+import {centralConversationFor,setCentralSpaceIncidentContext} from "@/lib/centralConversationRuntime";
 import {requestCentralConsent} from "@/lib/centralConsent";
 import {CentralVoiceSettings} from "./CentralVoiceSettings";
 import {centralAssistantApi} from "@/lib/centralAssistant";
@@ -13,11 +13,15 @@ import {Feather} from "@expo/vector-icons";
 import {Platform} from "react-native";
 
 /** Reuses the existing chat/composer/voice lifecycle in read-only consultation mode. */
-export function CentralAssistant({userId,...props}:BookingAssistantProps&{userId:string}){
+export function CentralAssistant({userId,spaceIncidentId,...props}:BookingAssistantProps&{userId:string;spaceIncidentId?:string|null}){
   const {locale}=useLanguage();
   const [cancelRequest,setCancelRequest]=useState(0);
   const [,render]=useReducer(n=>n+1,0),[cloudError,setCloudError]=useState("");
   const model=useMemo(()=>centralConversationFor(userId,locale),[userId,locale]);
+  useEffect(()=>{
+    setCentralSpaceIncidentContext(userId,props.visible?spaceIncidentId??null:null);
+    return()=>setCentralSpaceIncidentContext(userId,null);
+  },[userId,spaceIncidentId,props.visible]);
   const noticeVisible=useCentralNotice(userId,props.visible);
   const active=useRef({model,visible:props.visible});active.current={model,visible:props.visible};
   const recognitionLocale=model.speech.locale??locale;
@@ -45,6 +49,9 @@ export function CentralAssistant({userId,...props}:BookingAssistantProps&{userId
   </View>:null;
   const conversationActions=<>{player}{model.busy&&<TouchableOpacity testID="central-ai-interrupt" accessibilityRole="button" onPress={interrupt} style={{minHeight:44,paddingHorizontal:16,paddingVertical:10,alignItems:"center",backgroundColor:"#F1F5F9"}}><Text style={{fontSize:14,color:"#183955",flexShrink:1}}>Interrumpir respuesta</Text></TouchableOpacity>}</>;
   const controls=<View testID="central-ai-conversation-status">
+    {!!spaceIncidentId&&<Text accessibilityLiveRegion="polite" style={{color:"#174D3C",paddingHorizontal:12,paddingVertical:6}}>
+      GO Espacios · incidencia seleccionada. GO IA puede consultarla; sus sugerencias no modifican el registro.
+    </Text>}
     {!!model.notice&&<Text accessibilityLiveRegion="polite">{model.notice}</Text>}
     {!!cloudError&&<Text accessibilityLiveRegion="polite">{cloudError}</Text>}
     {!!model.speechError&&<Text accessibilityLiveRegion="polite">{model.speechError}</Text>}

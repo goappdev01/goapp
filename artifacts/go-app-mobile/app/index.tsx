@@ -13,6 +13,7 @@ import { getBusinessDemoSetupState } from "@/data/businessDemoStore";
 import { createDemoBookingRepository, createDemoCatalogBookingRepository } from "@/data/demoBookingRepository";
 import { DemoCustomerCalendar } from "@/components/booking/DemoCustomerCalendar";
 import type { GoEntry } from "@/components/AgendaOperativa";
+import { loadHostedSpaceCalendar, type HostedSpaceCalendarEvent } from "@/components/espacios/goSpaceGateway";
 import { useGoLog } from "@/hooks/useGoLog";
 import { CONFIG_PANEL_KEYS, useConfigPanelPreference } from "@/hooks/useConfigPanelPreference";
 import { useBookingModulePublication } from "@/hooks/useBookingModulePublication";
@@ -73,7 +74,7 @@ import * as Speech from "expo-speech";
 import { GoAiIdentity } from "@/components/ai/GoAiIdentity";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Linking from "expo-linking";
-import { useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { claimCommercialAcquisition, resolveCommercialCode } from "@/data/commercialQr";
 import * as Location from "expo-location";
 import { StatusBar } from "expo-status-bar";
@@ -168,6 +169,8 @@ import { splitLandingAppointments, landingPanelFrames, landingActionPanelFrames,
 import { fitLandingScale, landingPresetScale, landingDockBounds, landingContentFrame,
   landingContentWidth, landingActionGrid, landingContentBottom, clampLandingControlBottom, LANDING_SATELLITE_DEGREES, landingShoppingShortcut, landingShoppingPreferred, fitLandingShoppingShortcut } from "@/components/landing/landingResponsiveLayout";
 import { LandingShoppingCart } from "@/components/landing/LandingShoppingCart";
+import { LandingEspaciosIcon } from "@/components/landing/LandingEspaciosIcon";
+import { landingEspaciosPlacement } from "@/components/landing/landingEspaciosPlacement";
 import {
   hasFullLandingArchitecture,
   isUserV1Landing,
@@ -2489,7 +2492,8 @@ export default function HomeScreen() {
 
 function HomeScreenContent() {
   const insets = useSafeAreaInsets();
-  const { commercialCode, commercialRef } = useLocalSearchParams<{ commercialCode?: string; commercialRef?: string }>();
+  const { commercialCode, commercialRef, spaceIncident, spaceContextToken } = useLocalSearchParams<{
+    commercialCode?: string; commercialRef?: string; spaceIncident?: string; spaceContextToken?: string }>();
   const { t, lang, locale, setLang } = useLanguage();
 
   const localizeLabel = (label: string): string => {
@@ -2893,6 +2897,8 @@ function HomeScreenContent() {
   const [modeOpen, setModeOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [goChatOpen, setGoChatOpen] = useState(false);
+  const [spaceAiIncidentId, setSpaceAiIncidentId] = useState<string | null>(null);
+  const openedSpaceAiContext = useRef<string | null>(null);
   const [goChatListenRequest, setGoChatListenRequest] = useState<number | undefined>();
   const goChatListenSequence = useRef(0);
   const pendingCalendarGoListenRef = useRef(false);
@@ -4485,6 +4491,21 @@ function HomeScreenContent() {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
   });
+  const [spaceCalendarEvents, setSpaceCalendarEvents] = useState<HostedSpaceCalendarEvent[]>([]);
+  const [spaceCalendarError, setSpaceCalendarError] = useState("");
+  useEffect(() => {
+    let active = true;
+    setSpaceCalendarEvents([]);
+    setSpaceCalendarError("");
+    if (!calOpen || goView.view !== "ADMIN" || !adminAccess.allowed || adminAccess.checking || !adminAccess.userId) return () => { active = false; };
+    const userId = adminAccess.userId;
+    const year = Number(calBgViewMonth.slice(0, 4));
+    if (!Number.isInteger(year)) return () => { active = false; };
+    void loadHostedSpaceCalendar(userId, `${year - 1}-01-01`, `${year + 1}-12-31`)
+      .then(events => { if (active) setSpaceCalendarEvents(events); })
+      .catch(error => { if (active) setSpaceCalendarError(error instanceof Error ? error.message : "No se pudo consultar GO Espacios."); });
+    return () => { active = false; };
+  }, [calOpen, calBgViewMonth, goView.view, adminAccess.allowed, adminAccess.checking, adminAccess.userId]);
   const closeFieldSelectorPanel = () => {
     setFieldSelectorOpen(false);
     setFsLocationExpanded(false);
@@ -6177,6 +6198,16 @@ function HomeScreenContent() {
     aiDraftBaseRef.current = "";
     // The current assistant consumes the central GO listening request on presentation.
   };
+  useEffect(() => {
+    const key = `${spaceIncident ?? ""}:${spaceContextToken ?? ""}`;
+    if (!spaceIncident || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}$/.test(spaceIncident)
+      || openedSpaceAiContext.current === key || !authBootstrapComplete || !goView.isAdminView
+      || !adminAccess.allowed || adminAccess.checking || !adminAccess.userId) return;
+    openedSpaceAiContext.current = key;
+    setSpaceAiIncidentId(spaceIncident);
+    setGoChatOpen(true);
+  }, [spaceIncident, spaceContextToken, authBootstrapComplete, goView.isAdminView,
+    adminAccess.allowed, adminAccess.checking, adminAccess.userId]);
 
   const completeCalendarGoOpen = () => {
     if (directLandingRef.current) { finishDirectLanding(); return; }
@@ -14139,6 +14170,19 @@ function HomeScreenContent() {
       bounds: { ...compactLandingGeometry.bounds, bottom: Math.min(compactLandingGeometry.bounds.bottom,
         landingOrbitSafeBounds({ surface: { ...screen, ...landingSurfaceOrigin }, viewport: landingWindow, insets }).bottom) },
       size: Math.max(44, microSz), mirrored: compactLandingGeometry.mirrored }) : null;
+  const landingEspaciosRect = (() => {
+    if (!landingAdminAuthorized || !goView.isAdminView
+      || !shoppingShortcutVisible || !compactLandingGeometry.fitted) return null;
+    const settings = compactLandingGeometry.obstacles.find(rect => rect.key === "settings");
+    const yellowShopping = compactLandingGeometry.obstacles.find(rect => rect.key === "orbit-6");
+    const go = compactLandingGeometry.obstacles.find(rect => rect.key === "GO");
+    if (!settings || !yellowShopping || !go) return null;
+    return landingEspaciosPlacement(settings, yellowShopping, go, shoppingShortcut.touchSize,
+      compactLandingGeometry.bounds, [...compactLandingGeometry.obstacles,
+        ...compactLandingGeometry.fixedObstacles, compactLandingGeometry.help,
+        landingNavigationCloseRect, ...(landingShoppingRect ? [{ ...landingShoppingRect, key: "cart" }] : []),
+        ...(landingAdminRect ? [{ ...landingAdminRect, key: "admin" }] : [])]);
+  })();
   const qrBase = {
     company: { x: landingCenter.x + Math.cos(LANDING_SATELLITE_DEGREES.mas * Math.PI / 180) * microR - Math.max(44, microSz) / 2,
       y: landingCenter.y + landingOffsetY + Math.sin(LANDING_SATELLITE_DEGREES.mas * Math.PI / 180) * microR - Math.max(44, microSz) / 2,
@@ -14384,12 +14428,14 @@ function HomeScreenContent() {
   const goChatScreen = (<GOChatScreen
         onGoToLanding={goDirectlyToLanding}
         visible={goChatOpen}
+        spaceIncidentId={spaceAiIncidentId}
         listenRequest={goChatListenRequest}
         uiScale={uiScale}
         handedness={handedness}
         onHandednessChange={(value) => { setHandedness(value); AsyncStorage.setItem("go_handedness_v1", value).catch(() => {}); }}
         onClose={() => {
           setGoChatOpen(false);
+          setSpaceAiIncidentId(null);
           // IA already commits to the same observable GO record.
         }}
       />);
@@ -18830,6 +18876,25 @@ function HomeScreenContent() {
             <LandingShoppingCart size={Math.round((shoppingShortcut.visualSize - 2) * 0.82)} />
           </TouchableOpacity>}
 
+          {landingEspaciosRect && <TouchableOpacity
+            testID="landing-go-espacios-shortcut"
+            accessibilityRole="button"
+            accessibilityLabel="Abrir GO Espacios DEMO ADMIN"
+            activeOpacity={0.8}
+            onPress={() => { void adminAccess.refresh().then(allowed => {
+              if (allowed) router.push("/espacios");
+            }).catch(() => {}); }}
+            style={{ position: "absolute",
+              left: orbitWrapSize / 2 + landingEspaciosRect.x - compactLandingGeometry.center.x,
+              top: orbitWrapSize / 2 + landingEspaciosRect.y - compactLandingGeometry.center.y,
+              width: shoppingShortcut.touchSize, height: shoppingShortcut.touchSize,
+              borderRadius: shoppingShortcut.touchSize / 2, borderWidth: 1.5, borderColor: "#747474",
+              backgroundColor: "#080808", alignItems: "center", justifyContent: "center",
+              shadowColor: "#000000", shadowOpacity: 0.3, shadowRadius: 5,
+              shadowOffset: { width: 0, height: 2 }, elevation: 5, zIndex: 5 }}>
+            <LandingEspaciosIcon size={Math.round((shoppingShortcut.visualSize - 2) * 0.82)} />
+          </TouchableOpacity>}
+
         </Animated.View>
       )}
 
@@ -20117,6 +20182,7 @@ function HomeScreenContent() {
         onClose={() => setAdminDashOpen(false)}
         onOpenContext={goView.isOwner ? openOwnerContextSelector : undefined}
         onOpenTools={() => { setAdminDashOpen(false); handleOpenOptions(); }}
+        onOpenEspacios={() => { setAdminDashOpen(false); router.push("/espacios"); }}
       />}
 
       {/* ── VERIFICACIÓN EMPRESA — subida de documentos y estado ──────── */}
@@ -20332,6 +20398,7 @@ function HomeScreenContent() {
             >
               <View onLayout={event=>{const width=event.nativeEvent.layout.width;setCalendarHeaderSides(old=>old.left===width?old:{...old,left:width});}} style={{ flexDirection: "row", alignItems: "center", flexShrink: 0 }}><GoCalendarViewSelector compact value={calBgViewMode} onChange={changeCalendarView} />{demoBookingRepository && <TouchableOpacity accessibilityRole="button" testID="customer-calendar-shortcut" accessibilityLabel={lang === "en" ? "Customer calendar" : "Calendario cliente"} onPress={event => { event.stopPropagation(); setCalQuickCreateOpen(false); setCalPanelOpen(false); closeMonthGrid(); setDemoCustomerCalendarSelected(true); }} style={{paddingHorizontal:2,paddingVertical:8,width:44,minHeight:44,justifyContent:"center"}}><Feather name="calendar" size={14} color="#ff7474" /></TouchableOpacity>}</View>
               <View testID="calendar-header-center" style={{flex:1,minWidth:0,flexDirection:"row",flexWrap:"wrap",alignItems:"center",justifyContent:"center"}}>
+                {!!spaceCalendarError && goView.view === "ADMIN" && <Text accessibilityRole="alert" numberOfLines={1} style={{color:"#FFC78A",fontSize:10}}>GO Espacios: calendario sin conexión</Text>}
                 {calBgViewMode === "mes_lineal" && renderAdminCalendarBoard()}
                 {monthNavigation}
               </View>
@@ -20345,6 +20412,13 @@ function HomeScreenContent() {
                   if (isBusinessMode && id.startsWith("go_booking_cli_")) return false;
                   return true;
                 }).map(e => cambiosOpen && e.id === currentReceivedIdRef.current ? landingCurrentEntry(e) : e)}
+                externalEvents={spaceCalendarEvents}
+                onOpenExternalEvent={id => {
+                  const event = spaceCalendarEvents.find(item => item.id === id);
+                  if (!event) return;
+                  setCalOpen(false);
+                  router.push({ pathname: "/espacios", params: { incident: event.incidentId } });
+                }}
                 embedded
                 calSizeKey={calSize}
                 sortOrder={goSortOrder}

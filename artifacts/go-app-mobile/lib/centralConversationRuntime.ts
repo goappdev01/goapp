@@ -5,13 +5,18 @@ import {centralAssistantApi} from "./centralAssistant";
 import {centralSpeechOptions,deviceVoices} from "./centralVoicePreferences";
 
 /** One existing conversation model per account, shared by chat and general privacy controls. */
-const conversations=new Map<string,{model:CentralConversation;locale:string}>();
+const conversations=new Map<string,{model:CentralConversation;locale:string;spaceIncidentId:string|null}>();
+export function setCentralSpaceIncidentContext(userId:string,incidentId:string|null){
+  const session=conversations.get(userId);
+  if(session)session.spaceIncidentId=incidentId&&/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}$/.test(incidentId)?incidentId:null;
+}
 export function centralConversationFor(userId:string,locale="es-ES"){
   const existing=conversations.get(userId);if(existing){existing.locale=locale;return existing.model;}
-  const state={locale,speechEpoch:0,model:null as unknown as CentralConversation};
+  const state={locale,speechEpoch:0,spaceIncidentId:null as string|null,model:null as unknown as CentralConversation};
   state.model=new CentralConversation(userId,{
     read:key=>AsyncStorage.getItem(key),write:(key,value)=>AsyncStorage.setItem(key,value),remove:key=>AsyncStorage.removeItem(key),
-    respond:(messages,signal)=>centralAssistantApi<CentralReply>(userId,"/respond",{messages,requestId:globalThis.crypto?.randomUUID?.(),timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone,consent:true},signal),
+    respond:(messages,signal)=>centralAssistantApi<CentralReply>(userId,"/respond",{messages,requestId:globalThis.crypto?.randomUUID?.(),timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone,consent:true,
+      ...(state.spaceIncidentId?{spaceIncidentId:state.spaceIncidentId}:{})},signal),
     confirm:id=>centralAssistantApi(userId,"/proposal/confirm",{id,confirmed:true,consent:true}),
     cancelProposal:()=>centralAssistantApi(userId,"/proposal/cancel",{consent:true}),
     cloud:{read:()=>centralAssistantApi(userId,"/history"),write:(revision,messages)=>centralAssistantApi(userId,"/history",{consent:true,revision,messages},undefined,"PUT")},

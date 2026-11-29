@@ -1,0 +1,969 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet,
+  Text, TextInput, View } from "react-native";
+import { Feather } from "@expo/vector-icons";
+import { router, useLocalSearchParams } from "expo-router";
+import * as ImagePicker from "expo-image-picker";
+import * as DocumentPicker from "expo-document-picker";
+import * as Sharing from "expo-sharing";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { formatISODate } from "@/lib/time";
+import { useAdminAccess } from "@/contexts/GoAdminAccessContext";
+import { useGoView } from "@/contexts/GoViewContext";
+import SpaceScene from "./SpaceScene.dom";
+import { SpacePlan2D } from "./SpacePlan2D";
+import { SpaceDateControl } from "./SpaceDateControl";
+import { SpaceOrbitNavigation } from "./SpaceOrbitNavigation";
+import type { SpaceOrbitAction } from "./spaceOrbit";
+import { spaceCalendarEvents } from "./spaceCalendarEvents";
+import { GoCloseButton } from "@/components/ui/GoCloseButton";
+import { CommercialDemoPanel } from "./CommercialDemoPanel";
+import { SectorTemplatesPanel } from "./SectorTemplatesPanel";
+import { emptyTemplateState, validateCustomValues, type SectorTemplateState } from "./sectorTemplates";
+import { loadSectorTemplates } from "./sectorTemplateStore";
+import { updateCommercialDemo } from "./commercialDemoStore";
+import { ROOM_LABELS, ROOM_SPAWNS, ROOM_VIEW_YAW } from "./rooms";
+import { localSpaceIncidentRepository, nextIncidentNumber } from "./incidentRepository";
+import { cacheHostedMedia, deleteHostedMedia, ensureHostedDemoSpace, loadHostedIncidents, loadHostedReferences,
+  putHostedIncident, uploadHostedMedia, enableHostedSpaceConfig, disableHostedSpaceConfig } from "./goSpaceGateway";
+import { copySpaceMedia, deleteSpaceMedia, spaceMediaExists, spaceMediaUri } from "./localMediaStore";
+import { localSpaceReferenceStore } from "./spaceReferenceStore";
+import type { SpaceReference } from "./spaceReferenceStoreCore";
+import { changeIncidentStatus, createIncident, DEMO_RESPONSIBLES, deriveSpaceNotices,
+  filterIncidents, incidentCounters, INCIDENT_STATUSES, responsibleName,
+  STATUS_LABELS, updateIncident, validateIncidentDates, type IncidentFilter } from "./incidentWorkflow";
+import type { DemoResponsibleId, IncidentCategory, IncidentPriority, IncidentStatus, RoomId,
+  SpaceAttachment, SpaceComment, SpaceIncident, SpaceSceneMetrics, SpatialSelectionEvent, SurfaceAnchor } from "./spatialTypes";
+
+const categories: IncidentCategory[] = ["acabados", "instalaciones", "mobiliario", "seguridad", "otra"];
+const priorities: IncidentPriority[] = ["baja", "media", "alta"];
+const upper = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
+const todayLocal = () => {
+  const date = new Date(), offset = date.getTimezoneOffset();
+  return new Date(date.getTime() - offset * 60_000).toISOString().slice(0, 10);
+};
+const goBack = () => { if (router.canGoBack()) router.back(); else router.replace("/"); };
+
+export function GoEspaciosScreen() {
+  const { incident: linkedIncidentId } = useLocalSearchParams<{ incident?: string }>();
+  const access = useAdminAccess(), view = useGoView(), insets = useSafeAreaInsets();
+  const openedCalendarIncident = useRef<string | null>(null);
+  const [verified, setVerified] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [incidents, setIncidents] = useState<SpaceIncident[]>([]);
+  const [hostedSpaceId, setHostedSpaceId] = useState<string | null>(null);
+  const [hostedError, setHostedError] = useState("");
+  const hostedRevisions = useRef(new Map<string, number>());
+  const hostedRequests = useRef(new Map<string, string>());
+  const unresolvedHostedConflict = useRef(false);
+  const [listOpen, setListOpen] = useState(false);
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [noticesOpen, setNoticesOpen] = useState(false);
+  const [commercialOpen, setCommercialOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [templateState, setTemplateState] = useState<SectorTemplateState>(emptyTemplateState);
+  const [incidentTemplate, setIncidentTemplate] = useState<{
+    ref: SpaceIncident["templateRef"]; definition: SpaceIncident["templateDefinition"];
+  } | null>(null);
+  const [customValues, setCustomValues] = useState<Record<string, string>>({});
+  const [checklistDone, setChecklistDone] = useState<string[]>([]);
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<IncidentFilter>({ text: "", from: "", to: "", room: "todas",
+    responsible: "todos", priority: "todas", status: "todas" });
+  const [today, setToday] = useState(todayLocal);
+  const [readNoticeIds, setReadNoticeIds] = useState<string[]>([]);
+  const [anchor, setAnchor] = useState<SurfaceAnchor | null>(null);
+  const [pendingAnchor, setPendingAnchor] = useState<SurfaceAnchor | null>(null);
+  const [editing, setEditing] = useState<SpaceIncident | null>(null);
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [attachments, setAttachments] = useState<SpaceAttachment[]>([]);
+  const [newAttachments, setNewAttachments] = useState<SpaceAttachment[]>([]);
+  const [removedAttachments, setRemovedAttachments] = useState<SpaceAttachment[]>([]);
+  const [comments, setComments] = useState<SpaceComment[]>([]);
+  const [commentText, setCommentText] = useState("");
+  const [mediaBusy, setMediaBusy] = useState(false);
+  const [missingMediaIds, setMissingMediaIds] = useState<string[]>([]);
+  const [category, setCategory] = useState<IncidentCategory>("acabados");
+  const [priority, setPriority] = useState<IncidentPriority>("media");
+  const [status, setStatus] = useState<IncidentStatus>("pendiente");
+  const [responsibleId, setResponsibleId] = useState<DemoResponsibleId>(null);
+  const [detectedOn, setDetectedOn] = useState(todayLocal);
+  const [plannedFor, setPlannedFor] = useState("");
+  const [dueOn, setDueOn] = useState("");
+  const [datePicker, setDatePicker] = useState<"detected" | "planned" | "due" | null>(null);
+  const [filterDatePicker, setFilterDatePicker] = useState<"from" | "to" | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [focusRequest, setFocusRequest] = useState<{ key: number; camera: SurfaceAnchor["camera"] } | null>(null);
+  const [sceneSize, setSceneSize] = useState<{ width: number; height: number } | null>(null);
+  const [sceneKey, setSceneKey] = useState(0);
+  const [orbitOpen, setOrbitOpen] = useState(false);
+  const [overviewToken, setOverviewToken] = useState(0);
+  const [sceneStatus, setSceneStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [viewMode, setViewMode] = useState<"model" | "plan" | "photos">("model");
+  const [references, setReferences] = useState<SpaceReference[]>([]);
+  const [selectedReferenceId, setSelectedReferenceId] = useState<string | null>(null);
+  const [referenceBusy, setReferenceBusy] = useState(false);
+  const [sceneError, setSceneError] = useState("");
+  const [metricsWarning, setMetricsWarning] = useState("");
+  const sceneKeyRef = useRef(sceneKey); sceneKeyRef.current = sceneKey;
+  const accountRef = useRef(access.userId); accountRef.current = access.userId;
+  const countedVisit = useRef<string | null>(null);
+
+  useEffect(() => {
+    const timer = setInterval(() => setToday(todayLocal()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    // A different authenticated account must never inherit a local DEMO draft or its file references.
+    openedCalendarIncident.current = null;
+    disableHostedSpaceConfig();
+    setHostedSpaceId(null); setHostedError(""); hostedRevisions.current.clear(); hostedRequests.current.clear();
+    unresolvedHostedConflict.current = false;
+    setAnchor(null); setPendingAnchor(null); setEditing(null); setAttachments([]); setComments([]); setReferences([]);
+    setSelectedReferenceId(null);
+    setNewAttachments([]); setRemovedAttachments([]); setMissingMediaIds([]);
+    setListOpen(false); setCalendarOpen(false); setNoticesOpen(false); setOrbitOpen(false);
+  }, [access.userId]);
+
+  useEffect(() => {
+    let current = true; setVerified(false); setLoaded(false); setIncidents([]); setReadNoticeIds([]);
+    setTemplateState(emptyTemplateState());
+    if (!access.userId || !access.allowed || access.checking || !view.isAdminView) return () => { current = false; };
+    const userId = access.userId;
+    void (async () => {
+      if (!current || accountRef.current !== userId) return;
+      const saved = await localSpaceIncidentRepository.load(userId);
+      const read = await localSpaceIncidentRepository.loadReadNotices(userId);
+      let templates = await loadSectorTemplates(userId);
+      const savedReferences = await localSpaceReferenceStore.load(userId).catch(() => []);
+      let effective = saved;
+      let effectiveReferences = savedReferences;
+      try {
+        const spaceId = await ensureHostedDemoSpace(userId);
+        const hosted = await loadHostedIncidents(userId, spaceId);
+        const remoteReferences = await loadHostedReferences(userId, spaceId);
+        const remoteReferenceById = new Map(remoteReferences.map(item => [item.attachment.id, item]));
+        effectiveReferences = [...remoteReferences];
+        let unsyncedReferences = 0, divergentReferences = false;
+        const migrationKey = `go_espacios_references_migrated_v1:${userId}`;
+        const migrationDone = await AsyncStorage.getItem(migrationKey) === "true";
+        for (const reference of migrationDone ? [] : savedReferences) {
+          const remoteReference = remoteReferenceById.get(reference.attachment.id);
+          if (remoteReference) {
+            if (remoteReference.usage !== reference.usage
+              || remoteReference.attachment.name !== reference.attachment.name
+              || remoteReference.attachment.mimeType !== reference.attachment.mimeType
+              || remoteReference.attachment.bytes !== reference.attachment.bytes) divergentReferences = true;
+            continue;
+          }
+          try {
+            await uploadHostedMedia(userId, spaceId, reference.attachment, reference.usage);
+            effectiveReferences.push(reference);
+          } catch { effectiveReferences.push(reference); unsyncedReferences++; }
+        }
+        if (!unsyncedReferences && !divergentReferences) {
+          await localSpaceReferenceStore.save(userId, effectiveReferences).catch(() => {});
+          await AsyncStorage.setItem(migrationKey, "true").catch(() => {});
+        }
+        enableHostedSpaceConfig(userId);
+        try { templates = await loadSectorTemplates(userId); }
+        catch (error) {
+          if (current && accountRef.current === userId) setHostedError(error instanceof Error ? error.message :
+            "No se pudo recuperar la configuración sectorial alojada.");
+        }
+        const revisionMap = new Map(hosted.map(row => [row.id, row.revision]));
+        const hostedById = new Map(hosted.map(row => [row.id, row.record]));
+        const merged = hosted.map(row => row.record);
+        let divergent = false;
+        for (const local of saved) {
+          if (revisionMap.has(local.id)) {
+            if (JSON.stringify(hostedById.get(local.id)) !== JSON.stringify(local)) divergent = true;
+            continue;
+          }
+          try {
+            for (const attachment of local.attachments ?? []) await uploadHostedMedia(userId, spaceId, attachment);
+            const requestId = globalThis.crypto?.randomUUID?.() ??
+              "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
+                const n = Math.random() * 16 | 0; return (c === "x" ? n : (n & 3) | 8).toString(16);
+              });
+            const result = await putHostedIncident(userId, spaceId, local, -1, requestId);
+            revisionMap.set(local.id, result.revision); merged.push(result.record);
+          } catch { merged.push(local); }
+        }
+        effective = merged;
+        if (current && accountRef.current === userId) {
+          hostedRevisions.current = revisionMap;
+          unresolvedHostedConflict.current = divergent;
+          setHostedSpaceId(spaceId);
+          if (divergent) setHostedError("Hay una versión local distinta conservada en este dispositivo. Revisa la incidencia antes de sustituirla.");
+          else if (revisionMap.size !== merged.length) setHostedError("Hay incidencias locales pendientes de sincronizar; se conservaron en este dispositivo.");
+          else if (divergentReferences || unsyncedReferences)
+            setHostedError("Hay planos o fotos locales pendientes de reconciliar; se conservaron en este dispositivo.");
+        }
+      } catch (failure) {
+        if (current && accountRef.current === userId) setHostedError(failure instanceof Error ? failure.message :
+          "GO Espacios alojado no respondió. Los datos locales se conservaron.");
+      }
+      if (current && accountRef.current === userId) {
+        setIncidents(effective); setReadNoticeIds(read); setTemplateState(templates);
+        setReferences(effectiveReferences);
+        setLoaded(true); setVerified(true);
+      }
+    })().catch(() => { if (current) setVerified(false); });
+    return () => { current = false; };
+  }, [access.userId, access.allowed, access.checking, view.isAdminView]);
+
+  const allowed = access.allowed && !access.checking && !access.unavailable && view.isAdminView && verified && loaded;
+  useEffect(() => {
+    if (!allowed || viewMode !== "model" || !sceneSize || sceneStatus !== "loading") return;
+    const timer = setTimeout(() => {
+      setSceneError("El visor 3D no respondió. Comprueba la conexión y vuelve a intentarlo.");
+      setSceneStatus("error");
+    }, 15_000);
+    return () => clearTimeout(timer);
+  }, [allowed, viewMode, sceneSize, sceneStatus, sceneKey]);
+  useEffect(() => {
+    if (!allowed || !access.userId || countedVisit.current === access.userId) return;
+    countedVisit.current = access.userId;
+    void updateCommercialDemo(access.userId, current => ({ ...current,
+      usage: { ...current.usage, visits: current.usage.visits + 1 } })).catch(() => {});
+  }, [allowed, access.userId]);
+  const filtered = useMemo(() => filterIncidents(incidents, { ...filter, text: search }), [incidents, filter, search]);
+  const notices = useMemo(() => deriveSpaceNotices(incidents, today), [incidents, today]);
+  const unread = notices.filter(notice => !readNoticeIds.includes(notice.id)).length;
+  const counters = incidentCounters(incidents, today);
+  const calendar = useMemo(() => spaceCalendarEvents(incidents,
+    { spaceId: "go-espacios-demo-home", businessId: null }), [incidents]);
+  const planReferences = references.filter(item => item.usage === "plan");
+  const photoReferences = references.filter(item => item.usage === "photo");
+  const selectedPhoto = photoReferences.find(item => item.attachment.id === selectedReferenceId) ?? photoReferences[0];
+
+  const begin = (nextAnchor: SurfaceAnchor, incident: SpaceIncident | null = null) => {
+    setAnchor(nextAnchor); setEditing(incident);
+    const active = templateState.templates.find(item =>
+      item.id === templateState.activeTemplateId && item.published);
+    const selected = incident ? (incident.templateDefinition
+      ? { ref: incident.templateRef, definition: incident.templateDefinition } : null)
+      : active ? { ref: { id: active.id, version: active.version, name: active.name },
+        definition: JSON.parse(JSON.stringify(active.definition)) as typeof active.definition } : null;
+    setIncidentTemplate(selected); setCustomValues(incident?.customValues ?? {});
+    setChecklistDone(incident?.checklistDone ?? []);
+    setTitle(incident?.title ?? ""); setDescription(incident?.description ?? "");
+    setAttachments(incident?.attachments ?? []); setNewAttachments([]); setRemovedAttachments([]); setMissingMediaIds([]);
+    setComments(incident?.comments ?? []); setCommentText("");
+    setCategory(incident?.category ?? selected?.definition?.categories[0] ?? "acabados");
+    setPriority(incident?.priority ?? "media");
+    setStatus(incident?.status ?? "pendiente"); setResponsibleId(incident?.responsibleId ?? null);
+    setDetectedOn(incident?.detectedOn ?? (incident ? formatISODate(new Date(incident.createdAt)) : todayLocal()));
+    setPlannedFor(incident?.plannedFor ?? ""); setDatePicker(null);
+    const resolutionDays = selected?.definition?.resolutionDays;
+    const due = new Date(`${todayLocal()}T12:00:00Z`);
+    if (resolutionDays !== null && resolutionDays !== undefined) due.setUTCDate(due.getUTCDate() + resolutionDays);
+    setDueOn(incident?.dueOn ?? (resolutionDays !== null && resolutionDays !== undefined
+      ? due.toISOString().slice(0, 10) : ""));
+  };
+  const cancel = () => {
+    if (saving || mediaBusy) return;
+    const userId = access.userId;
+    if (userId) void Promise.all(newAttachments.map(item => deleteSpaceMedia(userId, item))).catch(() => {
+      Alert.alert("Archivos temporales", "Algún archivo de un borrador cancelado no pudo retirarse del dispositivo.");
+    });
+    setAnchor(null); setEditing(null); setNewAttachments([]); setRemovedAttachments([]);
+  };
+  const onSpatialEvent = async (event: SpatialSelectionEvent) => {
+    if (!allowed || saving) return;
+    if (event.kind === "surface") setPendingAnchor(event.anchor);
+    else {
+      const found = incidents.find(item => item.id === event.id);
+      if (found) { setPendingAnchor(null); begin(found.anchor, found); }
+    }
+  };
+  const persist = async (next: SpaceIncident[]) => {
+    const userId = access.userId;
+    if (!allowed || !userId) return false;
+    setSaving(true);
+    try {
+      let cacheOk = true;
+      if (hostedSpaceId) {
+        const changed = next.filter(item => JSON.stringify(incidents.find(old => old.id === item.id)) !== JSON.stringify(item));
+        if (changed.length !== 1) throw Error("Solo puede guardarse una incidencia por operación.");
+        const item = changed[0], fingerprint = `${item.id}:${JSON.stringify(item)}`;
+        const requestId = hostedRequests.current.get(fingerprint) ?? globalThis.crypto?.randomUUID?.() ??
+          "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
+            const n = Math.random() * 16 | 0; return (c === "x" ? n : (n & 3) | 8).toString(16);
+          });
+        hostedRequests.current.set(fingerprint, requestId);
+        for (const attachment of newAttachments) await uploadHostedMedia(userId, hostedSpaceId, attachment);
+        const saved = await putHostedIncident(userId, hostedSpaceId, item,
+          hostedRevisions.current.get(item.id) ?? -1, requestId);
+        hostedRevisions.current.set(item.id, saved.revision);
+        hostedRequests.current.delete(fingerprint);
+      }
+      try { await localSpaceIncidentRepository.save(userId, next); }
+      catch (cacheFailure) {
+        if (!hostedSpaceId) throw cacheFailure;
+        cacheOk = false;
+        setHostedError("El cambio se guardó en GO, pero la caché de este dispositivo no pudo actualizarse.");
+      }
+      void updateCommercialDemo(userId, current => ({ ...current,
+        usage: { ...current.usage, incidentBytes: JSON.stringify(next).length * 2 } })).catch(() => {});
+      if (accountRef.current !== userId) return false;
+      if (hostedSpaceId && cacheOk && !unresolvedHostedConflict.current && hostedRevisions.current.size === next.length) setHostedError("");
+      setIncidents(next); return true;
+    } catch (cause) {
+      Alert.alert("No se guardó la incidencia", cause instanceof Error ? cause.message :
+        "No se confirmó el guardado. Reinténtalo sin perder el texto.");
+      return false;
+    } finally { setSaving(false); }
+  };
+  const attachFromDevice = async (kind: "photo" | "video" | "document", phase: SpaceAttachment["phase"], camera = false) => {
+    if (!access.userId || mediaBusy || !anchor) return;
+    if (Platform.OS === "web") { Alert.alert("Archivos locales", "Esta captura se comprueba en Expo Go móvil."); return; }
+    if (attachments.length >= 12) { Alert.alert("Límite de archivos", "Máximo 12 archivos por incidencia."); return; }
+    setMediaBusy(true);
+    try {
+      let assets: { uri: string; name: string; mimeType: string; width?: number; height?: number }[] = [];
+      if (kind === "document") {
+        const picked = await DocumentPicker.getDocumentAsync({ type: "application/pdf", multiple: true, copyToCacheDirectory: true });
+        if (picked.canceled) return;
+        assets = picked.assets.map(item => ({ uri: item.uri, name: item.name, mimeType: item.mimeType ?? "application/pdf" }));
+      } else {
+        const permission = camera ? await ImagePicker.requestCameraPermissionsAsync()
+          : await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!permission.granted) throw new Error("Se necesita permiso para acceder a la cámara o galería.");
+        const options: ImagePicker.ImagePickerOptions = { mediaTypes: kind === "video" ? ["videos"] : ["images"],
+          quality: 0.65, allowsMultipleSelection: !camera, selectionLimit: Math.max(1, 12 - attachments.length),
+          videoMaxDuration: 30 };
+        const picked = camera ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
+        if (picked.canceled) return;
+        assets = picked.assets.map(item => ({ uri: item.uri, name: item.fileName ?? `captura-${Date.now()}`,
+          mimeType: item.mimeType ?? (kind === "video" ? "video/mp4" : "image/jpeg"), width: item.width, height: item.height }));
+      }
+      let totalBytes = attachments.reduce((sum, item) => sum + item.bytes, 0);
+      for (const asset of assets.slice(0, 12 - attachments.length)) {
+        const saved = await copySpaceMedia(access.userId, asset.uri, asset.name, asset.mimeType, phase,
+          asset.width && asset.height ? { width: asset.width, height: asset.height } : undefined);
+        if (totalBytes + saved.bytes > 80_000_000) {
+          await deleteSpaceMedia(access.userId, saved);
+          throw new Error("Esta incidencia supera 80 MB de archivos locales.");
+        }
+        totalBytes += saved.bytes;
+        setAttachments(previous => [...previous, saved]); setNewAttachments(previous => [...previous, saved]);
+      }
+    } catch (cause) {
+      Alert.alert("No se adjuntó el archivo", cause instanceof Error ? cause.message : "Vuelve a intentarlo.");
+    } finally { setMediaBusy(false); }
+  };
+  const offerPhoto = (phase: "before" | "after") => Alert.alert(`Fotografía del ${phase === "before" ? "antes" : "después"}`,
+    hostedSpaceId ? "El archivo se conservará en el almacenamiento privado de GO al guardar la incidencia."
+      : "El archivo quedará guardado solo en esta DEMO del dispositivo.", [
+      { text: "Cámara", onPress: () => { void attachFromDevice("photo", phase, true); } },
+      { text: "Galería", onPress: () => { void attachFromDevice("photo", phase); } },
+      { text: "Cancelar", style: "cancel" },
+    ]);
+  const removeAttachment = (item: SpaceAttachment) => {
+    setAttachments(previous => previous.filter(value => value.id !== item.id));
+    if (newAttachments.some(value => value.id === item.id)) {
+      setNewAttachments(previous => previous.filter(value => value.id !== item.id));
+      if (access.userId) void deleteSpaceMedia(access.userId, item).catch(() => {});
+    } else setRemovedAttachments(previous => [...previous, item]);
+  };
+  const addComment = () => {
+    const text = commentText.trim();
+    if (!text) return;
+    setComments(previous => [...previous, { id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+      at: new Date().toISOString(), text: text.slice(0, 500) }]);
+    setCommentText("");
+  };
+  const openAttachment = async (item: SpaceAttachment) => {
+    if (!access.userId) return;
+    const uri = spaceMediaUri(access.userId, item);
+    if (!uri) { Alert.alert("Archivo", "No pertenece a esta cuenta DEMO."); return; }
+    try {
+      if (!await spaceMediaExists(access.userId, item) && hostedSpaceId) {
+        await cacheHostedMedia(access.userId, hostedSpaceId, item);
+      }
+      if (!await spaceMediaExists(access.userId, item)) {
+        setMissingMediaIds(previous => [...new Set([...previous, item.id])]);
+        Alert.alert("Archivo no disponible", "El registro existe, pero falta el archivo local en este dispositivo."); return;
+      }
+      if (!await Sharing.isAvailableAsync()) throw new Error("El visor de archivos no está disponible.");
+      await Sharing.shareAsync(uri, { mimeType: item.mimeType, dialogTitle: item.name }); }
+    catch (cause) { Alert.alert("Archivo", cause instanceof Error ? cause.message : "No se pudo abrir."); }
+  };
+  const importReference = async (usage: SpaceReference["usage"], fileType: "image" | "pdf") => {
+    if (!allowed || !access.userId || referenceBusy) return;
+    if (Platform.OS === "web") { Alert.alert("Importación local", "Esta importación se comprueba en Expo Go móvil."); return; }
+    if (references.filter(item => item.usage === usage).length >= 12) {
+      Alert.alert("Límite de referencias", "Máximo 12 archivos por modalidad en esta DEMO."); return;
+    }
+    setReferenceBusy(true);
+    let copied: SpaceAttachment | null = null;
+    let uploaded = false;
+    try {
+      let source: { uri: string; name: string; mimeType: string; width?: number; height?: number } | null = null;
+      if (fileType === "pdf") {
+        const picked = await DocumentPicker.getDocumentAsync({ type: "application/pdf", copyToCacheDirectory: true });
+        if (picked.canceled) return;
+        const item = picked.assets[0];
+        source = { uri: item.uri, name: item.name, mimeType: item.mimeType ?? "application/pdf" };
+      } else {
+        const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!permission.granted) throw new Error("Se necesita permiso para abrir la galería.");
+        const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.7 });
+        if (picked.canceled) return;
+        const item = picked.assets[0];
+        source = { uri: item.uri, name: item.fileName ?? `imagen-${Date.now()}`,
+          mimeType: item.mimeType ?? "image/jpeg", width: item.width, height: item.height };
+      }
+      copied = await copySpaceMedia(access.userId, source.uri, source.name, source.mimeType, null,
+        source.width && source.height ? { width: source.width, height: source.height } : undefined);
+      if (hostedSpaceId) { await uploadHostedMedia(access.userId, hostedSpaceId, copied, usage); uploaded = true; }
+      const next = [...references, { usage, attachment: copied }];
+      await localSpaceReferenceStore.save(access.userId, next);
+      setReferences(next); setSelectedReferenceId(copied.id);
+    } catch (cause) {
+      if (copied && access.userId && !uploaded) await deleteSpaceMedia(access.userId, copied).catch(() => {});
+      Alert.alert("No se importó", cause instanceof Error ? cause.message : "El archivo no se pudo conservar.");
+    } finally { setReferenceBusy(false); }
+  };
+  const offerPlanImport = () => Alert.alert("Plano de referencia", hostedSpaceId
+    ? "El plano se conserva en el espacio privado de GO sin calibración espacial."
+    : "El plano se guarda localmente sin calibración espacial.", [
+    { text: "Imagen", onPress: () => { void importReference("plan", "image"); } },
+    { text: "PDF", onPress: () => { void importReference("plan", "pdf"); } },
+    { text: "Cancelar", style: "cancel" },
+  ]);
+  const openReference = async (item: SpaceReference) => {
+    if (!access.userId) return;
+    try {
+      const uri = spaceMediaUri(access.userId, item.attachment);
+      if (!uri) throw new Error("El archivo no corresponde a esta cuenta.");
+      if (!await spaceMediaExists(access.userId, item.attachment) && hostedSpaceId)
+        await cacheHostedMedia(access.userId, hostedSpaceId, item.attachment);
+      if (!await spaceMediaExists(access.userId, item.attachment)) throw new Error("Falta el archivo local.");
+      if (!await Sharing.isAvailableAsync()) throw new Error("No hay visor de archivos disponible.");
+      await Sharing.shareAsync(uri, { mimeType: item.attachment.mimeType, dialogTitle: item.attachment.name });
+    } catch (cause) { Alert.alert("Referencia", cause instanceof Error ? cause.message : "No se pudo abrir."); }
+  };
+  const removeReference = async (item: SpaceReference) => {
+    if (!access.userId || referenceBusy) return;
+    setReferenceBusy(true);
+    try {
+      if (hostedSpaceId) await deleteHostedMedia(access.userId, hostedSpaceId, item.attachment);
+      const next = references.filter(row => row.attachment.id !== item.attachment.id);
+      await localSpaceReferenceStore.save(access.userId, next);
+      setReferences(next); setSelectedReferenceId(null);
+      await deleteSpaceMedia(access.userId, item.attachment);
+    } catch (cause) { Alert.alert("Referencia", cause instanceof Error ? cause.message : "No se pudo eliminar."); }
+    finally { setReferenceBusy(false); }
+  };
+  const save = async () => {
+    if (!anchor || !title.trim() || saving || mediaBusy) return;
+    const fieldError = validateCustomValues(incidentTemplate?.definition?.fields ?? [], customValues);
+    if (fieldError) { Alert.alert("Campo no válido", fieldError); return; }
+    if (incidentTemplate?.definition && !incidentTemplate.definition.categories.includes(category)) {
+      Alert.alert("Categoría no válida", "Selecciona una categoría de la plantilla."); return;
+    }
+    const planned = plannedFor.trim() || null, due = dueOn.trim() || null;
+    const dateError = validateIncidentDates(detectedOn, planned, due);
+    if (dateError) { Alert.alert("Fechas no válidas", dateError); return; }
+    const now = new Date().toISOString();
+    const finalComments = commentText.trim() ? [...comments, { id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+      at: now, text: commentText.trim().slice(0, 500) }] : comments;
+    const draft = { title, description, detectedOn, category, priority, status, responsibleId,
+      plannedFor: planned, dueOn: due, templateRef: incidentTemplate?.ref,
+      templateDefinition: incidentTemplate?.definition, customValues, checklistDone, attachments, comments: finalComments };
+    const record: SpaceIncident = editing ? updateIncident(editing, draft, now)
+      : createIncident(anchor, nextIncidentNumber(incidents), draft, now);
+    const next = editing ? incidents.map(item => item.id === editing.id ? record : item) : [...incidents, record];
+    if (await persist(next)) {
+      const userId = access.userId;
+      if (userId) void Promise.all(removedAttachments.map(async item => {
+        if (hostedSpaceId) await deleteHostedMedia(userId, hostedSpaceId, item);
+        await deleteSpaceMedia(userId, item);
+      })).catch(() => Alert.alert("Archivo pendiente", "La incidencia se guardó, pero no se confirmó la retirada de algún archivo."));
+      setAnchor(null); setEditing(null); setCommentText(""); setNewAttachments([]); setRemovedAttachments([]);
+    }
+  };
+  const transition = async (item: SpaceIncident, nextStatus: IncidentStatus) => {
+    if (item.status === nextStatus) return;
+    if (item.templateDefinition && !item.templateDefinition.allowedStatuses.includes(nextStatus)) return;
+    const next = incidents.map(row => row.id === item.id
+      ? changeIncidentStatus(row, nextStatus, new Date().toISOString()) : row);
+    await persist(next);
+  };
+  const focus = (item: SpaceIncident) => {
+    setAnchor(null); setEditing(null); setPendingAnchor(null); setListOpen(false); setCalendarOpen(false); setNoticesOpen(false);
+    setViewMode("model");
+    setFocusRequest({ key: Date.now(), camera: item.anchor.camera });
+  };
+  useEffect(() => {
+    if (!allowed || !loaded || !linkedIncidentId || openedCalendarIncident.current === linkedIncidentId) return;
+    const item = incidents.find(row => row.id === linkedIncidentId);
+    if (!item) return;
+    openedCalendarIncident.current = linkedIncidentId;
+    focus(item);
+    begin(item.anchor, item);
+  }, [allowed, loaded, linkedIncidentId, incidents]);
+  const enterRoomFromPlan = (room: RoomId) => {
+    setViewMode("model");
+    setFocusRequest({ key: Date.now(), camera: { position: ROOM_SPAWNS[room], yaw: ROOM_VIEW_YAW[room], pitch: 0 } });
+  };
+  const openNotice = (noticeId: string, incidentId: string) => {
+    const item = incidents.find(row => row.id === incidentId);
+    if (!item || !access.userId) return;
+    const next = [...new Set([...readNoticeIds, noticeId])];
+    void localSpaceIncidentRepository.saveReadNotices(access.userId, next).then(() => setReadNoticeIds(next))
+      .catch(() => Alert.alert("Aviso no guardado", "Se puede abrir la incidencia, pero el aviso seguirá sin leer."));
+    focus(item);
+  };
+  const onMetrics = async (metrics: SpaceSceneMetrics) => {
+    const userId = accountRef.current;
+    if (!userId) return;
+    // Resolve the DOM bridge callback immediately. AsyncStorage may finish after its WebView unmounts.
+    void updateCommercialDemo(userId, current => ({ ...current,
+      usage: { ...current.usage, ...metrics } })).catch(cause => {
+      setMetricsWarning(cause instanceof Error ? cause.message : "No se pudo guardar la medición local.");
+    });
+  };
+  const sceneHandlers = useRef({ onSpatialEvent, onMetrics });
+  sceneHandlers.current = { onSpatialEvent, onMetrics };
+  const onSceneMessage = useCallback((message: { nativeEvent: { data: string } }) => {
+    if (sceneKeyRef.current !== sceneKey) return;
+    try {
+      const packet = JSON.parse(message.nativeEvent.data) as {
+        type?: string; data?: { kind?: string; value?: unknown };
+      };
+      if (packet.type !== "GO_ESPACIOS" || !packet.data) return;
+      const { kind, value } = packet.data;
+      if (kind === "status" && value && typeof value === "object" && "kind" in value) {
+        const status = value as { kind: "ready" | "error"; message?: string };
+        if (status.kind !== "ready" && status.kind !== "error") return;
+        setSceneError(status.kind === "error" ? status.message ?? "No se pudo iniciar el visor 3D." : "");
+        setSceneStatus(status.kind);
+      } else if (kind === "metrics" && value && typeof value === "object") {
+        const metrics = value as SpaceSceneMetrics;
+        if ([metrics.modelBytes, metrics.textureBytes, metrics.processingMs].every(Number.isFinite)) {
+          void sceneHandlers.current.onMetrics(metrics);
+        }
+      } else if (kind === "event" && value && typeof value === "object" && "kind" in value) {
+        const event = value as SpatialSelectionEvent;
+        if (event.kind === "surface" || event.kind === "incident") {
+          void sceneHandlers.current.onSpatialEvent(event);
+        }
+      }
+    } catch (cause) {
+      setSceneError(cause instanceof Error ? cause.message : "Mensaje inválido del visor.");
+    }
+  }, [sceneKey]);
+  // Retain the Expo DOM view on native-only status changes. Recreating it during a bridge reply
+  // can leave Expo trying to inject JavaScript into an obsolete native view tag.
+  const sceneView = useMemo(() => sceneSize ? <SpaceScene key={sceneKey} active={viewMode === "model"}
+    incidents={incidents} provisionalAnchor={pendingAnchor ?? (anchor && !editing ? anchor : null)}
+    focusRequest={focusRequest} overviewToken={overviewToken}
+    dom={{ useExpoDOMWebView: false, scrollEnabled: false, bounces: false,
+      onMessage: onSceneMessage, style: { width: sceneSize.width, height: sceneSize.height },
+      containerStyle: { width: sceneSize.width, height: sceneSize.height } }} /> : null,
+  [sceneSize, sceneKey, viewMode, incidents, pendingAnchor, anchor, editing, focusRequest, overviewToken, onSceneMessage]);
+
+  const openOrbitAction = (action: SpaceOrbitAction) => {
+    setOrbitOpen(false);
+    switch (action) {
+      case "home": setViewMode("model"); setOverviewToken(value => value + 1); break;
+      case "plan": setViewMode("plan"); break;
+      case "photos": setViewMode("photos"); break;
+      case "incidents": setListOpen(true); break;
+      case "calendar": setCalendarOpen(true); break;
+      case "documents": Alert.alert("Documentación · GO Espacios", "Elige la documentación local de la DEMO.", [
+        { text: "Adjuntos de incidencias", onPress: () => setListOpen(true) },
+        { text: "Planos de referencia", onPress: () => setViewMode("plan") },
+        { text: "Cancelar", style: "cancel" },
+      ]); break;
+      case "notices": setNoticesOpen(true); break;
+      case "admin": Alert.alert("Admin · GO Espacios", "Gestión de la DEMO", [
+        { text: "Tarifas y contratación", onPress: () => setCommercialOpen(true) },
+        { text: "Plantillas sectoriales", onPress: () => setTemplatesOpen(true) },
+        { text: "Cancelar", style: "cancel" },
+      ]); break;
+    }
+  };
+
+  if (!allowed) return <View style={[styles.denied, { paddingTop: insets.top + 24 }]}>
+    <Text style={styles.title}>GO Espacios</Text>
+    <Text style={styles.detail}>{access.checking || !loaded && access.allowed
+      ? "Verificando acceso ADMIN y registros locales…"
+      : "Acceso exclusivo de ADMIN autorizado. La DEMO no se abrió."}</Text>
+    <Pressable accessibilityRole="button" onPress={goBack} style={styles.primary}><Text style={styles.primaryText}>Volver a GO</Text></Pressable>
+  </View>;
+
+  return <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+    <View style={styles.header}>
+      <GoCloseButton level="container" accessibilityLabel="Cerrar GO Espacios y volver a GO"
+        onPress={goBack} touchSize={46} preserveTouchSize iconSize={23} cornerRadius={23} />
+      <View style={{ flex: 1 }}><Text style={styles.title}>GO Espacios</Text><Text style={styles.subtitle}>Vivienda interactiva · DEMO ADMIN</Text></View>
+    </View>
+    <Text style={styles.summary}>Pendientes {counters.pending} · Urgentes {counters.urgent} · Vencidas {counters.overdue}</Text>
+    {!!hostedError && <Text accessibilityRole="alert" style={[styles.meta, { color: "#FFD38A", marginHorizontal: 14 }]}>
+      {hostedSpaceId ? "Sincronización parcial: " : "Solo DEMO local: "}{hostedError}</Text>}
+    <View style={styles.scene} onLayout={event => {
+      const { width, height } = event.nativeEvent.layout;
+      if (width > 1 && height > 1) setSceneSize(previous => previous?.width === width && previous.height === height
+        ? previous : { width, height });
+    }}>
+      {!!sceneSize && <View pointerEvents={viewMode === "model" ? "auto" : "none"}
+        style={[StyleSheet.absoluteFill, { opacity: viewMode === "model" ? 1 : 0 }]}>
+        {sceneView}
+      </View>}
+      {viewMode === "plan" && <View style={{ flex: 1 }}>
+        <SpacePlan2D incidents={incidents} onRoom={enterRoomFromPlan} onIncident={focus} />
+        <View style={styles.referenceBar}>
+          <Pressable accessibilityRole="button" disabled={referenceBusy} onPress={offerPlanImport} style={styles.referenceButton}>
+            <Text style={styles.primaryText}>+ Importar plano</Text></Pressable>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7 }}>
+            {planReferences.map(item => <View key={item.attachment.id} style={styles.referenceEntry}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Abrir ${item.attachment.name}`} onPress={() => { void openReference(item); }}>
+                <Text numberOfLines={1} style={styles.meta}>{item.attachment.name}</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${item.attachment.name}`} onPress={() => { void removeReference(item); }}>
+                <Feather name="x" size={16} color="#FFFFFF" /></Pressable>
+            </View>)}
+          </ScrollView>
+        </View>
+      </View>}
+      {viewMode === "photos" && <View style={styles.photoPanel}>
+        <Text style={styles.detail}>Imágenes reales importadas · sin geometría ni calibración. No se asignan coordenadas 3D desde esta vista.</Text>
+        {selectedPhoto && access.userId && spaceMediaUri(access.userId, selectedPhoto.attachment)
+          ? <ScrollView horizontal style={{ flex: 1 }} contentContainerStyle={{ alignItems: "center" }}>
+              <Image source={{ uri: spaceMediaUri(access.userId, selectedPhoto.attachment)! }} resizeMode="contain"
+                style={{ width: Math.min((sceneSize?.width ?? 320) * 3, Math.max(sceneSize?.width ?? 320,
+                  ((selectedPhoto.attachment.width ?? 1) / (selectedPhoto.attachment.height ?? 1)) * ((sceneSize?.height ?? 400) * 0.65))),
+                  height: (sceneSize?.height ?? 400) * 0.65 }} />
+            </ScrollView>
+          : <View style={{ flex: 1, justifyContent: "center" }}><Text style={styles.detail}>Aún no hay fotografías del espacio en esta DEMO.</Text></View>}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7, paddingVertical: 6 }}>
+          {photoReferences.map(item => <View key={item.attachment.id} style={styles.referenceEntry}>
+            <Pressable accessibilityRole="button" onPress={() => setSelectedReferenceId(item.attachment.id)}>
+              <Text numberOfLines={1} style={styles.meta}>{item.attachment.name}</Text></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${item.attachment.name}`} onPress={() => { void removeReference(item); }}>
+              <Feather name="x" size={16} color="#FFFFFF" /></Pressable>
+          </View>)}
+        </ScrollView>
+        <Pressable accessibilityRole="button" disabled={referenceBusy} onPress={() => { void importReference("photo", "image"); }} style={styles.referenceButton}>
+          <Text style={styles.primaryText}>+ Añadir imagen del espacio</Text></Pressable>
+      </View>}
+      {viewMode === "model" && sceneStatus !== "ready" && <View style={styles.sceneOverlay}>
+        <View style={styles.sceneStatusCard}>
+          {sceneStatus === "loading" && <ActivityIndicator size="large" color="#88beff" />}
+          <Text style={styles.sceneStatusText}>{sceneStatus === "loading"
+            ? "Preparando vivienda 3D de 88 m²…" : sceneError}</Text>
+          {sceneStatus === "error" && <Pressable accessibilityRole="button" onPress={() => {
+            setSceneError(""); setSceneStatus("loading"); setSceneKey(value => value + 1);
+          }} style={styles.secondary}><Text style={styles.primaryText}>Reintentar visor</Text></Pressable>}
+        </View>
+      </View>}
+      {viewMode === "model" && sceneStatus === "ready" && pendingAnchor && <View style={styles.pendingPanel}>
+        <Text style={styles.pendingText}>Punto marcado · {ROOM_LABELS[pendingAnchor.roomId]} · ajusta tocando otro punto</Text>
+        <View style={styles.pendingActions}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Cancelar punto marcado" onPress={() => setPendingAnchor(null)} style={styles.pendingCancel}>
+            <Text style={styles.primaryText}>Cancelar</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Confirmar ubicación de incidencia" onPress={() => {
+            begin(pendingAnchor); setPendingAnchor(null);
+          }} style={styles.pendingConfirm}><Text style={styles.primaryText}>Confirmar punto</Text></Pressable>
+        </View>
+      </View>}
+    </View>
+    <View style={styles.footer}><Text style={styles.footerText}>{metricsWarning
+      ? `Medición local: ${metricsWarning}` : hostedSpaceId
+        ? "Punto exacto = coordenadas 3D · Incidencias en el espacio privado de GO"
+        : "Punto exacto = coordenadas 3D · Incidencias solo en este dispositivo"}</Text></View>
+    <SpaceOrbitNavigation open={orbitOpen} onToggle={() => setOrbitOpen(value => !value)}
+      onAction={openOrbitAction} pending={counters.pending} notices={unread} />
+
+    <Modal visible={!!anchor} transparent animationType="fade" onRequestClose={cancel}>
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.modalBackdrop}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.modalScroll}>
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>{editing ? `Editar incidencia #${editing.number}` : "Nueva incidencia"}</Text>
+            <Text style={styles.location}>{anchor && `${ROOM_LABELS[anchor.roomId]} · ${anchor.surfaceId}`}</Text>
+            <TextInput accessibilityLabel="Título de la incidencia" placeholder="Título" placeholderTextColor="#93a6be"
+              value={title} onChangeText={setTitle} maxLength={100} style={styles.input} />
+            <TextInput accessibilityLabel="Descripción de la incidencia" placeholder="Descripción" placeholderTextColor="#93a6be"
+              value={description} onChangeText={setDescription} maxLength={600} multiline style={[styles.input, styles.textArea]} />
+            <Text style={styles.fieldLabel}>Fotografías, vídeo y documentos · {hostedSpaceId ? "espacio privado GO" : "solo DEMO local"}</Text>
+            <View style={styles.chips}>
+              <Pressable accessibilityRole="button" disabled={mediaBusy || attachments.length >= 12} onPress={() => offerPhoto("before")} style={styles.chip}>
+                <Text style={styles.chipText}>+ Foto antes</Text></Pressable>
+              <Pressable accessibilityRole="button" disabled={mediaBusy || attachments.length >= 12} onPress={() => offerPhoto("after")} style={styles.chip}>
+                <Text style={styles.chipText}>+ Foto después</Text></Pressable>
+              <Pressable accessibilityRole="button" disabled={mediaBusy || attachments.length >= 12}
+                onPress={() => { void attachFromDevice("video", "before"); }} style={styles.chip}>
+                <Text style={styles.chipText}>+ Vídeo</Text></Pressable>
+              <Pressable accessibilityRole="button" disabled={mediaBusy || attachments.length >= 12}
+                onPress={() => { void attachFromDevice("document", null); }} style={styles.chip}>
+                <Text style={styles.chipText}>+ PDF</Text></Pressable>
+            </View>
+            {mediaBusy && <Text style={styles.meta}>Conservando archivo en el dispositivo…</Text>}
+            {attachments.map(item => <View key={item.id} style={styles.attachmentRow}>
+              {item.kind === "photo" && access.userId && spaceMediaUri(access.userId, item) && !missingMediaIds.includes(item.id)
+                ? <Image source={{ uri: spaceMediaUri(access.userId, item)! }} style={styles.attachmentImage}
+                    onError={() => setMissingMediaIds(previous => [...new Set([...previous, item.id])])} />
+                : <Feather name={item.kind === "video" ? "film" : "file-text"} size={22} color="#A7D2FF" />}
+              <Pressable accessibilityRole="button" accessibilityLabel={`Abrir ${item.name}`} onPress={() => { void openAttachment(item); }} style={{ flex: 1 }}>
+                <Text numberOfLines={1} style={styles.detail}>{item.name}</Text>
+                <Text style={styles.meta}>{missingMediaIds.includes(item.id) ? "Archivo local no disponible" :
+                  `${item.phase === "before" ? "Antes" : item.phase === "after" ? "Después" : "Documento"} · ${Math.round(item.bytes / 1024)} KB`}</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${item.name}`} onPress={() => removeAttachment(item)} style={styles.attachmentRemove}>
+                <Feather name="x" size={18} color="#FFFFFF" /></Pressable>
+            </View>)}
+            <Text style={styles.fieldLabel}>Comentarios</Text>
+            {comments.map(comment => <Text key={comment.id} style={styles.detail}>
+              {new Date(comment.at).toLocaleString("es-ES")} · {comment.text}</Text>)}
+            <View style={styles.commentRow}>
+              <TextInput accessibilityLabel="Nuevo comentario de la incidencia" placeholder="Añadir comentario" placeholderTextColor="#93a6be"
+                value={commentText} onChangeText={setCommentText} maxLength={500} multiline style={[styles.input, { flex: 1 }]} />
+              <Pressable accessibilityRole="button" accessibilityLabel="Añadir comentario" disabled={!commentText.trim()}
+                onPress={addComment} style={styles.secondary}><Text style={styles.primaryText}>Añadir</Text></Pressable>
+            </View>
+            <Text style={styles.fieldLabel}>Categoría</Text>
+            <View style={styles.chips}>{(incidentTemplate?.definition?.categories ?? categories).map(value => <Pressable key={value} accessibilityRole="button"
+              accessibilityState={{ selected: category === value }} onPress={() => setCategory(value)}
+              style={[styles.chip, category === value && styles.chipActive]}><Text style={styles.chipText}>{upper(value)}</Text></Pressable>)}</View>
+            {!!incidentTemplate?.definition && <>
+              <Text style={styles.meta}>Plantilla {incidentTemplate.ref?.name} · versión {incidentTemplate.ref?.version} · copia asociada a esta incidencia</Text>
+              {incidentTemplate.definition.fields.map(field => <View key={field.id}>
+                <Text style={styles.fieldLabel}>{field.label}{field.required ? " *" : ""}</Text>
+                {field.kind === "opcion" || field.kind === "si_no"
+                  ? <View style={styles.chips}>{(field.kind === "si_no" ? ["sí", "no"] : field.options).map(option =>
+                    <Pressable key={option} accessibilityRole="button"
+                      accessibilityState={{ selected: customValues[field.id] === option }}
+                      onPress={() => setCustomValues(previous => ({ ...previous, [field.id]: option }))}
+                      style={[styles.chip, customValues[field.id] === option && styles.chipActive]}>
+                      <Text style={styles.chipText}>{option}</Text></Pressable>)}</View>
+                  : <TextInput accessibilityLabel={field.label} value={customValues[field.id] ?? ""}
+                    onChangeText={value => setCustomValues(previous => ({ ...previous, [field.id]: value }))}
+                    maxLength={500} keyboardType={field.kind === "numero" ? "decimal-pad" : "default"}
+                    placeholderTextColor="#93a6be" style={styles.input} />}
+              </View>)}
+              {!!incidentTemplate.definition.checklist.length && <>
+                <Text style={styles.fieldLabel}>Lista de comprobación</Text>
+                {incidentTemplate.definition.checklist.map(item => <Pressable key={item}
+                  accessibilityRole="checkbox" accessibilityState={{ checked: checklistDone.includes(item) }}
+                  onPress={() => setChecklistDone(previous => previous.includes(item)
+                    ? previous.filter(value => value !== item) : [...previous, item])}
+                  style={styles.chip}><Text style={styles.chipText}>{checklistDone.includes(item) ? "☑" : "□"} {item}</Text></Pressable>)}
+              </>}
+              {!!incidentTemplate.definition.protocol.length &&
+                <Text style={styles.meta}>Protocolo: {incidentTemplate.definition.protocol.join(" · ")}</Text>}
+            </>}
+            <Text style={styles.fieldLabel}>Prioridad</Text>
+            <View style={styles.chips}>{priorities.map(value => <Pressable key={value} accessibilityRole="button"
+              accessibilityState={{ selected: priority === value }} onPress={() => setPriority(value)}
+              style={[styles.chip, priority === value && styles.chipActive]}><Text style={styles.chipText}>{upper(value)}</Text></Pressable>)}</View>
+            <Text style={styles.fieldLabel}>Responsable ficticio</Text>
+            <View style={styles.chips}>{[{ id: null, name: "Sin asignar" }, ...DEMO_RESPONSIBLES].map(person => <Pressable
+              key={person.id ?? "none"} accessibilityRole="button" accessibilityState={{ selected: responsibleId === person.id }}
+              onPress={() => setResponsibleId(person.id as DemoResponsibleId)}
+              style={[styles.chip, responsibleId === person.id && styles.chipActive]}>
+              <Text style={styles.chipText}>{person.name}</Text></Pressable>)}</View>
+            <SpaceDateControl label="Detección" value={detectedOn} onChange={setDetectedOn}
+              open={datePicker === "detected"} onToggle={() => setDatePicker(datePicker === "detected" ? null : "detected")}
+              onClose={() => setDatePicker(null)} />
+            <SpaceDateControl label="Actuación prevista" value={plannedFor} onChange={setPlannedFor} optional
+              open={datePicker === "planned"} onToggle={() => setDatePicker(datePicker === "planned" ? null : "planned")}
+              onClose={() => setDatePicker(null)} />
+            <SpaceDateControl label="Límite de resolución" value={dueOn} onChange={setDueOn} optional
+              open={datePicker === "due"} onToggle={() => setDatePicker(datePicker === "due" ? null : "due")}
+              onClose={() => setDatePicker(null)} />
+            {editing ? <>
+              <Text style={styles.fieldLabel}>Estado</Text>
+              <View style={styles.chips}>{(incidentTemplate?.definition?.allowedStatuses ?? INCIDENT_STATUSES).map(value => <Pressable key={value} accessibilityRole="button"
+                accessibilityState={{ selected: status === value }} onPress={() => setStatus(value)}
+                style={[styles.chip, status === value && styles.chipActive]}><Text style={styles.chipText}>{STATUS_LABELS[value]}</Text></Pressable>)}</View>
+              <Text style={styles.meta}>Registrada: {new Date(editing.createdAt).toLocaleString("es-ES")}
+                {editing.resolvedAt ? ` · Resuelta: ${new Date(editing.resolvedAt).toLocaleString("es-ES")}` : ""}</Text>
+              <Text style={styles.fieldLabel}>Historial de actuaciones</Text>
+              {[...editing.history].sort((a, b) => a.at.localeCompare(b.at)).map(event => <Text key={event.id} style={styles.detail}>
+                {new Date(event.at).toLocaleString("es-ES")} · {event.summary}</Text>)}
+            </> : <Text style={styles.meta}>Estado inicial: pendiente</Text>}
+            <View style={styles.actions}>
+              <Pressable accessibilityRole="button" disabled={saving || mediaBusy} onPress={cancel} style={styles.secondary}><Text style={styles.primaryText}>Cancelar</Text></Pressable>
+              <Pressable accessibilityRole="button" disabled={saving || mediaBusy || !title.trim()} onPress={() => { void save(); }} style={styles.primary}><Text style={styles.primaryText}>{saving ? "Guardando…" : "Guardar"}</Text></Pressable>
+            </View>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </Modal>
+
+    <Modal visible={listOpen} animationType="slide" onRequestClose={() => setListOpen(false)}>
+      <View style={[styles.screen, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
+        <View style={styles.header}>
+          <Text style={[styles.title, { flex: 1 }]}>Incidencias</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Cerrar registro" onPress={() => setListOpen(false)} style={styles.iconButton}>
+            <Feather name="x" size={22} color="#FFFFFF" />
+          </Pressable>
+        </View>
+        <TextInput accessibilityLabel="Buscar incidencias" placeholder="Buscar por número, estancia o texto"
+          placeholderTextColor="#93a6be" value={search} onChangeText={setSearch} style={[styles.input, { marginHorizontal: 16 }]} />
+        <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 50 }}>
+          <Text style={styles.fieldLabel}>Estado</Text>
+          <View style={styles.chips}>{(["todas", ...INCIDENT_STATUSES] as const).map(value => <Pressable key={value} accessibilityRole="button"
+            accessibilityState={{ selected: filter.status === value }} onPress={() => setFilter(previous => ({ ...previous, status: value }))}
+            style={[styles.chip, filter.status === value && styles.chipActive]}><Text style={styles.chipText}>{value === "todas" ? "Todas" : STATUS_LABELS[value]}</Text></Pressable>)}</View>
+          <Text style={styles.fieldLabel}>Habitación</Text>
+          <View style={styles.chips}>{(["todas", ...Object.keys(ROOM_LABELS)] as const).map(value => <Pressable key={value} accessibilityRole="button"
+            accessibilityState={{ selected: filter.room === value }} onPress={() => setFilter(previous => ({ ...previous, room: value as RoomId | "todas" }))}
+            style={[styles.chip, filter.room === value && styles.chipActive]}><Text style={styles.chipText}>{value === "todas" ? "Todas" : ROOM_LABELS[value as RoomId]}</Text></Pressable>)}</View>
+          <Text style={styles.fieldLabel}>Responsable</Text>
+          <View style={styles.chips}>{[{ id: "todos", name: "Todos" }, { id: null, name: "Sin asignar" }, ...DEMO_RESPONSIBLES].map(person => <Pressable
+            key={person.id ?? "none"} accessibilityRole="button" accessibilityState={{ selected: filter.responsible === person.id }}
+            onPress={() => setFilter(previous => ({ ...previous, responsible: person.id as DemoResponsibleId | "todos" }))}
+            style={[styles.chip, filter.responsible === person.id && styles.chipActive]}><Text style={styles.chipText}>{person.name}</Text></Pressable>)}</View>
+          <Text style={styles.fieldLabel}>Prioridad</Text>
+          <View style={styles.chips}>{(["todas", ...priorities] as const).map(value => <Pressable key={value} accessibilityRole="button"
+            accessibilityState={{ selected: filter.priority === value }} onPress={() => setFilter(previous => ({ ...previous, priority: value }))}
+            style={[styles.chip, filter.priority === value && styles.chipActive]}><Text style={styles.chipText}>{upper(value)}</Text></Pressable>)}</View>
+          <Text style={styles.fieldLabel}>Registro · desde / hasta</Text>
+          <SpaceDateControl label="Desde" value={filter.from} optional
+            onChange={value => setFilter(previous => ({ ...previous, from: value }))}
+            open={filterDatePicker === "from"} onToggle={() => setFilterDatePicker(filterDatePicker === "from" ? null : "from")}
+            onClose={() => setFilterDatePicker(null)} />
+          <SpaceDateControl label="Hasta" value={filter.to} optional
+            onChange={value => setFilter(previous => ({ ...previous, to: value }))}
+            open={filterDatePicker === "to"} onToggle={() => setFilterDatePicker(filterDatePicker === "to" ? null : "to")}
+            onClose={() => setFilterDatePicker(null)} />
+          {!filtered.length && <Text style={styles.detail}>No hay incidencias para este filtro.</Text>}
+          {filtered.map(item => <View key={item.id} style={styles.listCard}>
+            <Text style={styles.cardTitle}>#{item.number} · {ROOM_LABELS[item.anchor.roomId]}</Text>
+            <Text style={styles.listTitle}>{item.title}</Text>
+            {!!item.description && <Text style={styles.detail}>{item.description}</Text>}
+            <Text style={styles.meta}>Creada {new Date(item.createdAt).toLocaleString("es-ES")} · {upper(item.priority)} · {STATUS_LABELS[item.status]}</Text>
+            <Text style={styles.meta}>{responsibleName(item.responsibleId)} · Actuación {item.plannedFor ?? "sin fecha"} · Límite {item.dueOn ?? "sin fecha"}</Text>
+            {!!item.resolvedAt && <Text style={styles.meta}>Resuelta {new Date(item.resolvedAt).toLocaleString("es-ES")}</Text>}
+            <View style={styles.actions}>
+              <Pressable accessibilityRole="button" onPress={() => focus(item)} style={styles.secondary}><Text style={styles.primaryText}>Ir a ubicación</Text></Pressable>
+              <Pressable accessibilityRole="button" onPress={() => { setListOpen(false); begin(item.anchor, item); }} style={styles.secondary}><Text style={styles.primaryText}>Editar</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Consultar con GO IA la incidencia ${item.number}`}
+                onPress={() => { setListOpen(false); router.push({ pathname: "/", params: {
+                  spaceIncident: item.id, spaceContextToken: String(Date.now()) } }); }} style={styles.secondary}>
+                <Text style={styles.primaryText}>Consultar GO IA</Text></Pressable>
+              {item.status !== "resuelta" ? <>
+                {item.status !== "en_proceso" && (!item.templateDefinition || item.templateDefinition.allowedStatuses.includes("en_proceso"))
+                  && <Pressable accessibilityRole="button" disabled={saving} onPress={() => { void transition(item, "en_proceso"); }} style={styles.secondary}><Text style={styles.primaryText}>En proceso</Text></Pressable>}
+                {(!item.templateDefinition || item.templateDefinition.allowedStatuses.includes("resuelta"))
+                  && <Pressable accessibilityRole="button" disabled={saving} onPress={() => { void transition(item, "resuelta"); }} style={styles.primary}><Text style={styles.primaryText}>Resolver</Text></Pressable>}
+              </> : (!item.templateDefinition || item.templateDefinition.allowedStatuses.includes("reabierta"))
+                && <Pressable accessibilityRole="button" disabled={saving} onPress={() => { void transition(item, "reabierta"); }} style={styles.secondary}><Text style={styles.primaryText}>Reabrir</Text></Pressable>}
+            </View>
+          </View>)}
+        </ScrollView>
+      </View>
+    </Modal>
+
+    <Modal visible={calendarOpen} animationType="slide" onRequestClose={() => setCalendarOpen(false)}>
+      <View style={[styles.screen, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
+        <View style={styles.header}><Text style={[styles.title, { flex: 1 }]}>Agenda de Espacios · DEMO</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Cerrar calendario" onPress={() => setCalendarOpen(false)} style={styles.iconButton}>
+            <Feather name="x" size={22} color="#FFFFFF" /></Pressable></View>
+        <ScrollView contentContainerStyle={{ padding: 16, gap: 10 }}>
+          {!calendar.length && <Text style={styles.detail}>No hay actuaciones ni plazos programados.</Text>}
+          {calendar.map(entry => <Pressable key={entry.id} accessibilityRole="button"
+            accessibilityLabel={`${entry.title}, ${entry.dateISO}. Ir a ubicación`}
+            onPress={() => { const item = incidents.find(row => row.id === entry.incidentId); if (item) focus(item); }}
+            style={styles.listCard}>
+            <Text style={styles.cardTitle}>{entry.dateISO.split("-").reverse().join("/")} · {entry.kind === "actuation" ? "Actuación" : "Límite"}</Text>
+            <Text style={styles.listTitle}>{entry.title}</Text>
+            <Text style={styles.detail}>{ROOM_LABELS[entry.roomId]} · {responsibleName(entry.responsibleId)}</Text>
+          </Pressable>)}
+        </ScrollView>
+      </View>
+    </Modal>
+
+    <Modal visible={noticesOpen} animationType="slide" onRequestClose={() => setNoticesOpen(false)}>
+      <View style={[styles.screen, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
+        <View style={styles.header}><Text style={[styles.title, { flex: 1 }]}>Avisos internos</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Cerrar avisos" onPress={() => setNoticesOpen(false)} style={styles.iconButton}>
+            <Feather name="x" size={22} color="#FFFFFF" /></Pressable></View>
+        <Text style={[styles.meta, { marginHorizontal: 16 }]}>Solo en esta DEMO · sin push ni entrega remota</Text>
+        <ScrollView contentContainerStyle={{ padding: 16, gap: 10 }}>
+          {!notices.length && <Text style={styles.detail}>Sin avisos por ahora.</Text>}
+          {notices.map(notice => <Pressable key={notice.id} accessibilityRole="button"
+            accessibilityLabel={`${notice.text}. Ir al punto de la incidencia`}
+            onPress={() => openNotice(notice.id, notice.incidentId)} style={styles.listCard}>
+            <Text style={styles.listTitle}>{readNoticeIds.includes(notice.id) ? "✓" : "●"} {notice.text}</Text>
+            <Text style={styles.meta}>{new Date(notice.at).toLocaleString("es-ES")} · {upper(notice.kind)}</Text>
+          </Pressable>)}
+        </ScrollView>
+      </View>
+    </Modal>
+    <CommercialDemoPanel visible={commercialOpen} userId={access.userId ?? ""} onClose={() => setCommercialOpen(false)} />
+    <SectorTemplatesPanel visible={templatesOpen} userId={access.userId ?? ""}
+      onClose={() => setTemplatesOpen(false)}
+      onActiveChanged={() => { if (access.userId) void loadSectorTemplates(access.userId).then(setTemplateState); }} />
+  </View>;
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: "#080d18" },
+  denied: { flex: 1, backgroundColor: "#080d18", paddingHorizontal: 24, gap: 20 },
+  header: { minHeight: 64, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", gap: 12 },
+  summary: { minHeight: 30, paddingHorizontal: 16, paddingBottom: 5, color: "#c5def5",
+    fontSize: 11, fontWeight: "700", backgroundColor: "#0e1a2b" },
+  referenceBar: { minHeight: 54, padding: 7, flexDirection: "row", alignItems: "center", gap: 8,
+    backgroundColor: "#0e1a2b", borderTopWidth: 1, borderColor: "#29496d" },
+  referenceButton: { minHeight: 42, justifyContent: "center", paddingHorizontal: 12, borderRadius: 9,
+    backgroundColor: "#2766ab" },
+  referenceEntry: { minHeight: 40, maxWidth: 135, flexDirection: "row", alignItems: "center", gap: 6,
+    paddingHorizontal: 8, borderRadius: 8, borderWidth: 1, borderColor: "#557394" },
+  photoPanel: { flex: 1, padding: 10, gap: 8, backgroundColor: "#132235" },
+  dateRow: { flexDirection: "row", gap: 8 },
+  title: { color: "#FFFFFF", fontSize: 22, fontWeight: "800" },
+  subtitle: { color: "#8fb7e7", fontSize: 11, fontWeight: "700", letterSpacing: 0.6 },
+  iconButton: { width: 46, height: 46, borderRadius: 23, backgroundColor: "#17243a", borderWidth: 1, borderColor: "#4b78b3", alignItems: "center", justifyContent: "center" },
+  scene: { flex: 1, overflow: "hidden" },
+  sceneOverlay: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0,
+    alignItems: "center", justifyContent: "center",
+    padding: 18, backgroundColor: "#101a2a" },
+  sceneStatusCard: { maxWidth: 330, alignItems: "center", gap: 14, padding: 20,
+    borderRadius: 16, borderWidth: 1, borderColor: "#547faf", backgroundColor: "#17243a" },
+  sceneStatusText: { color: "#FFFFFF", fontSize: 14, lineHeight: 21, textAlign: "center" },
+  pendingPanel: { position: "absolute", top: 104, left: 10, right: 10, borderRadius: 12,
+    borderWidth: 1, borderColor: "#79c5ef", backgroundColor: "rgba(10,24,40,0.94)", padding: 9, gap: 7 },
+  pendingText: { color: "#FFFFFF", fontSize: 12, fontWeight: "700" },
+  pendingActions: { flexDirection: "row", justifyContent: "flex-end", gap: 8 },
+  pendingCancel: { minHeight: 42, justifyContent: "center", paddingHorizontal: 12,
+    borderRadius: 9, borderWidth: 1, borderColor: "#71839a" },
+  pendingConfirm: { minHeight: 42, justifyContent: "center", paddingHorizontal: 12,
+    borderRadius: 9, backgroundColor: "#2766ab" },
+  footer: { minHeight: 80, justifyContent: "flex-start", paddingHorizontal: 12, paddingTop: 4 },
+  footerText: { color: "#b4c7d9", fontSize: 11, textAlign: "center" },
+  modalBackdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.68)" },
+  modalScroll: { flexGrow: 1, justifyContent: "flex-end" },
+  card: { backgroundColor: "#111c2d", borderColor: "#679bd0", borderWidth: 1, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, gap: 10 },
+  cardTitle: { color: "#FFFFFF", fontSize: 17, fontWeight: "800" },
+  location: { color: "#8fb7e7", fontSize: 12 },
+  input: { minHeight: 46, borderRadius: 10, borderWidth: 1, borderColor: "#557394", backgroundColor: "#0b1422", color: "#FFFFFF", paddingHorizontal: 12, paddingVertical: 8, fontSize: 15 },
+  attachmentRow: { minHeight: 56, flexDirection: "row", alignItems: "center", gap: 9, borderRadius: 9,
+    borderWidth: 1, borderColor: "#46698e", padding: 6 },
+  attachmentImage: { width: 44, height: 44, borderRadius: 6 },
+  attachmentRemove: { width: 42, height: 42, alignItems: "center", justifyContent: "center", borderRadius: 9,
+    borderWidth: 1, borderColor: "#9e5050" },
+  commentRow: { flexDirection: "row", alignItems: "flex-end", gap: 7 },
+  textArea: { minHeight: 84, textAlignVertical: "top" },
+  fieldLabel: { color: "#FFFFFF", fontSize: 13, fontWeight: "700", marginTop: 3 },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
+  chip: { minHeight: 38, borderRadius: 20, paddingHorizontal: 11, justifyContent: "center", backgroundColor: "#17243a", borderWidth: 1, borderColor: "#557394" },
+  chipActive: { backgroundColor: "#285c9c", borderColor: "#a7d2ff" },
+  chipText: { color: "#FFFFFF", fontSize: 12, fontWeight: "700" },
+  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 5 },
+  primary: { minHeight: 44, borderRadius: 10, paddingHorizontal: 16, justifyContent: "center", backgroundColor: "#2766ab" },
+  secondary: { minHeight: 44, borderRadius: 10, paddingHorizontal: 12, justifyContent: "center", backgroundColor: "#26374d", borderWidth: 1, borderColor: "#647f9e" },
+  primaryText: { color: "#FFFFFF", fontSize: 13, fontWeight: "800" },
+  listCard: { backgroundColor: "#142034", borderRadius: 14, borderWidth: 1, borderColor: "#3e638e", padding: 14, gap: 8 },
+  listTitle: { color: "#FFFFFF", fontSize: 15, fontWeight: "700" },
+  detail: { color: "#E8F2FD", fontSize: 13, lineHeight: 19 },
+  meta: { color: "#A7C2DE", fontSize: 11 },
+});
