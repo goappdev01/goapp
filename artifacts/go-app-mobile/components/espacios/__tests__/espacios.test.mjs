@@ -6,7 +6,7 @@ import { ROOM_SPAWNS } from '../rooms.ts';
 import { landingEspaciosPlacement } from '../../landing/landingEspaciosPlacement.ts';
 import { compactLandingOrbit } from '../../landing/landingLowerArc.ts';
 import { LANDING_SATELLITE_DEGREES, landingFourthLevelSize } from '../../landing/landingResponsiveLayout.ts';
-import { spaceActionView, spaceBackView, spaceOrbitLayout, spaceOrbitPositions } from '../spaceOrbit.ts';
+import { SPACE_LANDING_BOTTOM_PADDING, spaceActionView, spaceBackView, spaceOrbitLayout, spaceOrbitPositions } from '../spaceOrbit.ts';
 import { spaceCalendarEvents } from '../spaceCalendarEvents.ts';
 import { canTransferMeshAnchor, demoAnchorContract, validSpatialAnchor } from '../spaceAssetContract.ts';
 import { validatePreparedSpaceAction } from '../spaceAiContract.ts';
@@ -63,6 +63,26 @@ test('short screens scroll the whole orbit without shrinking its touch circles',
     const contentHeight = Math.max(height, layout.minHeight);
     assert.ok(stations.every(item => item.y + layout.diameter / 2 <= contentHeight));
     assert.ok(Math.abs(contentHeight - Math.max(...stations.map(item => item.y + layout.diameter / 2)) - 16) < 0.01);
+  }
+});
+
+test('lower Landing orbit clears the bottom Back/Close column on compact phones', () => {
+  const header = 86, safeTop = 44, safeBottom = 34, navSize = 64, navGap = 10;
+  for (const width of [280, 320, 390, 430]) for (const screenHeight of [568, 667, 844]) {
+    const visibleHeight = screenHeight - safeTop - safeBottom - header;
+    const orbitHeight = Math.max(visibleHeight - SPACE_LANDING_BOTTOM_PADDING,
+      spaceOrbitLayout(width, 0).minHeight);
+    const layout = spaceOrbitLayout(width, orbitHeight);
+    const scrollOffset = Math.max(0, orbitHeight - (visibleHeight - SPACE_LANDING_BOTTOM_PADDING));
+    const stations = spaceOrbitPositions(width, orbitHeight);
+    const navTop = screenHeight - safeBottom - (navSize * 2 + navGap);
+    for (const navLeft of [12, width - 12 - navSize]) for (const item of stations) {
+      const x = item.x, y = safeTop + header + item.y - scrollOffset;
+      const nearestX = Math.max(navLeft - 2, Math.min(x, navLeft + navSize + 2));
+      const nearestY = Math.max(navTop - 2, Math.min(y, navTop + navSize * 2 + navGap + 2));
+      assert.ok(Math.hypot(x - nearestX, y - nearestY) > layout.diameter / 2,
+        `${width}x${screenHeight}: ${item.label} must clear the floating navigation`);
+    }
   }
 });
 

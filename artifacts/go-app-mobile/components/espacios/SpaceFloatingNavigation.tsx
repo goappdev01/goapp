@@ -21,9 +21,11 @@ export function SpaceFloatingNavigation({ screenKey, onBack, onExit,
   const { width, height } = useWindowDimensions();
   const handedness = useContext(GoNavigationHand);
   const layout = adminModulesNavigationLayout(width, height);
-  return <GoNavigationFloating screenKey={`go-espacios-${screenKey}-upper-v2`} buttonKey="navigation"
+  const landing = screenKey === "landing";
+  return <GoNavigationFloating screenKey={landing ? "go-espacios-landing-lower-v3" : `go-espacios-${screenKey}-upper-v2`} buttonKey="navigation"
     width={layout.navigationWidth} height={layout.navigationHeight}
-    protectedBottom={protectedBottom} initialRight={20} initialTop={12}
+    protectedBottom={protectedBottom} initialRight={landing ? 12 : 20}
+    {...(landing ? { initialBottom: 0 } : { initialTop: 12 })}
     keyboardResponsive>
     <View style={{ flexDirection: layout.horizontal ? handedness === "left" ? "row-reverse" : "row" : "column", gap: 10 }}>
       <GoCloseButton testID={`space-${screenKey}-back`} level="panel" appearance="light"

@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import { spaceOrbitLayout, spaceOrbitPositions, type SpaceOrbitAction } from "./spaceOrbit";
+import { SPACE_LANDING_BOTTOM_PADDING, spaceOrbitLayout, spaceOrbitPositions, type SpaceOrbitAction } from "./spaceOrbit";
 
 type Props = { onAction: (action: SpaceOrbitAction) => void; pending: number; notices: number };
 
@@ -22,7 +22,7 @@ export function SpaceOrbitNavigation({ onAction, pending, notices }: Props) {
       </View>
       <Text accessibilityRole="header" style={{ color: "#133361", fontSize: window.width < 350 ? 20 : 25, fontWeight: "800" }}>GO Espacios</Text>
     </LinearGradient>
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingBottom: 140 }}
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingBottom: SPACE_LANDING_BOTTOM_PADDING }}
       showsVerticalScrollIndicator={false}>
       <View onLayout={event => {
         const { width, height } = event.nativeEvent.layout;
