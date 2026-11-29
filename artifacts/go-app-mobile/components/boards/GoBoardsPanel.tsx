@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Alert, FlatList, Image, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -10,6 +11,7 @@ import { GoCloseButton } from "@/components/ui/GoCloseButton";
 import { GoTimeField } from "@/components/ui/GoTimePicker";
 import { KeyboardAwareScrollViewCompat } from "@/components/KeyboardAwareScrollViewCompat";
 import { useAdminAccess } from "@/contexts/GoAdminAccessContext";
+import { getAdminAccess } from "@/data/adminAccess";
 import { useGoView } from "@/contexts/GoViewContext";
 import { useGoBoards } from "@/hooks/useGoBoards";
 import { newBoard, newBoardTask, duplicateBoardStructure, moveBoardCardDate, updateBoard } from "@/lib/goBoards";
@@ -23,6 +25,7 @@ import { createBoardPreferences } from "@/lib/goBoardPreferences";
 import { boardThemeKeys } from "@workspace/api-zod";
 import { GOChatScreen } from "@/components/GOChatScreen";
 import { BoardTaskExtras } from "./BoardTaskExtras";
+import { BoardSpaceIncidents } from "./BoardSpaceIncidents";
 import { refreshActiveNativeTaskReminders } from "@/lib/goTaskReminderRuntime";
 
 const id = () => globalThis.crypto?.randomUUID?.() || "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
@@ -47,11 +50,39 @@ type Manager = ReturnType<typeof useGoBoards>;
 export function GoBoardsPanel({ visible, onClose, manager, fontScale = 1, handedness = "right" }: {
   visible: boolean; onClose: () => void; manager: Manager; fontScale?: number; handedness?: "right" | "left";
 }) {
-  const admin = useAdminAccess(), view = useGoView();
+  const admin = useAdminAccess(), view = useGoView(), router = useRouter();
+  const [spacesOpen, setSpacesOpen] = useState(false);
+  const spacesMounted = useRef(true), spacesChecking = useRef(false);
+  useEffect(() => { spacesMounted.current = true; return () => { spacesMounted.current = false; }; }, []);
+  const latest = useRef({ userId: admin.userId, view: view.view, visible, allowed: admin.allowed && !admin.checking });
+  latest.current = { userId: admin.userId, view: view.view, visible, allowed: admin.allowed && !admin.checking };
+  useEffect(() => { setSpacesOpen(false); }, [admin.userId, view.view, visible]);
+  const openSpaces = async (original = false) => {
+    if (spacesChecking.current) return;
+    spacesChecking.current = true;
+    try {
+      const userId = admin.userId;
+      if (!userId) return;
+      // Reuse the live server check without tearing down the board editor while it is in flight.
+      const access = await getAdminAccess();
+      if (!spacesMounted.current || latest.current.userId !== userId || !latest.current.visible) return;
+      if (!access.allowed || access.userId !== userId) {
+        setSpacesOpen(false); void admin.refresh();
+        Alert.alert("GO Espacios", "El acceso al módulo no está autorizado para esta sesión."); return;
+      }
+      if (!canUseGoBoards(latest.current.view, latest.current.allowed, userId)) return;
+      if (original) { onClose(); router.push("/espacios"); } else setSpacesOpen(true);
+    } finally { spacesChecking.current = false; }
+  };
+  const requestSpaces = (original = false) => { void openSpaces(original).catch(() => Alert.alert("GO Espacios", "No se pudo comprobar el acceso. Vuelve a intentarlo.")); };
   if (!visible || !canUseGoBoards(view.view, admin.allowed && !admin.checking, admin.userId)) return null;
-  return <Appearance.Provider value={{ scale: Math.max(0.8, Math.min(1.5, fontScale)), handedness }}><BoardApi.Provider value={manager.store.request}><BoardsContent onClose={onClose} manager={manager} /></BoardApi.Provider></Appearance.Provider>;
+  return <Appearance.Provider value={{ scale: Math.max(0.8, Math.min(1.5, fontScale)), handedness }}><BoardApi.Provider value={manager.store.request}><BoardsContent onClose={onClose} manager={manager}
+    spacesOpen={spacesOpen} onOpenSpaces={() => requestSpaces()} onLeaveSpaces={() => setSpacesOpen(false)} onOpenOriginalSpace={() => requestSpaces(true)} /></BoardApi.Provider></Appearance.Provider>;
 }
-function BoardsContent({ onClose, manager }: { onClose: () => void; manager: Manager }) {
+function BoardsContent({ onClose, manager, spacesOpen, onOpenSpaces, onLeaveSpaces, onOpenOriginalSpace }: {
+  onClose: () => void; manager: Manager; spacesOpen: boolean; onOpenSpaces: () => void;
+  onLeaveSpaces: () => void; onOpenOriginalSpace: () => void;
+}) {
   const { state, store, allowed, open, refresh, legacyDetected } = manager, admin = useAdminAccess(), insets = useSafeAreaInsets();
   const appearance = React.useContext(Appearance);
   const [search, setSearch] = useState(""), [archive, setArchive] = useState("false");
@@ -156,17 +187,17 @@ function BoardsContent({ onClose, manager }: { onClose: () => void; manager: Man
     }
     await store.change({ type: "card", card: { ...card, columnId: to.columnId || to.id } });
   }
-  const close = () => { if (utilities) setUtilities(false); else if (conflictReview) setConflictReview(null); else if (editor) setEditor(null); else if (boardEditor) setBoardEditor(null); else if (columnEditor) setColumnEditor(null);
+  const close = () => { if (spacesOpen) onLeaveSpaces(); else if (utilities) setUtilities(false); else if (conflictReview) setConflictReview(null); else if (editor) setEditor(null); else if (boardEditor) setBoardEditor(null); else if (columnEditor) setColumnEditor(null);
     else if (transfer) { setTransfer(null); setTransferBoard(null); } else if (doc) { store.close(); void work(() => store.list(search, archive)); } else onClose(); };
   if (!allowed) return null;
   return <><Modal visible animationType="slide" onRequestClose={close}>
     <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: Math.max(insets.bottom, 8), paddingLeft: insets.left, paddingRight: insets.right }]}>
-      <View style={[styles.header, { flexDirection: appearance.handedness === "left" ? "row-reverse" : "row" }]}><TouchableOpacity accessibilityLabel="Volver a Calendario y Reservas" onPress={close} style={{ padding: 12 }}><Feather name="chevron-left" size={23} color="white" /></TouchableOpacity>
-        <View style={{ flex: 1, minWidth: 0 }}><Text numberOfLines={2} style={[styles.title, { fontSize: Math.max(17, 17 * appearance.scale), flexShrink: 1 }]}>{conflictReview ? "Revisar conflicto" : editor ? "Ficha de tarea" : boardEditor ? "Editar tablero" : columnEditor ? "Columna" : transfer ? "Mover tarea" : doc?.name || "GO Tableros"}</Text>
+      <View style={[styles.header, { flexDirection: appearance.handedness === "left" ? "row-reverse" : "row" }]}><TouchableOpacity accessibilityLabel={spacesOpen ? "Volver a GO Tableros" : "Volver a Calendario y Reservas"} onPress={close} style={{ padding: 12 }}><Feather name="chevron-left" size={23} color="white" /></TouchableOpacity>
+        <View style={{ flex: 1, minWidth: 0 }}><Text numberOfLines={2} style={[styles.title, { fontSize: Math.max(17, 17 * appearance.scale), flexShrink: 1 }]}>{spacesOpen ? "GO Espacios" : conflictReview ? "Revisar conflicto" : editor ? "Ficha de tarea" : boardEditor ? "Editar tablero" : columnEditor ? "Columna" : transfer ? "Mover tarea" : doc?.name || "GO Tableros"}</Text>
           <Text style={styles.muted}>ADMIN · Tu organización privada</Text></View>
         <GoCloseButton level="container" accessibilityLabel="Cerrar Tablero" onPress={onClose} /></View>
       {!!(notice || state.localError) && <ScrollView style={styles.banner} contentContainerStyle={{ padding: 12 }} accessibilityLiveRegion="polite"><Text style={styles.text}>{state.localError || notice}</Text></ScrollView>}
-      {state.localReady && !state.localError && <View style={styles.syncStatus}>
+      {!spacesOpen && state.localReady && !state.localError && <View style={styles.syncStatus}>
         <Text style={[styles.muted, { flex: 1 }]}>{state.conflicts.length ? `Guardado localmente · ${state.conflicts.length} conflicto(s) por revisar`
           : state.pending || !state.remoteReady ? "Guardado en este dispositivo · Pendiente de sincronizar"
           : state.syncing ? "Guardado en este dispositivo · Sincronizando…" : "Sincronizado"}</Text>
@@ -174,7 +205,9 @@ function BoardsContent({ onClose, manager }: { onClose: () => void; manager: Man
           : <TouchableOpacity accessibilityRole="button" accessibilityLabel="Reintentar sincronización" style={{ padding: 12, minHeight: 44 }} onPress={() => void refresh().catch(e => store.reportError((e as Error).message))}><Feather name="refresh-cw" size={18} color="#c4cede" /></TouchableOpacity>}
         {!!state.error && <TouchableOpacity accessibilityRole="button" accessibilityLabel="Detalle de sincronización" style={{ padding: 10, minHeight: 44 }} onPress={() => Alert.alert("Estado de sincronización", state.error)}><Feather name="info" size={18} color="#c4cede" /></TouchableOpacity>}
       </View>}
-      {!state.localReady ? <View style={[styles.form, { flex: 1, justifyContent: "center" }]}>
+      {spacesOpen ? <BoardSpaceIncidents scope={{ userId: admin.userId!, organizationId: null }} authorized={allowed}
+        onOpenOriginal={onOpenOriginalSpace} />
+      : !state.localReady ? <View style={[styles.form, { flex: 1, justifyContent: "center" }]}>
         <Text style={styles.muted}>{state.localError ? "La copia existente se conserva sin sobrescribirla." : "Leyendo copia local…"}</Text>
         <Button label="Reintentar lectura local" onPress={() => void work(refresh)} />
       </View>
@@ -234,6 +267,7 @@ function BoardsContent({ onClose, manager }: { onClose: () => void; manager: Man
           grid={grid} setGrid={grid=>choosePreferences({grid})}
           onOpen={board => void work(() => open(board.id))} onMore={() => void work(() => store.list(search, archive, true))}
           legacyDetected={legacyDetected}
+          onOpenSpaces={onOpenSpaces}
           onCreate={() => setBoardEditor(newBoard(id(), admin.userId!, "Nuevo tablero", id(), today()))} /></>
         : <><ScrollView horizontal style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 8, padding: 10 }}>
           <Button label="Editar tablero" onPress={() => setBoardEditor(doc)} />
@@ -266,14 +300,16 @@ function BoardsContent({ onClose, manager }: { onClose: () => void; manager: Man
     onOpenBoard={boardId=>void work(async()=>{setAiBoard(null);await refresh();await open(boardId);})}/>}</>;
 }
 
-function BoardList({ boards, busy, more, search, setSearch, archive, setArchive, onOpen, onMore, onCreate, grid, setGrid, legacyDetected }: {
+function BoardList({ boards, busy, more, search, setSearch, archive, setArchive, onOpen, onMore, onCreate, grid, setGrid, legacyDetected, onOpenSpaces }: {
   boards: BoardSummary[]; busy: boolean; more: boolean; search: string; setSearch: (s: string) => void;
   archive: string; setArchive: (s: string) => void; onOpen: (b: BoardSummary) => void; onMore: () => void; onCreate: () => void;
   grid: boolean; setGrid: (value: boolean) => void; legacyDetected?: boolean;
+  onOpenSpaces: () => void;
 }) {
   const dragging = useBoardDragging();
   return <><View style={styles.form}><Field label="Buscar tableros" value={search} onChangeText={setSearch} />
     <View style={styles.row}>{[["false","Activos"],["true","Archivados"],["all","Todos"]].map(([key,label]) => <Button key={key} label={(archive===key?"✓ ":"")+label} onPress={() => setArchive(key)} />)}
+      <Button label="GO Espacios" onPress={onOpenSpaces} />
       <Button label="Crear tablero" onPress={onCreate} /><Button label={grid ? "Vista lista" : "Vista mosaico"} onPress={() => setGrid(!grid)} /></View><Text style={styles.muted}>Mantén pulsado para arrastrar y ordenar.</Text>
       {legacyDetected && <TouchableOpacity accessibilityRole="button" onPress={() => Alert.alert("Copia antigua conservada", "Se ha detectado el almacenamiento anterior de Tableros. Sigue intacto. No puede asignarse automáticamente a esta cuenta porque no contiene propietario. Solicita revisar su recuperación antes de borrar o reinstalar GO.")}><Text style={styles.muted}>Copia antigua conservada · Información</Text></TouchableOpacity>}</View>
     <FlatList style={{ flex: 1 }} key={String(grid)} numColumns={grid ? 2 : 1} scrollEnabled={!dragging} data={boards} keyExtractor={item => item.id} contentContainerStyle={{ padding: 12, gap: 12 }}
