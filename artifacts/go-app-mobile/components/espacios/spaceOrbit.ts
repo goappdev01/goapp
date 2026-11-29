@@ -21,6 +21,9 @@ export function spaceActionView(action: SpaceOrbitAction): SpaceViewMode | null 
 
 export const spaceBackView = (current: SpaceViewMode) => current === "landing" ? "go" : "landing";
 
+// The orbit ends above the shared 64 px Back/Close column, like GO Compras.
+export const SPACE_LANDING_BOTTOM_PADDING = 100;
+
 /** Full-size GO landing orbit. Fit the eight touch circles before choosing their radius. */
 export function spaceOrbitLayout(width: number, height: number) {
   const diameter = Math.min(94, Math.max(64, width * 0.235));
