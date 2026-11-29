@@ -20601,9 +20601,7 @@ function HomeScreenContent() {
           {/* ── BOTONES FLOTANTES — zona pulgar derecho ───────────────────
               CONFIG toggle + ↑↓ fecha.
               Solo visibles cuando el panel mensual está CERRADO y GO Reservas no está activo. */}
-          {!monthGridOpen && !calReservasOpen && !clockOpen && !(calendarTaskContextRef.current && fieldSelectorOpen) && <GoNavigationFloating contentRef={calendarDragOverlay} testID="calendar-floating-controls" screenKey="personal-calendar" handedness={handedness} width={(demoCustomerCalendarSelected?0:52)+((calQuickCreateOpen||calConfigVisible)?72:0)+(spaceCalendarOriginRef.current?72:0)+64} protectedBottom={Math.max(0,overlayPanelHeight-insets.bottom)+10}>
-            {spaceCalendarOriginRef.current && <GoCloseButton testID="space-calendar-back" level="panel"
-              onPress={returnToSpaceCalendarOrigin} accessibilityLabel="Volver a GO Espacios" />}
+          {!monthGridOpen && !calReservasOpen && !clockOpen && !(calendarTaskContextRef.current && fieldSelectorOpen) && <GoNavigationFloating contentRef={calendarDragOverlay} testID="calendar-floating-controls" screenKey={spaceCalendarOriginRef.current?"space-calendar-navigation-vertical":"personal-calendar"} handedness={handedness} vertical={spaceCalendarOriginRef.current} width={spaceCalendarOriginRef.current?64:(demoCustomerCalendarSelected?0:52)+((calQuickCreateOpen||calConfigVisible)?72:0)+64} height={spaceCalendarOriginRef.current?(demoCustomerCalendarSelected?0:52)+((calQuickCreateOpen||calConfigVisible)?72:0)+72+64:64} protectedBottom={Math.max(0,overlayPanelHeight-insets.bottom)+10}>
             {!demoCustomerCalendarSelected && (<TouchableOpacity
               onPress={() => {
                 Haptics.selectionAsync();
@@ -20638,6 +20636,8 @@ function HomeScreenContent() {
                   : (lang === "en" ? "Close calendar settings" : "Cerrar configuración de Calendario")}
               />
             )}
+            {spaceCalendarOriginRef.current && <GoCloseButton testID="space-calendar-back" level="panel"
+              onPress={returnToSpaceCalendarOrigin} accessibilityLabel="Volver a GO Espacios" />}
             <GoCloseButton
               level="container"
               onPress={() => { Haptics.selectionAsync(); exitCalendarContainer(); }}
