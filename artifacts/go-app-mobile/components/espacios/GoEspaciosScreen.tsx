@@ -622,6 +622,8 @@ export function GoEspaciosScreen() {
 
   return <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
     {viewMode === "landing" && <SpaceOrbitNavigation onAction={openOrbitAction}
+      onGoAi={() => router.push({ pathname: "/", params: {
+        openSpaceAi: "espacios", spaceAiToken: String(Date.now()) } })}
       pending={counters.pending} notices={unread} />}
     {(viewMode === "spaces" || viewMode === "plans") && <SpaceEntryPanel section={viewMode}
       onCapture={() => setCaptureOpen(true)} onHouse={() => setViewMode("plans")}

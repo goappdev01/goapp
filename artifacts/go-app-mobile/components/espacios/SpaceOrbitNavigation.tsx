@@ -2,12 +2,13 @@ import React, { useState } from "react";
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
+import { GoAiIdentity } from "@/components/ai/GoAiIdentity";
 import { SPACE_LANDING_BOTTOM_PADDING, spaceOrbitLayout, spaceOrbitPositions, type SpaceOrbitAction } from "./spaceOrbit";
 
-type Props = { onAction: (action: SpaceOrbitAction) => void; pending: number; notices: number };
+type Props = { onAction: (action: SpaceOrbitAction) => void; onGoAi: () => void; pending: number; notices: number };
 
 /** GO Compras' light orbital language, with the eight space destinations always visible. */
-export function SpaceOrbitNavigation({ onAction, pending, notices }: Props) {
+export function SpaceOrbitNavigation({ onAction, onGoAi, pending, notices }: Props) {
   const window = useWindowDimensions();
   const [size, setSize] = useState({ width: window.width, height: window.height });
   const layout = spaceOrbitLayout(size.width, size.height);
@@ -52,15 +53,15 @@ export function SpaceOrbitNavigation({ onAction, pending, notices }: Props) {
                 fontWeight: "800" }}>{count}</Text></View>}
           </Pressable>;
         })}
-        <Pressable testID="space-orbit-go" accessibilityRole="button" accessibilityLabel="GO: abrir espacios"
-          onPress={() => onAction("home")} style={{ position: "absolute",
+        <Pressable testID="space-orbit-go" accessibilityRole="button" accessibilityLabel="Hablar o escribir a GO IA"
+          onPress={onGoAi} style={{ position: "absolute",
             left: layout.centerX - layout.goDiameter / 2, top: layout.centerY - layout.goDiameter / 2,
             width: layout.goDiameter, height: layout.goDiameter, borderRadius: layout.goDiameter / 2,
             backgroundColor: "#f9cb55", borderWidth: 5, borderColor: "#fff2ba",
             shadowColor: "#2875b3", shadowOpacity: 0.3, shadowRadius: 14,
             shadowOffset: { width: 0, height: 5 }, elevation: 4,
             alignItems: "center", justifyContent: "center" }}>
-          <Text style={{ color: "#123466", fontSize: layout.goDiameter * 0.39, fontWeight: "900" }}>GO</Text>
+          <GoAiIdentity testID="space-orbit-go-identity" size={layout.goDiameter - 8} />
         </Pressable>
       </View>
     </ScrollView>
