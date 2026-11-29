@@ -130,6 +130,27 @@ router.get("/calendar", async (req, res) => {
   } catch { fail(res, 502, "SPACE_UNAVAILABLE"); }
 });
 
+/** Minimal context for central GO IA. The caller's JWT and incident RLS remain authoritative. */
+router.get("/incidents/:incidentId/context", async (req, res) => {
+  const id = String(req.params.incidentId);
+  if (!incidentId.test(id)) { fail(res, 400, "SPACE_INVALID"); return; }
+  try {
+    const query = new URLSearchParams({ id: `eq.${id}`,
+      select: "id,space_id,room_id,number,title,status,priority,planned_for,due_on,record", limit: "1" });
+    const result = await request(req, `/rest/v1/go_space_incidents?${query}`);
+    if (!result.ok) { fail(res, result.status, result.code); return; }
+    if (!Array.isArray(result.payload) || result.payload.length > 1) throw Error("Invalid incident context");
+    const row = result.payload[0] as { id: string; space_id: string; room_id: string; number: number;
+      title: string; status: string; priority: string; planned_for: string | null; due_on: string | null;
+      record?: { description?: string; responsibleId?: string | null } } | undefined;
+    if (!row) { fail(res, 404, "SPACE_NOT_FOUND"); return; }
+    res.json({ incident: { id: row.id, spaceId: row.space_id, roomId: row.room_id, number: row.number,
+      title: row.title, description: String(row.record?.description ?? "").slice(0, 600),
+      responsibleId: row.record?.responsibleId ?? null, status: row.status, priority: row.priority,
+      plannedFor: row.planned_for, dueOn: row.due_on } });
+  } catch { fail(res, 502, "SPACE_UNAVAILABLE"); }
+});
+
 router.get("/:spaceId/incidents", async (req, res) => {
   if (!uuid.test(String(req.params.spaceId))) { fail(res, 400, "SPACE_INVALID"); return; }
   try {

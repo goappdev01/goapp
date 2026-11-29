@@ -846,6 +846,10 @@ export function GoEspaciosScreen() {
             <View style={styles.actions}>
               <Pressable accessibilityRole="button" onPress={() => focus(item)} style={styles.secondary}><Text style={styles.primaryText}>Ir a ubicación</Text></Pressable>
               <Pressable accessibilityRole="button" onPress={() => { setListOpen(false); begin(item.anchor, item); }} style={styles.secondary}><Text style={styles.primaryText}>Editar</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Consultar con GO IA la incidencia ${item.number}`}
+                onPress={() => { setListOpen(false); router.push({ pathname: "/", params: {
+                  spaceIncident: item.id, spaceContextToken: String(Date.now()) } }); }} style={styles.secondary}>
+                <Text style={styles.primaryText}>Consultar GO IA</Text></Pressable>
               {item.status !== "resuelta" ? <>
                 {item.status !== "en_proceso" && (!item.templateDefinition || item.templateDefinition.allowedStatuses.includes("en_proceso"))
                   && <Pressable accessibilityRole="button" disabled={saving} onPress={() => { void transition(item, "en_proceso"); }} style={styles.secondary}><Text style={styles.primaryText}>En proceso</Text></Pressable>}

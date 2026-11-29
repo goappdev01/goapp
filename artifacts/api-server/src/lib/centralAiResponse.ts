@@ -1,6 +1,7 @@
 import { CENTRAL_MODEL, CENTRAL_MAX_CALLS, CENTRAL_MAX_OUTPUT, CENTRAL_MAX_PAYLOAD_BYTES,
   centralUsageCost, reserveCentralTurn, settleCentralTurn, centralControl, centralProviderHeaders, centralBookingsEnabled, CentralAiError } from "./centralAiBudget";
 import { CENTRAL_BOOKING_TOOLS, CENTRAL_BOOKING_READ_TOOLS, centralBookingTools } from "./centralAiBookingTools";
+import { CENTRAL_SPACE_READ_TOOL, readCentralSpaceContext } from "./centralAiSpaceTools";
 import {centralAiTemporalContext,centralAiTimeZone} from "./centralAiTemporal";
 
 const instructions = [
@@ -16,7 +17,7 @@ const instructions = [
   "Esta prueba no envía reservas a otros negocios: el catálogo está limitado a establecimientos de prueba autorizados.",
 ].join(" ");
 
-export async function respondCentral(authorization: string | undefined, messages: { role: string; text: string }[], signal: AbortSignal, requestId?: string, timeZone?: string) {
+export async function respondCentral(authorization: string | undefined, messages: { role: string; text: string }[], signal: AbortSignal, requestId?: string, timeZone?: string, spaceIncidentId?: string) {
   // Invalidate first, even if the next inference is blocked by budget or connection.
   await centralControl(authorization, "invalidate");
   const status = await centralControl(authorization, "status");
@@ -35,13 +36,16 @@ export async function respondCentral(authorization: string | undefined, messages
   const tools = centralBookingTools(authorization, id, allowed, signal);
   const input: any[] = messages.map(message => ({ role: message.role, content: message.text }));
   const zone=centralAiTimeZone(timeZone), executionEnabled=centralBookingsEnabled()&&allowed.length>0;
+  const modelTools = [...(executionEnabled ? CENTRAL_BOOKING_TOOLS : CENTRAL_BOOKING_READ_TOOLS),
+    ...(spaceIncidentId ? [CENTRAL_SPACE_READ_TOOL] : [])];
   let consultedAvailability=false;
   try {
     for (let iteration = 0; iteration < CENTRAL_MAX_CALLS; iteration++) {
       const body = JSON.stringify({ model: CENTRAL_MODEL, store: false, service_tier: "default", reasoning: { effort: "none" },
         max_output_tokens: CENTRAL_MAX_OUTPUT, instructions:instructions+" "+centralAiTemporalContext(new Date(),zone)
+          +(spaceIncidentId ? " El usuario abrió GO IA desde una incidencia seleccionada de GO Espacios. Consulta read_space_context antes de responder sobre ella. Solo puedes leer y sugerir; no afirmes crear, asignar, adjuntar, programar ni resolver incidencias." : "")
           +(executionEnabled?" La ejecución requiere el control de confirmación GO.":" La ejecución de reservas está deshabilitada en esta sesión; no ofrezcas confirmarlas."), input,
-        tools: executionEnabled ? CENTRAL_BOOKING_TOOLS : CENTRAL_BOOKING_READ_TOOLS, parallel_tool_calls: false });
+        tools: modelTools, parallel_tool_calls: false });
       if (Buffer.byteLength(body, "utf8") > CENTRAL_MAX_PAYLOAD_BYTES) throw new CentralAiError("AI_CONTEXT_TOO_LARGE", "Reduce el contexto o inicia otra conversación.", 400);
       if (signal.aborted) throw new Error("Aborted");
       // No retries, alternative model, hosted tools, audio calls or previous_response_id.
@@ -70,8 +74,12 @@ export async function respondCentral(authorization: string | undefined, messages
         || calls[0].arguments.length > 4000) throw new Error("Unexpected tools");
       input.push(...data.output);
       let result: any;
-      try { result = await tools.run(calls[0].name, calls[0].arguments); }
-      catch (error) { result = { error: error instanceof CentralAiError ? error.message : "No se pudo comprobar esa selección. Revisa los datos; no se ha creado ninguna reserva." }; }
+      try { result = calls[0].name === "read_space_context" && spaceIncidentId
+        ? await readCentralSpaceContext(authorization, spaceIncidentId, calls[0].arguments, signal)
+        : await tools.run(calls[0].name, calls[0].arguments); }
+      catch (error) { result = { error: error instanceof CentralAiError ? error.message : calls[0].name === "read_space_context"
+        ? "No se pudo consultar la incidencia autorizada. No se ha modificado nada."
+        : "No se pudo comprobar esa selección. Revisa los datos; no se ha creado ninguna reserva." }; }
       if(calls[0].name==="read_availability"&&!result?.error)consultedAvailability=true;
       if(!executionEnabled&&calls[0].name==="read_availability"&&result?.recommended
         &&!/(?:varias|todas|opciones|lista de horarios)/i.test(messages.at(-1)?.text??"")){

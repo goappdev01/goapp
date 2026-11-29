@@ -2492,7 +2492,8 @@ export default function HomeScreen() {
 
 function HomeScreenContent() {
   const insets = useSafeAreaInsets();
-  const { commercialCode, commercialRef } = useLocalSearchParams<{ commercialCode?: string; commercialRef?: string }>();
+  const { commercialCode, commercialRef, spaceIncident, spaceContextToken } = useLocalSearchParams<{
+    commercialCode?: string; commercialRef?: string; spaceIncident?: string; spaceContextToken?: string }>();
   const { t, lang, locale, setLang } = useLanguage();
 
   const localizeLabel = (label: string): string => {
@@ -2896,6 +2897,8 @@ function HomeScreenContent() {
   const [modeOpen, setModeOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [goChatOpen, setGoChatOpen] = useState(false);
+  const [spaceAiIncidentId, setSpaceAiIncidentId] = useState<string | null>(null);
+  const openedSpaceAiContext = useRef<string | null>(null);
   const [goChatListenRequest, setGoChatListenRequest] = useState<number | undefined>();
   const goChatListenSequence = useRef(0);
   const pendingCalendarGoListenRef = useRef(false);
@@ -6195,6 +6198,16 @@ function HomeScreenContent() {
     aiDraftBaseRef.current = "";
     // The current assistant consumes the central GO listening request on presentation.
   };
+  useEffect(() => {
+    const key = `${spaceIncident ?? ""}:${spaceContextToken ?? ""}`;
+    if (!spaceIncident || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}$/.test(spaceIncident)
+      || openedSpaceAiContext.current === key || !authBootstrapComplete || !goView.isAdminView
+      || !adminAccess.allowed || adminAccess.checking || !adminAccess.userId) return;
+    openedSpaceAiContext.current = key;
+    setSpaceAiIncidentId(spaceIncident);
+    setGoChatOpen(true);
+  }, [spaceIncident, spaceContextToken, authBootstrapComplete, goView.isAdminView,
+    adminAccess.allowed, adminAccess.checking, adminAccess.userId]);
 
   const completeCalendarGoOpen = () => {
     if (directLandingRef.current) { finishDirectLanding(); return; }
@@ -14415,12 +14428,14 @@ function HomeScreenContent() {
   const goChatScreen = (<GOChatScreen
         onGoToLanding={goDirectlyToLanding}
         visible={goChatOpen}
+        spaceIncidentId={spaceAiIncidentId}
         listenRequest={goChatListenRequest}
         uiScale={uiScale}
         handedness={handedness}
         onHandednessChange={(value) => { setHandedness(value); AsyncStorage.setItem("go_handedness_v1", value).catch(() => {}); }}
         onClose={() => {
           setGoChatOpen(false);
+          setSpaceAiIncidentId(null);
           // IA already commits to the same observable GO record.
         }}
       />);

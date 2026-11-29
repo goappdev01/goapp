@@ -88,7 +88,8 @@ router.post("/respond",async(req,res)=>{
   const started=Date.now(),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),45000);
   const disconnected=()=>{if(!res.writableEnded)controller.abort();};res.on("close",disconnected);
   try{
-    const result=await respondCentral(req.header("authorization"),conversation.data.messages,controller.signal,conversation.data.requestId,conversation.data.timeZone);
+    const result=await respondCentral(req.header("authorization"),conversation.data.messages,controller.signal,
+      conversation.data.requestId,conversation.data.timeZone,conversation.data.spaceIncidentId);
     res.json({...result,metrics:{...result.metrics,latencyMs:Date.now()-started}});
   }catch(error){if(!res.destroyed)failure(res,error);}
   finally{clearTimeout(timer);res.off("close",disconnected);}

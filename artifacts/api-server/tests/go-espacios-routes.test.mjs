@@ -11,13 +11,20 @@ test('GO Espacios API requires a live ADMIN session and confirms hosted config a
   const outfile = path.join(dir, 'router.mjs');
   await build({ entryPoints: ['src/routes/goSpaces.ts'], outfile, bundle: true, platform: 'node', format: 'esm',
     banner: { js: `import {createRequire} from 'node:module';const require=createRequire(import.meta.url);` } });
+  const toolOutfile = path.join(dir, 'space-tool.mjs');
+  await build({ entryPoints: ['src/lib/centralAiSpaceTools.ts'], outfile: toolOutfile, bundle: true, platform: 'node', format: 'esm',
+    banner: { js: `import {createRequire} from 'node:module';const require=createRequire(import.meta.url);` } });
   const { default: router } = await import(pathToFileURL(outfile));
+  const { readCentralSpaceContext } = await import(pathToFileURL(toolOutfile));
   const { default: express } = await import('express');
   const app = express(); app.use(express.json()); app.use('/supabase/admin/spaces', router);
+  app.use('/api/supabase/admin/spaces', router);
   const server = app.listen(0, '127.0.0.1'); await new Promise(resolve => server.once('listening', resolve));
   const fetchOriginal = globalThis.fetch;
   const urlOriginal = process.env.SUPABASE_URL, keyOriginal = process.env.SUPABASE_PUBLISHABLE_KEY;
+  const portOriginal = process.env.PORT;
   process.env.SUPABASE_URL = 'https://test.invalid'; process.env.SUPABASE_PUBLISHABLE_KEY = 'synthetic-key';
+  process.env.PORT = String(server.address().port);
   const actor = '11111111-1111-4111-8111-111111111111';
   const space = '22222222-2222-4222-8222-222222222222';
   const calls = [];
@@ -79,6 +86,15 @@ test('GO Espacios API requires a live ADMIN session and confirms hosted config a
       ['go-espacios:go-espacios-demo-home:incident-1:actuation', '2026-11-30'],
       ['go-espacios:go-espacios-demo-home:incident-1:deadline', '2026-12-06'],
     ]);
+    const context = await request('/incidents/incident-1/context');
+    assert.equal(context.status, 200);
+    const incident = (await context.json()).incident;
+    assert.deepEqual([incident.id, incident.title, incident.description], ['incident-1', 'Grieta', 'Pared']);
+    assert.equal('record' in incident, false);
+    assert.equal('anchor' in incident, false);
+    const aiContext = await readCentralSpaceContext('Bearer synthetic', 'incident-1', '{}', new AbortController().signal);
+    assert.deepEqual([aiContext.id, aiContext.title], ['incident-1', 'Grieta']);
+    await assert.rejects(() => readCentralSpaceContext('Bearer synthetic', 'another-incident', '{}', new AbortController().signal));
     const badFile = await request(`/${space}/media/media-1/content`, { method: 'POST',
       headers: { 'Content-Type': 'application/pdf' }, body: 'not a PDF' });
     assert.equal(badFile.status, 400);
@@ -95,6 +111,7 @@ test('GO Espacios API requires a live ADMIN session and confirms hosted config a
     globalThis.fetch = fetchOriginal;
     if (urlOriginal === undefined) delete process.env.SUPABASE_URL; else process.env.SUPABASE_URL = urlOriginal;
     if (keyOriginal === undefined) delete process.env.SUPABASE_PUBLISHABLE_KEY; else process.env.SUPABASE_PUBLISHABLE_KEY = keyOriginal;
+    if (portOriginal === undefined) delete process.env.PORT; else process.env.PORT = portOriginal;
     await new Promise(resolve => server.close(resolve)); await rm(dir, { recursive: true, force: true });
   }
 });
