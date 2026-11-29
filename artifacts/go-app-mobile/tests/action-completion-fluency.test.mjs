@@ -44,7 +44,7 @@ async function fixture({blocked=true,failTask=0,fontScale=1,width=390,nativeFail
   }
  };
  const access={getTaskUser:async()=>scope.userId};
- const store=load("lib/goActionCompletionStore.ts",{"./goActionCompletion":core,"./goTaskAccess":access,"@react-native-async-storage/async-storage":{__esModule:true,default:storage}});
+ const store=load('lib/goActionCompletionStore.ts',{'./goBoardTaskActions':load('lib/goBoardTaskActions.ts'),"./goActionCompletion":core,"./goTaskAccess":access,"@react-native-async-storage/async-storage":{__esModule:true,default:storage}});
  const emptyReports=[];
  const runtime={subscribeNativeReminderReports:()=>()=>{},getNativeReminderReports:()=>emptyReports,registerActionCompletionRuntime:()=>()=>{},refreshNativeTaskReminders:async()=>[],refreshActiveNativeTaskReminders:()=>{
   refreshes++;return nativeFailure?Promise.reject(Error("OS notification failure")):nativeGate.promise;
@@ -74,7 +74,7 @@ async function fixture({blocked=true,failTask=0,fontScale=1,width=390,nativeFail
  const settle=async action=>React.act(async()=>{await action?.();for(let i=0;i<12;i++)await new Promise(done=>setImmediate(done));});
  function Fixture(){const [,update]=React.useState(0);force=update;model=hook.useActionCompletion(entries);return React.createElement(ui.LandingActionCompletion,{model,frame:{x:18,y:100,width:width-36,height:280},availableWidth:width,lang,onPendingList(){},onPropose:e=>proposals.push({...e})});}
  const root=createRoot(document.createElement("div"));await settle(()=>root.render(React.createElement(Fixture)));
- const freshStore=()=>load("lib/goActionCompletionStore.ts",{"./goActionCompletion":core,"./goTaskAccess":access,"@react-native-async-storage/async-storage":{__esModule:true,default:storage}});
+ const freshStore=()=>load('lib/goActionCompletionStore.ts',{'./goBoardTaskActions':load('lib/goBoardTaskActions.ts'),"./goActionCompletion":core,"./goTaskAccess":access,"@react-native-async-storage/async-storage":{__esModule:true,default:storage}});
  return {get model(){return model},entries,buttons,writes,attempts,proposals,dir,fileFor,store,freshStore,ui,settle,get refreshes(){return refreshes},
   async press(label){const button=buttons.get(label);assert.ok(button,"Missing "+label);assert.ok(!button.disabled,label+" must be available");await settle(()=>{button.onPress();});},
   async release(){writesOpen=true;gate.resolve();await settle();},

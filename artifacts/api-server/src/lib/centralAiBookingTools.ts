@@ -44,7 +44,7 @@ export async function centralGoApi(authorization: string | undefined, path: stri
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !path.startsWith("/supabase/")) throw new Error("GO route invalid");
   const response = await fetch(`http://127.0.0.1:${port}/api${path}`, {
     method: body ? "POST" : "GET", redirect: "error",
-    headers: { ...bearerHeader(authorization), "Content-Type": "application/json" },
+    headers: { ...bearerHeader(authorization), "Content-Type": "application/json", ...(path.startsWith("/supabase/boards") ? { "X-GO-Context": "ADMIN" } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}), signal: signal ?? AbortSignal.timeout(25000),
   });
   const result = await response.json().catch(() => null) as Record<string, any> | null;

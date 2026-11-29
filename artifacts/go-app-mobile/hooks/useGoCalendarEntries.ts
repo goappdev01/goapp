@@ -2,7 +2,7 @@ import { useCompletionDocument } from "./useActionCompletion";
 import { completionDecision, completionDiscarded, ownedCompletionEntry } from "@/lib/goActionCompletion";
 import { useEffect, useState } from "react";
 import type { GoEntry } from "@/components/AgendaOperativa";
-import { getTaskUser, isPersonalTask, type OwnedGoEntry } from "@/lib/goTaskAccess";
+import { getTaskUser, isPersonalTask, canReadBoardTask, type OwnedGoEntry } from "@/lib/goTaskAccess";
 import { onSessionChanged } from "@/lib/sessionEvents";
 
 /** Calendar presentation only; records and ownership remain in the shared store. */
@@ -27,8 +27,8 @@ export function useGoCalendarEntries(entries: GoEntry[]): GoEntry[] {
   }, []);
   return entries.filter(entry => {
     const recordOwner = (entry as OwnedGoEntry).ownerUserId;
-    return (recordOwner ? recordOwner === owner : !isPersonalTask(entry))
+    return canReadBoardTask(entry) && (recordOwner ? recordOwner === owner : !isPersonalTask(entry))
       && !(completion.doc && completionDiscarded(entry,completion.doc));
-  }).map(entry => ({ ...entry, localResolutionStatus: completion.doc && ownedCompletionEntry(entry, completion.doc.scope)
+  }).map(entry => ({ ...entry, localResolutionStatus: (entry as GoEntry&{boardId?:string}).boardId ? entry.localResolutionStatus : completion.doc && ownedCompletionEntry(entry, completion.doc.scope)
     ? completionDecision(entry, completion.doc)?.status : undefined }));
 }

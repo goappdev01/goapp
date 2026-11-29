@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getTaskUser } from "./goTaskAccess";
+import { writeBoardCompletion } from "./goBoardTaskActions";
 import { completionStorageKey, emptyCompletionDocument, positiveMinutes, sameCompletionScope, completionKey,
   completionSchedule, recordCompletion, discardCompletion, retireCompletion, ownedCompletionEntry, type CompletionScope, type CompletionDocument, type CompletionEntry, type Resolution } from "./goActionCompletion";
 const snapshots=new Map<string,CompletionDocument>(),queues=new Map<string,Promise<unknown>>(),listeners=new Set<()=>void>();
@@ -46,7 +47,13 @@ export function updateCompletionDocument(scope:CompletionScope,active:()=>boolea
   });
   queues.set(key,next);return next;
 }
-export function decideCompletion(scope:CompletionScope,entry:CompletionEntry,status:Resolution,active:()=>boolean,at=Date.now(),explicit = false,currentEntry?:()=>CompletionEntry|undefined):Promise<CompletionDocument>{
+export async function decideCompletion(scope:CompletionScope,entry:CompletionEntry,status:Resolution,active:()=>boolean,at=Date.now(),explicit = false,currentEntry?:()=>CompletionEntry|undefined):Promise<CompletionDocument>{
+  if((entry as CompletionEntry&{boardId?:string}).boardId){
+    if(!active()||await getTaskUser()!==scope.userId||!active()||!ownedCompletionEntry(entry,scope))throw new Error("No se pudo verificar el propietario del tablero.");
+    const matches=(explicit&&currentEntry?([currentEntry()].filter(Boolean) as CompletionEntry[]):getCompletionSource(scope)).filter(e=>completionKey(e)===completionKey(entry)&&ownedCompletionEntry(e,scope));
+    if(matches.length!==1||completionSchedule(matches[0])!==completionSchedule(entry))throw new Error("La ficha cambió antes de confirmar.");
+    await writeBoardCompletion(scope,matches[0],status);
+  }
   return updateCompletionDocument(scope,active,doc=>{
     const rendered=explicit?currentEntry?.():undefined;
     const matches=(explicit&&currentEntry?(rendered?[rendered].filter(e=>ownedCompletionEntry(e,scope)):[]):getCompletionSource(scope)).filter(e=>completionKey(e)===completionKey(entry));

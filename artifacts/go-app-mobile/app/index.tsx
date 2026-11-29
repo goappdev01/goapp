@@ -3474,11 +3474,17 @@ function HomeScreenContent() {
 
   useEffect(() => onTaskNotificationFocus(({ task, scope }) => {
     if (!isNativeTaskScopeActive(scope) || isArchivedNote(task) || task.note?.version===1 && task.note.destination!=="calendar") return;
+    const boardId=(task as GoEntry & {boardId?:string}).boardId;
+    if(boardId){
+      if(scope.context!=="live:ADMIN"||!goBoards.allowed)return;
+      setAiOpen(false);setListOpen(false);setCalOpen(true);setBoardsOpen(true);
+      void goBoards.open(boardId).then(()=>goBoards.store.focusTask(task.id)).catch(error=>goBoards.store.reportError((error as Error).message));return;
+    }
     setAiOpen(false); setListOpen(false);
     setCalHighlightEntryId(task.id);
     setCalScrollToDateTarget({ dateISO: task.dateISO, timeHHMM: task.time, token: Date.now() });
     setCalOpen(true);
-  }), []);
+  }), [goBoards.store,goBoards.allowed]);
 
   // Sincroniza el motor de recordatorios GO con el modo de alerta global
   useEffect(() => {
@@ -13519,7 +13525,7 @@ function HomeScreenContent() {
           .then(() => setLandingDetailsId(null)).catch(error => Alert.alert("GO", error.message));
       } }]);
   };
-  const canResolveEntry=(entry:GoEntry)=>!!actionCompletion.scope&&actionCompletion.active(actionCompletion.scope)&&ownedCompletionEntry(entry,actionCompletion.scope)&&completionHideEligible(entry);
+  const canResolveEntry=(entry:GoEntry)=>canReadBoardTask(entry)&&!!actionCompletion.scope&&actionCompletion.active(actionCompletion.scope)&&ownedCompletionEntry(entry,actionCompletion.scope)&&completionHideEligible(entry);
   const resolveEntry=(entry:GoEntry,status:"done"|"pending"|"discard",current?:()=>GoEntry|undefined)=>{
     if(!canResolveEntry(entry) || status!=="discard"&&!completionEligible(entry))return;
     const read=current??(()=>goLog.find(e=>e.id===entry.id));

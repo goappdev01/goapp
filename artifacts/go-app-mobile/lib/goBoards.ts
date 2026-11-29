@@ -2,7 +2,7 @@ import { boardDocumentSchema, boardDatePatch, reorderBoardItem, type BoardDocume
 import type { GoEntry } from "@/components/AgendaOperativa";
 
 export type BoardOperation =
-  | { type: "settings"; patch: Partial<Pick<BoardDocument, "name" | "description" | "cover" | "archived" | "position" | "view" | "anchorDate">> }
+  | { type: "settings"; patch: Partial<Pick<BoardDocument, "name" | "description" | "cover" | "background" | "archived" | "position" | "view" | "anchorDate">> }
   | { type: "column"; id: string; title: string; archived?: boolean }
   | { type: "columnOrder"; id: string; target: string }
   | { type: "card"; card: BoardCard }
@@ -44,11 +44,13 @@ export function updateBoard(board: BoardDocument, op: BoardOperation): BoardDocu
   return boardDocumentSchema.parse(next);
 }
 export function moveBoardCardDate(card: BoardCard, date: string): BoardCard {
-  return { ...card, entry: { ...card.entry, ...boardDatePatch(date, date ? card.entry.time : "") } };
+  return { ...card, entry: { ...card.entry, ...boardDatePatch(date, date ? card.entry.time : ""), ...(date===card.entry.dateISO?{}:{snoozeUntil:undefined}) } };
 }
 export function duplicateBoardStructure(board: BoardDocument, id: string, name: string,
   columnId: () => string): BoardDocument {
-  return { ...board, id, name, version: 0, archived: false, position: Date.now(),
+  return { ...board, id, name, version: 0, archived: false, removed: false, origin: undefined, importedFrom: undefined,
+    cover: board.cover?.startsWith("go-board-media:") ? null : board.cover,
+    background: board.background ? { ...board.background, photo: null } : undefined, position: Date.now(),
     columns: board.columns.map(c => ({ ...c, id: columnId() })), cards: [] };
 }
 /** The GO record is a projection of the same task ID; private cards never enter Calendar. */

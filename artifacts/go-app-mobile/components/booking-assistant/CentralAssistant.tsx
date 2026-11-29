@@ -1,6 +1,6 @@
 import React,{useEffect,useMemo,useReducer,useRef,useState} from "react";
 import {AppState,Text,TouchableOpacity,View} from "react-native";
-import {centralConversationFor,setCentralSpaceIncidentContext} from "@/lib/centralConversationRuntime";
+import {centralConversationFor,setCentralSpaceIncidentContext,setCentralBoardContext} from "@/lib/centralConversationRuntime";
 import {requestCentralConsent} from "@/lib/centralConsent";
 import {CentralVoiceSettings} from "./CentralVoiceSettings";
 import {centralAssistantApi} from "@/lib/centralAssistant";
@@ -13,15 +13,18 @@ import {Feather} from "@expo/vector-icons";
 import {Platform} from "react-native";
 
 /** Reuses the existing chat/composer/voice lifecycle in read-only consultation mode. */
-export function CentralAssistant({userId,spaceIncidentId,...props}:BookingAssistantProps&{userId:string;spaceIncidentId?:string|null}){
+export function CentralAssistant({userId,spaceIncidentId,boardId,onOpenBoard,...props}:BookingAssistantProps&{userId:string;spaceIncidentId?:string|null;boardId?:string|null;onOpenBoard?:(id:string)=>void}){
   const {locale}=useLanguage();
   const [cancelRequest,setCancelRequest]=useState(0);
   const [,render]=useReducer(n=>n+1,0),[cloudError,setCloudError]=useState("");
   const model=useMemo(()=>centralConversationFor(userId,locale),[userId,locale]);
   useEffect(()=>{
     setCentralSpaceIncidentContext(userId,props.visible?spaceIncidentId??null:null);
-    return()=>setCentralSpaceIncidentContext(userId,null);
-  },[userId,spaceIncidentId,props.visible]);
+    if(boardId||props.visible)setCentralBoardContext(userId,props.visible?boardId??null:null);
+    if(props.visible&&model.boardProposal?.contextId!==boardId)model.restoreBoardProposal(null);
+    if(props.visible&&boardId&&model.consent){const revision=model.revision;void centralAssistantApi(userId,"/boards/proposal/current",{contextId:boardId,consent:true}).then(p=>model.restoreBoardProposal(p,revision)).catch(()=>setCloudError("No se pudo recuperar la propuesta de Tableros."));}
+    return()=>{setCentralSpaceIncidentContext(userId,null);if(boardId)setCentralBoardContext(userId,null);};
+  },[userId,spaceIncidentId,boardId,props.visible,model,model.consent,model.ready]);
   const noticeVisible=useCentralNotice(userId,props.visible);
   const active=useRef({model,visible:props.visible});active.current={model,visible:props.visible};
   const recognitionLocale=model.speech.locale??locale;
@@ -48,13 +51,23 @@ export function CentralAssistant({userId,spaceIncidentId,...props}:BookingAssist
     <TouchableOpacity testID="central-ai-player-stop" accessibilityRole="button" accessibilityLabel="Detener lectura" onPress={()=>model.stopSpeech()} style={{minWidth:44,minHeight:44,alignItems:"center",justifyContent:"center"}}><Feather name="x" size={19} color="#174D3C"/></TouchableOpacity>
   </View>:null;
   const conversationActions=<>{player}{model.busy&&<TouchableOpacity testID="central-ai-interrupt" accessibilityRole="button" onPress={interrupt} style={{minHeight:44,paddingHorizontal:16,paddingVertical:10,alignItems:"center",backgroundColor:"#F1F5F9"}}><Text style={{fontSize:14,color:"#183955",flexShrink:1}}>Interrumpir respuesta</Text></TouchableOpacity>}</>;
+  const boardReview=!!boardId&&model.boardProposal&&<View testID="central-ai-board-proposal" style={{padding:12,gap:10,borderWidth:1,borderColor:"#90adc0",borderRadius:12}}>
+      <Text style={{fontWeight:"700"}}>Revisar cambio de Tableros · todavía sin guardar</Text>
+      <Text selectable style={{flexShrink:1}}>{model.boardProposal.summary}</Text>
+      <Text>Si corriges un dato, la propuesta anterior queda invalidada. Se volverán a comprobar permisos y versiones al confirmar.</Text>
+      <TouchableOpacity testID="central-ai-board-confirm" accessibilityRole="button" disabled={!model.consent||model.busy||model.submitting} onPress={()=>void model.confirmBoardProposal().catch(()=>{})} style={{minHeight:48,padding:12,backgroundColor:"#d9f0df",borderRadius:10}}><Text>{model.submitting?"Comprobando en GO…":"Confirmar cambio exacto"}</Text></TouchableOpacity>
+      <TouchableOpacity accessibilityRole="button" disabled={model.busy||model.submitting} onPress={()=>void model.cancelBoardProposal().catch(e=>setCloudError((e as Error).message))} style={{minHeight:44,padding:12}}><Text>Descartar cambio</Text></TouchableOpacity>
+    </View>;
   const controls=<View testID="central-ai-conversation-status">
+    {!!boardId&&<Text style={{color:"#174D3C",padding:8}}>GO Tableros · contexto autorizado. Solo se consulta lo necesario. Las escrituras requieren revisar y confirmar el cambio exacto.</Text>}
     {!!spaceIncidentId&&<Text accessibilityLiveRegion="polite" style={{color:"#174D3C",paddingHorizontal:12,paddingVertical:6}}>
       GO Espacios · incidencia seleccionada. GO IA puede consultarla; sus sugerencias no modifican el registro.
     </Text>}
     {!!model.notice&&<Text accessibilityLiveRegion="polite">{model.notice}</Text>}
     {!!cloudError&&<Text accessibilityLiveRegion="polite">{cloudError}</Text>}
     {!!model.speechError&&<Text accessibilityLiveRegion="polite">{model.speechError}</Text>}
+    {!!boardId&&model.boardOpenId&&onOpenBoard&&<TouchableOpacity accessibilityRole="button" style={{minHeight:44,padding:12}} onPress={()=>onOpenBoard(model.boardOpenId!)}><Text>Abrir tablero</Text></TouchableOpacity>}
+    {(!model.messages.length||model.messages.at(-1)?.role!=="assistant")&&boardReview}
     {model.proposal&&<View testID="central-ai-booking-proposal" style={{padding:10,gap:8,borderWidth:1,borderColor:"#90adc0",borderRadius:12}}>
       <Text style={{fontWeight:"700"}}>{model.proposal.state==="submitting"?"Envío pendiente de comprobar · conserva la misma referencia":"Revisar propuesta · aún sin enviar"}</Text>
       <Text>{model.proposal.summary.business} · {model.proposal.summary.services.join(", ")}</Text>
@@ -70,7 +83,7 @@ export function CentralAssistant({userId,spaceIncidentId,...props}:BookingAssist
     </View>}
   </View>;
   return <BookingAssistantScreen {...props} consultation={{scopeKey:"central:"+userId,cancelRequest,title:"Conversa con GO",introduction:"Conversa sobre cualquier tema. Las reservas requieren revisar y confirmar su propuesta.",navigationKey:"central-assistant",sourceText:"",controls,conversationActions,settings,compactConversation:true,speaking:model.speaking,completed:model.completed,noticeVisible,
-    messages:model.messages.map((m,i)=>({...m,id:i})),messageAction:(message)=>message.role==="assistant"?<TouchableOpacity testID={`central-ai-replay-${message.id}`} accessibilityRole="button" accessibilityLabel="Escuchar de nuevo esta respuesta" onPress={()=>model.playResponse(Number(message.id))} style={{minWidth:44,minHeight:44,alignSelf:"flex-start",justifyContent:"center"}}><Feather name="volume-2" size={18} color="#174D3C"/></TouchableOpacity>:null,
+    messages:model.messages.map((m,i)=>({...m,id:i})),messageAction:(message)=>message.role==="assistant"?<View style={{gap:8}}>{Number(message.id)===model.messages.length-1&&boardReview}<TouchableOpacity testID={`central-ai-replay-${message.id}`} accessibilityRole="button" accessibilityLabel="Escuchar de nuevo esta respuesta" onPress={()=>model.playResponse(Number(message.id))} style={{minWidth:44,minHeight:44,alignSelf:"flex-start",justifyContent:"center"}}><Feather name="volume-2" size={18} color="#174D3C"/></TouchableOpacity></View>:null,
     respond:text=>model.respond(text),errorMessage:error=>error instanceof Error?error.message:"No se pudo completar la consulta. Conservamos el texto.",onInterrupt:()=>model.interrupt(),
     voiceOptions:{localRecognition,beforeStart:requestConsent},
   }}/>;

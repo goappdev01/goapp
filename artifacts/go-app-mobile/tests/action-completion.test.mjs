@@ -71,7 +71,7 @@ test("stable reservation identity deduplicates representations without mixing bu
 });
 function storeFixture(){
  let user="A",failure=false;const memory=new Map(),writes=[];
- const api=load("lib/goActionCompletionStore.ts",{"@react-native-async-storage/async-storage":{__esModule:true,default:{async getItem(k){return memory.get(k)??null;},async setItem(k,v){if(failure)throw Error("disk");memory.set(k,v);writes.push([k,v]);}}},"./goTaskAccess":{async getTaskUser(){return user;}},"./goActionCompletion":core});
+ const api=load('lib/goActionCompletionStore.ts',{'./goBoardTaskActions':load('lib/goBoardTaskActions.ts'),"@react-native-async-storage/async-storage":{__esModule:true,default:{async getItem(k){return memory.get(k)??null;},async setItem(k,v){if(failure)throw Error("disk");memory.set(k,v);writes.push([k,v]);}}},"./goTaskAccess":{async getTaskUser(){return user;}},"./goActionCompletion":core});
  return{api,memory,writes,user:v=>user=v,fail:()=>failure=true};
 }
 test("persistent store commits before publish; restart retrieves decision and concurrent updates are serialized",async()=>{

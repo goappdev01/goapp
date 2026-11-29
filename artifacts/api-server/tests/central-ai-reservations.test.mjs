@@ -50,7 +50,8 @@ function fixture(){const calls=[],ledger=[],providers=[],reserved=new Set();let 
  const tools=load('artifacts/api-server/src/lib/centralAiBookingTools.ts',{'node:crypto':require('node:crypto'),'./supabase':supabase,'./centralAiBudget':budget,'@workspace/api-zod':contract},globals);
  const spaceTools=load('artifacts/api-server/src/lib/centralAiSpaceTools.ts',{'./centralAiBookingTools':tools,'@workspace/api-zod':contract},globals);
  const temporal=load('artifacts/api-server/src/lib/centralAiTemporal.ts',{},globals);
- const response=load('artifacts/api-server/src/lib/centralAiResponse.ts',{'./centralAiBudget':budget,'./centralAiBookingTools':tools,'./centralAiSpaceTools':spaceTools,'./centralAiTemporal':temporal},globals);
+ const boardTools=load('artifacts/api-server/src/lib/centralAiBoardTools.ts',{'zod':require('zod'),'./centralAiBookingTools':tools,'@workspace/api-zod':contract},globals);
+ const response=load('artifacts/api-server/src/lib/centralAiResponse.ts',{'./centralAiBudget':budget,'./centralAiBookingTools':tools,'./centralAiSpaceTools':spaceTools,'./centralAiBoardTools':boardTools,'./centralAiTemporal':temporal},globals);
  return {calls,ledger,providers,budget,tools,response,authorization,setBookingsEnabled:value=>{globals.process.env.GO_CENTRAL_AI_BOOKINGS_ENABLED=value;},setExhausted:v=>exhausted=v,setUnknown:v=>unknown=v,setOpeningError:v=>openingError=v,setReply:v=>providerReply=v};
 }
 

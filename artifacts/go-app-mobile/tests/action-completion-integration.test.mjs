@@ -11,7 +11,7 @@ const core=load('lib/goActionCompletion.ts'),plain=x=>JSON.parse(JSON.stringify(
 const S={userId:'11111111-1111-4111-8111-111111111111',context:'live:USER'},entry=(extra={})=>({id:'one',ownerUserId:'11111111-1111-4111-8111-111111111111',actionContext:'live:USER',dateISO:'2030-01-07',date:'Lunes 7',time:'09:00',duration:'30min',estado:'aceptado',intentLabel:'Cita',notes:'Revisión',...extra});
 function storageFixture(memory=new Map()){
  let user='11111111-1111-4111-8111-111111111111';const writes=[];
- const api=load('lib/goActionCompletionStore.ts',{'./goActionCompletion':core,'./goTaskAccess':{getTaskUser:async()=>user},'@react-native-async-storage/async-storage':{__esModule:true,default:{getItem:async k=>memory.get(k)??null,setItem:async(k,v)=>{memory.set(k,v);writes.push(k);}}}});
+ const api=load('lib/goActionCompletionStore.ts',{'./goBoardTaskActions':load('lib/goBoardTaskActions.ts'),'./goActionCompletion':core,'./goTaskAccess':{getTaskUser:async()=>user},'@react-native-async-storage/async-storage':{__esModule:true,default:{getItem:async k=>memory.get(k)??null,setItem:async(k,v)=>{memory.set(k,v);writes.push(k);}}}});
  return{api,memory,writes,user:v=>user=v};
 }
 test('midnight and explicit overnight END trigger at exactly end plus 30 minutes',()=>{
@@ -157,7 +157,7 @@ test('confirmation shrinks only its own area and uses a free header lane when ca
 });
 test('Calendar decorates the original entries with scoped responses without mutating booking state',()=>{
  let owner='11111111-1111-4111-8111-111111111111',doc=core.recordCompletion(core.emptyCompletionDocument(S),entry(),'pending',now);
- const hook=load('hooks/useGoCalendarEntries.ts',{'./useActionCompletion':{useCompletionDocument:()=>({doc})},'@/lib/goActionCompletion':core,react:{useState:()=>[owner,()=>{}],useEffect(){}},'@/lib/goTaskAccess':{getTaskUser:async()=>owner,isPersonalTask:()=>true},'@/lib/sessionEvents':{onSessionChanged:()=>()=>{}}});
+ const hook=load('hooks/useGoCalendarEntries.ts',{'./useActionCompletion':{useCompletionDocument:()=>({doc})},'@/lib/goActionCompletion':core,react:{useState:()=>[owner,()=>{}],useEffect(){}},'@/lib/goTaskAccess':{getTaskUser:async()=>owner,isPersonalTask:()=>true,canReadBoardTask:()=>true},'@/lib/sessionEvents':{onSessionChanged:()=>()=>{}}});
  const e=entry(),before=JSON.stringify(e),rows=hook.useGoCalendarEntries([e,entry({id:'foreign',ownerUserId:'other'})]);assert.equal(rows.length,1);assert.equal(rows[0].localResolutionStatus,'pending');assert.equal(JSON.stringify(e),before);assert.equal(rows[0].estado,'aceptado');
  doc=core.emptyCompletionDocument({userId:'11111111-1111-4111-8111-111111111111',context:'live:BUSINESS'});assert.equal(hook.useGoCalendarEntries([e])[0].localResolutionStatus,undefined);
 });
@@ -298,7 +298,7 @@ test('calendar cannot decorate a USER entry with another company context respons
  const companyEntry={...userEntry,actionContext:companyScope.context};
  const doc=core.recordCompletion(core.emptyCompletionDocument(companyScope),companyEntry,'pending',now);
  const hook=load('hooks/useGoCalendarEntries.ts',{'./useActionCompletion':{useCompletionDocument:()=>({doc})},'@/lib/goActionCompletion':core,
-  react:{useState:()=>[S.userId,()=>{}],useEffect(){}},'@/lib/goTaskAccess':{getTaskUser:async()=>S.userId,isPersonalTask:()=>true},'@/lib/sessionEvents':{onSessionChanged:()=>()=>{}}});
+  react:{useState:()=>[S.userId,()=>{}],useEffect(){}},'@/lib/goTaskAccess':{getTaskUser:async()=>S.userId,isPersonalTask:()=>true,canReadBoardTask:()=>true},'@/lib/sessionEvents':{onSessionChanged:()=>()=>{}}});
  const rows=hook.useGoCalendarEntries([userEntry,companyEntry,{...companyEntry,id:'foreign',ownerUserId:'another-user'}]);
  assert.equal(rows.length,2);assert.equal(rows[0].localResolutionStatus,undefined);assert.equal(rows[1].localResolutionStatus,'pending');
  assert.equal(userEntry.estado,'aceptado');assert.equal(companyEntry.estado,'aceptado');
@@ -347,7 +347,7 @@ test('personal discard rechecks owner, company, schedule and identity; rejected 
 test('Calendar excludes the discarded personal card only and keeps the other participant and the shared receipt',()=>{
  const e=entry({type:'GO_BOOKING',reservationId:'r1',businessId:'salon-one',bookingStatus:'confirmada'}),other=entry({id:'two',reservationId:'r2'}),before=JSON.stringify([e,other]);
  let doc=core.discardCompletion(core.emptyCompletionDocument(S),e,now),owner=S.userId;
- const hook=load('hooks/useGoCalendarEntries.ts',{'./useActionCompletion':{useCompletionDocument:()=>({doc})},'@/lib/goActionCompletion':core,react:{useState:()=>[owner,()=>{}],useEffect(){}},'@/lib/goTaskAccess':{getTaskUser:async()=>owner,isPersonalTask:()=>true},'@/lib/sessionEvents':{onSessionChanged:()=>()=>{}}});
+ const hook=load('hooks/useGoCalendarEntries.ts',{'./useActionCompletion':{useCompletionDocument:()=>({doc})},'@/lib/goActionCompletion':core,react:{useState:()=>[owner,()=>{}],useEffect(){}},'@/lib/goTaskAccess':{getTaskUser:async()=>owner,isPersonalTask:()=>true,canReadBoardTask:()=>true},'@/lib/sessionEvents':{onSessionChanged:()=>()=>{}}});
  assert.deepEqual(hook.useGoCalendarEntries([e,other]).map(row=>row.id),['two']);
  doc=core.emptyCompletionDocument({...S,context:'live:BUSINESS:salon-one'});assert.equal(hook.useGoCalendarEntries([e,other]).length,2);assert.equal(JSON.stringify([e,other]),before);
 });

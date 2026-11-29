@@ -1,5 +1,5 @@
 import type { GoEntry } from "@/components/AgendaOperativa";
-import { normalizeBookingText, parseTaskCommand, stripGoAddress } from "@workspace/api-zod";
+import { normalizeBookingText, parseTaskCommand, stripGoAddress, boardTaskInstant } from "@workspace/api-zod";
 import { readPersonalGoLog, updatePersonalGoLog } from "./goLogBridge";
 import { assertTaskUser, ownsTask } from "./goTaskAccess";
 
@@ -81,6 +81,8 @@ export async function selectReminderTasks(command: ReminderCommand, scope: TaskS
 }
 /** GO calendar times follow the device's local zone. Reject DST gaps/folds rather than guess. */
 export function reminderTaskInstant(entry: GoEntry): number {
+  const zone=(entry as GoEntry & {boardTimeZone?:string}).boardTimeZone;
+  if(zone)return boardTaskInstant(entry.dateISO,entry.time,zone);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(entry.dateISO) || !/^\d{2}:\d{2}$/.test(entry.time))
     throw new Error("La tarea necesita fecha y hora para calcular el aviso. Indícalas antes de añadirlo.");
   const [y, m, d] = entry.dateISO.split("-").map(Number), [h, min] = entry.time.split(":").map(Number);
@@ -96,6 +98,12 @@ export function reminderTaskInstant(entry: GoEntry): number {
 export function reminderOffsets(entry: GoEntry): number[] {
   return [...new Set((entry.reminders || []).filter(n => validMinutes(n) || entry.goAlarmReminder === true && n === 0))].sort((a, b) => b - a);
 }
+/** A board's explicit postponement changes native delivery, never the task's date/time. */
+export function reminderDeliveryInstant(entry: GoEntry, minutes: number): number {
+  const original=reminderTaskInstant(entry)-minutes*60000;
+  return (entry as GoEntry & {boardId?:string}).boardId && Number.isFinite(entry.snoozeUntil)
+    ? Math.max(original,entry.snoozeUntil!) : original;
+}
 export function describeReminders(entry: GoEntry, reports: NativeReminderReport[] = []): string {
   const offsets = reminderOffsets(entry);
   if (!offsets.length || entry.notificationsEnabled === false || entry.deleted || entry.estado === "rechazado"
@@ -105,7 +113,7 @@ export function describeReminders(entry: GoEntry, reports: NativeReminderReport[
   return offsets.every(minutes => {
     const matching = reports.filter(item => item.taskId === entry.id && item.minutes === minutes && !item.completion);
     if (matching.length !== 1 || !["scheduled", "quiet"].includes(matching[0].status)
-      || matching[0].at !== instant - minutes * 60000 || matching[0].at! <= Date.now()) return false;
+      || matching[0].at !== reminderDeliveryInstant(entry,minutes) || matching[0].at! <= Date.now()) return false;
     try {
       const signature: unknown = JSON.parse(matching[0].signature || "null");
       return Array.isArray(signature) && signature.length === 4 && signature[0] === matching[0].at

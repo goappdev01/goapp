@@ -17,6 +17,13 @@ import { updateGoLog } from "@/lib/goLogStore";
 import { completionKey, completionSchedule } from "@/lib/goActionCompletion";
 import { updateCompletionDocument } from "@/lib/goActionCompletionStore";
 import { BoardDragSurface, BoardDragItem, useBoardDragging, type DropTarget } from "./BoardDragSurface";
+import { BoardApi, BoardImage, BoardBackdrop } from "./BoardAppearance";
+import { BoardUtilities } from "./BoardUtilities";
+import { createBoardPreferences } from "@/lib/goBoardPreferences";
+import { boardThemeKeys } from "@workspace/api-zod";
+import { GOChatScreen } from "@/components/GOChatScreen";
+import { BoardTaskExtras } from "./BoardTaskExtras";
+import { refreshActiveNativeTaskReminders } from "@/lib/goTaskReminderRuntime";
 
 const id = () => globalThis.crypto?.randomUUID?.() || "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
   const n = Math.floor(Math.random() * 16); return (c === "x" ? n : (n & 3) | 8).toString(16);
@@ -42,7 +49,7 @@ export function GoBoardsPanel({ visible, onClose, manager, fontScale = 1, handed
 }) {
   const admin = useAdminAccess(), view = useGoView();
   if (!visible || !canUseGoBoards(view.view, admin.allowed && !admin.checking, admin.userId)) return null;
-  return <Appearance.Provider value={{ scale: Math.max(0.8, Math.min(1.5, fontScale)), handedness }}><BoardsContent onClose={onClose} manager={manager} /></Appearance.Provider>;
+  return <Appearance.Provider value={{ scale: Math.max(0.8, Math.min(1.5, fontScale)), handedness }}><BoardApi.Provider value={manager.store.request}><BoardsContent onClose={onClose} manager={manager} /></BoardApi.Provider></Appearance.Provider>;
 }
 function BoardsContent({ onClose, manager }: { onClose: () => void; manager: Manager }) {
   const { state, store, allowed, open, refresh, legacyDetected } = manager, admin = useAdminAccess(), insets = useSafeAreaInsets();
@@ -52,13 +59,21 @@ function BoardsContent({ onClose, manager }: { onClose: () => void; manager: Man
   const [taskSearch, setTaskSearch] = useState(""), [taskFilter, setTaskFilter] = useState("active");
   const [taskDateFilter, setTaskDateFilter] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [editor, setEditor] = useState<BoardCard | null>(null), [boardEditor, setBoardEditor] = useState<BoardDocument | null>(null);
-  const [columnEditor, setColumnEditor] = useState<{ id: string; title: string; archived: boolean } | null>(null);
+  const [utilities, setUtilities] = useState(false);
+  const [aiBoard,setAiBoard]=useState<string|null>(null);
+  const [editor, setEditorState] = useState<BoardCard | null>(null), [boardEditor, setBoardEditorState] = useState<BoardDocument | null>(null);
+  const taskBase=useRef<BoardDocument|null>(null),boardBase=useRef<BoardDocument|null>(null);
+  const setEditor=(card:BoardCard|null)=>{if(card&&(!editor||editor.entry.id!==card.entry.id))taskBase.current=state.selected;setEditorState(card);};
+  const setBoardEditor=(board:BoardDocument|null)=>{if(board&&(!boardEditor||boardEditor.id!==board.id))boardBase.current=store.cached(board.id)||null;setBoardEditorState(board);};
+  const [columnEditor, setColumnEditorState] = useState<{ id: string; title: string; archived: boolean } | null>(null);
+  const columnBase=useRef<BoardDocument|null>(null);
+  const setColumnEditor=(column:{id:string;title:string;archived:boolean}|null)=>{if(column&&(!columnEditor||columnEditor.id!==column.id))columnBase.current=state.selected;setColumnEditorState(column);};
   const [transfer, setTransfer] = useState<BoardCard | null>(null), [transferBoard, setTransferBoard] = useState<BoardDocument | null>(null);
   const [transferSearch, setTransferSearch] = useState("");
   const [notice, setNotice] = useState(""), lock = useRef(false), valid = useRef(allowed); valid.current = allowed;
   const [conflictReview, setConflictReview] = useState<Awaited<ReturnType<Manager["store"]["reviewConflict"]>> | null>(null);
   const doc = state.selected;
+  useEffect(()=>{if(state.focusTaskId&&doc){const card=doc.cards.find(c=>c.entry.id===state.focusTaskId);if(card)setEditor(card);store.focusTask(null);}},[state.focusTaskId,doc,store]);
   const reviewConflict = () => void work(async () => {
     if (!doc || !state.conflicts.includes(doc.id)) {
       Alert.alert("Tableros con conflicto", "Abre uno para revisar sus versiones.", [
@@ -67,14 +82,17 @@ function BoardsContent({ onClose, manager }: { onClose: () => void; manager: Man
     }
     setConflictReview(await store.reviewConflict());
   });
+  const preferences = React.useMemo(() => createBoardPreferences(admin.userId || "", AsyncStorage, store.request, () => valid.current), [admin.userId, store]);
   useEffect(() => {
-    let active = true; void AsyncStorage.getItem(`go_boards_list_preferences:ADMIN:${admin.userId}`).then(raw => {
-      if (!active || !raw) return; const prefs = JSON.parse(raw); if (typeof prefs.grid === "boolean") setGrid(prefs.grid);
-      if (["false","true","all"].includes(prefs.archive)) setArchive(prefs.archive);
-    }).catch(() => {}).finally(() => { if (active) setPrefsReady(true); }); return () => { active = false; };
-  }, [admin.userId]);
-  useEffect(() => { if (prefsReady && allowed) void AsyncStorage.setItem(`go_boards_list_preferences:ADMIN:${admin.userId}`,
-    JSON.stringify({ grid, archive })).catch(() => {}); }, [prefsReady, allowed, grid, archive, admin.userId]);
+    let active = true; const apply = (p: { grid: boolean; archive: string }) => { if (active && valid.current) { setGrid(p.grid); setArchive(p.archive); } };
+    void preferences.load().then(p => { apply(p); if (active) setPrefsReady(true); return preferences.sync(); }).then(apply).catch(e => { if (active) store.reportError((e as Error).message); });
+    const timer = setInterval(() => { if (active && valid.current) void preferences.sync().then(apply).catch(() => {}); }, 20000);
+    return () => { active = false; clearInterval(timer); };
+  }, [preferences, store]);
+  const choosePreferences = (patch: Partial<{ grid: boolean; archive: string }>) => {
+    void preferences.choose({ ...preferences.snapshot(), ...patch }).then(p => { if (valid.current) { setGrid(p.grid); setArchive(p.archive); } return preferences.sync(); })
+      .catch(e => store.reportError((e as Error).message));
+  };
   const work = async (operation: () => Promise<unknown>) => {
     if (lock.current || !valid.current) return;
     lock.current = true; try { await operation(); if (valid.current) setNotice(""); }
@@ -96,21 +114,21 @@ function BoardsContent({ onClose, manager }: { onClose: () => void; manager: Man
     if (!doc || !editor) return;
     const cards = doc.cards.filter(c => c.columnId === editor.columnId), index = cards.findIndex(c => c.entry.id === editor.entry.id);
     const target = cards[index + direction]; if (!target) return;
-    await store.change({ type: "cardOrder", id: editor.entry.id, target: target.entry.id, columnId: editor.columnId });
+    await store.change({ type: "cardOrder", id: editor.entry.id, target: target.entry.id, columnId: editor.columnId },taskBase.current||undefined);taskBase.current=store.snapshot().selected;
   };
-  const archiveColumn = async (column: { id: string; title: string; archived: boolean }) => { await store.change({ type: "column", ...column }); setColumnEditor(null); };
+  const archiveColumn = async (column: { id: string; title: string; archived: boolean }) => { await store.change({ type: "column", ...column },columnBase.current||undefined); setColumnEditor(null); };
   async function complete(card: BoardCard) {
     if (!doc) return;
     const status: "pending" | "done" = card.entry.localResolutionStatus === "done" ? "pending" : "done";
-    await updateCompletionDocument({ userId: doc.ownerUserId, context: "ADMIN" }, () => valid.current, document => {
+    await store.change({ type: "card", card: { ...card, entry: { ...card.entry, localResolutionStatus: status } } },taskBase.current||undefined);
+    await updateCompletionDocument({ userId: doc.ownerUserId, context: "live:ADMIN" }, () => valid.current, document => {
       const key = completionKey(card.entry), previous = document.records[key] || { history: [] };
       const decision = { status, schedule: completionSchedule(card.entry), at: Date.now() };
       return { ...document, records: { ...document.records, [key]: { ...previous, decision, history: [...previous.history, decision] } } };
     });
-    await store.change({ type: "card", card: { ...card, entry: { ...card.entry, localResolutionStatus: status } } });
   }
   async function removeTask(card: BoardCard) {
-    await store.change({ type: "removeCard", id: card.entry.id });
+    await store.change({ type: "removeCard", id: card.entry.id },taskBase.current||undefined);
     if (card.calendarLinked) await updateGoLog(entries => ({ entries: entries.map(e => e.id === card.entry.id ? { ...e, deleted: true } : e), result: undefined }));
     setEditor(null);
   }
@@ -138,10 +156,10 @@ function BoardsContent({ onClose, manager }: { onClose: () => void; manager: Man
     }
     await store.change({ type: "card", card: { ...card, columnId: to.columnId || to.id } });
   }
-  const close = () => { if (conflictReview) setConflictReview(null); else if (editor) setEditor(null); else if (boardEditor) setBoardEditor(null); else if (columnEditor) setColumnEditor(null);
+  const close = () => { if (utilities) setUtilities(false); else if (conflictReview) setConflictReview(null); else if (editor) setEditor(null); else if (boardEditor) setBoardEditor(null); else if (columnEditor) setColumnEditor(null);
     else if (transfer) { setTransfer(null); setTransferBoard(null); } else if (doc) { store.close(); void work(() => store.list(search, archive)); } else onClose(); };
   if (!allowed) return null;
-  return <Modal visible animationType="slide" onRequestClose={close}>
+  return <><Modal visible animationType="slide" onRequestClose={close}>
     <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: Math.max(insets.bottom, 8), paddingLeft: insets.left, paddingRight: insets.right }]}>
       <View style={[styles.header, { flexDirection: appearance.handedness === "left" ? "row-reverse" : "row" }]}><TouchableOpacity accessibilityLabel="Volver a Calendario y Reservas" onPress={close} style={{ padding: 12 }}><Feather name="chevron-left" size={23} color="white" /></TouchableOpacity>
         <View style={{ flex: 1, minWidth: 0 }}><Text numberOfLines={2} style={[styles.title, { fontSize: Math.max(17, 17 * appearance.scale), flexShrink: 1 }]}>{conflictReview ? "Revisar conflicto" : editor ? "Ficha de tarea" : boardEditor ? "Editar tablero" : columnEditor ? "Columna" : transfer ? "Mover tarea" : doc?.name || "GO Tableros"}</Text>
@@ -160,12 +178,13 @@ function BoardsContent({ onClose, manager }: { onClose: () => void; manager: Man
         <Text style={styles.muted}>{state.localError ? "La copia existente se conserva sin sobrescribirla." : "Leyendo copia local…"}</Text>
         <Button label="Reintentar lectura local" onPress={() => void work(refresh)} />
       </View>
+      : utilities ? <BoardUtilities store={store} owner={admin.userId!} board={doc} onClose={() => setUtilities(false)} onRefresh={refresh} />
       : conflictReview ? <ScrollView contentContainerStyle={styles.form}>
         <Text style={styles.text}>Compara las copias antes de elegir. Se conservará un checkpoint de las tres versiones en este dispositivo.</Text>
         {([["Este dispositivo", conflictReview.local], ["Servidor", conflictReview.remote], ["Base anterior", conflictReview.base]] as const).map(([label, board]) => <View key={label} style={styles.card}>
           <Text style={styles.title}>{label} · {board.name}</Text><Text style={styles.muted}>Versión {board.version}{board.archived ? " · Archivado" : ""}{board.removed ? " · Eliminado" : ""}</Text>
           {!!board.description && <Text style={styles.text}>{board.description}</Text>}
-          {!!board.cover && <Image source={{ uri: board.cover }} style={{ width: "100%", height: 100 }} resizeMode="cover" />}
+          <BoardImage value={board.cover} style={{ width: "100%", height: board.cover ? 100 : 0 }} />
           {board.columns.map(column => <View key={column.id} style={{ gap: 6 }}><Text style={styles.title}>{column.title}{column.archived ? " · Archivada" : ""}</Text>
             {board.cards.filter(c => c.columnId === column.id).map(card => <View key={card.entry.id} style={styles.card}>
               <Text style={styles.text}>{card.entry.notes}</Text><Text style={styles.muted}>{card.entry.dateISO || "Sin fecha"}{card.entry.time ? ` · ${card.entry.time}` : ""} · {card.entry.localResolutionStatus === "done" ? "Completada" : "Pendiente"} · {card.entry.estado}{card.archived ? " · Archivada" : ""}{card.entry.deleted ? " · Eliminada" : ""} · {card.calendarLinked ? "Vinculada con Calendario" : "Privada"}</Text>
@@ -179,13 +198,15 @@ function BoardsContent({ onClose, manager }: { onClose: () => void; manager: Man
         <Button label="Cancelar revisión" onPress={() => setConflictReview(null)} />
       </ScrollView>
       : editor && doc ? <TaskEditor card={editor} board={doc} onChange={setEditor}
-        onSave={card => void work(async () => { await store.change({ type: "card", card }); setEditor(null); })}
+        onSave={card => void work(async () => { const requested=card.entry.notificationsEnabled===true&&doc.cards.find(c=>c.entry.id===card.entry.id)?.entry.notificationsEnabled!==true;
+          await store.change({ type: "card", card },taskBase.current||undefined); setEditor(null); await refreshActiveNativeTaskReminders(requested); })}
         onDelete={() => confirm("¿Eliminar tarea?", () => removeTask(editor))}
         onComplete={() => void work(async () => { await complete(editor); setEditor(null); })}
         onReorder={direction => void work(() => reorderTask(direction))}
-        onTransfer={() => { setTransfer(editor); setEditor(null); }} />
+        onTransfer={() => void work(async()=>{await store.change({type:"card",card:editor},taskBase.current||undefined);taskBase.current=store.snapshot().selected;
+          await store.sync();if(store.snapshot().pending)throw Error("La ficha se conserva localmente. Sincroniza antes de trasladarla.");setTransfer(editor);setEditor(null);})} />
       : boardEditor ? <BoardEditor board={boardEditor} setBoard={setBoardEditor} onSave={() => void work(async () => {
-          await store.save(boardEditor); setBoardEditor(null);
+          await store.save(boardEditor,true,boardBase.current||undefined); setBoardEditor(null);
         })} />
       : columnEditor ? <KeyboardAwareScrollViewCompat contentContainerStyle={styles.form}>
           <Field label="Nombre de columna" value={columnEditor.title} onChangeText={title => setColumnEditor({ ...columnEditor, title })} />
@@ -194,7 +215,7 @@ function BoardsContent({ onClose, manager }: { onClose: () => void; manager: Man
           {doc && [-1, 1].map(direction => {
             const target = doc.columns[doc.columns.findIndex(c => c.id === columnEditor.id) + direction];
             return <Button key={direction} label={direction < 0 ? "Adelantar columna" : "Retrasar columna"} disabled={!target}
-              onPress={() => void work(() => store.change({ type: "columnOrder", id: columnEditor.id, target: target.id }))} />;
+              onPress={() => void work(async() => {await store.change({ type: "columnOrder", id: columnEditor.id, target: target.id },columnBase.current||undefined);columnBase.current=store.snapshot().selected;})} />;
           })}
         </KeyboardAwareScrollViewCompat>
       : transfer ? <ScrollView contentContainerStyle={styles.form}>
@@ -203,25 +224,28 @@ function BoardsContent({ onClose, manager }: { onClose: () => void; manager: Man
           {!transferBoard ? <>{state.boards.filter(b => b.id !== doc?.id).map(board => <Button key={board.id} label={board.name} onPress={() => void work(async () => {
             const source = doc; await open(board.id); const target = store.snapshot().selected; if (source) await open(source.id); setTransferBoard(target);
           })} />)}{state.more && <Button label="Cargar más" onPress={() => void work(() => store.list(transferSearch, "false", true))} />}</>
-          : <>{transferBoard.columns.filter(c => !c.archived).map(c => <Button key={c.id} label={c.title} onPress={() => void work(async () => {
-            await store.transfer(transfer.entry.id, transferBoard, c.id); setTransfer(null); setTransferBoard(null);
-          })} />)}<Button label="Otro tablero" onPress={() => setTransferBoard(null)} /></>}
+          : <>{transferBoard.columns.filter(c => !c.archived).map(c => <View key={c.id} style={{ gap: 6 }}><Text style={styles.title}>{c.title}</Text>
+            {Array.from({length:transferBoard.cards.filter(card=>card.columnId===c.id).length+1},(_,position)=><Button key={position} label={`Posición ${position+1}`} onPress={() => void work(async () => {
+              await store.transfer(transfer.entry.id, transferBoard, c.id,position); setTransfer(null); setTransferBoard(null);
+            })} />)}</View>)}<Button label="Otro tablero" onPress={() => setTransferBoard(null)} /></>}
         </ScrollView>
       : <BoardDragSurface onDrop={(from, to) => void work(() => drop(from, to))}>
-        {!doc ? <BoardList boards={state.boards} more={state.more} busy={state.busy} search={search} setSearch={setSearch} archive={archive} setArchive={setArchive}
-          grid={grid} setGrid={setGrid}
+        {!doc ? <><View style={{ paddingHorizontal:12 }}><Button label="Roadmap · Copias · Importar" onPress={()=>setUtilities(true)} /></View><BoardList boards={state.boards} more={state.more} busy={state.busy} search={search} setSearch={setSearch} archive={archive} setArchive={archive=>choosePreferences({archive})}
+          grid={grid} setGrid={grid=>choosePreferences({grid})}
           onOpen={board => void work(() => open(board.id))} onMore={() => void work(() => store.list(search, archive, true))}
           legacyDetected={legacyDetected}
-          onCreate={() => setBoardEditor(newBoard(id(), admin.userId!, "Nuevo tablero", id(), today()))} />
+          onCreate={() => setBoardEditor(newBoard(id(), admin.userId!, "Nuevo tablero", id(), today()))} /></>
         : <><ScrollView horizontal style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 8, padding: 10 }}>
           <Button label="Editar tablero" onPress={() => setBoardEditor(doc)} />
+          <Button label="Historial · Copias · Roadmap" onPress={()=>setUtilities(true)} />
+          <Button label="GO IA · Tablero" onPress={()=>Alert.alert("Contexto de GO Tableros", "GO IA podrá consultar el tablero y, si lo solicitas, otros tableros de tu cuenta para ayudarte a organizarlos. Solo enviará a OpenAI los datos necesarios; evita información sensible. Cualquier cambio exige revisar y confirmar su operación, destino y texto. Se aplica tu autorización de privacidad y el presupuesto existente.",[{text:"Cancelar",style:"cancel"},{text:"Continuar",onPress:()=>void work(async()=>{await store.sync();if(store.snapshot().pending)throw Error("Sincroniza los cambios antes de consultar su versión real con GO IA.");setAiBoard(doc.id);})}])}/>
           <Button label={doc.archived ? "Recuperar" : "Archivar"} onPress={() => void work(() => store.change({ type: "settings", patch: { archived: !doc.archived } }))} />
           <Button label="Duplicar estructura" onPress={() => setBoardEditor(duplicateBoardStructure(doc, id(), `${doc.name} · copia`, id))} />
           <Button label="Subir tablero" onPress={() => void work(() => reorderBoard(-1))} />
           <Button label="Bajar tablero" onPress={() => void work(() => reorderBoard(1))} />
           <Button label="Eliminar" danger onPress={() => confirm("¿Eliminar tablero? Las tareas ya vinculadas permanecen en Calendario.", () => store.remove(doc))} />
         </ScrollView>
-        {!!doc.cover && <Image source={{ uri: doc.cover }} style={{ width: "100%", height: 80 }} resizeMode="cover" />}
+        <BoardImage value={doc.cover} style={{ width: "100%", height: doc.cover ? 80 : 0 }} />
         <View style={{ paddingHorizontal: 12, gap: 8 }}><Button label="Buscar y filtrar tareas" onPress={() => setFiltersOpen(!filtersOpen)} />
         {filtersOpen && <ScrollView style={{ maxHeight: 220 }} contentContainerStyle={{ gap: 8 }}><Field label="Buscar tareas" value={taskSearch} onChangeText={setTaskSearch} />
           <Field label="Filtrar fecha (AAAA-MM-DD, vacío: todas)" value={taskDateFilter} onChangeText={setTaskDateFilter} />
@@ -237,7 +261,9 @@ function BoardsContent({ onClose, manager }: { onClose: () => void; manager: Man
         </>}
       </BoardDragSurface>}
     </View>
-  </Modal>;
+  </Modal>{aiBoard&&<GOChatScreen visible boardId={aiBoard} handedness={appearance.handedness} onClose={()=>{setAiBoard(null);void refresh();}}
+    onBack={()=>{setAiBoard(null);void refresh();}} onGoToLanding={()=>{setAiBoard(null);onClose();}}
+    onOpenBoard={boardId=>void work(async()=>{setAiBoard(null);await refresh();await open(boardId);})}/>}</>;
 }
 
 function BoardList({ boards, busy, more, search, setSearch, archive, setArchive, onOpen, onMore, onCreate, grid, setGrid, legacyDetected }: {
@@ -253,7 +279,7 @@ function BoardList({ boards, busy, more, search, setSearch, archive, setArchive,
     <FlatList style={{ flex: 1 }} key={String(grid)} numColumns={grid ? 2 : 1} scrollEnabled={!dragging} data={boards} keyExtractor={item => item.id} contentContainerStyle={{ padding: 12, gap: 12 }}
       renderItem={({ item }) => <BoardDragItem target={{ kind: "board", id: item.id }} label={item.name} style={{ flex: 1, margin: grid ? 4 : 0 }}>
         <TouchableOpacity onPress={() => onOpen(item)} style={[styles.board, { minHeight: 100 }]}>
-          {!!item.cover && <Image source={{ uri: item.cover }} style={{ width: "100%", height: 90, borderRadius: 10, marginBottom: 8 }} resizeMode="cover" />}
+          <BoardImage value={item.cover} style={{ width: "100%", height: item.cover ? 90 : 0, borderRadius: 10, marginBottom: item.cover ? 8 : 0 }} />
           <Text style={[styles.title, { marginBottom: 10 }]}>{item.name}</Text><Text style={styles.muted} numberOfLines={2}>{item.description}</Text>
         </TouchableOpacity></BoardDragItem>}
       ListEmptyComponent={<Text style={styles.muted}>{busy ? "Cargando…" : "No hay tableros con este filtro."}</Text>}
@@ -272,22 +298,22 @@ function BoardContents({ board, search, filter, dateFilter, onOpen, onAdd, onCol
   const card = (c: BoardCard) => <BoardDragItem key={c.entry.id} target={{ id: c.entry.id, kind: "card", columnId: c.columnId, date: c.entry.dateISO }} label={c.entry.notes}>
     <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Abrir tarea ${c.entry.notes}`} onPress={() => onOpen(c)} style={styles.card}>
       <Text style={styles.text}>{c.entry.localResolutionStatus === "done" ? "✓ " : ""}{c.entry.notes}</Text>
-      <Text style={styles.muted}>{c.entry.dateISO || "Sin fecha"}{c.entry.time ? ` · ${c.entry.time}` : " · Sin hora"}</Text>
+      <Text style={styles.muted}>{c.entry.dateISO || "Sin fecha"}{c.entry.time ? ` · ${c.entry.time}${c.entry.boardTimeZone?` · ${c.entry.boardTimeZone}`:""}` : " · Sin hora"}</Text>
       {!!c.entry.detail && <Text style={styles.muted} numberOfLines={2}>{c.entry.detail}</Text>}
       <Text style={styles.muted}>{c.calendarLinked ? "Vinculada con Calendario" : "Privada en Tablero"}</Text>
     </TouchableOpacity></BoardDragItem>;
-  if (board.view === "columns") return <ScrollView style={{ flex: 1 }} horizontal scrollEnabled={!dragging} contentContainerStyle={{ padding: 12, gap: 12 }}>
+  if (board.view === "columns") return <View style={{flex:1}}><BoardBackdrop board={board}/><ScrollView style={{ flex: 1 }} horizontal scrollEnabled={!dragging} contentContainerStyle={{ padding: 12, gap: 12 }}>
     {board.columns.map(column => <BoardDragItem key={column.id} target={{ id: column.id, kind: "column", columnId: column.id }} label={column.title}
       style={{ width: 270, backgroundColor: "#121b2b", borderRadius: 12, padding: 10 }}>
       <TouchableOpacity onPress={() => onColumn(column)} style={{ padding: 8 }}><Text style={styles.title}>{column.title} · {cards.filter(c => c.columnId === column.id).length}{column.archived ? " · Archivada" : ""}</Text></TouchableOpacity>
       {!column.archived && <><ScrollView scrollEnabled={!dragging} contentContainerStyle={{ gap: 8 }}>{cards.filter(c => c.columnId === column.id).map(card)}</ScrollView>
         <Button label="Añadir tarea" onPress={() => onAdd(column.id)} /></>}
-    </BoardDragItem>)}<Button label="Añadir columna" onPress={onAddColumn} /></ScrollView>;
+    </BoardDragItem>)}<Button label="Añadir columna" onPress={onAddColumn} /></ScrollView></View>;
   const anchor = board.anchorDate, monthStart = anchor.slice(0, 7) + "-01";
   const monday = shift(anchor, -(new Date(anchor + "T12:00:00").getDay() + 6) % 7);
   const count = board.view === "month" ? new Date(Number(anchor.slice(0, 4)), Number(anchor.slice(5, 7)), 0).getDate() : board.view === "week" ? 7 : 14;
   const dates = board.view === "undated" ? [""] : Array.from({ length: count }, (_, i) => shift(board.view === "month" ? monthStart : board.view === "week" ? monday : anchor, i));
-  return <View style={{ flex: 1 }}><View style={[styles.row, { padding: 10 }]}>
+  return <View style={{ flex: 1 }}><BoardBackdrop board={board}/><View style={[styles.row, { padding: 10 }]}>
     {board.view !== "undated" && <><Button label="Anterior" onPress={() => onDate(shift(anchor, board.view === "month" ? -new Date(Number(anchor.slice(0,4)), Number(anchor.slice(5,7))-1, 0).getDate() : -7))} />
       <Text style={styles.text}>{anchor.slice(0,7)}</Text><Button label="Siguiente" onPress={() => onDate(shift(anchor, board.view === "month" ? count : 7))} />
       <Button label="Hoy" onPress={() => onDate(today())} /></>}
@@ -303,19 +329,24 @@ function BoardContents({ board, search, filter, dateFilter, onOpen, onAdd, onCol
 }
 function BoardEditor({ board, setBoard, onSave }: { board: BoardDocument; setBoard: (b: BoardDocument) => void; onSave: () => void }) {
   const [error, setError] = useState("");
-  async function photo() {
+  async function photo(background=false) {
     try {
       const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsEditing: true, aspect: [16,9], quality: 0.35, base64: true });
       if (result.canceled) return;
       const asset = result.assets[0]; if (!asset.base64 || asset.base64.length > 850000) throw new Error("La portada es demasiado grande. Recorta la imagen o elige una de menor tamaño.");
       const mime = asset.mimeType?.includes("png") ? "png" : "jpeg";
-      setBoard({ ...board, cover: `data:image/${mime};base64,${asset.base64}` }); setError("");
+      const image=`data:image/${mime};base64,${asset.base64}`;
+      setBoard(background ? {...board,background:{theme:board.background?.theme||"go",photo:image}} : { ...board, cover: image }); setError("");
     } catch (e) { setError((e as Error).message); }
   }
   return <KeyboardAwareScrollViewCompat contentContainerStyle={styles.form}>
-    {board.cover ? <Image source={{ uri: board.cover }} style={{ width: "100%", height: 170, borderRadius: 16 }} resizeMode="cover" />
+    {board.cover ? <BoardImage value={board.cover} style={{ width: "100%", height: 170, borderRadius: 16 }} />
       : <View style={[styles.board, { height: 140, justifyContent: "center" }]}><Text style={styles.title}>GO · Tableros</Text></View>}
     <View style={styles.row}><Button label="Elegir fotografía" onPress={() => void photo()} /><Button label="Portada GO" onPress={() => setBoard({ ...board, cover: null })} /></View>
+    <Text style={styles.muted}>Fondo del tablero · diseño GO local</Text>
+    <View style={styles.row}>{boardThemeKeys.map(theme=><Button key={theme} label={(({go:"GO",community:"Barrio / Comunidad",spaces:"Espacios",planning:"Planificación",humanity:"Humanidad",economy:"Economía"})[theme])} onPress={()=>setBoard({...board,background:{theme,photo:board.background?.photo||null}})} />)}</View>
+    <View style={styles.row}><Button label="Foto de fondo" onPress={()=>void photo(true)} /><Button label="Restaurar fondo predeterminado" onPress={()=>setBoard({...board,background:{theme:board.origin?.id.includes("vecin")?"community":"go",photo:null}})} /></View>
+    {board.background?.photo && <BoardImage value={board.background.photo} style={{width:"100%",height:90,borderRadius:12}}/>}
     {!!error && <Text style={{ color: "#ffb0b0" }}>{error}</Text>}
     <Field label="Nombre del tablero" value={board.name} onChangeText={name => setBoard({ ...board, name })} />
     <Field label="Descripción (opcional)" value={board.description} multiline onChangeText={description => setBoard({ ...board, description })} />
@@ -329,7 +360,7 @@ function TaskEditor({ card, board, onChange, onSave, onDelete, onComplete, onTra
   const saved = board.cards.some(c => c.entry.id === card.entry.id);
   const [detailsOpen, setDetailsOpen] = useState(saved);
   const save = () => { try { const patch = boardDatePatch(card.entry.dateISO, card.entry.time);
-    setError(""); onSave({ ...card, entry: { ...card.entry, ...patch } }); } catch (e) { setError((e as Error).message); } };
+    setError(""); onSave({ ...card, entry: { ...card.entry, ...patch, ...(card.entry.time&&!card.entry.boardTimeZone?{boardTimeZone:Intl.DateTimeFormat().resolvedOptions().timeZone}:{}) } }); } catch (e) { setError((e as Error).message); } };
   return <KeyboardAwareScrollViewCompat contentContainerStyle={styles.form} bottomOffset={20}>
     <Field label="Título de la tarea" value={card.entry.notes} onChangeText={notes => onChange({ ...card, entry: { ...card.entry, notes } })} />
     {!!error && <Text style={{ color: "#ffb0b0" }}>{error}</Text>}
@@ -337,17 +368,19 @@ function TaskEditor({ card, board, onChange, onSave, onDelete, onComplete, onTra
     <Button label={detailsOpen ? "Menos opciones" : "Más opciones"} onPress={() => setDetailsOpen(!detailsOpen)} />
     {detailsOpen && <>
     <Field label="Descripción" multiline value={card.entry.detail || ""} onChangeText={detail => onChange({ ...card, entry: { ...card.entry, detail } })} />
-    <Field label="Fecha opcional (AAAA-MM-DD)" value={card.entry.dateISO} onChangeText={dateISO => onChange({ ...card, entry: { ...card.entry, dateISO, ...(dateISO ? {} : { time: "" }) } })} />
+    <Field label="Fecha opcional (AAAA-MM-DD)" value={card.entry.dateISO} onChangeText={dateISO => onChange({ ...card, entry: { ...card.entry, dateISO, snoozeUntil:undefined, ...(dateISO ? {} : { time: "" }) } })} />
     <View style={styles.row}><Button label="Sin fecha" onPress={() => onChange(moveBoardCardDate(card, ""))} />
       <Button label="Sin hora" onPress={() => onChange({ ...card, entry: { ...card.entry, time: "" } })} /></View>
-    {!!card.entry.dateISO && <GoTimeField label="Hora (solo si la eliges)" value={card.entry.time} onConfirm={time => onChange({ ...card, entry: { ...card.entry, time } })} />}
+    {!!card.entry.dateISO && <GoTimeField label="Hora (solo si la eliges)" value={card.entry.time} onConfirm={time => onChange({ ...card, entry: { ...card.entry, time, snoozeUntil:undefined,boardTimeZone:card.entry.boardTimeZone||Intl.DateTimeFormat().resolvedOptions().timeZone } })} />}
+    {!!card.entry.time&&<Text style={styles.muted}>Zona horaria: {card.entry.boardTimeZone||Intl.DateTimeFormat().resolvedOptions().timeZone}</Text>}
     <Text style={styles.muted}>Columna</Text><View style={styles.row}>{board.columns.filter(c => !c.archived).map(c => <Button key={c.id} label={(card.columnId===c.id?"✓ ":"")+c.title} onPress={() => onChange({ ...card, columnId: c.id })} />)}</View>
     <View style={styles.row}><Text style={styles.text}>Vincular explícitamente con Calendario GO</Text><Switch value={card.calendarLinked} onValueChange={calendarLinked => onChange({ ...card, calendarLinked })} /></View>
     <View style={styles.row}><Text style={styles.text}>Archivada</Text><Switch value={card.archived} onValueChange={archived => onChange({ ...card, archived })} /></View>
-    {(card.entry.messages || []).map(message => <View key={message.id} style={styles.card}><Text style={styles.text}>{message.text}</Text></View>)}
+    <BoardTaskExtras card={card} owner={board.ownerUserId} onChange={onChange} uuid={id}/>
+    {[...(card.entry.messages || [])].sort((a,b)=>a.createdAt-b.createdAt).map(message => <View key={message.id} style={styles.card}><Text style={styles.muted}>{message.senderId===board.ownerUserId?"Tu cuenta":"Comentario conservado"} · {new Date(message.createdAt).toLocaleString()}</Text><Text style={styles.text}>{message.text}</Text></View>)}
     <Field label="Añadir nota interna" value={note} multiline onChangeText={setNote} />
     <Button label="Añadir nota" disabled={!note.trim()} onPress={() => { onChange({ ...card, entry: { ...card.entry, messages: [...(card.entry.messages || []), {
-      id: id(), goId: card.entry.id, senderId: "yo", text: note.trim(), createdAt: Date.now(), deliveryMode: "internal" }] } }); setNote(""); }} />
+      id: id(), goId: card.entry.id, senderId: board.ownerUserId, text: note.trim(), createdAt: Date.now(), deliveryMode: "internal" }] } }); setNote(""); }} />
     {saved && <View style={styles.row}><Button label={card.entry.localResolutionStatus === "done" ? "Marcar pendiente" : "Marcar completada"} onPress={onComplete} />
       {onReorder && <><Button label="Subir tarea" onPress={() => onReorder(-1)} /><Button label="Bajar tarea" onPress={() => onReorder(1)} /></>}
       <Button label="Mover a otro tablero" onPress={onTransfer} /><Button label="Eliminar tarea" danger onPress={onDelete} /></View>}

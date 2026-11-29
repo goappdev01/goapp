@@ -1,7 +1,7 @@
 import type { GoEntry } from "@/components/AgendaOperativa";
 import { isPersonalTask } from "./goTaskAccess";
 import { effectiveNoteReminderEntry, hasAttachedNoteReminder } from "./goNoteTools";
-import { taskInScope, reminderOffsets, reminderTaskInstant, type ReminderTask, type TaskScope } from "./goTaskReminders";
+import { taskInScope, reminderOffsets, reminderDeliveryInstant, type ReminderTask, type TaskScope } from "./goTaskReminders";
 
 export const NATIVE_REMINDER_PREFIX = "go-task-reminder-v1:";
 export type NativeReminderStatus = "scheduled" | "quiet" | "denied" | "muted" | "past" | "invalid"
@@ -166,7 +166,7 @@ export function createNativeReminderScheduler(ports: NativeReminderPorts) {
           report.status = "muted"; continue;
         }
         let at: number;
-        try { at = reminderTaskInstant(entry) - minutes * 60000; }
+        try { at = reminderDeliveryInstant(entry,minutes); }
         catch { report.status = "invalid"; continue; }
         report.at = at;
         if (quietAt(at)) { report.status = "muted"; continue; }

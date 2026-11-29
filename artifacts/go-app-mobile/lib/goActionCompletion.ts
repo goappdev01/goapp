@@ -127,21 +127,25 @@ export function discardCompletion(doc: CompletionDocument, entry: CompletionEntr
   return {...doc,records:{...doc.records,[key]:{...old,discarded:{schedule:completionSchedule(entry),at}}}};
 }
 export function awaitingCompletion(entry: CompletionEntry, doc: CompletionDocument, now: number): boolean {
+  if((entry as CompletionEntry&{boardId?:string}).boardId&&entry.localResolutionStatus)return false;
   const end=plannedActionEnd(entry,doc.preferences.defaultDurationMinutes);
   return !completionDiscarded(entry,doc) && completionEligible(entry) && !entry.changeProposal && !entry.proposal && end!==null
     && now>=end+COMPLETION_GRACE_MS && !completionDecision(entry,doc);
 }
 export function pendingCompletion(entry: CompletionEntry, doc: CompletionDocument): boolean {
+  if((entry as CompletionEntry&{boardId?:string}).boardId&&entry.localResolutionStatus)return !completionDiscarded(entry,doc)&&completionEligible(entry)&&entry.localResolutionStatus==="pending";
   return !completionDiscarded(entry,doc) && completionEligible(entry) && completionDecision(entry,doc)?.status==="pending";
 }
 export function ownedCompletionEntry(e: CompletionEntry,s: CompletionScope): boolean {
   if (e.ownerUserId!==s.userId) return false;
+  if((e as CompletionEntry&{boardId?:string}).boardId)return e.type==="TAREA"&&e.actionContext==="ADMIN"&&["ADMIN","live:ADMIN"].includes(s.context);
   const context=e.actionContext || e.taskContext;
   if(context)return context===s.context;
   if(e.demoLocal)return s.context==="demo:USER" || !!e.businessId && s.context==="demo:BUSINESS:"+e.businessId;
   return s.context==="live:USER";
 }
 export function nextCompletionReminder(entry: CompletionEntry,doc: CompletionDocument,now:number): number | null {
+  if((entry as CompletionEntry&{boardId?:string}).boardId&&(entry.localResolutionStatus==="done"||doc.records[completionKey(entry)]?.alerts!==true))return null;
   if (completionDiscarded(entry,doc) || !completionEligible(entry) || entry.changeProposal || entry.proposal) return null;
   const record=doc.records[completionKey(entry)],decision=completionDecision(entry,doc);
   if (decision?.status==="done" || record?.alerts===false || decision?.status==="pending" && !doc.preferences.pendingAlerts) return null;
