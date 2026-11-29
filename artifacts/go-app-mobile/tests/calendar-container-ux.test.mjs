@@ -50,7 +50,8 @@ function renderFragment(node, globals = {}) {
     React: { createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat(Infinity) }) },
     View: 'View', Text: 'Text', TouchableOpacity: 'TouchableOpacity', Feather: 'Feather',
     MaterialCommunityIcons: 'MaterialCommunityIcons', GoCloseButton: 'GoCloseButton',GoNavigationFloating:'GoNavigationFloating',handedness:'right',calendarDragOverlay:{current:null},
-    lang: 'es', isBusinessMode: false, demoCustomerCalendarSelected: false, calQuickCreateOpen: false, calConfigVisible: false, ...globals,
+    lang: 'es', isBusinessMode: false, demoCustomerCalendarSelected: false, calQuickCreateOpen: false, calConfigVisible: false,
+    spaceCalendarOriginRef: { current: false }, ...globals,
   }).tree;
 }
 test('clock minute entry and CONTINUAR remain separate accessible controls', () => {
@@ -168,6 +169,40 @@ test('root keeps hierarchical closes and overlays the original floats without re
   const demoTree = renderFragment(byId('calendar-floating-controls'), { ...globals, demoCustomerCalendarSelected: true });
   assert.deepEqual(nodes(demoTree, n => n.type === 'GoCloseButton').map(n => n.props.level), ['container']);
   assert.equal(nodes(demoTree, n => n.type === 'TouchableOpacity').length, 0, 'DEMO keeps its container exit without exposing the personal calendar shortcut');
+});
+test('GO Espacios adds a contextual Back to the one shared calendar while Close stays distinct', () => {
+  const calls = [];
+  const tree = renderFragment(byId('calendar-floating-controls'), {
+    insets: { bottom: 0 }, overlayPanelHeight: 90, calFlow: {},
+    Haptics: { selectionAsync() {} },
+    spaceCalendarOriginRef: { current: true },
+    returnToSpaceCalendarOrigin: () => calls.push('back'),
+    exitCalendarContainer: () => calls.push('close'),
+  });
+  const buttons = nodes(tree, node => node.type === 'GoCloseButton');
+  assert.deepEqual(buttons.map(button => button.props.level), ['panel', 'container']);
+  assert.equal(buttons[0].props.accessibilityLabel, 'Volver a GO Espacios');
+  buttons[0].props.onPress();
+  buttons[1].props.onPress();
+  assert.deepEqual(calls, ['back', 'close']);
+});
+test('contextual calendar Back closes first and returns through the existing route exactly once', () => {
+  const origin = { current: true }, pending = { current: false };
+  let closes = 0, backs = 0;
+  const handlers = evaluate(`exports.finish = ${declaration('finishSpaceCalendarReturn')};
+    exports.back = ${declaration('returnToSpaceCalendarOrigin')};`, {
+    spaceCalendarOriginRef: origin, spaceCalendarReturnPendingRef: pending,
+    exitCalendarContainer: () => { closes++; },
+    router: { canGoBack: () => true, back: () => { backs++; } },
+  });
+  handlers.back();
+  assert.equal(closes, 1);
+  assert.equal(backs, 0, 'the origin remains mounted until the modal closes');
+  assert.equal(pending.current, true);
+  handlers.finish(); handlers.finish();
+  assert.equal(backs, 1);
+  assert.equal(origin.current, false);
+  assert.equal(pending.current, false);
 });
 test('Calendar tools toggle and downward panel close are coherent without leaving Calendar or closing another panel',()=>{
   for(const handedness of ['left','right']){

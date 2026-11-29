@@ -27,8 +27,11 @@ export function spaceOrbitLayout(width: number, height: number) {
   const radius = Math.min(145, Math.max(78, (width - diameter - 24) / 2));
   const goDiameter = Math.min(116, Math.max(86, width * 0.28));
   const centerX = width / 2;
-  const centerY = radius + diameter / 2 + Math.min(26, Math.max(12, height * 0.035));
-  const minHeight = 2 * radius + diameter + 58;
+  // Keep the complete orbit in the lower part of the scrollable area. The
+  // surrounding ScrollView reserves room below it for the floating controls.
+  const bottomInset = 16;
+  const minHeight = 2 * radius + diameter + bottomInset + 16;
+  const centerY = Math.max(minHeight, height) - radius - diameter / 2 - bottomInset;
   return { diameter, radius, goDiameter, centerX, centerY, minHeight };
 }
 

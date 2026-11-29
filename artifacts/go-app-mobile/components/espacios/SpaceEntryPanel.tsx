@@ -30,10 +30,11 @@ export function SpaceEntryPanel({ section, onCapture, onHouse, onPlan, onModel }
       <Feather name="chevron-right" size={22} color="#316b9a" />
     </Pressable>;
   return <ScrollView testID={`space-${section}-entry`} style={{ flex: 1, backgroundColor: "#fff" }}
-    contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 22, paddingBottom: 180, gap: 16 }}>
+    contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 16, paddingTop: 22, paddingBottom: 150, gap: 16 }}>
     <Text accessibilityRole="header" style={{ fontSize: 25, fontWeight: "800", color: "#17365f" }}>
       {section === "spaces" ? "Espacios" : "Planos"}
     </Text>
+    <View style={{ flexGrow: 1, justifyContent: "flex-end", gap: 16 }}>
     {section === "spaces" ? <>
       {card("my-spaces", "home", "Mis espacios", "Seleccionar, crear o importar un espacio privado", onCapture)}
       {card("demo-house", "layers", "Casa · 88 m²", "Explorar la vivienda de muestra", onHouse)}
@@ -41,5 +42,6 @@ export function SpaceEntryPanel({ section, onCapture, onHouse, onPlan, onModel }
       {card("plan-2d", "map", "Plano 2D", "Ver estancias, referencias e incidencias", onPlan)}
       {card("model-3d", "box", "Visor 3D", "Recorrer la vivienda y señalar superficies", onModel)}
     </>}
+    </View>
   </ScrollView>;
 }

@@ -4502,13 +4502,38 @@ function HomeScreenContent() {
   const [spaceCalendarEvents, setSpaceCalendarEvents] = useState<HostedSpaceCalendarEvent[]>([]);
   const [spaceCalendarError, setSpaceCalendarError] = useState("");
   const openedSpaceCalendarToken = useRef<string | null>(null);
+  const spaceCalendarOriginRef = useRef(false);
+  const spaceCalendarReturnPendingRef = useRef(false);
+  const wasCalendarOpenRef = useRef(false);
+  const finishSpaceCalendarReturn = () => {
+    if (!spaceCalendarReturnPendingRef.current) return;
+    spaceCalendarReturnPendingRef.current = false;
+    spaceCalendarOriginRef.current = false;
+    if (router.canGoBack()) router.back();
+    else router.replace("/espacios");
+  };
   useEffect(() => {
     if (openGoCalendar !== "espacios" || !calendarToken || openedSpaceCalendarToken.current === calendarToken
       || goView.view !== "ADMIN" || !adminAccess.allowed || adminAccess.checking) return;
     openedSpaceCalendarToken.current = calendarToken;
+    spaceCalendarOriginRef.current = true;
     setCalOpen(true);
     router.setParams({ openGoCalendar: "", calendarToken: "" });
   }, [openGoCalendar, calendarToken, goView.view, adminAccess.allowed, adminAccess.checking]);
+  useEffect(() => {
+    if (calOpen || !spaceCalendarReturnPendingRef.current) return;
+    // Android does not consistently emit Modal.onDismiss. Leave the root route
+    // only after the shared calendar has closed, preserving the previous screen.
+    const timer = setTimeout(finishSpaceCalendarReturn, Platform.OS === "ios" ? 350 : 0);
+    return () => clearTimeout(timer);
+  }, [calOpen]);
+  useEffect(() => {
+    if (calOpen) { wasCalendarOpenRef.current = true; return; }
+    if (wasCalendarOpenRef.current && !spaceCalendarReturnPendingRef.current) {
+      wasCalendarOpenRef.current = false;
+      spaceCalendarOriginRef.current = false;
+    }
+  }, [calOpen]);
   useEffect(() => {
     let active = true;
     setSpaceCalendarEvents([]);
@@ -11860,6 +11885,11 @@ function HomeScreenContent() {
     } else {
       saveCal();
     }
+  };
+  const returnToSpaceCalendarOrigin = () => {
+    if (!spaceCalendarOriginRef.current) { exitCalendarContainer(); return; }
+    spaceCalendarReturnPendingRef.current = true;
+    exitCalendarContainer();
   };
   calCloseRef.current = saveCal;
   calPanelCollapseRef.current = () => calFlow.cancel();
@@ -20269,7 +20299,7 @@ function HomeScreenContent() {
         visible={calOpen}
         transparent
         animationType={directLandingExit ? "none" : "slide"}
-        onDismiss={() => { completeCalendarGoOpen(); if (noteSelectorAfterCalendarDismissRef.current) { noteSelectorAfterCalendarDismissRef.current = false; setFieldSelectorOpen(true); } }}
+        onDismiss={() => { completeCalendarGoOpen(); finishSpaceCalendarReturn(); if (noteSelectorAfterCalendarDismissRef.current) { noteSelectorAfterCalendarDismissRef.current = false; setFieldSelectorOpen(true); } }}
         onRequestClose={() => {
           if (calendarLayerBackRef.current?.()) return;
           if (calendarTaskContextRef.current && fieldSelectorOpen) {
@@ -20283,6 +20313,8 @@ function HomeScreenContent() {
           // RUTA 2: dismiss during move flow = cancel (no save, no Landing update)
           if (pendingMoveCtxRef.current) {
             cancelMoveFlow();
+          } else if (spaceCalendarOriginRef.current) {
+            returnToSpaceCalendarOrigin();
           } else {
             saveCal();
           }
@@ -20569,7 +20601,9 @@ function HomeScreenContent() {
           {/* ── BOTONES FLOTANTES — zona pulgar derecho ───────────────────
               CONFIG toggle + ↑↓ fecha.
               Solo visibles cuando el panel mensual está CERRADO y GO Reservas no está activo. */}
-          {!monthGridOpen && !calReservasOpen && !clockOpen && !(calendarTaskContextRef.current && fieldSelectorOpen) && <GoNavigationFloating contentRef={calendarDragOverlay} testID="calendar-floating-controls" screenKey="personal-calendar" handedness={handedness} width={(demoCustomerCalendarSelected?0:52)+((calQuickCreateOpen||calConfigVisible)?72:0)+64} protectedBottom={Math.max(0,overlayPanelHeight-insets.bottom)+10}>
+          {!monthGridOpen && !calReservasOpen && !clockOpen && !(calendarTaskContextRef.current && fieldSelectorOpen) && <GoNavigationFloating contentRef={calendarDragOverlay} testID="calendar-floating-controls" screenKey="personal-calendar" handedness={handedness} width={(demoCustomerCalendarSelected?0:52)+((calQuickCreateOpen||calConfigVisible)?72:0)+(spaceCalendarOriginRef.current?72:0)+64} protectedBottom={Math.max(0,overlayPanelHeight-insets.bottom)+10}>
+            {spaceCalendarOriginRef.current && <GoCloseButton testID="space-calendar-back" level="panel"
+              onPress={returnToSpaceCalendarOrigin} accessibilityLabel="Volver a GO Espacios" />}
             {!demoCustomerCalendarSelected && (<TouchableOpacity
               onPress={() => {
                 Haptics.selectionAsync();
@@ -21122,6 +21156,8 @@ function HomeScreenContent() {
                     </View>
                   ))}
                   <View testID="calendar-month-closes" style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8, paddingTop: 8 }}>
+                    {spaceCalendarOriginRef.current && <GoCloseButton testID="space-calendar-month-back" level="panel"
+                      onPress={returnToSpaceCalendarOrigin} accessibilityLabel="Volver a GO Espacios" />}
                     <GoCloseButton level="panel" onPress={() => {
                       Haptics.selectionAsync();
                       closeMonthGrid();
@@ -21619,6 +21655,8 @@ function HomeScreenContent() {
                     </View>
                   </View>
                   <View testID="calendar-clock-footer-controls" style={{flexDirection:handedness==="left"?"row-reverse":"row",alignSelf:handedness==="left"?"flex-start":"flex-end",alignItems:"center",gap:12,marginTop:14}}>
+                    {spaceCalendarOriginRef.current && <GoCloseButton testID="space-calendar-clock-back" level="panel" touchSize={48} preserveTouchSize cornerRadius={16} iconSize={22}
+                      onPress={returnToSpaceCalendarOrigin} accessibilityLabel="Volver a GO Espacios" />}
                     {!demoCustomerCalendarSelected && <TouchableOpacity
                       testID="calendar-clock-open-date"
                       accessibilityRole="button"
