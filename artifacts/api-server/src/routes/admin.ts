@@ -16,8 +16,11 @@ router.get("/module-publication", requireAdminPermission("admin.access"), (_req,
     configuration: "GO_MODULE_PUBLICATION", mutable: false });
 });
 router.get("/access", requireAdminPermission("admin.access"), (_req, res) => {
-  res.json({ userId: res.locals.adminUserId, role: "admin", allowed: true,
-    level: res.locals.adminLevel, permissions: res.locals.adminPermissions });
+  // Express' default JSON ETag can turn a successful revalidation into HTTP
+  // 304. The mobile authorization check needs a complete, current response.
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.end(JSON.stringify({ userId: res.locals.adminUserId, role: "admin", allowed: true,
+    level: res.locals.adminLevel, permissions: res.locals.adminPermissions }));
 });
 router.get("/catalog-import/usage", requireAdminPermission("admin.access"), async (req, res) => {
   res.setHeader("Cache-Control", "no-store");

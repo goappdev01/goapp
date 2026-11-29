@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { buildHouse } from '../houseScene.ts';
 import { ROOM_SPAWNS } from '../rooms.ts';
 import { landingEspaciosPlacement } from '../../landing/landingEspaciosPlacement.ts';
+import { compactLandingOrbit } from '../../landing/landingLowerArc.ts';
+import { LANDING_SATELLITE_DEGREES } from '../../landing/landingResponsiveLayout.ts';
 import { spaceOrbitPositions } from '../spaceOrbit.ts';
 import { spaceCalendarEvents } from '../spaceCalendarEvents.ts';
 import { canTransferMeshAnchor, demoAnchorContract, validSpatialAnchor } from '../spaceAssetContract.ts';
@@ -291,5 +293,31 @@ test('Landing button is placed by orbit geometry without touching its neighbours
   for (const neighbour of [settings, shopping]) {
     const n = { x: neighbour.x + neighbour.width / 2, y: neighbour.y + neighbour.height / 2 };
     assert.ok(Math.hypot(c.x - n.x, c.y - n.y) >= 22 + neighbour.width / 2 + 1.99);
+  }
+});
+
+test('GO Espacios remains reachable at the safe edge of a narrow iPhone with large orbits', () => {
+  const scale = 1.12, bounds = { left: 0, right: 375, top: 50, bottom: 800 };
+  for (const alignment of ['left', 'right']) {
+    const orbit = compactLandingOrbit({
+      goSize: Math.round(128 * scale), orbitRadius: Math.round(99 * scale),
+      orbitSize: Math.round(65 * scale), orbitCount: 8, orbitVisible: true,
+      satelliteRadius: Math.round(134 * scale), satelliteSize: Math.round(50 * scale),
+      satellites: Object.entries(LANDING_SATELLITE_DEGREES).filter(([key]) => key !== 'payment')
+        .map(([key, degrees]) => ({ key, degrees })),
+      helpSize: Math.round(50 * scale), alignment, bounds,
+    });
+    assert.equal(orbit.fitted, true);
+    const settings = orbit.obstacles.find(rect => rect.key === 'settings');
+    const shopping = orbit.obstacles.find(rect => rect.key === 'orbit-6');
+    const go = orbit.obstacles.find(rect => rect.key === 'GO');
+    const size = Math.max(44, Math.round(42 * scale));
+    assert.equal(landingEspaciosPlacement(settings, shopping, go, size, orbit.bounds,
+      [...orbit.obstacles, orbit.help]), null, 'the decorative inset is too strict');
+    const placed = landingEspaciosPlacement(settings, shopping, go, size, bounds,
+      [...orbit.obstacles, orbit.help]);
+    assert.ok(placed, `${alignment} keeps the access inside the real safe area`);
+    assert.ok(placed.x >= bounds.left && placed.x + placed.width <= bounds.right);
+    assert.ok(placed.y >= bounds.top && placed.y + placed.height <= bounds.bottom);
   }
 });
