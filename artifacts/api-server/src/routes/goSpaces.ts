@@ -62,6 +62,50 @@ router.post("/demo", async (req, res) => {
   } catch { fail(res, 502, "SPACE_UNAVAILABLE"); }
 });
 
+/** Private, unpublished capture workspaces; the request UUID makes retries idempotent. */
+router.get("/private-captures", async (req, res) => {
+  try {
+    const query = new URLSearchParams({ select: "id,import_key,name,kind,published,created_at",
+      import_key: "like.go-capture-*", order: "created_at.desc", limit: "100" });
+    const result = await request(req, `/rest/v1/go_spaces?${query}`);
+    if (!result.ok) { fail(res, result.status, result.code); return; }
+    if (!Array.isArray(result.payload) || result.payload.some(row =>
+      !uuid.test(row?.id) || !String(row?.import_key).startsWith("go-capture-")
+      || row?.kind !== "demo" || row?.published !== false)) throw Error("Invalid capture workspace list");
+    res.json({ spaces: result.payload });
+  } catch { fail(res, 502, "SPACE_UNAVAILABLE"); }
+});
+
+router.post("/private-captures", async (req, res) => {
+  const requestId = String(req.body?.requestId ?? ""), name = String(req.body?.name ?? "").trim();
+  if (!uuid.test(requestId) || !name || name.length > 160) { fail(res, 400, "SPACE_INVALID"); return; }
+  try {
+    const result = await request(req, "/rest/v1/rpc/go_space_create_private_capture",
+      { p_request_id: requestId, p_name: name });
+    if (!result.ok) { fail(res, result.status, result.code); return; }
+    const row = result.payload as { id?: string; importKey?: string; name?: string;
+      kind?: string; published?: boolean } | null;
+    if (!row || !uuid.test(row.id ?? "") || row.importKey !== `go-capture-${requestId}`
+      || row.name !== name || row.kind !== "demo" || row.published !== false)
+      throw Error("Invalid capture workspace receipt");
+    res.json({ space: row });
+  } catch { fail(res, 502, "SPACE_UNAVAILABLE"); }
+});
+
+router.get("/:spaceId/captures", async (req, res) => {
+  if (!uuid.test(String(req.params.spaceId))) { fail(res, 400, "SPACE_INVALID"); return; }
+  try {
+    const query = new URLSearchParams({ space_id: `eq.${req.params.spaceId}`,
+      select: "id,space_id,kind,phase,mime_type,byte_size,metadata,created_at", limit: "1000" });
+    const result = await request(req, `/rest/v1/go_space_media?${query}`);
+    if (!result.ok) { fail(res, result.status, result.code); return; }
+    if (!Array.isArray(result.payload) || result.payload.some(row => row?.space_id !== req.params.spaceId))
+      throw Error("Invalid capture media list");
+    res.json({ captures: result.payload.filter(row => row.kind === "video"
+      && row.phase === null && row.metadata?.usage === "capture") });
+  } catch { fail(res, 502, "SPACE_UNAVAILABLE"); }
+});
+
 router.get("/config/:kind", async (req, res) => {
   const kind = req.params.kind;
   if (kind !== "templates" && kind !== "commercial") { fail(res, 400, "SPACE_INVALID"); return; }
@@ -210,8 +254,9 @@ router.post("/:spaceId/media/:mediaId/content", express.raw({ type: "*/*", limit
     || body.length < 1 || body.length > format.limit || !matchesFile(body, mime)
     || phase !== null && !["before", "after"].includes(phase)
     || format?.kind === "document" && phase !== null
-    || usage !== null && !["plan", "photo"].includes(usage)
+    || usage !== null && !["plan", "photo", "capture"].includes(usage)
     || usage === "photo" && format.kind !== "photo"
+    || usage === "capture" && format.kind !== "video"
     || usage !== null && phase !== null) { fail(res, 400, "SPACE_INVALID"); return; }
   try {
     const query = new URLSearchParams({ id: `eq.${spaceId}`, select: "id", limit: "1" });

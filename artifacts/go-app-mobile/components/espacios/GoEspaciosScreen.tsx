@@ -20,6 +20,7 @@ import { spaceCalendarEvents } from "./spaceCalendarEvents";
 import { GoCloseButton } from "@/components/ui/GoCloseButton";
 import { CommercialDemoPanel } from "./CommercialDemoPanel";
 import { SectorTemplatesPanel } from "./SectorTemplatesPanel";
+import { SpaceCapturePanel } from "./SpaceCapturePanel";
 import { emptyTemplateState, validateCustomValues, type SectorTemplateState } from "./sectorTemplates";
 import { loadSectorTemplates } from "./sectorTemplateStore";
 import { updateCommercialDemo } from "./commercialDemoStore";
@@ -62,6 +63,7 @@ export function GoEspaciosScreen() {
   const [noticesOpen, setNoticesOpen] = useState(false);
   const [commercialOpen, setCommercialOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [captureOpen, setCaptureOpen] = useState(false);
   const [templateState, setTemplateState] = useState<SectorTemplateState>(emptyTemplateState);
   const [incidentTemplate, setIncidentTemplate] = useState<{
     ref: SpaceIncident["templateRef"]; definition: SpaceIncident["templateDefinition"];
@@ -585,6 +587,7 @@ export function GoEspaciosScreen() {
       ]); break;
       case "notices": setNoticesOpen(true); break;
       case "admin": Alert.alert("Admin · GO Espacios", "Gestión de la DEMO", [
+        { text: "Capturar espacio privado", onPress: () => setCaptureOpen(true) },
         { text: "Tarifas y contratación", onPress: () => setCommercialOpen(true) },
         { text: "Plantillas sectoriales", onPress: () => setTemplatesOpen(true) },
         { text: "Cancelar", style: "cancel" },
@@ -653,6 +656,8 @@ export function GoEspaciosScreen() {
         </ScrollView>
         <Pressable accessibilityRole="button" disabled={referenceBusy} onPress={() => { void importReference("photo", "image"); }} style={styles.referenceButton}>
           <Text style={styles.primaryText}>+ Añadir imagen del espacio</Text></Pressable>
+        {hostedSpaceId && <Pressable accessibilityRole="button" onPress={() => setCaptureOpen(true)} style={styles.referenceButton}>
+          <Text style={styles.primaryText}>Capturar otro espacio privado</Text></Pressable>}
       </View>}
       {viewMode === "model" && sceneStatus !== "ready" && <View style={styles.sceneOverlay}>
         <View style={styles.sceneStatusCard}>
@@ -681,6 +686,8 @@ export function GoEspaciosScreen() {
         : "Punto exacto = coordenadas 3D · Incidencias solo en este dispositivo"}</Text></View>
     <SpaceOrbitNavigation open={orbitOpen} onToggle={() => setOrbitOpen(value => !value)}
       onAction={openOrbitAction} pending={counters.pending} notices={unread} />
+    {access.userId && <SpaceCapturePanel visible={captureOpen} userId={access.userId}
+      onClose={() => setCaptureOpen(false)} />}
 
     <Modal visible={!!anchor} transparent animationType="fade" onRequestClose={cancel}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.modalBackdrop}>
