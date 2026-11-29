@@ -10,7 +10,7 @@ KIRI documenta vídeo de hasta 1920 × 1080 y tres minutos, generación simultá
 
 ## Ruta local alternativa
 
-`node artifacts/api-server/scripts/go-spaces-colmap.mjs --check` comprueba ffmpeg, ffprobe y COLMAP sin instalar nada. `--run <video.mp4> <salida_nueva>` extrae fotogramas y genera poses y nube dispersa; `--dense` intenta nube densa y malla PLY en hardware compatible. El resultado no tiene textura ni escala métrica verificada. PC1 tiene GeForce GT 710 de 1 GB y no dispone actualmente de esos tres ejecutables, ni de un vídeo de prueba autorizado. Por tanto no se ha ejecutado reconstrucción local real ni se presenta esta salida como visita fotorrealista.
+`node artifacts/api-server/scripts/go-spaces-colmap.mjs --check` comprueba ffmpeg, ffprobe, COLMAP y memoria GPU sin instalar nada. `--run <video.mp4> <salida_nueva>` extrae fotogramas y genera poses y nube dispersa; `--dense` intenta nube densa, malla PLY y texturización con el `mesh_texturer` oficial cuando existe una GPU compatible de al menos 4 GB. El resultado no tiene escala métrica verificada. PC1 tiene GeForce GT 710 de 1 GB y no dispone actualmente de esos tres ejecutables, ni de un vídeo de prueba autorizado. Por tanto no se ha ejecutado reconstrucción local real ni se presenta esta salida como visita fotorrealista.
 
 ## Integración y límites verificables
 
