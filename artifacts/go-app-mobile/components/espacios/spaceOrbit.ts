@@ -21,8 +21,9 @@ export function spaceActionView(action: SpaceOrbitAction): SpaceViewMode | null 
 
 export const spaceBackView = (current: SpaceViewMode) => current === "landing" ? "go" : "landing";
 
-// The orbit ends above the shared 64 px Back/Close column, like GO Compras.
-export const SPACE_LANDING_BOTTOM_PADDING = 100;
+// Keep the full orbit at the safe-area floor; floating controls may share its edge.
+export const SPACE_LANDING_BOTTOM_PADDING = 0;
+export const spaceLandingNavInset = (width: number) => Math.min(12, Math.max(0, (width - 320) / 6));
 
 /** Full-size GO landing orbit. Fit the eight touch circles before choosing their radius. */
 export function spaceOrbitLayout(width: number, height: number) {
@@ -30,8 +31,7 @@ export function spaceOrbitLayout(width: number, height: number) {
   const radius = Math.min(145, Math.max(78, (width - diameter - 24) / 2));
   const goDiameter = Math.min(116, Math.max(86, width * 0.28));
   const centerX = width / 2;
-  // Keep the complete orbit in the lower part of the scrollable area. The
-  // surrounding ScrollView reserves room below it for the floating controls.
+  // Keep the complete orbit at the bottom of the scrollable area.
   const bottomInset = 16;
   const minHeight = 2 * radius + diameter + bottomInset + 16;
   const centerY = Math.max(minHeight, height) - radius - diameter / 2 - bottomInset;

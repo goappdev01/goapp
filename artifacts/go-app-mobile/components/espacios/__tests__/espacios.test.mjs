@@ -6,7 +6,7 @@ import { ROOM_SPAWNS } from '../rooms.ts';
 import { landingEspaciosPlacement } from '../../landing/landingEspaciosPlacement.ts';
 import { compactLandingOrbit } from '../../landing/landingLowerArc.ts';
 import { LANDING_SATELLITE_DEGREES, landingFourthLevelSize } from '../../landing/landingResponsiveLayout.ts';
-import { SPACE_LANDING_BOTTOM_PADDING, spaceActionView, spaceBackView, spaceOrbitLayout, spaceOrbitPositions } from '../spaceOrbit.ts';
+import { SPACE_LANDING_BOTTOM_PADDING, spaceLandingNavInset, spaceActionView, spaceBackView, spaceOrbitLayout, spaceOrbitPositions } from '../spaceOrbit.ts';
 import { spaceCalendarEvents } from '../spaceCalendarEvents.ts';
 import { canTransferMeshAnchor, demoAnchorContract, validSpatialAnchor } from '../spaceAssetContract.ts';
 import { validatePreparedSpaceAction } from '../spaceAiContract.ts';
@@ -66,7 +66,7 @@ test('short screens scroll the whole orbit without shrinking its touch circles',
   }
 });
 
-test('lower Landing orbit clears the bottom Back/Close column on compact phones', () => {
+test('the Landing orbit reaches the safe-area floor while floating controls leave most of every orbit touchable', () => {
   const header = 86, safeTop = 44, safeBottom = 34, navSize = 64, navGap = 10;
   for (const width of [280, 320, 390, 430]) for (const screenHeight of [568, 667, 844]) {
     const visibleHeight = screenHeight - safeTop - safeBottom - header;
@@ -76,12 +76,22 @@ test('lower Landing orbit clears the bottom Back/Close column on compact phones'
     const scrollOffset = Math.max(0, orbitHeight - (visibleHeight - SPACE_LANDING_BOTTOM_PADDING));
     const stations = spaceOrbitPositions(width, orbitHeight);
     const navTop = screenHeight - safeBottom - (navSize * 2 + navGap);
-    for (const navLeft of [12, width - 12 - navSize]) for (const item of stations) {
+    const lowestEdge = Math.max(...stations.map(item => safeTop + header + item.y - scrollOffset + layout.diameter / 2));
+    assert.ok(Math.abs(lowestEdge - (screenHeight - safeBottom - 16)) < .01);
+    for (const navLeft of [spaceLandingNavInset(width), width - spaceLandingNavInset(width) - navSize]) for (const item of stations) {
       const x = item.x, y = safeTop + header + item.y - scrollOffset;
-      const nearestX = Math.max(navLeft - 2, Math.min(x, navLeft + navSize + 2));
-      const nearestY = Math.max(navTop - 2, Math.min(y, navTop + navSize * 2 + navGap + 2));
-      assert.ok(Math.hypot(x - nearestX, y - nearestY) > layout.diameter / 2,
-        `${width}x${screenHeight}: ${item.label} must clear the floating navigation`);
+      const covered = (px, py) => px >= navLeft - 2 && px <= navLeft + navSize + 2 &&
+        ((py >= navTop - 2 && py <= navTop + navSize + 2) ||
+          (py >= navTop + navSize + navGap - 2 && py <= screenHeight - safeBottom + 2));
+      assert.equal(covered(x, y), false, `${item.label} center must stay touchable`);
+      let total = 0, free = 0;
+      for (let dx = -layout.diameter / 2; dx <= layout.diameter / 2; dx += 2)
+        for (let dy = -layout.diameter / 2; dy <= layout.diameter / 2; dy += 2)
+          if (dx * dx + dy * dy <= (layout.diameter / 2) ** 2) {
+            total++;
+            if (!covered(x + dx, y + dy)) free++;
+          }
+      assert.ok(free / total > .55, `${width}x${screenHeight}: most of ${item.label} must stay free`);
     }
   }
 });
