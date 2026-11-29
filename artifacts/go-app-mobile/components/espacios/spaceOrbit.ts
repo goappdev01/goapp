@@ -29,7 +29,8 @@ export const spaceLandingNavInset = (width: number) => Math.min(12, Math.max(0, 
 export function spaceOrbitLayout(width: number, height: number) {
   const diameter = Math.min(94, Math.max(64, width * 0.235));
   const radius = Math.min(145, Math.max(78, (width - diameter - 24) / 2));
-  const goDiameter = Math.min(116, Math.max(86, width * 0.28));
+  // Match GO Compras' prominent centre while retaining eight points of clear orbit access.
+  const goDiameter = Math.min(174, width * 0.43, 2 * (radius - diameter / 2 - 8));
   const centerX = width / 2;
   // Keep the complete orbit at the bottom of the scrollable area.
   const bottomInset = 16;
