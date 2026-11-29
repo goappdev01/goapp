@@ -2,15 +2,15 @@ type Rect = { x: number; y: number; width: number; height: number; key?: string 
 type Bounds = { left: number; right: number; top: number; bottom: number };
 const center = (rect: Rect) => ({ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 });
 
-/** Place the exterior ADMIN satellite at the outer intersection of the
- * clearance circles around AJUSTES and the green DEPORTE orbit. */
-export function landingEspaciosPlacement(settings: Rect, sport: Rect, go: Rect,
+/** Place an exterior fourth-level satellite at the outer intersection of the
+ * clearance circles around AJUSTES and its requested neighbouring orbit. */
+export function placeLandingExteriorSatellite(settings: Rect, neighbour: Rect, go: Rect,
   size: number, bounds: Bounds, obstacles: readonly Rect[]): Rect | null {
-  const a = center(settings), b = center(sport), g = center(go);
+  const a = center(settings), b = center(neighbour), g = center(go);
   const dx = b.x - a.x, dy = b.y - a.y, distance = Math.hypot(dx, dy);
   const radius = size / 2, gap = 2;
   const first = settings.width / 2 + radius + gap;
-  const second = sport.width / 2 + radius + gap;
+  const second = neighbour.width / 2 + radius + gap;
   const intersect = distance >= 0.001 && distance <= first + second && distance >= Math.abs(first - second);
   const along = intersect ? (first * first - second * second + distance * distance) / (2 * distance) : 0;
   const across = intersect ? Math.sqrt(Math.max(0, first * first - along * along)) : 0;
@@ -24,7 +24,7 @@ export function landingEspaciosPlacement(settings: Rect, sport: Rect, go: Rect,
     const rect = { x: point.x - radius, y: point.y - radius, width: size, height: size };
     if (rect.x < bounds.left || rect.y < bounds.top || rect.x + size > bounds.right || rect.y + size > bounds.bottom) return false;
     return obstacles.every(other => {
-      if (other.key || other === settings || other === sport) {
+      if (other.key || other === settings || other === neighbour) {
         const c = center(other);
         return Math.hypot(point.x - c.x, point.y - c.y) >= radius + other.width / 2 + gap - 0.001;
       }
@@ -67,3 +67,5 @@ export function landingEspaciosPlacement(settings: Rect, sport: Rect, go: Rect,
   }
   return best;
 }
+
+export const landingEspaciosPlacement = placeLandingExteriorSatellite;

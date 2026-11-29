@@ -4,7 +4,12 @@ const source=fs.readFileSync('app/index.tsx','utf8'),ast=ts.createSourceFile('ho
 function walk(n){nodes.push(n);ts.forEachChild(n,walk)}walk(ast);
 const decl=name=>nodes.find(n=>ts.isVariableDeclaration(n)&&n.name.getText(ast)===name);
 const transpile=s=>ts.transpileModule(s,{compilerOptions:{alwaysStrict:false,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React}}).outputText;
-const load=file=>{const exports={};new Function('exports',transpile(fs.readFileSync(file,'utf8')))(exports);return exports;};
+const load=file=>{const exports={};const localRequire=specifier=>{
+ if(!specifier.startsWith('.'))return require(specifier);
+ const base=path.resolve(path.dirname(file),specifier);
+ for(const extension of ['','.ts','.tsx','.js'])if(fs.existsSync(base+extension))return load(base+extension);
+ throw Error(`Fixture module not found: ${specifier}`);
+};new Function('exports','require',transpile(fs.readFileSync(file,'utf8')))(exports,localRequire);return exports;};
 const layout=load('components/landing/landingResponsiveLayout.ts'),panels=load('components/landing/landingPanels.ts'),arc=load('components/landing/landingLowerArc.ts'),humanity=load('components/landing/humanityPlacement.ts'),policy=load('components/landing/landingV1Visibility.ts'),qr=load('components/landing/landingQrPlacement.ts');
 const support=load('lib/supportRequests.ts');
 const names=['landingSafeTop','landingBaseFrame','landingPanels','toLandingRootRect','humanityBlocks','humanityPanelsMeasured','humanityPlacement','landingInlineHumanity','inlineHumanityWidth','inlineHumanityRect','landingFrame','landingArrangement','landingOffsetY','supportObstacles','compactLandingActive','landingControlHand','compactLandingBounds','compactLandingGeometry','landingDisplayCloseRect','landingNavigationCloseRect','landingShoppingRect','qrBase','cornerSatelliteKeys','sharedCornerKeys','sharedCornerObstacles','adminOnlyCornerObstacles','allCornerHelpObstacles','landingCornerPair','sharedHelpCandidate','helpOverlapsAdminSatellite','legacySupportRect','supportRect','adminQrObstacles','pairedLandingQr','landingQrPosition'];
