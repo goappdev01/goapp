@@ -10,32 +10,34 @@ type Props = { open: boolean; onToggle: () => void; onAction: (action: SpaceOrbi
 export function SpaceOrbitNavigation({ open, onToggle, onAction, pending, notices }: Props) {
   const { width } = useWindowDimensions();
   const stations = spaceOrbitPositions(width);
-  const radius = Math.max(82, Math.min(112, (width - 72) / 2));
+  const radius = Math.max(80, Math.min(112, (width - 76) / 2));
+  const diameter = Math.min(72, Math.max(64, 2 * radius * Math.sin(Math.PI / 8) - 8));
   return <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, bottom: 0,
     height: open ? radius * 2 + 90 : 72, zIndex: 20 }}>
     {open && <>
       <Pressable accessibilityRole="button" accessibilityLabel="Cerrar órbita de GO Espacios"
         onPress={onToggle} style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0,
-          backgroundColor: "rgba(6,15,31,.88)", borderTopLeftRadius: 26, borderTopRightRadius: 26 }} />
+          backgroundColor: "rgba(247,251,255,.96)", borderTopLeftRadius: 26, borderTopRightRadius: 26 }} />
       <View pointerEvents="none" style={{ position: "absolute", width: radius * 2, height: radius * 2,
-        borderRadius: radius, borderWidth: 2, borderColor: "#37577d", left: width / 2 - radius,
-        top: 34 }} />
+        borderRadius: radius, borderWidth: 2, borderColor: "#b9d8f1", left: width / 2 - radius,
+        top: 42 }} />
       {stations.map(station => <Pressable key={station.id} testID={`space-orbit-${station.id}`}
         accessibilityRole="button" accessibilityLabel={station.label + (station.id === "incidents" && pending
           ? `, ${pending} pendientes` : station.id === "notices" && notices ? `, ${notices} sin leer` : "")}
-        onPress={() => onAction(station.id)} style={{ position: "absolute", left: station.x - 31,
-          top: station.y - 31, width: 62, height: 62, borderRadius: 31, borderWidth: 1,
-          borderColor: "#9cc6f0", backgroundColor: "#122b48", alignItems: "center",
-          justifyContent: "center", gap: 2 }}>
-        <Feather name={station.icon} size={21} color="#eaf5ff" />
-        <Text numberOfLines={1} style={{ color: "#eaf5ff", fontSize: 9, fontWeight: "700" }}>{station.label}</Text>
+        onPress={() => onAction(station.id)} style={{ position: "absolute", left: station.x - diameter / 2,
+          top: station.y - diameter / 2, width: diameter, height: diameter, borderRadius: diameter / 2, borderWidth: 1.5,
+          borderColor: "#c9dfef", backgroundColor: "#ffffff", alignItems: "center",
+          justifyContent: "center", paddingHorizontal: 3, gap: 2 }}>
+        <Feather name={station.icon} size={23} color="#173a68" />
+        <Text numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.84}
+          style={{ color: "#173a68", fontSize: 10.5, lineHeight: 12, textAlign: "center", fontWeight: "700" }}>{station.label}</Text>
       </Pressable>)}
     </>}
     <Pressable testID="space-orbit-go" accessibilityRole="button"
       accessibilityLabel={open ? "Cerrar menú GO Espacios" : "Abrir menú GO Espacios"}
       accessibilityState={{ expanded: open }} onPress={onToggle}
-      style={{ position: "absolute", left: width / 2 - 32,
-        top: open ? radius + 2 : 4, width: 64, height: 64, borderRadius: 32,
+      style={{ position: "absolute", left: width / 2 - 35,
+        top: open ? radius + 7 : 2, width: 70, height: 70, borderRadius: 35,
         backgroundColor: "#f5c948", borderWidth: 3, borderColor: "#fff0ad",
         alignItems: "center", justifyContent: "center" }}>
       <Text style={{ color: "#143761", fontSize: 27, fontWeight: "900" }}>GO</Text>

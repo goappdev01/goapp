@@ -63,6 +63,9 @@ test('GO Espacios API requires a live ADMIN session and confirms hosted config a
     if (u.pathname === '/rest/v1/go_space_media') return Response.json([
       { id: 'plan-1', space_id: space, kind: 'photo', phase: null, mime_type: 'image/jpeg',
         byte_size: 120, metadata: { name: 'Plano', usage: 'plan' }, created_at: '2026-11-28T10:00:00Z' },
+      { id: 'manual-1', space_id: space, kind: 'document', phase: null, mime_type: 'application/pdf',
+        byte_size: 120, metadata: { name: 'Manual', usage: 'document', documentType: 'manual' },
+        created_at: '2026-11-28T10:00:00Z' },
       { id: 'inc-1', space_id: space, kind: 'photo', phase: 'before', mime_type: 'image/jpeg',
         byte_size: 120, metadata: { name: 'Grieta' }, created_at: '2026-11-28T10:00:00Z' },
       { id: 'capture-1', space_id: space, kind: 'video', phase: null, mime_type: 'video/mp4',
@@ -89,7 +92,7 @@ test('GO Espacios API requires a live ADMIN session and confirms hosted config a
       expectedRevision: -1, requestId: 'invalid' }) })).status, 400);
     const refs = await request(`/${space}/references`);
     assert.equal(refs.status, 200);
-    assert.deepEqual((await refs.json()).references.map(row => row.id), ['plan-1']);
+    assert.deepEqual((await refs.json()).references.map(row => row.id), ['plan-1', 'manual-1']);
     assert.equal((await request('/private-captures', { headers: { Authorization: '' } })).status, 401);
     const privateList = await request('/private-captures');
     assert.deepEqual((await privateList.json()).spaces.map(row => row.name), ['Vivienda propia']);
@@ -126,6 +129,16 @@ test('GO Espacios API requires a live ADMIN session and confirms hosted config a
     assert.equal(receipt.id, 'media-1');
     assert.equal(receipt.metadata.usage, 'plan');
     assert.equal(calls.filter(call => call.path.startsWith('/storage/')).length, 1);
+    const invalidDocument = await request(`/${space}/media/manual-invalid/content`, { method: 'POST',
+      headers: { 'Content-Type': 'application/pdf', 'x-go-space-usage': 'document',
+        'x-go-space-document-type': 'unlisted' }, body: '%PDF-1.4\nsynthetic document' });
+    assert.equal(invalidDocument.status, 400);
+    const document = await request(`/${space}/media/manual-valid/content`, { method: 'POST',
+      headers: { 'Content-Type': 'application/pdf', 'x-go-space-usage': 'document',
+        'x-go-space-document-type': 'manual' }, body: '%PDF-1.4\nsynthetic document' });
+    assert.equal(document.status, 200);
+    assert.deepEqual((await document.json()).media.metadata,
+      { name: 'archivo.pdf', usage: 'document', documentType: 'manual' });
     const badCapture = await request(`/${space}/media/photo-capture/content`, { method: 'POST',
       headers: { 'Content-Type': 'image/jpeg', 'x-go-space-usage': 'capture' },
       body: Buffer.from([255, 216, 255, 1]) });

@@ -16,6 +16,7 @@ import { createIncident, updateIncident, changeIncidentStatus, deriveSpaceNotice
 import { emptyCommercialDemo, validatePlan, contractable, snapshotTerms,
   theoreticalMargin } from '../commercialDemo.ts';
 import { createSpaceIncidentRepository } from '../incidentRepositoryCore.ts';
+import { createSpaceReferenceStore } from '../spaceReferenceStoreCore.ts';
 import { assignTemplate, blankDefinition, duplicateTemplate, emptyTemplateState,
   reviseTemplate, validateCustomValues, validateTemplate, validateTemplateTransition } from '../sectorTemplates.ts';
 import { createSectorTemplateStore } from '../sectorTemplateStoreCore.ts';
@@ -38,12 +39,31 @@ test('private video queue rejects other accounts and resumes only unconfirmed up
 test('native GO orbit keeps eight reachable stations apart on narrow phones', () => {
   for (const width of [280, 320, 390, 430]) {
     const stations = spaceOrbitPositions(width);
+    const diameter = Math.min(72, Math.max(64,
+      2 * Math.max(80, Math.min(112, (width - 76) / 2)) * Math.sin(Math.PI / 8) - 8));
     assert.equal(stations.length, 8);
-    assert.ok(stations.every(item => item.x >= 31 && item.x <= width - 31));
+    assert.ok(stations.every(item => item.x >= diameter / 2 && item.x <= width - diameter / 2));
     for (let i = 0; i < stations.length; i++) for (let j = i + 1; j < stations.length; j++) {
-      assert.ok(Math.hypot(stations[i].x - stations[j].x, stations[i].y - stations[j].y) >= 62);
+      assert.ok(Math.hypot(stations[i].x - stations[j].x, stations[i].y - stations[j].y) >= diameter + 4);
     }
   }
+});
+
+test('space documents keep their category and account isolation across reopening', async () => {
+  const memory = new Map();
+  const storage = { getItem: async key => memory.get(key) ?? null,
+    setItem: async (key, value) => { memory.set(key, value); } };
+  const owner = '11111111-1111-4111-8111-111111111111';
+  const attachment = { id: 'manual-1', kind: 'document', phase: null,
+    fileKey: `go-espacios-demo/${owner}/manual-1.pdf`, name: 'Manual.pdf',
+    mimeType: 'application/pdf', bytes: 120, createdAt: '2026-11-29T10:00:00Z' };
+  const store = createSpaceReferenceStore(storage);
+  await store.save(owner, [{ usage: 'document', documentType: 'manual', attachment }]);
+  assert.deepEqual((await createSpaceReferenceStore(storage).load(owner))[0].documentType, 'manual');
+  assert.deepEqual(await store.load('22222222-2222-4222-8222-222222222222'), []);
+  await assert.rejects(store.save(owner, [{ usage: 'document', documentType: 'manual',
+    attachment: { ...attachment, fileKey: 'go-espacios-demo/another/manual-1.pdf' } }]));
+  await assert.rejects(store.save(owner, [{ usage: 'document', documentType: 'unknown', attachment }]));
 });
 
 test('incident calendar projection reprograms stable IDs and removes resolved entries', () => {

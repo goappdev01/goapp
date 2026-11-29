@@ -19,7 +19,7 @@ export const PLAN_ROOMS: readonly RoomRect[] = [
 
 export function SpacePlan2D({ incidents, onRoom, onIncident }: Props) {
   return <View style={{ flex: 1, backgroundColor: "#132235", padding: 10 }}>
-    <Text style={{ color: "#FFFFFF", fontWeight: "800", fontSize: 14 }}>Plano técnico · vivienda DEMO 88 m²</Text>
+    <Text style={{ color: "#FFFFFF", fontWeight: "800", fontSize: 14 }}>Plano de la casa · 88 m²</Text>
     <Text style={{ color: "#B9D3EA", fontSize: 11, marginTop: 4 }}>Toca una estancia para entrar en 3D · toca un punto para ver su incidencia</Text>
     <View style={{ flex: 1, marginTop: 10 }}>
       <Svg width="100%" height="100%" viewBox="-0.55 -0.55 13.1 11.1" preserveAspectRatio="xMidYMid meet">
@@ -40,6 +40,6 @@ export function SpacePlan2D({ incidents, onRoom, onIncident }: Props) {
           stroke="#FFFFFF" strokeWidth={0.05} onPress={() => onIncident(item)} />)}
       </Svg>
     </View>
-    <Text style={{ color: "#B9D3EA", fontSize: 11, textAlign: "center" }}>Escala orientativa de la DEMO · medición real requiere modelo calibrado</Text>
+    <Text style={{ color: "#B9D3EA", fontSize: 11, textAlign: "center" }}>Esquema orientativo</Text>
   </View>;
 }

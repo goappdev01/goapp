@@ -231,13 +231,16 @@ export async function loadHostedReferences(userId: string, spaceId: string): Pro
   if (!uuid.test(spaceId)) throw Error("Espacio inválido.");
   const result = await checked<{ references: { id: string; space_id: string; kind: SpaceAttachment["kind"];
     phase: string | null; mime_type: string; byte_size: number; created_at: string;
-    metadata: { name?: string; usage?: "plan" | "photo"; width?: number; height?: number } }[] }>(
+    metadata: { name?: string; usage?: SpaceReference["usage"]; documentType?: SpaceReference["documentType"];
+      width?: number; height?: number } }[] }>(
     userId, `/${spaceId}/references`);
   if (!Array.isArray(result.references)) throw Error("Las referencias alojadas no son válidas.");
   return result.references.map(row => {
     const ext = extensions[row.mime_type];
     if (row.space_id !== spaceId || !/^[a-z0-9][a-z0-9-]{0,119}$/.test(row.id)
-      || !ext || !["plan", "photo"].includes(row.metadata?.usage ?? "")
+      || !ext || !["plan", "photo", "document"].includes(row.metadata?.usage ?? "")
+      || row.metadata?.usage === "document" && (row.kind !== "document"
+        || !["manual", "certificate", "warranty", "other"].includes(row.metadata.documentType ?? ""))
       || !Number.isSafeInteger(row.byte_size) || row.byte_size < 1 || row.phase !== null)
       throw Error("Una referencia alojada es inválida.");
     const attachment: SpaceAttachment = { id: row.id, kind: row.kind, phase: null,
@@ -246,14 +249,17 @@ export async function loadHostedReferences(userId: string, spaceId: string): Pro
       bytes: row.byte_size, createdAt: row.created_at,
       ...(row.metadata.width && row.metadata.height
         ? { width: row.metadata.width, height: row.metadata.height } : {}) };
-    return { usage: row.metadata.usage!, attachment };
+    return { usage: row.metadata.usage!,
+      ...(row.metadata.documentType ? { documentType: row.metadata.documentType } : {}), attachment };
   });
 }
 
 export async function uploadHostedMedia(userId: string, spaceId: string, item: SpaceAttachment,
-  usage?: SpaceReference["usage"] | "capture"): Promise<void> {
+  usage?: SpaceReference["usage"] | "capture", documentType?: SpaceReference["documentType"]): Promise<void> {
   const uri = spaceMediaUri(userId, item);
   if (!uuid.test(spaceId) || !uri || usage === "capture" && (item.kind !== "video" || item.phase !== null)
+    || usage === "document" && (item.kind !== "document"
+      || !["manual", "certificate", "warranty", "other"].includes(documentType ?? ""))
     || !await spaceMediaExists(userId, item)) throw Error("Falta el archivo local autorizado.");
   const endpointUrl = `${getAuthApiBase()}${endpoint}/${spaceId}/media/${encodeURIComponent(item.id)}/content`;
   const send = (token: string) => FileSystem.uploadAsync(endpointUrl, uri, {
@@ -261,6 +267,7 @@ export async function uploadHostedMedia(userId: string, spaceId: string, item: S
     headers: { Authorization: `Bearer ${token}`, "Content-Type": item.mimeType,
       "x-go-space-phase": item.phase ?? "", "x-go-space-file-name": encodeURIComponent(item.name),
       ...(usage ? { "x-go-space-usage": usage } : {}),
+      ...(documentType ? { "x-go-space-document-type": documentType } : {}),
       ...(item.width && item.height ? { "x-go-space-width": String(item.width),
         "x-go-space-height": String(item.height) } : {}),
       ...(item.durationSeconds ? { "x-go-space-duration": String(item.durationSeconds) } : {}) },
