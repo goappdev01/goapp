@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
 const uid='11111111-1111-4111-8111-111111111111', other='22222222-2222-4222-8222-222222222222', stranger='33333333-3333-4333-8333-333333333333';
 const id=n=>`aaaaaaaa-aaaa-4aaa-8aaa-${String(n).padStart(12,'0')}`;
-const migration=readFileSync('supabase/migrations/20261129030000_go_boards_official_v1.sql','utf8');
+const migration=readFileSync('supabase/migrations/20261129033948_go_boards_official_v1.sql','utf8');
 async function setup(){const db=new PGlite();await db.exec(`create role anon nologin;create role authenticated nologin;create role service_role nologin;
  create schema auth; create table auth.users(id uuid primary key);grant usage on schema auth to authenticated;
  create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
