@@ -18866,23 +18866,16 @@ function HomeScreenContent() {
             top={orbitWrapSize / 2 + landingAdminRect.y - compactLandingGeometry.center.y}
             label={lang === "en" ? "Open Admin GO" : "Abrir Admin GO"}
             onPress={() => { Haptics.selectionAsync().catch(() => {}); void handleOpenAdmin(); }}/>}
-          {shoppingShortcutVisible && landingShoppingRect && <TouchableOpacity
+          {shoppingShortcutVisible && landingShoppingRect && <LandingFourthLevelShortcut
             testID="landing-shopping-shortcut"
-            accessibilityRole="button"
-            accessibilityLabel={lang === "en" ? "Open GO Shopping" : "Abrir GO Compras"}
-            accessibilityHint={lang === "en" ? "Opens the shopping product orbit" : "Abre la órbita de productos"}
-            activeOpacity={0.8}
+            label={lang === "en" ? "Open GO Shopping" : "Abrir GO Compras"}
+            hint={lang === "en" ? "Opens the shopping product orbit" : "Abre la órbita de productos"}
             onPress={() => { Haptics.selectionAsync().catch(() => {}); openLandingShopping(); }}
-            style={{ position: "absolute",
-              left: orbitWrapSize / 2 + landingShoppingRect.x - compactLandingGeometry.center.x,
-              top: orbitWrapSize / 2 + landingShoppingRect.y - compactLandingGeometry.center.y,
-              width: shoppingShortcut.touchSize, height: shoppingShortcut.touchSize,
-              borderRadius: shoppingShortcut.touchSize / 2, borderWidth: 1.5, borderColor: "#747474",
-              backgroundColor: "#080808", alignItems: "center", justifyContent: "center",
-              shadowColor: "#000000", shadowOpacity: 0.3, shadowRadius: 5,
-              shadowOffset: { width: 0, height: 2 }, elevation: 5, zIndex: 5 }}>
+            left={orbitWrapSize / 2 + landingShoppingRect.x - compactLandingGeometry.center.x}
+            top={orbitWrapSize / 2 + landingShoppingRect.y - compactLandingGeometry.center.y}
+            touchSize={shoppingShortcut.touchSize} visualSize={shoppingShortcut.visualSize}>
             <LandingShoppingCart size={Math.round((shoppingShortcut.visualSize - 2) * 0.82)} />
-          </TouchableOpacity>}
+          </LandingFourthLevelShortcut>}
 
           {landingEspaciosRect && <LandingFourthLevelShortcut
             testID="landing-go-espacios-shortcut"

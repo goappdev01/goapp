@@ -5,6 +5,7 @@ import { LinearGradient } from "expo-linear-gradient";
 type Props = {
   testID: string;
   label: string;
+  hint?: string;
   left: number;
   top: number;
   touchSize: number;
@@ -13,10 +14,10 @@ type Props = {
   children: React.ReactNode;
 };
 
-/** One pearl finish for the two exterior ADMIN satellites. */
-export function LandingFourthLevelShortcut({ testID, label, left, top, touchSize, visualSize,
+/** One pearl finish for the exterior fourth-level satellites. */
+export function LandingFourthLevelShortcut({ testID, label, hint, left, top, touchSize, visualSize,
   onPress, children }: Props) {
-  return <TouchableOpacity testID={testID} accessibilityRole="button" accessibilityLabel={label}
+  return <TouchableOpacity testID={testID} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint}
     onPress={onPress} activeOpacity={0.76}
     style={{ position: "absolute", left, top, width: touchSize, height: touchSize,
       alignItems: "center", justifyContent: "center", zIndex: 5 }}>
