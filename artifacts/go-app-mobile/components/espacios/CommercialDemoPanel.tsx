@@ -99,7 +99,7 @@ export function CommercialDemoPanel({ visible, userId, onClose, onExit }: {
     accessibilityState={{ selected }} onPress={onPress} style={[s.chip, selected && s.chipSelected]}>
     <Text style={s.chipText}>{label}</Text></Pressable>;
 
-  const back = () => { if (form) setForm(null); else onClose(); };
+  const back = onClose;
   return <Modal visible={visible} animationType="slide" onRequestClose={back}>
     <View style={[s.screen, { paddingTop: insets.top + 10, paddingBottom: insets.bottom + 10 }]}>
       <View style={s.header}><Text style={s.title}>Gestión comercial</Text></View>

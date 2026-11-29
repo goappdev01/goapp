@@ -6,7 +6,7 @@ import { ROOM_SPAWNS } from '../rooms.ts';
 import { landingEspaciosPlacement } from '../../landing/landingEspaciosPlacement.ts';
 import { compactLandingOrbit } from '../../landing/landingLowerArc.ts';
 import { LANDING_SATELLITE_DEGREES, landingFourthLevelSize } from '../../landing/landingResponsiveLayout.ts';
-import { spaceOrbitPositions } from '../spaceOrbit.ts';
+import { spaceActionView, spaceBackView, spaceOrbitLayout, spaceOrbitPositions } from '../spaceOrbit.ts';
 import { spaceCalendarEvents } from '../spaceCalendarEvents.ts';
 import { canTransferMeshAnchor, demoAnchorContract, validSpatialAnchor } from '../spaceAssetContract.ts';
 import { validatePreparedSpaceAction } from '../spaceAiContract.ts';
@@ -36,17 +36,31 @@ test('private video queue rejects other accounts and resumes only unconfirmed up
   assert.deepEqual(pendingCaptureItems([item, other], [item]).map(row => row.id), ['capture-2']);
 });
 
-test('native GO orbit keeps eight reachable stations apart on narrow phones', () => {
+test('internal GO Espacios landing fits eight full-size stations and the GO center on narrow phones', () => {
   for (const width of [280, 320, 390, 430]) {
-    const stations = spaceOrbitPositions(width);
-    const diameter = Math.min(72, Math.max(64,
-      2 * Math.max(80, Math.min(112, (width - 76) / 2)) * Math.sin(Math.PI / 8) - 8));
+    const layout = spaceOrbitLayout(width, 600);
+    const stations = spaceOrbitPositions(width, 600);
+    const diameter = layout.diameter;
     assert.equal(stations.length, 8);
     assert.ok(stations.every(item => item.x >= diameter / 2 && item.x <= width - diameter / 2));
+    assert.ok(stations.every(item => item.y >= diameter / 2 && item.y + diameter / 2 <= layout.minHeight));
+    assert.ok(stations.every(item => Math.hypot(item.x - layout.centerX, item.y - layout.centerY)
+      >= (diameter + layout.goDiameter) / 2 + 8));
     for (let i = 0; i < stations.length; i++) for (let j = i + 1; j < stations.length; j++) {
       assert.ok(Math.hypot(stations[i].x - stations[j].x, stations[i].y - stations[j].y) >= diameter + 4);
     }
   }
+});
+
+test('internal landing opens the existing destinations and back returns every inner view to it', () => {
+  assert.equal(spaceActionView('home'), 'spaces');
+  assert.equal(spaceActionView('plan'), 'plans');
+  assert.equal(spaceActionView('photos'), 'photos');
+  for (const view of ['spaces', 'plans', 'model', 'plan', 'photos'])
+    assert.equal(spaceBackView(view), 'landing');
+  assert.equal(spaceBackView('landing'), 'go');
+  for (const action of ['incidents', 'calendar', 'documents', 'notices', 'admin'])
+    assert.equal(spaceActionView(action), null);
 });
 
 test('space documents keep their category and account isolation across reopening', async () => {

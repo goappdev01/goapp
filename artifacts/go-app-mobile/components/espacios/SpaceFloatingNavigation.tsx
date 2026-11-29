@@ -9,12 +9,14 @@ type Props = {
   screenKey: string;
   onBack: () => void;
   onExit: () => void;
+  backLabel?: string;
   disabled?: boolean;
   protectedBottom?: number;
 };
 
 /** The same floating GO navigation pair used by the other modules. */
-export function SpaceFloatingNavigation({ screenKey, onBack, onExit, disabled = false,
+export function SpaceFloatingNavigation({ screenKey, onBack, onExit,
+  backLabel = "Volver al inicio de GO Espacios", disabled = false,
   protectedBottom = 0 }: Props) {
   const { width, height } = useWindowDimensions();
   const handedness = useContext(GoNavigationHand);
@@ -25,7 +27,7 @@ export function SpaceFloatingNavigation({ screenKey, onBack, onExit, disabled = 
     keyboardResponsive>
     <View style={{ flexDirection: layout.horizontal ? handedness === "left" ? "row-reverse" : "row" : "column", gap: 10 }}>
       <GoCloseButton testID={`space-${screenKey}-back`} level="panel" appearance="light"
-        accessibilityLabel="Volver a la pantalla anterior" onPress={onBack} disabled={disabled} />
+        accessibilityLabel={backLabel} onPress={onBack} disabled={disabled} />
       <GoCloseButton testID={`space-${screenKey}-close`} level="container" appearance="light"
         accessibilityLabel="Cerrar GO Espacios" onPress={onExit} disabled={disabled} />
     </View>

@@ -298,11 +298,7 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
     finally { setBusy(false); }
   };
 
-  const back = () => {
-    if (point) cancelPoint();
-    else if (review) setReview(null);
-    else onClose();
-  };
+  const back = onClose;
   return <Modal visible={visible} animationType="slide" onRequestClose={back}>
     <View style={[styles.screen, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
       <View style={styles.row}><Text style={styles.title}>Capturar espacio</Text></View>
@@ -321,7 +317,11 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
       </ScrollView>
       {loading && <ActivityIndicator color="#8DC5FF" />}
       {selected && review ? <View style={{ flex: 1, gap: 10 }}>
-        <View style={styles.row}><Text style={styles.heading}>Modelo privado · sin calibrar</Text></View>
+        <View style={styles.row}>
+          <Pressable accessibilityRole="button" onPress={() => { cancelPoint(); setReview(null); }}
+            style={styles.button}><Text style={styles.buttonText}>Volver a capturas</Text></Pressable>
+          <Text style={styles.heading}>Modelo privado · sin calibrar</Text>
+        </View>
         <Text style={styles.note}>Gira con un dedo y amplía con dos. Mantén pulsado más de medio segundo, sin desplazar, para señalar un punto. La precisión métrica no está verificada.</Text>
         <View style={{ height: Math.max(220, Math.min(windowHeight * 0.42, 420)), overflow: "hidden", borderRadius: 12 }}>
           <SpaceModelReview sourceUrl={review.modelUrl} spaceId={selected.id} versionId={review.versionId}

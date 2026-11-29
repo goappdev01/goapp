@@ -150,7 +150,7 @@ export function SectorTemplatesPanel({ visible, userId, onClose, onExit, onActiv
   const chip = (label: string, active: boolean, press: () => void) =>
     <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} onPress={press}
       style={[s.chip, active && s.selected]}><Text style={s.chipText}>{label}</Text></Pressable>;
-  const back = () => { if (form) setForm(null); else onClose(); };
+  const back = onClose;
   return <Modal visible={visible} animationType="slide" onRequestClose={back}>
     <View style={[s.screen, { paddingTop: insets.top + 10, paddingBottom: insets.bottom + 8 }]}>
       <View style={s.header}><Text style={s.title}>Plantillas sectoriales</Text></View>
