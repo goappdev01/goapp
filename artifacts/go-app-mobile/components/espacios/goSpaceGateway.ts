@@ -44,8 +44,9 @@ export async function refreshSpaceReconstructionJob(userId: string, spaceId: str
 export async function startSpaceReconstruction(userId: string, spaceId: string,
   item: SpaceAttachment, requestId: string) {
   if (!uuid.test(spaceId) || !uuid.test(requestId) || item.kind !== "video"
-    || item.mimeType !== "video/mp4" || !item.durationSeconds || !item.width || !item.height)
-    throw Error("El vídeo necesita formato MP4, duración y dimensiones verificadas.");
+    || !["video/mp4", "video/quicktime"].includes(item.mimeType)
+    || !item.durationSeconds || !item.width || !item.height)
+    throw Error("El vídeo necesita duración y dimensiones verificadas.");
   const result = await checked<{ job: SpaceReconstructionJob }>(userId,
     `/${spaceId}/reconstructions`, { method: "POST", body: JSON.stringify({
       requestId, mediaId: item.id, durationSeconds: item.durationSeconds,
