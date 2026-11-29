@@ -197,22 +197,26 @@ class Safety:
             raise
 
     def _publish(self, payload, approval):
-        with self.b.mutex:
+        self.b.factory.require_local_execution()
+        with self.b.factory.lock, self.b.mutex:
             if self.publication_payload(payload["job"]) != payload:
                 raise self.Error("PUBLICATION_CHANGED", "El parche o MAIN cambiÃ³; se necesita otra autorizaciÃ³n.")
             identifier = uuid.uuid4().hex
             with self.b.db() as db:
                 self.b.consume(db, approval, "publish-main", payload)
+                self.b.factory.require_local_execution(db)
                 db.execute("INSERT INTO operations VALUES(?,?,?,?,?,?)", (identifier,"publish-main","sending",self.canonical(payload),None,self.utc()))
                 self.b.audit("publication_released", {"operation":identifier,"job":payload["job"],"target":"origin/main","approval":approval},db)
             try:
                 path = payload["workspace"]
+                self.b.factory.require_local_execution()
                 self.git_command(path, "commit", "--only", "-m", payload["message"], "--", *payload["files"])
                 sha = self.git_command(path,"rev-parse","HEAD").strip()
                 parent = self.git_command(path,"rev-parse","HEAD^").strip()
                 patch = self.git_command(path,"diff","--binary","HEAD^","HEAD")
                 if parent != payload["remote_main"] or patch != payload["diff"]:
                     raise self.Error("PUBLICATION_COMMIT_CHANGED", "El commit difiere del parche aprobado; no se envÃ­a.")
+                self.b.factory.require_local_execution()
                 self.git_command(path,"push","origin","HEAD:refs/heads/main")
                 actual = self.git_command(path,"ls-remote","origin","refs/heads/main").split()[0]
                 if actual != sha:

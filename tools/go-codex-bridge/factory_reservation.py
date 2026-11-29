@@ -78,6 +78,9 @@ class FactoryReservation:
                 f"Fábrica ocupada. La producción está activa en {TEAMS[current['team']]}. "
                 "Deténla de forma segura antes de cambiar de ordenador.",
             )
+        if (db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='factory_missions'").fetchone()
+                and db.execute("SELECT 1 FROM factory_missions WHERE state NOT IN ('completed','check')").fetchone()):
+            raise ReservationError("MISSION_ACTIVE", "Concilia las misiones del protocolo común antes de activar la cola anterior.")
         if not authorize(db, team):
             raise ReservationError("START_NOT_AUTHORIZED", "Confirma la ejecución en el equipo seleccionado.")
         execution = Execution(team, uuid4().hex, current["generation"] + 1)

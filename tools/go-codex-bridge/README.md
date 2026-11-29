@@ -1,5 +1,9 @@
 # GO Puente Codex — V2
 
+Recuperación F02 PC2, motor/contrato de misiones y estado pausado:
+[MISSION_01_F02.md](MISSION_01_F02.md). El paquete no acredita instalación,
+emparejamiento ni producción activada. No reemplazar el estado original.
+
 Fuente versionada de la instalación existente; no es un segundo coordinador.
 La instalación local conserva `config.json`, SQLite, autorizaciones, auditoría,
 sesiones y credenciales DPAPI. Nunca copiar esos datos al repositorio. La copia

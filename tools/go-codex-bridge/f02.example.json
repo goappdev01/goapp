@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "factory_id": "F02",
+  "account_label": "TESO SYSTEM",
+  "production_paused": true,
+  "python_executable": "",
+  "codex_executable": "",
+  "dual_factory": {
+    "role": "worker",
+    "team": "PC2",
+    "coordinator_url": "",
+    "worker": {
+      "factory_id": "F02",
+      "repository": "",
+      "workspace_root": "",
+      "key_file": "",
+      "prepare_dependencies": false
+    }
+  },
+  "ports": {"existing_coordinator": 8765, "metro_main": 8088, "metro_checks": 8089, "worker_listener": null},
+  "factory_mission_profiles": {
+    "F01": {"pc": "PC1", "enabled": false, "account_sha256": "", "board_id": "", "list_id": "", "trello_owner_id": "", "allowed_cards": {}, "max_attempts": 2, "max_seconds": 1800},
+    "F02": {"pc": "PC2", "enabled": false, "account_sha256": "", "board_id": "", "list_id": "", "trello_owner_id": "", "allowed_cards": {}, "max_attempts": 2, "max_seconds": 1800}
+  }
+}

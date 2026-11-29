@@ -1,11 +1,39 @@
 # Compatible with Windows PowerShell 5.1. No global execution-policy changes.
 [CmdletBinding()]
 param(
-    [ValidateSet('Abrir','Mantener','Estado','Pruebas','PruebaCodex')][string]$Accion = 'Abrir'
+    [ValidateSet('Abrir','Mantener','Estado','Pruebas','PruebaCodex','Ejecutor')][string]$Accion = 'Abrir'
 )
 $ErrorActionPreference = 'Stop'
 $bridgeRoot = [IO.Path]::GetFullPath((Split-Path -Parent $MyInvocation.MyCommand.Path))
 $config = Get-Content -LiteralPath (Join-Path $bridgeRoot 'config.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($config.dual_factory.role -eq 'worker') {
+    if ($config.dual_factory.team -ne 'PC2' -or $Accion -ne 'Ejecutor') {
+        throw 'El ejecutor PC2 requiere emparejamiento y la acción explícita Ejecutor.'
+    }
+    if (-not (Test-Path -LiteralPath $config.python_executable -PathType Leaf)) {
+        throw 'Configura la ruta del Python existente del PC2.'
+    }
+    & $config.python_executable (Join-Path $bridgeRoot 'factory_worker.py') --config (Join-Path $bridgeRoot 'config.json') --run
+    exit $LASTEXITCODE
+}
+if ($config.dual_factory.role -eq 'controller') {
+    # Reuse the PC1 panel. This branch never creates a local coordinator or queue.
+    $coordinator = [Uri]$config.dual_factory.coordinator_url
+    if ($config.dual_factory.team -ne 'PC2' -or $coordinator.Scheme -ne 'https' -or
+        -not $coordinator.Host.EndsWith('.ts.net') -or $coordinator.AbsolutePath -ne '/remote/' -or
+        $coordinator.UserInfo -or $coordinator.Query -or $coordinator.Fragment) {
+        throw 'Configura la URL privada ya autorizada del panel del PC1.'
+    }
+    if ($Accion -eq 'Abrir') {
+        Start-Process -FilePath $coordinator.AbsoluteUri | Out-Null
+    } elseif ($Accion -eq 'Estado') {
+        $status = Invoke-RestMethod -Uri ($coordinator.AbsoluteUri + 'status') -Method Get
+        [PSCustomObject]@{version=$status.version; reservation=$status.reservation; enabled=$status.wheel.enabled; reason=$status.wheel.reason} | ConvertTo-Json -Depth 8
+    } else {
+        throw 'El control del PC2 utiliza el panel único del PC1. No admite producción local.'
+    }
+    exit 0
+}
 $python = $config.python_executable
 if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
     throw 'No se encuentra el Python ya disponible. Hay que actualizar su ruta local en config.json; no reinstalar Codex.'

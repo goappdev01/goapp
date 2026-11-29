@@ -38,7 +38,7 @@ APP = "GO-Puente-Codex"
 SCOPES = {"read:board:trello", "write:board:trello", "offline_access"}
 TEST_INSTRUCTION = "Sin utilizar herramientas ni acceder a archivos, responde exactamente GO_PUENTE_CODEX_OK."
 TERMINAL = {"completed", "blocked", "failed", "interrupted", "needs_review"}
-EXECUTOR_VERSION = "2026-11-11-owner-live-queue-1"
+EXECUTOR_VERSION = "2026-11-29-f02-mission01-1"
 
 
 def codex_command(executable, sandbox, workspace, answer_file):
@@ -296,6 +296,12 @@ class Bridge:
     def __init__(self, home, private=None, protector=None, transport=None, actor=None):
         self.home = Path(home).resolve()
         self.config = json.loads((self.home / "config.json").read_text(encoding="utf-8-sig"))
+        from factory_reservation_runtime import ReservationRuntime
+        from factory_reservation import ReservationError
+        try:
+            ReservationRuntime.validate_coordinator(self.config.get("dual_factory"))
+        except ReservationError as error:
+            raise BridgeError(error.code, str(error)) from error
         self.private = Path(private) if private else Path(os.environ["LOCALAPPDATA"]) / APP
         self.private.mkdir(parents=True, exist_ok=True)
         self.protector = protector or DPAPI()
@@ -342,6 +348,11 @@ class Bridge:
         self.factory = Factory(self, BridgeError, canonical, digest, utc)
         from safety import Safety
         self.safety = Safety(self, BridgeError, canonical, digest, utc)
+        from factory_remote import RemoteWorkers
+        self.workers = RemoteWorkers(self)
+        self.active_factory_processes = {}
+        with self.db() as db:
+            db.execute("CREATE TABLE IF NOT EXISTS factory_process_runs (job TEXT PRIMARY KEY, execution_id TEXT NOT NULL, generation INTEGER NOT NULL, tree_empty INTEGER NOT NULL DEFAULT 0)")
 
     @contextlib.contextmanager
     def db(self):
@@ -719,6 +730,8 @@ class Bridge:
         return snapshot
 
     def codex_account(self):
+        if self.factory.reservation.status()["selected_team"] == "PC2":
+            return self.workers.account()
         from codex_quota import read_account
         try:
             return read_account(self.config["codex_executable"],self.sign)
@@ -726,6 +739,10 @@ class Bridge:
             return None, None
 
     def codex_quota(self):
+        if self.factory.reservation.status()["selected_team"] == "PC2":
+            snapshot, identity = self.workers.quota()
+            self._codex_quota_snapshot = {**snapshot, "checked_at": time.time()}
+            return self._codex_quota_snapshot, identity
         from codex_quota import read_quota
         try:
             snapshot, identity = read_quota(self.config["codex_executable"],self.sign)
@@ -950,6 +967,7 @@ class Bridge:
             raise
 
     def _launch(self, payload, approval, background=True):
+        self.factory.require_local_execution()
         job = self.job(payload["job"])
         if payload.get("agent") != job["data"]["agent"]:
             raise BridgeError("EXECUTION_CHANGED", "El destino o acceso no coincide con la revisión.", 403)
@@ -971,6 +989,7 @@ class Bridge:
             if connection.execute("SELECT 1 FROM jobs WHERE state IN ('running','detached')").fetchone():
                 raise BridgeError("WORKSPACE_BUSY", "Ya existe una ejecución activa. El coordinador las serializa para evitar conflictos.", 409)
             self.consume(connection, approval, "execute", payload)
+            self.factory.require_local_execution(connection)
             connection.execute("UPDATE jobs SET state='running',updated=? WHERE id=?", (utc(), payload["job"]))
             self.audit("execution_released", {"job": payload["job"], "approval": approval, "git_before": state}, connection)
         with self.db() as connection:
@@ -1000,6 +1019,7 @@ class Bridge:
         self.audit("sandbox_system_write_dac_ensured",{"path":str(expected),"sandbox_user_rights_changed":False})
 
     def run_codex(self, payload, resume_session=None):
+        self.factory.require_local_execution()
         identifier = payload["job"]
         folder = self.home / "ejecuciones" / identifier
         folder.mkdir(exist_ok=True)
@@ -1063,7 +1083,10 @@ class Bridge:
                              "ON a.card_id=g.card_id AND a.attempt=g.attempt WHERE a.job_id=? AND g.state='working'",
                              (identifier,)).fetchone()
         if bound and not diagnosis:
-            self.ensure_sandbox_helper_acl()
+            if self.factory.reservation.execution is None:
+                raise BridgeError("RECOVERY_PENDING", "La ejecución de fábrica requiere una reserva verificada.")
+            if self.factory.reservation.execution.team == "PC1":
+                self.ensure_sandbox_helper_acl()
             terms=json.loads(bound[0])
             prompt += "\nENTREGA AL COORDINADOR: Tu fase es exclusivamente programar y comprobar el parche local. " \
                 "El coordinador tiene las autorizaciones individuales B/C/D y realiza GitHub, commit/push, Metro y Trello. " \
@@ -1124,14 +1147,21 @@ class Bridge:
                                             "approval_policy": "never", "sandbox_requested": payload["sandbox"]})
         process = None
         try:
-            process = subprocess.Popen(command, cwd=payload["workspace"], env=environment, stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
-                creationflags=0x08000000 if os.name == "nt" else 0)
-            with self.db() as connection:
-                connection.execute("UPDATE jobs SET pid=?,updated=? WHERE id=?", (process.pid, utc(), identifier))
-                if job["data"].get("source", {}).get("source") == "verified-queue":
-                    connection.execute("UPDATE factory_attempts SET started=? WHERE job_id=?",
-                                       (utc(), identifier))
+            with self.factory.lock, self.mutex:
+                self.factory.require_local_execution()
+                if self.factory.reservation.execution and self.factory.reservation.execution.team == "PC2":
+                    if resume_session or not bound:
+                        raise BridgeError("REMOTE_RESUME_REQUIRES_REVIEW", "Conserva y revisa la sesión remota antes de reanudarla.")
+                    terms = json.loads(bound[0])
+                    scopes = list(dict.fromkeys(terms["allowed_files"] + terms["test_files"]))
+                    process = self.workers.process(payload, command, answer_path, scopes)
+                else:
+                    process = self.spawn_factory_process(payload, command, environment)
+                with self.db() as connection:
+                    connection.execute("UPDATE jobs SET pid=?,updated=? WHERE id=?", (process.pid, utc(), identifier))
+                    if job["data"].get("source", {}).get("source") == "verified-queue":
+                        connection.execute("UPDATE factory_attempts SET started=? WHERE job_id=?",
+                                           (utc(), identifier))
             errors, policy_errors = [], []
             def read_errors():
                 with (folder / ("errores" + suffix + ".log")).open("w", encoding="utf-8") as output:
@@ -1222,6 +1252,49 @@ class Bridge:
                 "error": "La ejecución no se ha completado. Revisa los artefactos conservados; no se repetirá automáticamente.", "finished": utc()},
                 artifact_name="resultado" + suffix + ".json")
 
+    def spawn_factory_process(self, payload, command, environment):
+        from factory_process import TreeProcess
+        execution = self.factory.reservation.execution
+        with self.db() as db:
+            previous = db.execute("SELECT * FROM factory_process_runs WHERE job=?", (payload["job"],)).fetchone()
+            if previous and ((previous["execution_id"], previous["generation"]) != (execution.execution_id, execution.generation)
+                             or not previous["tree_empty"]):
+                raise BridgeError("PROCESS_STOP_UNVERIFIED", "Conserva la ejecución anterior hasta verificar su árbol de procesos.")
+            db.execute("INSERT OR REPLACE INTO factory_process_runs VALUES(?,?,?,0)",
+                       (payload["job"], execution.execution_id, execution.generation))
+
+        def stopped():
+            with self.db() as db:
+                db.execute("UPDATE factory_process_runs SET tree_empty=1 WHERE job=? AND execution_id=? AND generation=?",
+                           (payload["job"], execution.execution_id, execution.generation))
+                self.audit("factory_process_tree_stopped", {"job": payload["job"],
+                           "execution_id": execution.execution_id, "generation": execution.generation}, db)
+            self.active_factory_processes.pop(payload["job"], None)
+
+        process = TreeProcess(command, on_stopped=stopped, cwd=payload["workspace"], env=environment,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              text=True, encoding="utf-8", errors="replace")
+        self.active_factory_processes[payload["job"]] = process
+        process.start_monitor()
+        return process
+
+    def stop_factory_processes(self):
+        for process in list(self.active_factory_processes.values()):
+            process.stop()
+
+    def verify_factory_process_stop(self, reservation):
+        if not reservation["execution_id"]:
+            return False
+        with self.db() as db:
+            if not db.execute("SELECT 1 FROM factory_execution_supervision WHERE execution_id=? AND generation=? AND team=?",
+                              (reservation["execution_id"], reservation["generation"], reservation["team"])).fetchone():
+                return False
+        if reservation["team"] == "PC2":
+            return self.workers.stopped(reservation)
+        with self.db() as db:
+            return not db.execute("SELECT 1 FROM factory_process_runs WHERE execution_id=? AND generation=? AND tree_empty=0",
+                                  (reservation["execution_id"], reservation["generation"])).fetchone()
+
     def finish_job(self, identifier, state, result, *, artifact_name="resultado.json"):
         save_json(self.home / "ejecuciones" / identifier / artifact_name, result)
         with self.mutex, self.db() as connection:
@@ -1240,8 +1313,9 @@ class Bridge:
         with self.db() as connection:
             rows = connection.execute("SELECT id,pid FROM jobs WHERE state IN ('running','detached')").fetchall()
             for row in rows:
+                remote = connection.execute("SELECT stopped FROM factory_remote_tasks WHERE job=?", (row["id"],)).fetchone()
                 alive = process_alive(row["pid"])
-                state = "detached" if alive else "interrupted"
+                state = "detached" if alive or (remote and not remote["stopped"]) else "interrupted"
                 connection.execute("UPDATE jobs SET state=?,updated=? WHERE id=?", (state, utc(), row["id"]))
                 self.audit("interruption_detected", {"job": row["id"], "state": state, "automatic_retry": False}, connection)
 
@@ -1310,6 +1384,7 @@ class Bridge:
             raise
 
     def _write(self, identifier, approval):
+        self.factory.require_local_execution()
         # Trello reads can refresh OAuth and save audit records. Complete those
         # before acquiring the SQLite write transaction for the external effect.
         with self.db() as db:
@@ -1326,22 +1401,25 @@ class Bridge:
             if json.loads(row["payload"]) != record:
                 raise BridgeError("OPERATION_CHANGED","La operación preparada cambió.",403)
             self.consume(connection, approval, "trello-write", record)
+            self.factory.require_local_execution(connection)
             connection.execute("UPDATE operations SET state='sending' WHERE id=?", (identifier,))
             self.audit("trello_write_released", {"operation": identifier, "approval": approval}, connection)
         action, payload = record["action"], record["payload"]
         try:
-            if action == "create":
-                response = self.api("/1/cards", method="POST", body={"idList": payload["list_id"], "name": payload["name"], "desc": payload["description"]}, permit=self._write_capability)
-            elif action == "comment":
-                response = self.api("/1/cards/" + payload["card_id"] + "/actions/comments", method="POST", body={"text": payload["text"]}, permit=self._write_capability)
-            elif action == "delete":
-                response = self.api("/1/cards/" + payload["card_id"], method="DELETE", permit=self._write_capability)
-            else:
-                body = {"idList": payload["list_id"], "pos": payload.get("pos", "top")} if action == "move" else {"closed": True} if action == "archive" else {
-                    {"description": "desc", "due_complete": "dueComplete"}.get(k, k): v for k, v in payload.items() if k != "card_id"}
-                response = self.api("/1/cards/" + payload["card_id"], method="PUT", body=body, permit=self._write_capability)
-            verified = self.verify_write(record, response)
-            state, result = ("verified" if verified else "needs_review"), {"response": response, "verified": verified}
+            with self.factory.lock, self.mutex:
+                self.factory.require_local_execution()
+                if action == "create":
+                    response = self.api("/1/cards", method="POST", body={"idList": payload["list_id"], "name": payload["name"], "desc": payload["description"]}, permit=self._write_capability)
+                elif action == "comment":
+                    response = self.api("/1/cards/" + payload["card_id"] + "/actions/comments", method="POST", body={"text": payload["text"]}, permit=self._write_capability)
+                elif action == "delete":
+                    response = self.api("/1/cards/" + payload["card_id"], method="DELETE", permit=self._write_capability)
+                else:
+                    body = {"idList": payload["list_id"], "pos": payload.get("pos", "top")} if action == "move" else {"closed": True} if action == "archive" else {
+                        {"description": "desc", "due_complete": "dueComplete"}.get(k, k): v for k, v in payload.items() if k != "card_id"}
+                    response = self.api("/1/cards/" + payload["card_id"], method="PUT", body=body, permit=self._write_capability)
+                verified = self.verify_write(record, response)
+                state, result = ("verified" if verified else "needs_review"), {"response": response, "verified": verified}
         except BridgeError as error:
             state, result = "unknown", {"code": error.code, "message": str(error), "automatic_retry": False}
         with self.mutex, self.db() as connection:

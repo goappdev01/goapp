@@ -1,6 +1,7 @@
 from contextlib import contextmanager
 from pathlib import Path
 import sqlite3
+import socket
 import tempfile
 import unittest
 
@@ -11,6 +12,9 @@ from factory_reservation_runtime import ReservationRuntime
 class BridgeStub:
     def __init__(self, path):
         self.path = path
+        self.config = {"dual_factory": {"role": "coordinator", "team": "PC1",
+                                        "coordinator_hostname": socket.gethostname()}}
+        self.stop_proof = True
         with self.db() as db:
             db.executescript("""
                 CREATE TABLE wheel_control(id INTEGER PRIMARY KEY,enabled INTEGER,reason TEXT);
@@ -22,6 +26,10 @@ class BridgeStub:
                 CREATE TABLE wheel_stages(grant_id TEXT,letter TEXT,state TEXT);
                 CREATE TABLE wheel_checkpoints(id INTEGER PRIMARY KEY,phase TEXT);
             """)
+
+    def verify_factory_process_stop(self, reservation):
+        # Simulated supervisor. No actual process is started by this fixture.
+        return self.stop_proof
 
     @contextmanager
     def db(self):

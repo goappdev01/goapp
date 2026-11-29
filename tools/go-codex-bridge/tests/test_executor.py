@@ -31,6 +31,10 @@ class ExecutorTests(unittest.TestCase):
         job = self.bridge.prepare_text("Comprobación sintética sin GO", "PRUEBA")
         payload = self.bridge.execution_payload(job["id"])
         if bound:
+            # The launcher fixture bypasses the real reservation guard; still provide
+            # its verified local execution identity for the supervised PC1 branch.
+            from factory_reservation import Execution
+            self.bridge.factory.reservation.execution = Execution("PC1", "synthetic-execution", 1)
             terms = {"allowed_files":["file.ts"], "test_files":["test.mjs"],
                      "cli_settings":self.bridge.cli_defaults()}
             with self.bridge.db() as db:
@@ -63,7 +67,10 @@ class ExecutorTests(unittest.TestCase):
             self.bridge.execution_payload(job["id"])
 
     def test_write_launch_respects_cwd_and_preserves_network_restriction(self):
-        with patch.dict(os.environ, {"CODEX_SANDBOX_NETWORK_DISABLED": "1", "TRELLO_TOKEN": "synthetic-never-child"}):
+        # On Windows patch.dict clears/restores the native environment; restoring
+        # empty Git helper values removes them and corrupts GIT_CONFIG_COUNT for
+        # later tests. Replace only the Python mapping, preserving native policy.
+        with patch.object(os, "environ", {**os.environ, "CODEX_SANDBOX_NETWORK_DISABLED": "1", "TRELLO_TOKEN": "synthetic-never-child"}):
             job, arguments = self.run_fake('Hecho.\nGO_BRIDGE_RESULT: {"status":"completed"}')
         command = arguments.args[0]
         self.assertEqual(command[command.index("--sandbox") + 1], "workspace-write")
@@ -160,7 +167,7 @@ class ExecutorTests(unittest.TestCase):
         config_home = self.home / "synthetic-codex-home"
         config_home.mkdir()
         expected = {"model":"gpt-6.1-sol", "model_reasoning_effort":"xhigh"}
-        with patch.dict(os.environ, {"CODEX_HOME":str(config_home)}):
+        with patch.object(os, "environ", {**os.environ, "CODEX_HOME":str(config_home)}):
             self.assertEqual(self.bridge.cli_defaults(), expected)
             config = config_home / "config.toml"
             config.write_text('model = "gpt-6-luna"\nmodel_reasoning_effort = "low"\nservice_tier = "fast"\n',

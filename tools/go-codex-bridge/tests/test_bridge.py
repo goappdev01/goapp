@@ -4,13 +4,15 @@ import hashlib
 import io
 import json
 import os
+import socket
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import urllib.parse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -31,6 +33,8 @@ class BridgeTests(unittest.TestCase):
         root=Path(__file__).resolve().parents[1]
         source=root/'config.json' if (root/'config.json').exists() else root/'config.example.json'
         self.config = json.loads(source.read_text(encoding='utf-8-sig'))
+        self.config["dual_factory"] = {"role": "coordinator", "team": "PC1",
+                                      "coordinator_hostname": socket.gethostname()}
         self.config["agents"]["PRUEBA"]["enabled"] = True
         self.config["agents"]["4"].update(workspace="sandbox", sandbox="read-only", enabled=True)
         (self.home / "config.json").write_text(json.dumps(self.config), encoding="utf-8")
@@ -38,6 +42,13 @@ class BridgeTests(unittest.TestCase):
         self.transport = lambda *args: self.calls.append(args)
         self.bridge = Bridge(self.home, self.home / "private", TestProtector(),
                              lambda *args: self.transport(*args), {"windows_sid": "S-1-5-TEST", "source": "unit-test"})
+        # Approval/OAuth unit tests isolate their original contracts. Real
+        # reservation guards are covered separately against temporary SQLite.
+        self.bridge.factory.require_local_execution = Mock()
+        self.bridge.spawn_factory_process = lambda payload, command, environment: subprocess.Popen(
+            command, cwd=payload["workspace"], env=environment, stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, encoding="utf-8", errors="replace", creationflags=0x08000000 if os.name == "nt" else 0)
         self.bridge.owner_confirmation = lambda action,payload: True  # Synthetic owner input; never opens a real dialog.
     def tearDown(self):
         self.temp.cleanup()

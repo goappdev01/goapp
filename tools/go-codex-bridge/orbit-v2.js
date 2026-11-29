@@ -10,7 +10,9 @@ const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefi
 function note(text){$('notice').textContent=text;}
 async function api(route,body){const r=await fetch(base+'/'+route,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:body?{'Content-Type':'application/json','X-GO-CSRF':state.csrf}:{},body:body?JSON.stringify(body):undefined});const data=await r.json();if(!r.ok)throw Error(data.message||data.error||'No se pudo verificar la operación.');return data;}
 function factoryMode(s){const wheel=s?.wheel||{};
-  if(s?.reservation?.state==='recovery'||s?.reservation?.selected_team==='PC2')return ['blocked','PARADO'];
+  if(s?.reservation?.communication_uncertain)return ['blocked','PARADO'];
+  if(s?.reservation?.state==='stopping')return ['blocked','DETENIENDO'];
+  if(s?.reservation?.state==='recovery'||(s?.reservation?.selected_team==='PC2'&&!s.reservation.worker_ready))return ['blocked','PARADO'];
   if(wheel.enabled)return ['programming','ACTIVO'];
   if(!wheel.live_queue_authorized||wheel.account_rebind_required)return ['blocked','PARADO'];
   if(wheel.reason&&!['OWNER_PAUSED','WHEEL_PAUSED','CREDIT_LIMIT','WHEEL_CODEX_QUOTA'].includes(wheel.reason))return ['blocked','PARADO'];
@@ -110,13 +112,15 @@ function renderTeamSelection(box,op){
   select.setAttribute('aria-label','Equipo de producción');
   select.append(new Option('PC1 — RAÚL','PC1'),new Option('PC2 — TESO','PC2'));
   select.value=reservation.selected_team||'PC1';
-  select.disabled=Boolean(op.wheel.enabled||reservation.state==='producing');
+  select.disabled=Boolean(op.wheel.enabled||reservation.state!=='available');
   select.onchange=async()=>{select.disabled=true;try{await api('team',{team:select.value});await refresh();note('Equipo seleccionado; la cuenta Codex no se ha cambiado.');}catch(e){note(e.message);await refresh();}};
   label.append(select);box.append(label);
-  line(box,'Equipo realmente activo: '+(reservation.active_team||'ninguno'));
+  line(box,'Equipo con reserva: '+(reservation.active_team||'ninguno'));
+  if(reservation.state==='producing')line(box,'Fábrica ocupada. La producción está activa en '+reservation.active_team+'. Deténla de forma segura antes de cambiar de ordenador.','status warn');
+  if(reservation.communication_uncertain)line(box,'Comunicación incierta. Recuperación verificada pendiente.','status bad');
   line(box,'Reserva: '+(reservation.state||'sin verificar'));
   line(box,'Último checkpoint confirmado: '+(reservation.last_checkpoint||'ninguno'));
-  if(reservation.selected_team==='PC2')line(box,'PC2 requiere un ejecutor remoto autenticado antes de iniciar.','status warn');
+  if(reservation.selected_team==='PC2')line(box,reservation.worker_ready?'PC2 tiene comunicación autenticada vigente.':'PC2 requiere un ejecutor remoto autenticado antes de iniciar.',reservation.worker_ready?'status good':'status warn');
   const stop=node('button','Detener fábrica');
   stop.disabled=!op.wheel.enabled&&reservation.state!=='producing';
   stop.onclick=async()=>{if(!window.confirm('¿Detener la fábrica y conservar los trabajos pendientes?'))return;stop.disabled=true;try{await api('stop',{confirmation:'DETENER FÁBRICA'});await refresh();note('Detención solicitada. La reserva solo se libera tras verificar trabajos y checkpoint.');}catch(e){note(e.message);await refresh();}};

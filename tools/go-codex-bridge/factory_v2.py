@@ -187,6 +187,7 @@ class Continuity:
             for grant,reason in candidates:
                 attempt=self.f._row(grant["card_id"],grant["attempt"])
                 try:
+                    self.f.require_local_execution()
                     workspace=self.b.workspace("4")[0]
                     effects=WheelEffects(self.f)
                     if not effects._reconcile_publication(attempt,grant,workspace):

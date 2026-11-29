@@ -163,6 +163,7 @@ class WheelEffects:
         return job, Path(path).resolve()
 
     def perform(self, letter, row, grant, permit):
+        self.b.factory.require_local_execution()
         job, workspace = self._job(row, grant)
         if letter == "A":
             state = self.f._git(workspace)
@@ -634,6 +635,8 @@ class WheelEffects:
                 "events_sha256":self.f.digest(raw),"checks":len(checks),"publication":"not_applicable"},text
 
     def _published(self,row,workspace,sync=False):
+        if sync:
+            self.b.factory.require_local_execution()
         publications = self._publications(row["job_id"])
         if len(publications)!=1 or publications[0]["state"]!="verified":
             self.fail("PUBLICATION_UNCERTAIN","Falta una publicación única confirmada.")

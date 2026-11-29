@@ -19,6 +19,7 @@ class HttpSafetyTests(unittest.TestCase):
     def test_four_actions_require_four_human_approvals_through_real_routes(self):
         b=self.queue();b.owner_confirmation=Mock(return_value=True)
         (self.home/"panel.html").write_text("<!doctype html><title>Disposable loopback test</title>",encoding="utf-8")
+        (self.home/"orbit-v2.html").write_text("<!doctype html><title>Disposable orbit test</title>",encoding="utf-8")
         with socket.socket() as sock:
             sock.bind(("127.0.0.1",0));port=sock.getsockname()[1]
         b.config["port"]=port;holder={};created=threading.Event();real=puente.LocalBridgeServer

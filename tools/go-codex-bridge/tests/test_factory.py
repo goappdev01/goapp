@@ -56,7 +56,7 @@ class FactoryTests(unittest.TestCase):
              patch.object(factory, "_spec", return_value=spec) as parse, \
              patch.object(factory, "_start", return_value={"started":"synthetic"}) as start:
             self.assertEqual(factory.tick(), {"started":"synthetic"})
-        parse.assert_called_once_with(cards[1])
+        parse.assert_called_once_with(cards[1], archive=True)
         start.assert_called_once_with(spec)
 
     def test_bad_agent_and_changed_card_are_rejected(self):
@@ -139,12 +139,13 @@ class FactoryTests(unittest.TestCase):
 
     def test_stale_or_foreign_queue_rejected(self):
         factory = self.bridge.factory
-        for cards in ([card(pos=2), card("b"*24,pos=1)],
-                      [card(), card("b"*24,pos=1)],
+        for cards in ([card(), card("b"*24,pos=1)],
                       [card() | {"idBoard": "0"*24}]):
             with patch.object(self.bridge, "api", return_value=cards):
                 with self.assertRaises(BridgeError):
                     factory._cards()
+        with patch.object(self.bridge, "api", return_value=[card(pos=2), card("b"*24,pos=1)]):
+            self.assertEqual([row["pos"] for row in factory._cards()], [1, 2])
 
     def test_nonrecoverable_pause_never_retries_without_panel_action(self):
         factory = self.bridge.factory

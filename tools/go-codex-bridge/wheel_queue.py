@@ -24,6 +24,9 @@ SYSTEM_ERRORS = {"FACTORY_IDENTITY_INVALID", "FACTORY_LISTS_CHANGED", "FACTORY_Q
                  "WHEEL_GRANT_INTEGRITY", "WHEEL_ACTOR_CHANGED", "CREDIT_LIMIT"}
 SYSTEM_ERRORS.update({"WHEEL_EXECUTION_UNCERTAIN","WHEEL_DETACHED_JOB"})
 SYSTEM_ERRORS.update({"WHEEL_VALIDATION_UNCERTAIN","WHEEL_INSTALL_UNCERTAIN"})
+SYSTEM_ERRORS.update({"REMOTE_RESULT_UNCERTAIN", "REMOTE_APPLY_UNCERTAIN", "REMOTE_INTERRUPTED",
+                      "COORDINATOR_UNAVAILABLE", "NOT_EXECUTION_OWNER", "REMOTE_RESULT_CHANGED",
+                      "REMOTE_STOP_UNVERIFIED", "REMOTE_ACCOUNT_CHANGED", "REMOTE_JOB_ALREADY_SENT"})
 CODEX_BLOCKERS = {"WHEEL_CODEX_AUTH", "WHEEL_CODEX_QUOTA", "WHEEL_CODEX_SESSION_CHANGED"}
 SYSTEM_ERRORS.update(CODEX_BLOCKERS | {"WHEEL_DIAGNOSIS_WORKSPACE_CHANGED"})
 FINISHED = {"closed", "blocked", "uncertain", "expired", "credit_wait"}
@@ -273,21 +276,23 @@ class Wheel:
         return self.status()
 
     def pause(self, reason, retry_after=0):
+        stop_requested = reason == "OWNER_STOPPED"
         with self.f.lock:
             with self.b.db() as db:
+                if reason in ("OWNER_PAUSED", "OWNER_STOPPED", "WHEEL_PAUSED"):
+                    current = db.execute("SELECT reason FROM wheel_control WHERE id=1").fetchone()[0]
+                    if current not in (None, "OWNER_PAUSED", "OWNER_STOPPED", "WHEEL_PAUSED"):
+                        reason = current
                 db.execute("UPDATE wheel_control SET enabled=0,reason=?,retry_after=?,"
                            "account_confirmation_required=MAX(account_confirmation_required,?) WHERE id=1",
                            (reason,retry_after,int(reason=="WHEEL_CODEX_SESSION_CHANGED")))
-                if reason=="OWNER_STOPPED" and hasattr(self.f,"reservation"):
+                if stop_requested and hasattr(self.f,"reservation"):
+                    db.execute("UPDATE factory_control SET enabled=0 WHERE id=1")
                     self.f.reservation.stop_in(db)
                 self.b.audit("wheel_paused", {"reason": reason}, db)
-            if reason=="OWNER_STOPPED" and hasattr(self.f,"reservation"):
-                from factory_reservation import ReservationError
-                try:
-                    self.f.reservation.release_stopped()
-                except ReservationError:
-                    # A pending effect or checkpoint retains the exclusive reservation.
-                    pass
+            # Releasing needs explicit reconciliation and process-stop proof.
+            if stop_requested and hasattr(self.b, "stop_factory_processes"):
+                self.b.stop_factory_processes()
 
     def reconcile_unstarted_worktree(self):
         """Clear only a failed preflight that never created a card workspace or job."""
@@ -382,6 +387,10 @@ class Wheel:
             enabled=bool(db.execute("SELECT enabled FROM wheel_control WHERE id=1").fetchone()[0])
             if enabled:
                 return
+            current = db.execute("SELECT reason FROM wheel_control WHERE id=1").fetchone()[0]
+            if current not in (None, "OWNER_PAUSED", "OWNER_STOPPED", "WHEEL_PAUSED"):
+                self.b.audit("wheel_activation_rejected", {"code": safe_code, "preserved_reason": current}, db)
+                return
             db.execute("UPDATE wheel_control SET reason=?,retry_after=0,"
                        "account_confirmation_required=MAX(account_confirmation_required,?) WHERE id=1",
                        (safe_code,int(safe_code=="WHEEL_CODEX_SESSION_CHANGED")))
@@ -441,6 +450,9 @@ class Wheel:
             enabled=bool(control["enabled"])
             reason=control["reason"]
         if enabled:
+            return False
+        execution = getattr(self.f.reservation, "execution", None)
+        if reason in ("WHEEL_CODEX_QUOTA", "CREDIT_LIMIT") and execution and execution.team == "PC2":
             return False
         if reason=="WHEEL_CODEX_QUOTA":
             if not self._reconcile_live_quota_failure():

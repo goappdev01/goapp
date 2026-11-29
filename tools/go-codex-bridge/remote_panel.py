@@ -178,6 +178,8 @@ class RemotePanel:
         return {"accounts":accounts}
 
     def change_account(self):
+        if self.f.reservation.status()["selected_team"] == "PC2":
+            self.w.fail("REMOTE_ACCOUNT_LOGIN_REQUIRED", "Inicia sesión en Codex del PC2 y confirma después la cuenta desde el panel.")
         import os
         import subprocess
         from codex_quota import worker_environment
@@ -238,6 +240,7 @@ class RemotePanel:
             return result
         if action=="power" and set(body)=={"enabled"} and type(body["enabled"]) is bool:
             if not body["enabled"]:
+                self.f.reservation.missions.pause()
                 if self.w.enabled():
                     self.w.pause("OWNER_PAUSED")
                 self.schedule.cancel_on_pause()
@@ -477,10 +480,15 @@ class RemotePanel:
                                 "reason":item["reason"],"destination":"COLA"}
                                for item in wheel["skipped"]]}
         wheel_view["button"]=self.activation_button(wheel_view,cards)
+        reservation=self.f.reservation.status()
+        if reservation["state"] in ("stopping","recovery"):
+            wheel_view["button"]={**wheel_view["button"],"state":"blocked","disabled":True,
+                                  "label":"RESERVA RETENIDA · VERIFICAR DETENCIÓN","working":False}
         return {"version":__import__("puente").EXECUTOR_VERSION,"source_sha256":getattr(self.b,'loaded_code_sha256',None),"updated":self.f.utc(),
                 "wheel":wheel_view,
-                "reservation":self.f.reservation.status(),
+                "reservation":reservation,
                 "activation_schedule":self.schedule.status(),
+                "mission_control":self.f.reservation.missions.status(),
                 "cards":cards,"questions":pending,"quota":self.b.quota_status(),
                 "expo":expo,"expo_launches":launches,"device_diagnostics":device_diagnostics,"chat":{"state":"PENDIENTE DE COMPROBACIÓN REAL",
                 "note":"Las pruebas alojadas requieren dos sesiones de prueba autorizadas. La versión Expo comparte el backend existente."}}
@@ -581,6 +589,23 @@ class RemotePanel:
 
     def handle(self,handler,session,local_origin):
         path=urllib.parse.urlsplit(handler.path).path
+        if path == "/remote/worker":
+            from factory_remote import MAX_FRAME
+            from factory_reservation import ReservationError
+            self.authorize(handler, False)
+            if handler.command != "POST":
+                self.w.fail("WORKER_POST_REQUIRED", "El ejecutor requiere una solicitud autenticada.")
+            length = int(handler.headers.get("Content-Length", "0"))
+            if length < 2 or length > MAX_FRAME:
+                self.w.fail("WORKER_FRAME_INVALID", "La solicitud excede el límite permitido.")
+            body = json.loads(handler.rfile.read(length))
+            try:
+                self.b.workers.authenticate(handler.headers, body)
+                result = self.b.workers.handle(body)
+            except ReservationError as error:
+                self.w.fail(error.code, str(error))
+            self.send(handler, result)
+            return
         mutation=handler.command=="POST"
         principal,csrf=self.authorize(handler,mutation)
         if not mutation:
@@ -629,7 +654,7 @@ class RemotePanel:
         elif path=="/remote/stop" and not body:
             self.w.pause("OWNER_STOPPED")
             self.schedule.cancel_on_pause()
-            result={"stopped":True}
+            result={"stopped":False,"stop_requested":True}
         elif path=="/remote/preview" and set(body)=={"action","payload"} and isinstance(body["payload"],dict):
             result=self.preview(body["action"],body["payload"],principal)
         elif path=="/remote/decide" and set(body)=={"ticket","confirmation"}:

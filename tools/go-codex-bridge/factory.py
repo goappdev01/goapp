@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sqlite3
 import threading
 import time
 import urllib.request
@@ -145,20 +146,32 @@ class Factory:
         except ReservationError as error:
             raise self.Error(error.code, str(error)) from error
 
-    def require_local_execution(self, db):
+    def require_local_execution(self, db=None):
         from factory_reservation import ReservationError
         try:
+            if db is None:
+                with self.bridge.db() as connection:
+                    return self.require_local_execution(connection)
             return self.reservation.require_in(db)
         except ReservationError as error:
             raise self.Error(error.code, str(error)) from error
+        except (OSError, sqlite3.Error) as error:
+            self.reservation.communication_uncertain = True
+            raise self.Error("COORDINATOR_UNAVAILABLE", "No se pudo verificar la reserva. La ejecución permanece bloqueada.") from error
 
 
     def pause_on_startup(self):
         with self.bridge.db() as db:
             db.execute("UPDATE factory_control SET enabled=0,next_check=0,backoff=0 WHERE id=1")
-            changed=db.execute("UPDATE wheel_control SET enabled=0,reason='RESTART_REQUIRES_ACTIVATION' WHERE enabled=1").rowcount
+            changed=db.execute("UPDATE wheel_control SET enabled=0,reason=COALESCE(reason,'RESTART_REQUIRES_ACTIVATION') WHERE enabled=1").rowcount
             if changed:
                 self.bridge.audit("wheel_startup_paused",{"requires_explicit_activation":True},db)
+        # Startup cannot reconcile external effects or synchronize Metro before
+        # the previous owner and process stop have been verified.
+        try:
+            self.require_local_execution()
+        except self.Error:
+            return
         self.wheel.reconcile_unstarted_worktree()
         self.wheel.reconcile_stopped_install()
         self.wheel.continuity.reconcile_published_stale()
@@ -203,8 +216,10 @@ class Factory:
             db.execute("BEGIN IMMEDIATE")
             if enabled:
                 self.reserve_local_execution(db)
-            db.execute("UPDATE factory_control SET enabled=?,pause_reason=NULL,next_check=0 WHERE id=1",
-                       (int(enabled),))
+            else:
+                db.execute("UPDATE factory_mission_control SET paused=1 WHERE id=1")
+            db.execute("UPDATE factory_control SET enabled=?,pause_reason=CASE WHEN ? THEN NULL ELSE pause_reason END,next_check=0 WHERE id=1",
+                       (int(enabled), int(enabled)))
             self.bridge.audit("factory_toggled", {"enabled": enabled, "board": BOARD, "queue": QUEUE}, db)
         return self.status()
 

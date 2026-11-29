@@ -35,7 +35,7 @@ class SafetyTests(unittest.TestCase):
             if path.startswith("/1/cards/"):return copy.deepcopy(self.card)
             raise AssertionError(path)
         self.bridge.api=api
-        self.bridge.read_card=lambda _: {"data":{"card":copy.deepcopy(self.card),"comments":copy.deepcopy(self.comments),"verification":{"stable_during_read":True,"pagination_exhausted":True}}}
+        self.bridge.read_card=lambda _,**kwargs: {"data":{"card":copy.deepcopy(self.card),"comments":copy.deepcopy(self.comments),"verification":{"stable_during_read":True,"pagination_exhausted":True}}}
         self.bridge.safety.git=lambda _: {"git":True,"head":"1"*40,"diff_sha256":"stable","tracked_dirty":False}
         self.bridge.git_state=lambda *_,**__: {"git":True,"head":"1"*40,"origin_main":"1"*40,"tracked_dirty":False}
         self.bridge.config["agents"]["4"]["sandbox"]="workspace-write"

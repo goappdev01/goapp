@@ -79,6 +79,7 @@ class ChatgptEntryTests(unittest.TestCase):
             port = probe.getsockname()[1]
         self.bridge.config["port"] = port
         (self.home / "panel.html").write_text("<!doctype html><title>Disposable test</title>", encoding="utf-8")
+        (self.home / "orbit-v2.html").write_text("<!doctype html><title>Disposable orbit test</title>", encoding="utf-8")
         created = threading.Event()
         holder = {}
         real_server = puente.LocalBridgeServer

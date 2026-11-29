@@ -220,13 +220,33 @@ class WheelTests(unittest.TestCase):
                      operations=list("ACD" if c.get("work_kind")=="diagnosis" else "ABCD"),
                      expires_at=time.time()+3600,depends_on=[]) for i,c in enumerate(rows) if c["eligible"]]
 
-    def test_two_consecutive_cycles_restart_and_lost_comment_reply(self):
+    def test_two_consecutive_cycles_and_lost_comment_reply(self):
         decisions=self.decisions()
         decisions[1]["depends_on"]=[decisions[0]["card_id"]]
         wheel=self.bridge.factory.wheel
         wheel.approve(decisions)
         wheel.toggle(True)
         self.exercise_cycles(tuple(self.cards), expected_pause=None)
+
+    def test_restart_preserves_pending_effects_and_never_resumes_automatically(self):
+        wheel=self.bridge.factory.wheel
+        wheel.activate_live("6"*64)
+        selected=wheel._live_selection({c["id"]:c for c in self.bridge.factory._cards()},wheel.live_policy())
+        with self.bridge.db() as db:
+            db.execute("UPDATE wheel_grants SET state='working' WHERE grant_id=?",(selected["grant_id"],))
+            db.execute("INSERT INTO wheel_stages(grant_id,letter,state,started) VALUES(?,'C','claimed','synthetic')",(selected["grant_id"],))
+        before=(list(self.runs),list(self.changes))
+        restored=Bridge(self.home,self.home/"private",fixtures.TestProtector(),actor=self.bridge.actor)
+        restored=self.configure(restored)
+        restored.factory.pause_on_startup()  # Same entrypoint as the real bridge server.
+        wheel=restored.factory.wheel
+        self.assertFalse(wheel.enabled())
+        self.assertEqual(wheel.tick(),{"enabled":False})
+        with self.assertRaises(BridgeError) as error: wheel.toggle(True)
+        self.assertEqual(error.exception.code,"RECOVERY_PENDING")
+        with restored.db() as db:
+            self.assertEqual(db.execute("SELECT state FROM wheel_stages WHERE grant_id=?",(selected["grant_id"],)).fetchone()[0],"claimed")
+        self.assertEqual((self.runs,self.changes),before)
 
     def exercise_cycles(self, ids, *, expected_pause, diagnosis_ids=()):
         wheel = self.bridge.factory.wheel
@@ -251,18 +271,15 @@ class WheelTests(unittest.TestCase):
         def check(effect,row,grant,workspace):
             self.assertEqual((workspace/grant["allowed_files"][0]).read_text(),"export default 1;\n")
             return [{"check":"synthetic assertion","passed":True}]
-        restarted=False
         paused_between_cards=False
         with patch.object(WheelPublication,"git_command",git),patch.object(WheelEffects,"_dependencies"),patch.object(WheelEffects,"_tests",check):
             for _ in range(len(ids)*8):
                 tick=wheel.tick()
+                if tick.get("trello_retry"):
+                    # Advance only the synthetic backoff; no wall-clock sleeps or live retries.
+                    with self.bridge.db() as db:
+                        db.execute("UPDATE wheel_control SET retry_after=0 WHERE id=1")
                 self.assertFalse(tick.get("blocked") or tick.get("paused"),str(tick))
-                if len(self.changes)==1 and not restarted:
-                    restored=Bridge(self.home,self.home/"private",fixtures.TestProtector(),actor=self.bridge.actor)
-                    restored.config["protected_card_ids"]=self.bridge.config["protected_card_ids"]
-                    self.bridge=self.configure(restored)
-                    wheel=self.bridge.factory.wheel
-                    restarted=True
                 if diagnosis_ids and tick.get("closed")==ids[0] and not paused_between_cards:
                     wheel.toggle(False)
                     self.assertEqual(wheel.tick(),{"enabled":False})
@@ -271,7 +288,6 @@ class WheelTests(unittest.TestCase):
                     paused_between_cards=True
                 if len(wheel.status()["grants"])==len(ids) and all(g["state"]=="closed" for g in wheel.status()["grants"]):
                     break
-        self.assertTrue(restarted)
         self.assertEqual(self.prompts,["wheel-batch"])
         self.assertEqual(self.runs,list(ids))
         self.assertEqual(self.changes,[(cid,op) for cid in ids for op in "CD"])
@@ -326,7 +342,7 @@ class WheelTests(unittest.TestCase):
         self.five_card_queue()
         self.cards[REAL_BATCH_IDS[1]]["comments"][0]["text"]=DIAGNOSTIC_TEXT
         wheel=self.bridge.factory.wheel
-        wheel.pause("CREDIT_LIMIT")
+        wheel.pause("OWNER_PAUSED")
         batch=wheel.prepare_frozen_batch(list(REAL_BATCH_IDS))
         self.assertEqual([item["card_id"] for item in batch["cards"]],list(REAL_BATCH_IDS))
         self.assertEqual(batch["state"],"prepared")
@@ -965,7 +981,7 @@ class WheelTests(unittest.TestCase):
 
     def test_owner_live_queue_ignores_legacy_agent_title_and_materializes_once(self):
         first=self.cards["a"*24]
-        first["name"]="V2-A2 antigua etiqueta"
+        first["name"]="A2 antigua etiqueta de agente"
         first["comments"].append({"id":"f"*24,"text":"Cambiar únicamente el archivo de prueba sintético.",
                                   "creatorId":OWNER,"date":"2026-11-16T14:00:00.000Z"})
         wheel=self.bridge.factory.wheel
@@ -1316,7 +1332,7 @@ class WheelTests(unittest.TestCase):
             db.execute("UPDATE wheel_grants SET state='closed' WHERE grant_id=?",(selected["grant_id"],))
             db.execute("INSERT INTO wheel_stages(grant_id,letter,state,started,finished,receipt) "
                        "VALUES(?,'D','verified',?,?,?)",(selected["grant_id"],"now","now","{}"))
-        first["comments"].append({"id":"8"*24,"text":"Corrección concreta del propietario",
+        first["comments"].append({"id":"8"*24,"text":"Corregir únicamente el archivo sintético autorizado",
                                   "creatorId":OWNER})
         old_api=self.bridge.api
         def returned_api(path,params=None,**kwargs):
@@ -1334,7 +1350,7 @@ class WheelTests(unittest.TestCase):
         self.assertFalse(self.runs or self.changes)
 
     def test_live_tick_starts_first_verified_card_once(self):
-        self.cards["a"*24]["name"]="V2-A2 antigua etiqueta"
+        self.cards["a"*24]["name"]="A2 antigua etiqueta de agente"
         wheel=self.bridge.factory.wheel
         wheel.activate_live("7"*64)
         with patch.object(wheel,"_preflight"),patch.object(WheelEffects,"_dependencies"):
@@ -1388,7 +1404,7 @@ class WheelTests(unittest.TestCase):
 
     def test_legacy_agent_title_requires_a_signed_live_grant(self):
         first=self.cards["a"*24]
-        first["name"]="V2-A2 antigua etiqueta"
+        first["name"]="A2 antigua etiqueta de agente"
         wheel=self.bridge.factory.wheel
         wheel.activate_live("5"*64)
         with self.assertRaises(BridgeError) as denied:
