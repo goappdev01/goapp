@@ -59,9 +59,12 @@ test('ADMIN fourth-level hit area never moves existing orbits and fits both late
   assert.ok(rect.x>=g.bounds.left&&rect.y>=g.bounds.top&&rect.x+size<=g.bounds.right&&rect.y+size<=safeBounds.bottom);
   for(const c of g.obstacles)assert.ok(Math.hypot(rect.x+size/2-c.x-c.width/2,rect.y+size/2-c.y-c.height/2)>=(size+c.width)/2+1.999,`circle ${c.key}`);
   for(const o of obstacles)assert.ok(rect.x+size+1.999<=o.x||o.x+o.width+1.999<=rect.x||rect.y+size+1.999<=o.y||o.y+o.height+1.999<=rect.y);
-  const settings=g.obstacles.find(c=>c.key==='settings'),chat=g.obstacles.find(c=>c.key==='messages');
+  const settings=g.obstacles.find(c=>c.key==='settings'),shopping=g.obstacles.find(c=>c.key==='orbit-6');
   if(d.width===390&&preset==='estandar'){
-   assert.ok(rect.y>settings.y);if(chat)assert.ok(g.mirrored?rect.x>chat.x:rect.x<chat.x);
+   const gap=other=>Math.hypot(rect.x+size/2-other.x-other.width/2,rect.y+size/2-other.y-other.height/2)-(size+other.width)/2;
+   assert.ok(gap(settings)>=2-0.001&&gap(settings)<3);
+   assert.ok(gap(shopping)>=2-0.001&&gap(shopping)<3);
+   assert.ok(rect.y+size/2<settings.y+settings.height/2);
   }
  }
 });
@@ -82,15 +85,20 @@ test('GO Espacios uses the exterior AJUSTES–DEPORTE gap without colliding with
  }
 });
 
-test('the fourth-level size keeps ADMIN centered in its existing AJUSTES–COMPRAS slot',()=>{
- for(const d of devices.filter(item=>[375,390,430].includes(item.width))){
-  const f=fixture(d,'estandar','ADMIN','right'),g=f.compactLandingGeometry;
+test('ADMIN and GO Espacios occupy the two exterior gaps on standard iPhones',()=>{
+ for(const d of devices.filter(item=>[375,390,430].includes(item.width)))for(const hand of ['right','left']){
+  const f=fixture(d,'estandar','ADMIN',hand),g=f.compactLandingGeometry;
   const obstacles=[...g.fixedObstacles,g.help,f.landingNavigationCloseRect,...(f.landingShoppingRect?[f.landingShoppingRect]:[])];
-  const oldSize=Math.max(44,f.ctx.microSz),newSize=Math.max(44,Math.round(f.ctx.microSz*0.88));
-  const args={circles:g.obstacles,obstacles,bounds:g.bounds,mirrored:g.mirrored};
-  const before=placeLandingAdmin({...args,size:oldSize}),after=placeLandingAdmin({...args,size:newSize});
-  assert.ok(before&&after);
-  assert.ok(Math.hypot(before.x+oldSize/2-after.x-newSize/2,before.y+oldSize/2-after.y-newSize/2)<3);
+  const size=Math.max(44,Math.round(f.ctx.microSz*0.88));
+  const settings=g.obstacles.find(c=>c.key==='settings'),shopping=g.obstacles.find(c=>c.key==='orbit-6'),sport=g.obstacles.find(c=>c.key==='orbit-5'),go=g.obstacles.find(c=>c.key==='GO');
+  const admin=placeLandingAdmin({circles:g.obstacles,obstacles,bounds:g.bounds,size,mirrored:g.mirrored});
+  const spaces=landingEspaciosPlacement(settings,sport,go,size,g.bounds,[...g.obstacles,...obstacles,{...admin,key:'admin'}]);
+  assert.ok(admin&&spaces);
+  const gap=(rect,other)=>Math.hypot(rect.x+size/2-other.x-other.width/2,rect.y+size/2-other.y-other.height/2)-(size+other.width)/2;
+  for(const neighbour of [settings,shopping])assert.ok(gap(admin,neighbour)>=2-0.001&&gap(admin,neighbour)<3);
+  for(const neighbour of [settings,sport])assert.ok(gap(spaces,neighbour)>=2-0.001&&gap(spaces,neighbour)<3);
+  assert.ok(admin.y+size/2<settings.y+settings.height/2);
+  assert.ok(spaces.y+size/2>settings.y+settings.height/2);
  }
 });
 
