@@ -15,7 +15,7 @@ const contract=evaluate('../../lib/api-zod/src/go-boards.ts',{zod}),model=evalua
 const {createBoardsStore}=evaluate('lib/goBoardsStore.ts',{'@workspace/api-zod':contract,'./goBoards':model});
 const uid='11111111-1111-4111-8111-111111111111',bid='22222222-2222-4222-8222-222222222222',cid='33333333-3333-4333-8333-333333333333';
 function fixture(){
-  let profile='ADMIN',allowed=true,buttons=[],inputs=[],picker={canceled:true};
+  let profile='ADMIN',allowed=true,buttons=[],inputs=[],picker={canceled:true},recheck=true;
   const text=v=>typeof v==='string'?v:Array.isArray(v)?v.map(text).join(''):v?.props?text(v.props.children):'';
   const host=name=>props=>{if(name==='button')buttons.push(props);if(name==='input')inputs.push(props);
     return React.createElement('div',{'data-kind':name},props.children);};
@@ -24,22 +24,25 @@ function fixture(){
     Image:host('image'),Switch:host('switch'),Alert:{alert(){}},StyleSheet:{create:v=>v}};
   const panel=evaluate('components/boards/GoBoardsPanel.tsx',{
     'react-native':rn,'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:47,bottom:34,left:0,right:0})},
+    'expo-router':{useRouter:()=>({push(){}})},
     '@expo/vector-icons':{Feather:host('icon')},'expo-image-picker':{launchImageLibraryAsync:async()=>picker},
     '@react-native-async-storage/async-storage':{getItem:async()=>null,setItem:async()=>{}},
     '@workspace/api-zod':contract,'@/components/debug/OwnerContextIndicator':{OwnerContextModal:host('modal')},
     '@/components/ui/GoCloseButton':{GoCloseButton:host('close')},'@/components/ui/GoTimePicker':{GoTimeField:host('time')},
     '@/components/KeyboardAwareScrollViewCompat':{KeyboardAwareScrollViewCompat:host('scroll')},
-    '@/contexts/GoAdminAccessContext':{useAdminAccess:()=>({userId:uid,allowed,checking:false})},
+    '@/contexts/GoAdminAccessContext':{useAdminAccess:()=>({userId:uid,allowed,checking:false,refresh:async()=>recheck})},
+    '@/data/adminAccess':{getAdminAccess:async()=>({userId:uid,allowed:await recheck,level:'owner',permissions:['admin.access']})},
     '@/contexts/GoViewContext':{useGoView:()=>({view:profile})},
     '@/hooks/useGoBoards':{},'@/lib/goBoards':model,'@/lib/goLogStore':{updateGoLog:async()=>{}},
     '@/lib/goActionCompletion':{completionKey:()=>'',completionSchedule:()=>''},'@/lib/goActionCompletionStore':{updateCompletionDocument:async()=>{}},
     './BoardAppearance':{BoardApi:React.createContext(null),BoardImage:host('image'),BoardBackdrop:host('background')},
     './BoardUtilities':{BoardUtilities:host('utilities')},'@/lib/goBoardPreferences':evaluate('lib/goBoardPreferences.ts',{}),'@/components/GOChatScreen':{GOChatScreen:host('central')},'./BoardTaskExtras':{BoardTaskExtras:host('task-extras')},'@/lib/goTaskReminderRuntime':{refreshActiveNativeTaskReminders:async()=>{}},
+    './BoardSpaceIncidents':{BoardSpaceIncidents:({onOpenOriginal})=>React.createElement('div',null,'Incidencias de GO Espacios',React.createElement(rn.TouchableOpacity,{onPress:onOpenOriginal},'Abrir GO Espacios'))},
     './BoardDragSurface':{BoardDragSurface:host('drag'),BoardDragItem:host('drag-item'),useBoardDragging:()=>false},
   },'\nexports.inspect={TaskEditor,BoardEditor,BoardContents};');
   const element=document.createElement('div'),root=createRoot(element);
   async function render(Component,props){buttons=[];inputs=[];await React.act(async()=>{root.render(React.createElement(Component,props));await Promise.resolve();});}
-  return{panel,element,render,setProfile:v=>{profile=v},deny:()=>{allowed=false},button:label=>buttons.findLast(p=>text(p.children)===label||p.accessibilityLabel===label),input:label=>inputs.findLast(p=>p.accessibilityLabel===label),
+  return{panel,element,render,setProfile:v=>{profile=v},deny:()=>{allowed=false},recheck:v=>{recheck=v},button:label=>buttons.findLast(p=>text(p.children)===label||p.accessibilityLabel===label),input:label=>inputs.findLast(p=>p.accessibilityLabel===label),
     async press(label){const button=this.button(label);assert.ok(button,label);assert.notEqual(button.disabled,true);await React.act(async()=>button.onPress());},
     async close(){await React.act(()=>root.unmount());},selectPhoto:v=>{picker=v}};
 }
@@ -47,6 +50,17 @@ test('real module entry renders only for ADMIN and blocks profile changes',async
   const f=fixture(),props={visible:true,onClose(){},manager:{state:{boards:[],pending:0,error:'',selected:null,remoteReady:true},store:{list:async()=>{},reportError(){},cached:()=>null},allowed:true}};
   try{for(const profile of ['USER','BUSINESS']){f.setProfile(profile);await f.render(f.panel.GoBoardsPanel,props);assert.equal(f.element.textContent,'');}
     f.setProfile('ADMIN');await f.render(f.panel.GoBoardsPanel,props);assert.match(f.element.textContent,/GO Tableros/);
+    f.deny();await f.render(f.panel.GoBoardsPanel,props);assert.equal(f.element.textContent,'');
+  }finally{await f.close();}
+});
+
+test('GO Espacios beside Archived revalidates access and returns without altering the selected boards',async()=>{
+  const f=fixture(),props={visible:true,onClose(){},manager:{state:{boards:[],pending:0,error:'',selected:null,remoteReady:true,localReady:true,conflicts:[]},store:{list:async()=>{},reportError(){},cached:()=>null,request:async()=>({})},allowed:true}};
+  try{
+    await f.render(f.panel.GoBoardsPanel,props);assert.ok(f.button('Archivados'));assert.ok(f.button('GO Espacios'));
+    f.recheck(false);await f.press('GO Espacios');assert.doesNotMatch(f.element.textContent,/Incidencias de GO Espacios/);
+    f.recheck(true);await f.press('GO Espacios');assert.match(f.element.textContent,/Incidencias de GO Espacios/);assert.doesNotMatch(f.element.textContent,/Sincronizado/);
+    await f.press('Volver a GO Tableros');assert.ok(f.button('Archivados'));assert.doesNotMatch(f.element.textContent,/Incidencias de GO Espacios/);
     f.deny();await f.render(f.panel.GoBoardsPanel,props);assert.equal(f.element.textContent,'');
   }finally{await f.close();}
 });
