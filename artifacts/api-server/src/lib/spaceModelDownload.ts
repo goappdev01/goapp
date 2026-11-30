@@ -65,11 +65,13 @@ export async function extractKiriModelStream(chunks: AsyncIterable<Uint8Array>) 
   let fatal: Error | null = null;
   const claimed = new Set<"mesh" | "splat">();
   const found: ExtractedSpaceModel[] = [];
-  const inventory = { glb: 0, glbTooLarge: 0, glbInvalid: 0, ply: 0, plyTooLarge: 0, other: 0 };
+  const inventory = { glb: 0, glbBytes: 0, glbTooLarge: 0, glbInvalid: 0,
+    ply: 0, plyBytes: 0, plyTooLarge: 0, other: 0 };
   const unzip = new Unzip(file => {
     const kind = /\.glb$/i.test(file.name) ? "mesh" : /\.ply$/i.test(file.name) ? "splat" : null;
     if (!kind) { inventory.other++; return; }
-    if (kind === "mesh") inventory.glb++; else inventory.ply++;
+    if (kind === "mesh") { inventory.glb++; inventory.glbBytes = Math.max(inventory.glbBytes, file.originalSize ?? 0); }
+    else { inventory.ply++; inventory.plyBytes = Math.max(inventory.plyBytes, file.originalSize ?? 0); }
     if (file.originalSize !== undefined && file.originalSize > MAX_MODEL_BYTES) {
       if (kind === "mesh") inventory.glbTooLarge++; else inventory.plyTooLarge++;
       return;
@@ -106,9 +108,9 @@ export async function extractKiriModelStream(chunks: AsyncIterable<Uint8Array>) 
   unzip.push(new Uint8Array(0), true);
   if (fatal) throw fatal;
   if (!found.some(file => file.kind === "mesh"))
-    throw Error(`KIRI ZIP lacks usable GLB: archive=${archiveBytes}, glb=${inventory.glb}, `
+    throw Error(`KIRI ZIP lacks usable GLB: archive=${archiveBytes}, glb=${inventory.glb}/${inventory.glbBytes}, `
       + `large=${inventory.glbTooLarge}, invalid=${inventory.glbInvalid}, `
-      + `ply=${inventory.ply}, plyLarge=${inventory.plyTooLarge}, other=${inventory.other}`);
+      + `ply=${inventory.ply}/${inventory.plyBytes}, plyLarge=${inventory.plyTooLarge}, other=${inventory.other}`);
   return found.sort((a, b) => a.kind === b.kind ? 0 : a.kind === "mesh" ? -1 : 1);
 }
 

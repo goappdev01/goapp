@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { requireAdmin, requireAdminPermission } from "../middleware/requireAdmin";
 import { bearerHeader, supabaseRequest, supabaseStorageRequest } from "../lib/supabase";
 import { createKiriVideoAdapter } from "../lib/spaceReconstructionProvider";
-import { downloadKiriModels } from "../lib/spaceModelDownload";
+import { downloadKiriModels, extractKiriModelStream } from "../lib/spaceModelDownload";
 import { inspectKiriVideo, prepareKiriVideo } from "../lib/spaceVideoPrepare";
 
 const router: IRouter = Router();
@@ -305,18 +305,50 @@ router.post("/:spaceId/reconstructions/:jobId/materialize", async (req, res) => 
     if (!job || !job.provider_task_id) { fail(res, 404, "SPACE_NOT_FOUND"); return; }
     const taskId = job.provider_task_id;
     if (job.state === "review" && job.result_media_id) { res.json({ job }); return; }
-    const provider = reconstructionProvider();
-    stage = "provider_status";
-    const live = await provider.status(taskId);
-    if (live.state !== "provider_ready") {
-      res.status(409).json({ code: "RECONSTRUCTION_NOT_READY", state: live.state }); return;
-    }
-    if (job.state !== "provider_ready") job = await advanceReconstruction(req, job, "provider_ready");
-    stage = "result_url";
-    const resultUrl = await provider.resultZipUrl(taskId);
-    stage = "download";
     const archivePrefix = `${spaceId}/${jobId.replace(/-/g, "")}-archive`;
     const auth = req.header("authorization");
+    stage = "archive_manifest";
+    const manifestResponse = await supabaseStorageRequest(
+      `/storage/v1/object/authenticated/go-space-files/${archivePrefix}-manifest.bin`, auth);
+    let files: Awaited<ReturnType<typeof downloadKiriModels>>;
+    if (manifestResponse.ok) {
+      const manifest = await manifestResponse.json() as { jobId?: unknown; spaceId?: unknown;
+        parts?: unknown; bytes?: unknown; sha256?: unknown };
+      if (manifest.jobId !== jobId || manifest.spaceId !== spaceId
+        || !Number.isSafeInteger(manifest.parts) || Number(manifest.parts) < 1
+        || Number(manifest.parts) > 9 || !Number.isSafeInteger(manifest.bytes)
+        || Number(manifest.bytes) < 1 || Number(manifest.bytes) > 250_000_000
+        || typeof manifest.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(manifest.sha256))
+        throw Error("Private archive manifest invalid");
+      const expectedHash = manifest.sha256;
+      stage = "archive_read";
+      async function* privateArchive() {
+        const digest = createHash("sha256");
+        let total = 0;
+        for (let index = 0; index < Number(manifest.parts); index++) {
+          const response = await supabaseStorageRequest(
+            `/storage/v1/object/authenticated/go-space-files/${archivePrefix}-${index}.bin`,
+            auth, { timeoutMs: 120_000 });
+          if (!response.ok) throw Error(`Private archive part HTTP ${response.status}`);
+          const part = Buffer.from(await response.arrayBuffer());
+          if (!part.length || part.length > 30_000_000) throw Error("Private archive part invalid");
+          total += part.length; digest.update(part); yield part;
+        }
+        if (total !== Number(manifest.bytes) || digest.digest("hex") !== expectedHash)
+          throw Error("Private archive checksum mismatch");
+      }
+      files = await extractKiriModelStream(privateArchive());
+    } else if (manifestResponse.status === 404) {
+      const provider = reconstructionProvider();
+      stage = "provider_status";
+      const live = await provider.status(taskId);
+      if (live.state !== "provider_ready") {
+        res.status(409).json({ code: "RECONSTRUCTION_NOT_READY", state: live.state }); return;
+      }
+      if (job.state !== "provider_ready") job = await advanceReconstruction(req, job, "provider_ready");
+      stage = "result_url";
+      const resultUrl = await provider.resultZipUrl(taskId);
+      stage = "download";
     const archiveHash = createHash("sha256");
     const archivePart = async (path: string, bytes: Uint8Array) => {
       const uploaded = await supabaseStorageRequest(`/storage/v1/object/go-space-files/${path}`,
@@ -329,7 +361,7 @@ router.post("/:spaceId/reconstructions/:jobId/materialize", async (req, res) => 
       if (!existing.ok || createHash("sha256").update(Buffer.from(await existing.arrayBuffer())).digest("hex")
         !== createHash("sha256").update(bytes).digest("hex")) throw Error("Private archive part conflict");
     };
-    const files = await downloadKiriModels(resultUrl, {
+    files = await downloadKiriModels(resultUrl, {
       onPart: async (index, bytes) => {
         archiveHash.update(bytes);
         await archivePart(`${archivePrefix}-${index}.bin`, bytes);
@@ -341,6 +373,7 @@ router.post("/:spaceId/reconstructions/:jobId/materialize", async (req, res) => 
         console.info("GO_SPACES_ARCHIVE_SAVED", { jobId, parts, bytes });
       },
     });
+    } else throw Error(`Private archive manifest HTTP ${manifestResponse.status}`);
     stage = "version";
     const versionKey = `kiri-${job.id}`;
     const versionQuery = new URLSearchParams({ space_id: `eq.${spaceId}`, version_key: `eq.${versionKey}`,

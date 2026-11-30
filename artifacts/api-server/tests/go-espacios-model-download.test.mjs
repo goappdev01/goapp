@@ -47,7 +47,7 @@ test('KIRI result downloader rejects private and reserved IPv4 destinations', as
     const noMesh = zipSync({ 'result/scene.ply': Buffer.from('ply\nformat ascii 1.0\nend_header\n'),
       'result/preview.jpg': Buffer.from([255, 216, 255]) });
     await assert.rejects(extractKiriModelStream((async function* () { yield noMesh; })()),
-      /glb=0, large=0, invalid=0, ply=1/);
+      /glb=0\/0, large=0, invalid=0, ply=1\//);
     const raw = randomBytes(30_000_101), stored = [];
     let completed = null, streamed = 0;
     for await (const chunk of captureArchiveChunks((async function* () {
