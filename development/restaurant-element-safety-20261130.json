@@ -3,7 +3,7 @@
   "date": "2026-11-30",
   "baseMain": "f7dff4eb9c623a92d2082f252020347812e762da",
   "changes": [
-    "Counter uses a central 40% column; removal uses a separate trailing 25% column and 44x44 touch surface, without hitSlop extending toward the counter.",
+    "Counter uses a central 40% column between equal 30% side columns; removal uses a separate trailing 30% column and 44x44 touch surface, without hitSlop extending toward the counter.",
     "Whole-group removal displays Cancelar/Eliminar and names the selected group (tables, chairs, armchairs, professionals or spaces).",
     "Check current authenticated identity and original company context before showing/accepting confirmation. Recheck linked reservations after confirmation; serialized DEMO writes retain the existing active-resource guard.",
     "Protect groups with active reservations or unresolved legacy links. Warn about retained history before removal; archive physical representations without deleting reservations, IDs, capacities or geometry.",

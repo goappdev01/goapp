@@ -1962,8 +1962,8 @@ test("explicit table/chair/armchair types ignore custom names, persist and rende
 test("space removal confirms selected group, Cancel leaves data unchanged, and counter/delete touch zones remain separated on narrow and enlarged layouts",async()=>{
  for(const width of [320,390,430]){const f=await resourceGroupsFixture(),ui=configurationUI(f,4,{width,fontScale:1.6}),{page}=ui.enterStep("StepEspacios");const before=plain(f.store.getSnapshot());
   const row=nodes(page()).find(n=>n.props.testID==="space-group-tables"),counter=nodes(row).find(n=>n.props.testID==="space-counter-tables"),remove=nodes(row).find(n=>n.props.testID==="space-remove-tables");
-  const style=Object.assign({},...counter.props.style);assert.equal(style.width,"40%");assert.equal(style.justifyContent,"center");assert.equal(remove.props.hitSlop,undefined);
-  const inner=width-24-24;const counterRight=inner*.55+39+8,deleteLeft=inner-44;assert.ok(deleteLeft-counterRight>=16);
+  const style=Object.assign({},...counter.props.style);assert.equal(style.width,"40%");assert.equal(row.children[0].props.style.width,"30%");assert.equal(row.children.at(-1).props.style.width,"30%");assert.equal(style.justifyContent,"center");assert.equal(remove.props.hitSlop,undefined);
+  const inner=width-24-24;const counterRight=inner*.50+39+8,deleteLeft=inner-44;assert.ok(deleteLeft-counterRight>=16);
   await remove.props.onPress();await turn();let alert=ui.alerts.at(-1);assert.ok(alert[1].includes("grupo de mesas"));assert.ok(alert[1].includes("Mesas interiores"));assert.deepEqual(plain(alert[2].map(b=>b.text)),["Cancelar","Eliminar"]);assert.equal(alert[2][0].style,"cancel");assert.deepEqual(plain(f.store.getSnapshot()),before);
   await remove.props.onPress();await turn();alert=ui.alerts.at(-1);await alert[2].find(b=>b.text==="Eliminar").onPress();await turn();assert.ok(!f.store.getSnapshot().config.plantillaItems.some(i=>i.id==="tables"));
   assert.ok(f.store.getSnapshot().plan.elements.filter(e=>e.demoSpaceId.includes("_space_tables_")).every(e=>e.demoArchived));assert.equal(f.store.getSnapshot().plan.elements.length,before.plan.elements.length);

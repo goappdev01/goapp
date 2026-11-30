@@ -2133,7 +2133,7 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
           <View key={item.id}>
             {/* ── Item header row ── */}
             <View testID={"space-group-" + item.id} style={[c.itemRow, { borderColor: color + "25", backgroundColor: color + "04" }, !isPeople && { gap: 0 }]}>
-              <View style={isPeople ? { flexDirection: "row", alignItems: "center", flex: 1, gap: 10 } : { width: "35%", flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <View style={isPeople ? { flexDirection: "row", alignItems: "center", flex: 1, gap: 10 } : { width: "30%", flexDirection: "row", alignItems: "center", gap: 6 }}>
               <TouchableOpacity onPress={() => cycleEmoji(item.id)} disabled={!isPeople && ["mesa", "silla", "butaca"].includes(getItemType(item))} hitSlop={8} activeOpacity={0.6}>
                 {!isPeople && ["mesa", "silla", "butaca"].includes(getItemType(item)) ? <PhysicalElementIcon type={getItemType(item) as PhysicalSeatType} size={24} color={color} /> : <Text style={{ fontSize: 20, minWidth: 28, textAlign: "center" }}>{item.emoji}</Text>}
               </TouchableOpacity>
@@ -2165,7 +2165,7 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
                   </TouchableOpacity>
                 </View>
               )}
-              <View style={isPeople ? undefined : { width: "25%", alignItems: "flex-end" }}>
+              <View style={isPeople ? undefined : { width: "30%", alignItems: "flex-end" }}>
               <TouchableOpacity testID={"space-remove-" + item.id} accessibilityLabel={(lang === "en" ? "Remove group " : "Eliminar grupo ") + item.label} onPress={() => void removeItem(item.id)} activeOpacity={0.7} style={[c.deleteBtn, { width: 44, height: 44 }]}>
                 <Feather name="x" size={15} color={DIM} />
               </TouchableOpacity>
