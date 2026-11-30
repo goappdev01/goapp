@@ -179,9 +179,12 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
     };
   }, [sourceUrl, spaceId, versionId]);
 
-  return <div ref={rootRef} style={{ position: 'fixed', inset: 0, width: '100vw', height: '100vh', overflow: 'hidden', touchAction: 'none' }}>
-    {message && <div style={{ position: 'absolute', zIndex: 2, left: 8, right: 8, bottom: 8,
+  // React must never reconcile the element that owns the imperatively mounted WebGL canvas.
+  // In particular, hiding the loading message after ready must not remove that canvas.
+  return <div style={{ position: 'fixed', inset: 0, width: '100vw', height: '100vh', overflow: 'hidden', touchAction: 'none' }}>
+    <div ref={rootRef} style={{ position: 'absolute', inset: 0, overflow: 'hidden', touchAction: 'none' }} />
+    <div style={{ position: 'absolute', zIndex: 2, left: 8, right: 8, bottom: 8,
       color: '#fff', background: 'rgba(4,12,22,.78)', borderRadius: 8, padding: 6,
-      fontSize: 12, pointerEvents: 'none' }}>{message}</div>}
+      fontSize: 12, pointerEvents: 'none', display: message ? 'block' : 'none' }}>{message}</div>
   </div>;
 }

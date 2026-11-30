@@ -25,10 +25,11 @@ const errorText = (value: unknown) => value instanceof Error ? value.message : "
 const localDay = () => { const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`; };
 
-type Props = { visible: boolean; userId: string; onClose: () => void; onExit: () => void };
+type Props = { visible: boolean; userId: string; purpose?: "manage" | "visit";
+  onClose: () => void; onExit: () => void };
 
 /** Private capture library and consent-gated reconstruction. Publication requires a separate review. */
-export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
+export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose, onExit }: Props) {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const modelViewportHeight = Math.max(260, Math.min(windowHeight * 0.45, 440));
@@ -39,7 +40,9 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
   const [remote, setRemote] = useState<SpaceAttachment[]>([]);
   const [pending, setPending] = useState<SpaceAttachment[]>([]);
   const [jobs, setJobs] = useState<SpaceReconstructionJob[]>([]);
+  const [jobsLoading, setJobsLoading] = useState(false);
   const [review, setReview] = useState<{ jobId: string; modelUrl: string; versionId: string } | null>(null);
+  const reviewScroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [immersive, setImmersive] = useState(false);
   const [modelState, setModelState] = useState<"loading" | "ready" | "error">("loading");
   const [modelIncidents, setModelIncidents] = useState<HostedModelIncident[]>([]);
@@ -71,16 +74,24 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
     setLoading(true); setError(""); setSpaces([]); setSelectedId(null); setRemote([]); setPending([]); setJobs([]);
     setReview(null); setImmersive(false); setPoint(null); setModelIncidents([]); setFocusRequest(null);
     incidentRequest.current = null;
-    void loadPrivateCaptureSpaces(userId).then(rows => {
+    void loadPrivateCaptureSpaces(userId).then(async rows => {
+      if (purpose === "manage") return rows;
+      const checks = await Promise.allSettled(rows.map(space => loadSpaceReconstructionJobs(userId, space.id)));
+      const available = rows.filter((_, index) => checks[index].status === "fulfilled"
+        && checks[index].value.some(job => job.state === "review" && !!job.result_media_id));
+      if (live && checks.some(check => check.status === "rejected"))
+        setError("No se pudieron consultar todos los espacios. Vuelve a abrir esta sección para reintentar.");
+      return available;
+    }).then(rows => {
       if (!live) return;
       setSpaces(rows); setSelectedId(rows[0]?.id ?? null);
     }).catch(cause => { if (live) setError(errorText(cause)); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
-  }, [visible, userId]);
+  }, [visible, userId, purpose]);
 
   useEffect(() => {
-    if (!visible || !userId || !selectedId) return;
+    if (!visible || !userId || !selectedId || purpose !== "manage") return;
     let live = true;
     setLoading(true); setError(""); setRemote([]); setPending([]);
     void Promise.all([loadHostedCaptureMedia(userId, selectedId),
@@ -91,15 +102,16 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
     }).catch(cause => { if (live) setError(errorText(cause)); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
-  }, [visible, userId, selectedId]);
+  }, [visible, userId, selectedId, purpose]);
 
   useEffect(() => {
     if (!visible || !userId || !selectedId) return;
     let live = true;
-    setJobs([]);
+    setJobs([]); setJobsLoading(true);
     void loadSpaceReconstructionJobs(userId, selectedId)
       .then(rows => { if (live) setJobs(rows); })
-      .catch(cause => { if (live) setError(errorText(cause)); });
+      .catch(cause => { if (live) setError(errorText(cause)); })
+      .finally(() => { if (live) setJobsLoading(false); });
     return () => { live = false; };
   }, [visible, userId, selectedId]);
 
@@ -119,7 +131,7 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
     if (!review || modelState !== "loading") return;
     const timer = setTimeout(() => {
       setModelState("error");
-      setError("El modelo tarda demasiado en abrirse. Vuelve a capturas y abre el modelo de nuevo.");
+      setError("El modelo tarda demasiado en abrirse. Puedes reintentar el visor sin repetir la reconstrucción.");
     }, 60_000);
     return () => clearTimeout(timer);
   }, [review, modelState]);
@@ -155,6 +167,7 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
         || anchor.location.calibratedMeters !== false) throw Error("Punto espacial inválido.");
       setPoint(anchor); setPointTitle(""); setPointDescription(""); setPointPriority("media");
       setImmersive(false);
+      setTimeout(() => reviewScroll.current?.scrollTo({ y: modelViewportHeight + 100, animated: true }), 250);
       setPlannedFor(""); setDueOn(""); setDatePicker(null);
       incidentRequest.current = { id: newId(), requestId: newId() };
     } catch (cause) { setError(errorText(cause)); }
@@ -345,8 +358,10 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
       style={[styles.screen, { paddingTop: insets.top + (immersive ? 0 : 12),
         paddingBottom: insets.bottom + (immersive ? 0 : 12), paddingHorizontal: immersive ? 0 : 16,
         gap: immersive ? 0 : 10 }]}>
-      {!immersive && <><View style={styles.row}><Text style={styles.title}>Capturar espacio</Text></View>
-      <Text style={styles.note}>Tus espacios son privados. Los vídeos solo se envían para reconstrucción con tu autorización expresa.</Text>
+      {!immersive && <><View style={styles.row}><Text style={styles.title}>{purpose === "visit" ? "Espacios realistas" : "Capturar espacio"}</Text></View>
+      <Text style={styles.note}>{purpose === "visit"
+        ? "Reconstrucciones reales privadas disponibles para esta cuenta. La precisión métrica requiere revisión."
+        : "Tus espacios son privados. Los vídeos solo se envían para reconstrucción con tu autorización expresa."}</Text>
       {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
       <ScrollView horizontal style={{ flexGrow: 0, marginVertical: 10 }} contentContainerStyle={{ gap: 8 }}>
         {spaces.map(space => <Pressable key={space.id} accessibilityRole="button" disabled={busy || loading}
@@ -355,10 +370,13 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
           <Text style={styles.tabText} numberOfLines={1}>{space.name}</Text></Pressable>)}
       </ScrollView>
       {loading && <ActivityIndicator color="#8DC5FF" />}</>}
-      {selected && review ? <View style={{ flex: 1, gap: immersive ? 0 : 10 }}>
+      {selected && review ? <ScrollView ref={reviewScroll} style={{ flex: 1 }}
+        scrollEnabled={!immersive} keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ flexGrow: 1, gap: immersive ? 0 : 10,
+          paddingBottom: immersive ? 0 : 170 }}>
         {!immersive && <View style={styles.row}>
           <Pressable accessibilityRole="button" onPress={() => { cancelPoint(); setReview(null); }}
-            style={styles.button}><Text style={styles.buttonText}>Volver a capturas</Text></Pressable>
+            style={styles.button}><Text style={styles.buttonText}>{purpose === "visit" ? "Volver a espacios" : "Volver a capturas"}</Text></Pressable>
           <Text style={styles.heading}>Modelo privado · sin calibrar</Text>
           <Pressable accessibilityRole="button" onPress={() => setImmersive(true)}
             style={styles.button}><Text style={styles.buttonText}>Pantalla completa</Text></Pressable>
@@ -379,8 +397,18 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
           {modelState === "loading" && <View pointerEvents="none" style={{ position: "absolute", alignSelf: "center", top: "45%" }}>
             <ActivityIndicator color="#8DC5FF" accessibilityLabel="Abriendo modelo" />
           </View>}
+          {modelState === "error" && <View style={styles.modelError}>
+            <Text accessibilityRole="alert" style={styles.modelErrorText}>No se pudo abrir el modelo privado.</Text>
+            <Pressable accessibilityRole="button" disabled={busy} style={styles.button}
+              onPress={() => { const job = jobs.find(row => row.id === review.jobId);
+                if (job) void openModel(job); }}>
+              <Text style={styles.buttonText}>Reintentar visor</Text></Pressable>
+          </View>}
         </View>
-        {!immersive && <ScrollView contentContainerStyle={{ gap: 10, paddingBottom: 170 }} keyboardShouldPersistTaps="handled">
+        {!immersive && <Pressable accessibilityRole="button" accessibilityLabel="Ver incidencias y formulario"
+          onPress={() => reviewScroll.current?.scrollTo({ y: modelViewportHeight + 100, animated: true })}
+          style={styles.reviewScrollHandle}><Text style={styles.note}>Ver incidencias y formulario ↓</Text></Pressable>}
+        {!immersive && <View style={{ gap: 10 }}>
         {point && <View style={{ gap: 8 }}>
           <Text style={styles.heading}>Incidencia en punto seleccionado</Text>
           <TextInput value={pointTitle} onChangeText={setPointTitle} maxLength={200}
@@ -410,8 +438,19 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
             onPress={() => { setFocusRequest({ token: Date.now(), anchor: row.record.spatialAnchor }); }}
             style={styles.file}><Text style={styles.fileText}>
               #{row.record.number} · {row.record.title} · Ir al punto</Text></Pressable>)}
-        </ScrollView>}
-      </View> : selected ? <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled"
+        </View>}
+      </ScrollView> : selected && purpose === "visit" ? <ScrollView style={{ flex: 1 }}
+        contentContainerStyle={{ gap: 12, paddingBottom: 170 }}>
+        <Text style={styles.heading}>{selected.name}</Text>
+        {jobsLoading && <ActivityIndicator color="#087def" accessibilityLabel="Buscando espacios realistas" />}
+        {!jobsLoading && jobs.filter(job => job.state === "review" && !!job.result_media_id)
+          .map(job => <Pressable key={job.id} accessibilityRole="button" disabled={busy}
+            onPress={() => { void openModel(job); }} style={styles.file}>
+            <Text style={styles.fileText}>Ver modelo real · privado</Text>
+          </Pressable>)}
+        {!jobsLoading && !jobs.some(job => job.state === "review" && !!job.result_media_id)
+          && <Text style={styles.note}>No hay una reconstrucción disponible en este espacio.</Text>}
+      </ScrollView> : selected ? <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ gap: 12, paddingBottom: Math.max(150, insets.bottom + 120) }}>
         <Text style={styles.heading}>{selected.name} · privado</Text>
         <Text style={styles.note}>Graba en horizontal, a 1080p o menos, una habitación por recorrido corto, o sube varios vídeos. GO prepara MOV de iPhone antes de reconstruir. Límite: 40 MB y 3 minutos por archivo. Conserva zonas de unión entre estancias.</Text>
@@ -472,15 +511,18 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
             <Pressable accessibilityRole="button" disabled={busy || !name.trim()} onPress={() => { void create(); }}
               style={styles.button}><Text style={styles.buttonText}>Crear</Text></Pressable></View>
         </View>
-      </ScrollView> : <View style={{ flex: 1, justifyContent: "center" }}><Text style={styles.note}>Crea un espacio privado para comenzar la captura.</Text></View>}
-      {!selected && <View style={{ gap: 8, paddingBottom: insets.bottom + 120 }}>
+      </ScrollView> : <View style={{ flex: 1, justifyContent: "center" }}><Text style={styles.note}>
+        {purpose === "visit" ? "Aún no hay espacios realistas disponibles para esta cuenta."
+          : "Crea un espacio privado para comenzar la captura."}</Text></View>}
+      {!selected && purpose === "manage" && <View style={{ gap: 8, paddingBottom: insets.bottom + 120 }}>
         <View style={styles.row}><TextInput value={name} onChangeText={setName} maxLength={160}
             accessibilityLabel="Nombre del nuevo espacio" placeholder="Nombre del espacio" placeholderTextColor="#9CACBF"
             style={[styles.input, { flex: 1 }]} />
           <Pressable accessibilityRole="button" disabled={busy || !name.trim()} onPress={() => { void create(); }}
             style={styles.button}><Text style={styles.buttonText}>Crear</Text></Pressable></View>
       </View>}
-      <SpaceFloatingNavigation screenKey="capture" onBack={back} onExit={onExit} disabled={busy} />
+      <SpaceFloatingNavigation screenKey={purpose === "visit" ? "realistic" : "capture"}
+        onBack={back} onExit={onExit} disabled={busy} />
     </KeyboardAvoidingView>
   </Modal>;
 }
@@ -510,4 +552,9 @@ const styles = StyleSheet.create({
   immersiveExit: { position: "absolute", left: 12, top: 12, minHeight: 44,
     justifyContent: "center", paddingHorizontal: 12, borderRadius: 10,
     backgroundColor: "rgba(8, 29, 54, 0.86)" },
+  reviewScrollHandle: { minHeight: 44, alignItems: "center", justifyContent: "center",
+    borderRadius: 10, backgroundColor: "#e9f4ff" },
+  modelError: { position: "absolute", left: 16, right: 16, top: "35%", padding: 14,
+    alignItems: "center", gap: 10, borderRadius: 12, backgroundColor: "rgba(8,29,54,.88)" },
+  modelErrorText: { color: "#fff", textAlign: "center", fontSize: 14 },
 });

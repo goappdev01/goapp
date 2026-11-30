@@ -30,3 +30,13 @@ El visor del cliente incorpora un modo a pantalla completa y conserva el flujo a
 - KIRI Engine, Video Upload: `isMesh=1` genera un archivo de malla separado del PLY 3DGS. https://docs.kiriengine.app/3dgs-scan/video-upload/
 - PlayCanvas, SuperSplat Viewer: visor abierto con soporte para splats y malla de colisión separada. https://github.com/playcanvas/supersplat-viewer
 - PlayCanvas, formatos de importación/exportación: PLY sin comprimir, PLY comprimido y SOG. https://github.com/playcanvas/developer-site/blob/main/docs/user-manual/supersplat/editor/import-export.md
+
+### Comprobación local posterior de las 679.033 gaussianas
+
+El PLY privado original de 168.401.715 B se convirtió **localmente**, sin subirlo a ningún proveedor, con `@playcanvas/splat-transform` 3.12.0. El SOG resultante ocupa 8.356.706 B y su metadato conserva las 679.033 gaussianas y tres bandas de color esférico. También se generó un HTML autónomo de 14,6 MB para evaluar su visualización. Estos derivados de prueba permanecen fuera de Git y no sustituyen el PLY, el GLB original ni la malla móvil privada.
+
+La conversión acredita compatibilidad de formato y una reducción notable de transferencia; **no acredita calidad visual en iPhone, alineación con la malla ni precisión de los anclajes**. La captura de escritorio del HTML alcanzó la carga del 100 %, pero no produjo todavía un fotograma estable. El siguiente paso es comparar vistas de splat y malla en un mismo sistema de coordenadas, filtrar los puntos extremos sin eliminar superficies válidas y medir memoria y fotogramas en iPhone. Hasta verificar esa correspondencia, las incidencias continúan ancladas exclusivamente a la malla real versionada.
+
+### Regresión del visor tras PR #50
+
+Se reprodujo localmente con el GLB móvil privado: el cargador emitía `ready`, pero quedaban **cero** canvas en el DOM y la pantalla permanecía oscura. La PR #50 hizo que el texto de carga se retirara del mismo nodo donde Three.js había insertado imperativamente el canvas; al reconciliar ese nodo, React retiraba también el canvas. Se separó un contenedor exclusivo para WebGL del aviso React. Con el mismo GLB, la prueba de escritorio pasó de `ready / 0 canvas` a `ready / 1 canvas`. La visualización física en iPhone después de esta corrección sigue pendiente de comprobación.
