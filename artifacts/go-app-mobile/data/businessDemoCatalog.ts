@@ -1,3 +1,4 @@
+import { SECTORS, initPlantillaItems, SUGGESTED_SERVICES } from "./goSectorData";
 import type { BusinessConfig } from "@/contexts/GoBusinessConfigContext";
 import { businessDemoStorageKey, createBusinessDemoStore, type BusinessDemoStore } from "./businessDemoStore";
 type Storage = { getItem: (key: string) => Promise<string | null>; setItem: (key: string, value: string) => Promise<void> };
@@ -52,6 +53,22 @@ export function createBusinessDemoCatalog(options: { ownerUserId: string; storag
     }
     return stores.get(id)!;
   };
+  const createCompany = async (name: string, activity?: { sectorId: string; subId: string }) => {
+    await refresh();
+    const trimmed = name.trim();
+    if ((!activity && !trimmed) || trimmed.length > 100) throw new Error("Introduce un nombre de empresa de 1 a 100 caracteres.");
+    if (activity && !SECTORS.some(sector => sector.id === activity.sectorId && sector.subs.some(sub => sub.id === activity.subId)))
+      throw new Error("Esta actividad no dispone de un asistente compatible.");
+    let id = uuid(); while (document.companies.some(company => company.id === id)) id = uuid();
+    const company = { id, name: trimmed, archived: false, createdAt: Date.now() };
+    // Persist the isolated draft before making it selectable. Never reset the selected business.
+    const draft = createBusinessDemoStore({ ...options, companyId: id, keepBackup: true, initialConfig: seedFor(company) });
+    await draft.updateConfig(activity ? { ...activity, plantillaItems: initPlantillaItems(activity.subId),
+      services: (SUGGESTED_SERVICES[activity.subId] ?? []).map(service => ({ ...service })),
+      hairCatalogReviewRequired: activity.subId === "peluqueria" } : { businessName: trimmed });
+    await persist({ ...clone(document), selected: id, companies: [...document.companies, company] });
+    await getStore(id).load(); return id;
+  };
   return {
     ownerUserId: options.ownerUserId,
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
@@ -74,13 +91,8 @@ export function createBusinessDemoCatalog(options: { ownerUserId: string; storag
     getStores: () => { allowed(); return document.companies.filter(company => !company.archived).map(company => getStore(company.id)); },
     load: () => enqueue(async () => { await refresh(); await Promise.all(document.companies.filter(company => !company.archived).map(company => getStore(company.id).load())); allowed(); return clone(document); }),
     select: (id: string) => enqueue(async () => { await refresh(); const next = { ...clone(document), selected: id }; validate(next); await getStore(id).load(); await persist(next); }),
-    create: (name: string) => enqueue(async () => {
-      await refresh(); const trimmed = name.trim();
-      if (!trimmed || trimmed.length > 100) throw new Error("Introduce un nombre de empresa de 1 a 100 caracteres.");
-      let id = uuid(); while (document.companies.some(company => company.id === id)) id = uuid();
-      await persist({ ...clone(document), selected: id, companies: [...document.companies, { id, name: trimmed, archived: false, createdAt: Date.now() }] });
-      await getStore(id).load(); return id;
-    }),
+    create: (name: string) => enqueue(() => createCompany(name)),
+    createForActivity: (sectorId: string, subId: string) => enqueue(() => createCompany("", { sectorId, subId })),
     archive: (id: string) => enqueue(async () => {
       await refresh(); if (!document.companies.some(company => company.id === id && !company.archived)) throw new Error("Empresa DEMO no disponible.");
       const remaining = document.companies.filter(company => company.id !== id && !company.archived);

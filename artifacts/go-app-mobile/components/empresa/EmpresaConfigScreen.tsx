@@ -253,6 +253,7 @@ function buildCancelOptsCfg(t: (k: any) => string) {
 // ─── Props ────────────────────────────────────────────────────────────────────
 
 interface EmpresaConfigScreenProps {
+  onActivityCreated?: () => void;
   onBack:              () => void;
   onOpenVerificacion?: () => void;
   onManageCalendarConflicts?: (dateISO: string) => void;
@@ -334,7 +335,7 @@ function useStepSave(saveRef: StepSaveRef | undefined, flush: () => Promise<void
   }, [saveRef]);
 }
 
-export function EmpresaConfigScreen({ onBack, onOpenVerificacion, onManageCalendarConflicts, onFinalizarConfig, onFooterHeight, onCompanyNavigationHeight, companyAlignment = "right", fontScale = 1, initialStep = 0, goPrevRef, onOpenCompanies, contextNavigation, keyboardManagedByParent = false, startAtSteps = false }: EmpresaConfigScreenProps & { goPrevRef?: React.MutableRefObject<(() => void) | null> }) {
+export function EmpresaConfigScreen({ onBack, onOpenVerificacion, onManageCalendarConflicts, onFinalizarConfig, onFooterHeight, onCompanyNavigationHeight, companyAlignment = "right", fontScale = 1, initialStep = 0, goPrevRef, onOpenCompanies, contextNavigation, keyboardManagedByParent = false, startAtSteps = false, onActivityCreated }: EmpresaConfigScreenProps & { goPrevRef?: React.MutableRefObject<(() => void) | null> }) {
   const insets = useSafeAreaInsets();
   const { t, lang } = useLanguage();
   const STEPS = buildStepsCfg(t);
@@ -351,6 +352,17 @@ export function EmpresaConfigScreen({ onBack, onOpenVerificacion, onManageCalend
   const [phase, setPhase] = useState<"activity" | "steps">(() => resumeLocation?.phase ?? (startAtSteps && config.sectorId && config.subId ? "steps" : "activity"));
   const [localSector, setLocalSector] = useState<Sector | null>(null);
   const [localSubId, setLocalSubId] = useState(config.subId ?? null);
+  const activityCreation = useRef(false);
+  const createActivity = async (sectorId: string, subId: string) => {
+    if (!demo || !catalog || activityCreation.current) return;
+    activityCreation.current = true;
+    try {
+      await demo.load();
+      await catalog.createForActivity(sectorId, subId);
+      setCurrentStep(0); setPhase("steps"); onActivityCreated?.();
+    } catch (error) { Alert.alert("GO Empresa", error instanceof Error ? error.message : "No se pudo crear el negocio."); }
+    finally { activityCreation.current = false; }
+  };
   const stepSaveRef = useRef<(() => Promise<void>) | null>(null);
 
   const [currentStep,    setCurrentStep]    = useState(() => resumeLocation?.step ?? Math.min(Math.max(initialStep, 0), STEPS.length - 1));
@@ -670,6 +682,7 @@ export function EmpresaConfigScreen({ onBack, onOpenVerificacion, onManageCalend
           keyboardShouldPersistTaps="handled"
         >
           <Step0Actividad
+            onSelectActivity={demo && catalog ? (sectorId, subId) => { void createActivity(sectorId, subId); } : undefined}
             sector={localSector}
             setSector={setLocalSector}
             subId={localSubId}

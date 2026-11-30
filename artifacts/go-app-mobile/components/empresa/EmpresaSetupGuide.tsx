@@ -312,15 +312,21 @@ function getSpaceTypesOtros(t: (key: string) => string) {
   ];
 }
 
-export function Step0Actividad({ sector, setSector, subId, setSubId, onSubConfirmed }: {
+export function Step0Actividad({ sector, setSector, subId, setSubId, onSubConfirmed, onSelectActivity }: {
   sector: Sector | null;
   setSector: (s: Sector | null) => void;
   subId: string | null;
   setSubId: (id: string | null) => void;
   onSubConfirmed?: () => void;
+  onSelectActivity?: (sectorId: string, subId: string) => void;
 }) {
   const { t, lang } = useLanguage();
   const [query, setQuery] = useState("");
+
+  const chooseActivity = (id: string) => {
+    if (onSelectActivity && sector) onSelectActivity(sector.id, id);
+    else { setSubId(id); onSubConfirmed?.(); }
+  };
 
   // Reset query whenever the user changes sector view
   useEffect(() => { setQuery(""); }, [sector?.id]);
@@ -328,8 +334,7 @@ export function Step0Actividad({ sector, setSector, subId, setSubId, onSubConfir
   // Auto-advance when sector has exactly one sub-activity — no intermediate screen needed
   useEffect(() => {
     if (sector && sector.id !== "otros" && sector.subs.length === 1) {
-      setSubId(sector.subs[0].id);
-      onSubConfirmed?.();
+      chooseActivity(sector.subs[0].id);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sector?.id]);
@@ -443,8 +448,7 @@ export function Step0Actividad({ sector, setSector, subId, setSubId, onSubConfir
                 activeOpacity={0.75}
                 onPress={() => {
                   Haptics.selectionAsync().catch(() => {});
-                  setSubId(sub.id);
-                  onSubConfirmed?.();
+                  chooseActivity(sub.id);
                 }}
                 style={[g.actTile, { borderColor: sector.color + "60" }, row.length === 1 && { flex: 0, width: "100%" }]}
               >

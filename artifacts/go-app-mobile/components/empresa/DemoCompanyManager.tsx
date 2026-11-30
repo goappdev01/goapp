@@ -60,7 +60,7 @@ export function DemoCompanyManager({ open, onOpenChange, onOpenConfiguration, co
     </ScrollView>}
     {open && !creating && <ScrollView testID="demo-company-list" style={{ maxHeight: 150 }} contentContainerStyle={{ gap: 6, paddingBottom: 6 }} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
       {activeCompanies.map(company => button((company.id === catalog.getSelectedId() ? "✓ " : "") + (company.name || (en ? "Unnamed business" : "Negocio sin nombre")), () => void switchCompany(company.id, false), "demo-company-" + company.id))}
-      {activeCompanies.length === 0 && <Text style={{ color: "#4b5563", fontSize: 12 }}>{en ? "Create your first business with New business." : "Crea tu primer negocio con Nuevo negocio."}</Text>}
+      {activeCompanies.length === 0 && <Text style={{ color: "#4b5563", fontSize: 12 }}>{en ? "Choose an activity in Configuration to create your business." : "Selecciona una actividad en Configuración para crear tu negocio."}</Text>}
     </ScrollView>}
     {(!compact || open) && <TouchableOpacity testID="demo-company-tools-toggle" accessibilityRole="button" accessibilityState={{ expanded: toolsOpen }} disabled={busy} onPress={() => setToolsOpen(!toolsOpen)} style={{ paddingVertical: 7 }}>
       <Text style={{ color: "#4b5563", fontSize: 12 }}>{en ? "Administration" : "Administración"} {toolsOpen ? "▴" : "▾"}</Text>

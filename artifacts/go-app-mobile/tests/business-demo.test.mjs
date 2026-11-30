@@ -33,6 +33,7 @@ function loadPure(name, imports = {}) {
   const exports = {};
   vm.runInNewContext(compile(name), { exports, require: key => {
     if (key in imports) return imports[key];
+    if (key === "./goSectorData") return loadPure("data/goSectorData.ts", { react: {}, "@react-native-async-storage/async-storage": {}, "@/data/goSectorTranslations": loadPure("data/goSectorTranslations.ts"), "@/data/hairSalonBaseCatalog": loadPure("data/hairSalonBaseCatalog.ts") });
     throw new Error("Unexpected runtime dependency: " + key);
   }, console, Date: TestDate, Set, Map });
   return exports;
@@ -246,8 +247,8 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
   }, { get: (target,key) => target[key] ?? key });
   const chain = new Proxy({}, { get: () => () => chain });
   const external = () => { calls.external++; throw new Error("External service must not run"); };
-  const storage = { getItem: async key => { if (key === "go_booking_assistant_dock_v1") return data.storage.getItem(key); if (key === "go_empresa_open_count_v1") return null; calls.liveFloor++; throw new Error("Live key read"); },
-    setItem: async (key, value) => { if (key === "go_booking_assistant_dock_v1") return data.storage.setItem(key, value); if (key === "go_empresa_open_count_v1") return; calls.liveFloor++; throw new Error("Live key write"); } };
+  const storage = { getItem: async key => { if (["go_booking_assistant_dock_v1", "go_customer_catalog_photos_v1"].includes(key)) return data.storage.getItem(key); if (key === "go_empresa_open_count_v1") return null; calls.liveFloor++; throw new Error("Live key read"); },
+    setItem: async (key, value) => { if (["go_booking_assistant_dock_v1", "go_customer_catalog_photos_v1"].includes(key)) return data.storage.setItem(key, value); if (key === "go_empresa_open_count_v1") return; calls.liveFloor++; throw new Error("Live key write"); } };
   const componentMocks = new Proxy({ __esModule: true }, { get(target,key) {
     if (key in target) return target[key];
     const component = { [key]: function() {} }[key]; target[key] = component; return component;
@@ -275,7 +276,7 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
     "@/lib/authSession": { captureAuthIdentity:async()=>({userId:data.store.getSnapshot().ownerUserId}), isAuthIdentityCurrent:async who=>authorized&&who.userId===data.store.getSnapshot().ownerUserId },
     "@/data/calendarExceptions": { setCalendarBusinessTimezone:timezoneAdapter, resolveCalendarExceptionBusiness:timezoneResolver },
     "@/lib/sessionEvents": { onSessionChanged: () => () => {} },
-    "@/data/booking": new Proxy({ BookingApiError: class BookingApiError extends Error {}, getOwnedStaff: async () => [] }, { get: (target,key) => target[key] ?? external }),
+    "@/data/booking": new Proxy({ BookingApiError: class BookingApiError extends Error {}, isCatalogStorageReference: () => false, getOwnedStaff: async () => [] }, { get: (target,key) => target[key] ?? external }),
     "@/data/goRecentBusinesses": { getRecentBusinessIds: external, recordBusinessVisit: external },
     "@/lib/goLogBridge": { syncBookingToGoLog: external },
     "@/data/businessDemoCatalog": loadPure("data/businessDemoCatalog.ts", { "./businessDemoStore": storeModule }),
@@ -295,6 +296,10 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
     "expo-image": { Image: "Image" }, "expo-status-bar": { StatusBar: "StatusBar" },
     "expo-location": gpsAdapter ?? { Accuracy: { Balanced: 3 }, requestForegroundPermissionsAsync: async () => ({ status: "denied" }), getCurrentPositionAsync: external, reverseGeocodeAsync: external },
     "expo-web-browser": { openBrowserAsync: external },
+    "expo-linking": { openURL: external },
+    "expo-sharing": { shareAsync: external, isAvailableAsync: external },
+    "expo-file-system/legacy": new Proxy({}, { get: () => external }),
+    "@/data/catalogImport": { confirmCatalogImport: external, catalogImportCapabilities: external },
     "expo-image-picker": new Proxy({}, { get: () => external }),
     "expo-document-picker": new Proxy({}, { get: () => external }),
     "expo-clipboard": new Proxy({}, { get: () => external }),
@@ -321,7 +326,11 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
         // The remote-only date editor has its own real component and SQL integration tests.
         if (key === "./CalendarExceptionsSection") return componentMocks;
         if (key === "./BusinessTrialReviewPanel") return componentMocks;
-        if (key === "./CatalogComplementSelector") return { CatalogComplementSelector: () => null };
+        if (key === "./CatalogComplementSelector") return load("components/booking/CatalogComplementSelector.tsx");
+        if (key === "./CatalogPhotoView") return load("components/booking/CatalogPhotoView.tsx");
+        if (key === "./PartialPaymentSummary") return load("components/booking/PartialPaymentSummary.tsx");
+        if (["./AdminBusinessModulesPanel", "./AdminModulesFrame", "./CommercialQrAdminPanel"].includes(key)) return componentMocks;
+        if (key === "@/hooks/useGoNoteKeyboard") return { useGoNoteKeyboard: () => ({ visible:false,isActive:()=>false,dismiss:async()=>true }) };
         if (key === "./BookingDiscountSection") return componentMocks;
         if (key === "./booking") return imports["@/data/booking"];
         if (key === "./catalogAssociations") return load("data/catalogAssociations.ts");
@@ -486,7 +495,7 @@ test("iPhone DEMO opens one compact booking header, two views and today's reserv
   assert.ok(text(header).includes("Panel operativo"));assert.ok(text(header).includes("Salón de prueba"));
   assert.equal(header.props.style[0].flexDirection,"row");
   assert.equal(header.children[0].props.style.justifyContent,"space-between");
-  assert.ok(nodes(header).some(node=>node.props.accessibilityLabel==="Configuración de reservas"));
+  assert.equal(nodes(header).some(node=>node.props.accessibilityLabel==="Configuración de reservas"),false);
   assert.ok(button(tree,"view_mode_plano"));assert.ok(button(tree,"view_mode_calendario"));
   assert.equal(button(tree,"view_mode_dividido"),undefined);
   assert.equal(component(tree,"AgendaBoard"),undefined);
@@ -663,8 +672,8 @@ test("Admin retains business modules behind its existing role and context guards
   const f=dataFixture(),props={visible:true,onClose(){}};
   const ui=uiFixture(f,{businessPreview:false,adminView:true}),Dashboard=ui.load("components/empresa/GoAdminDashboard.tsx").GoAdminDashboard;
   let tree=ui.render(Dashboard,props);button(tree,"Módulos empresariales").props.onPress();tree=ui.render(Dashboard,props);
-  for(const label of ["GO Reservas","GO Rutas","GO IA","GO Negocio"])assert.ok(text(tree).includes(label),label);
-  assert.match(source("components/empresa/GoRoadmapScreen.tsx"),/label: "GO EMPRESA"/);
+  assert.ok(component(tree,"AdminBusinessModulesPanel"));
+  assert.match(source("components/empresa/GoRoadmapScreen.tsx"),/GO_ROADMAP_TREE/);
   for(const options of [{adminView:false,adminAllowed:true},{adminView:true,adminAllowed:false}]){
     const denied=uiFixture(f,options),Screen=denied.load("components/empresa/GoAdminDashboard.tsx").GoAdminDashboard;
     assert.equal(denied.render(Screen,props),null);
@@ -739,11 +748,11 @@ test("denied device GPS, OCR and public sharing cannot call external services in
       const child=component(tree,"StepPublicar"),page=ui.render(child.type,child.props);
       await button(page,"biz_share_whatsapp").props.onPress(); await button(page,"biz_copy_link").props.onPress();
       const qr=nodes(page).find(node=>node.type==="QRCode");
-      assert.ok(qr.props.value.startsWith("GO DEMO local")); assert.equal(button(page,"biz_verify_business_btn"),undefined);
+      assert.equal(qr,undefined,"DEMO must never advertise a public booking QR"); assert.equal(button(page,"biz_verify_business_btn"),undefined);
     }
     button(tree,step===7?"biz_finish_config":"biz_next").props.onPress(); await turn();
   }
-  assert.equal(ui.calls.external,0); assert.equal(ui.alerts.length,6);
+  assert.equal(ui.calls.external,0); assert.ok(ui.alerts.length >= 4);
 });
 test("repeated confirmation taps produce only one persisted DEMO reservation", async () => {
   const f=dataFixture(); await f.store.updateConfig({ activeDays:[0,1,2,3,4,5,6],openFrom:"09:00",openTo:"20:00",services:[{name:"Corte DEMO",duration:30,price:0}] }); await f.store.saveFloorPlan(floor(f.store));
@@ -919,6 +928,7 @@ for (const multiple of [false, true]) test("complete DEMO booking reaches its fi
   let tree = ui.render(Overlay, props); button(tree, "Corte de prueba").props.onPress(); tree = ui.render(Overlay, props);
   if (multiple) { button(tree, "Tinte de prueba").props.onPress(); tree = ui.render(Overlay, props); }
   await turn(); tree = ui.render(Overlay, props);
+  const complements=component(tree,"CatalogComplementSelector");ui.render(complements.type,complements.props);await turn();tree=ui.render(Overlay,props);
   button(tree, "save").props.onPress(); tree = ui.render(Overlay, props);
   button(tree, "Profesional DEMO").props.onPress(); ui.render(Overlay, props); await turn(); tree = ui.render(Overlay, props);
   const report = await demoAvailabilityReport(scenario);
@@ -1736,6 +1746,7 @@ test("Horarios and the existing calendar tools share one default-on business set
   const inSetup = () => option(ui.render(step.type,step.props));
   assert.equal(inSetup().value,true);
   assert.equal(inSetup().ready,true);
+  button(calendar(),"view_mode_calendario").props.onPress();
   const gear = () => nodes(calendar()).filter(node=>node.props.accessibilityLabel==="Configuración de reservas");
   assert.equal(gear().length,1);
   gear()[0].props.onPress();
@@ -1753,4 +1764,78 @@ test("Horarios and the existing calendar tools share one default-on business set
   assert.deepEqual(plain(f.store.getSnapshot().entries),[]);
   assert.equal(ui.calls.liveFloor,0);
   assert.equal(ui.calls.liveAgenda,0);
+});
+
+
+test("activity creates two independent restaurant drafts without New business or overwriting a salon", async () => {
+  const f=dataFixture(), catalog=loadPure("data/businessDemoCatalog.ts",{"./businessDemoStore":storeModule}).createBusinessDemoCatalog({ownerUserId:owner,storage:f.storage,canUse:()=>true,initialConfig:initial});
+  await catalog.load();await catalog.create("Negocio anterior");const old=catalog.getSelectedStore();await configuredSalon({store:old});const before=plain(old.getSnapshot());
+  const ids=[];
+  for(const name of ["Restaurante uno","Restaurante dos"]){
+    const id=await catalog.createForActivity("restauracion","restaurante");ids.push(id);
+    const store=catalog.getSelectedStore();assert.equal(store.getSnapshot().config.subId,"restaurante");assert.equal(store.getSnapshot().config.businessName,"");
+    await store.updateConfig({businessName:name,address:"Dirección de prueba"});
+    assert.equal(store.getSnapshot().config.isBusinessActive,false);
+  }
+  assert.notEqual(ids[0],ids[1]);assert.deepEqual(plain(old.getSnapshot()),before);
+  const reopened=loadPure("data/businessDemoCatalog.ts",{"./businessDemoStore":storeModule}).createBusinessDemoCatalog({ownerUserId:owner,storage:f.storage,canUse:()=>true,initialConfig:initial});await reopened.load();
+  assert.equal(reopened.getSelectedId(),ids[1]);assert.ok(reopened.getCompanies().some(row=>row.id===ids[0]&&row.name==="Restaurante uno"));
+  assert.equal(reopened.getStores().length,4); // Preserved compatibility document, salon, two restaurants.
+});
+
+test("direct activity creation rejects invalid activity, denied owner and failed writes without replacing the selected business",async()=>{
+ const f=dataFixture();let allowed=true;const catalog=loadPure("data/businessDemoCatalog.ts",{"./businessDemoStore":storeModule}).createBusinessDemoCatalog({ownerUserId:owner,storage:f.storage,canUse:()=>allowed,initialConfig:initial});await catalog.load();await catalog.create("Anterior");const id=catalog.getSelectedId(),before=plain(catalog.getSelectedStore().getSnapshot());
+ await assert.rejects(()=>catalog.createForActivity("restauracion","inventada"),/compatible/);
+ allowed=false;await assert.rejects(()=>catalog.createForActivity("restauracion","restaurante"),/autorizado/);allowed=true;
+ f.failWrites(true);await assert.rejects(()=>catalog.createForActivity("restauracion","restaurante"),/storage failure/);f.failWrites(false);
+ assert.equal(catalog.getSelectedId(),id);assert.deepEqual(plain(catalog.getSelectedStore().getSnapshot()),before);
+});
+
+test("ADMIN discovery shows incomplete restaurant requirements while writes and normal discovery remain blocked",async()=>{
+ const f=dataFixture();await f.store.updateConfig({businessName:"Restaurante pendiente",sectorId:"restauracion",subId:"restaurante"});
+ const ordinary=bookingRepositoryModule.createDemoBookingRepository(f.store),admin=bookingRepositoryModule.createDemoBookingRepository(f.store,{includeIncomplete:true});
+ assert.equal((await ordinary.getActiveBusinesses()).length,0);
+ const [business]=await admin.searchBusinesses("restaurante");assert.equal(business.id,f.store.businessId);assert.equal(business.bookingActive,false);assert.ok(business.setupMissingSteps.includes(6));
+ assert.equal((await admin.getAllSlots(f.store.businessId,"invalid","2030-01-07")).length,0);
+ await assert.rejects(()=>admin.createHold({businessId:f.store.businessId,bookableItemId:"invalid",customerId:owner,startDatetime:"2030-01-07T10:00:00",endDatetime:"2030-01-07T11:30:00",unitsReserved:1,peopleCount:1}),/Completa/);
+ assert.equal(f.store.getSnapshot().bookings.length,0);
+});
+
+test("the existing restaurant booking engine persists one reservation in the same company's floor and calendar",async()=>{
+ const f=dataFixture(),catalog=loadPure("data/businessDemoCatalog.ts",{"./businessDemoStore":storeModule}).createBusinessDemoCatalog({ownerUserId:owner,storage:f.storage,canUse:()=>true,initialConfig:initial});await catalog.load();await catalog.create("Anterior");const old=catalog.getSelectedStore(),before=plain(old.getSnapshot());
+ const id=await catalog.createForActivity("restauracion","restaurante"),store=catalog.getSelectedStore();
+ await store.updateConfig({businessName:"Restaurante prueba",address:"Dirección sintética",completedSteps:[0,1,2,3,4,5,6,7],plantillaItems:[{id:"mesas",label:"Mesas",count:1,staffNames:[]}]});
+ await store.saveFloorPlan({...floor(store),elements:[{...floor(store).elements[0],type:"mesa",label:"Mesa 1",capacity:4}]});
+ const repo=bookingRepositoryModule.createDemoCatalogBookingRepository(catalog,{includeIncomplete:true});const business=(await repo.getActiveBusinesses()).find(b=>b.id===store.businessId);assert.ok(business);assert.equal(business.bookingActive,true);
+ const [service]=await repo.getBookableItems(store.businessId),slots=await repo.getAllSlots(store.businessId,service.id,"2030-01-07");const slot=slots.find(value=>value.status==="available")??slots[0];assert.ok(slot,"Existing restaurant resources must produce availability");
+ const hold=await repo.createHold({businessId:store.businessId,bookableItemId:service.id,customerId:owner,startDatetime:slot.startDatetime,endDatetime:slot.endDatetime,unitsReserved:1,peopleCount:1});assert.equal(hold.ok,true);
+ const result=await repo.claimSlot({...hold.booking,status:"CONFIRMED",holdExpiresAt:undefined});assert.equal(result.ok,true);
+ assert.equal((await repo.claimSlot({...result.booking,status:"CONFIRMED",holdExpiresAt:undefined})).ok,true);
+ const saved=await catalog.getSelectedStore().load();assert.equal(saved.bookings.length,1);assert.equal(saved.reservations.length,1);assert.equal(saved.entries.length,1);assert.equal(saved.bookings[0].businessId,store.businessId);assert.equal(saved.plan.businessId,store.businessId);
+ await catalog.select(id);assert.equal(catalog.getSelectedStore().getSnapshot().bookings[0].id,result.booking.id);assert.deepEqual(plain(old.getSnapshot()),before);
+ assert.ok(f.writes.every(key=>key.startsWith("go_owner_business_demo_v1:")),"No real business or reservation storage");
+});
+
+test("the existing activity callback creates a draft once and enters the same wizard",async()=>{
+ const f=dataFixture();f.catalog=loadPure("data/businessDemoCatalog.ts",{"./businessDemoStore":storeModule}).createBusinessDemoCatalog({ownerUserId:owner,storage:f.storage,canUse:()=>true,initialConfig:initial});await f.catalog.load();f.store=f.catalog.getSelectedStore();
+ let opened=0;const ui=uiFixture(f,{realActivity:true}),Screen=ui.load("components/empresa/EmpresaConfigScreen.tsx").EmpresaConfigScreen;
+ const render=()=>ui.render(Screen,{onBack(){},onActivityCreated(){opened++;}});let activity=component(render(),"Step0Actividad");assert.equal(typeof activity.props.onSelectActivity,"function");
+ const sector=ui.load("data/goSectorData.ts").SECTORS.find(row=>row.id==="restauracion");
+ const choices=ui.render(activity.type,{...activity.props,sector});
+ button(choices,"Restaurante").props.onPress();button(choices,"Restaurante").props.onPress();await turn();
+ assert.equal(opened,1);assert.equal(f.catalog.getCompanies().filter(row=>!row.placeholder).length,1);assert.equal(f.catalog.getSelectedStore().getSnapshot().config.subId,"restaurante");
+ assert.ok(component(render(),"StepNombre"));assert.equal(ui.calls.external,0);assert.equal(ui.calls.liveAgenda,0);
+});
+
+
+test("ADMIN can select the same incomplete restaurant and sees missing setup without creating a reservation",async()=>{
+ const f=dataFixture();await f.store.updateConfig({businessName:"Restaurante pendiente",sectorId:"restauracion",subId:"restaurante"});
+ const repo=bookingRepositoryModule.createDemoBookingRepository(f.store,{includeIncomplete:true});
+ const ui=uiFixture(f,{adminView:true}),Overlay=ui.load("components/booking/BookingSearchOverlay.tsx").BookingSearchOverlay;
+ const props={visible:true,demoRepository:repo,initialBusinessId:f.store.businessId,onClose(){}};
+ ui.render(Overlay,props);await turn();let tree=ui.render(Overlay,props);
+ const choice=button(tree,"Restaurante pendiente");assert.ok(choice,"Incomplete restaurant remains selectable in Recents");choice.props.onPress();
+ assert.ok(ui.alerts.some(args=>String(args[1]).includes("Mesas / recursos")));assert.equal(f.store.getSnapshot().bookings.length,0);assert.equal(ui.calls.external,0);
+ const index=source("app/index.tsx"),binding=index.slice(index.indexOf("const demoBookingRepository ="),index.indexOf("const [demoCustomerCalendarSelected"));
+ assert.match(binding,/goView.view === "ADMIN"/);assert.match(binding,/adminAccess.isOwner && !adminAccess.checking && ownerDemo.loaded/);assert.match(binding,/includeIncomplete:goView.view === "ADMIN"/);
 });

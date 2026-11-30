@@ -544,7 +544,7 @@ export function BookingSearchOverlay({
           const available = all.filter(businessVisible);
           setRecentBizs(available);
           const initial = initialBusinessId && available.find(business => business.id === initialBusinessId);
-          if (initial) { setSelectedBusiness(initial); setSelectedDate(isValidBookingDateISO(initialDateISO) ? initialDateISO : getDaysRange(1)[0]); setStep("item"); }
+          if (initial && !initial.setupMissingSteps?.length) { setSelectedBusiness(initial); setSelectedDate(isValidBookingDateISO(initialDateISO) ? initialDateISO : getDaysRange(1)[0]); setStep("item"); }
         }).catch(() => { if (current) setRecentBizs([]); });
       } else {
         getRecentBusinessIds(5).then(async (ids) => {
@@ -732,8 +732,14 @@ export function BookingSearchOverlay({
     if (step === "slots") loadSlots();
   }, [step, loadSlots]);
 
+  const missingSetup = (business: Business) => (business.setupMissingSteps ?? []).map(index => (lang === "en"
+    ? ["Name and activity", "Location", "Opening hours", "Services", "Tables / resources", "Booking settings", "Floor plan", "Final review"]
+    : ["Nombre y actividad", "Ubicación", "Horarios", "Servicios", "Mesas / recursos", "Condiciones de reserva", "Plano", "Revisión final"])[index]).join(", ");
   const handleSelectBusiness = (b: Business) => {
     if (!businessVisible(b)) return;
+    if (demoRepository && b.setupMissingSteps?.length) {
+      Alert.alert(lang === "en" ? "Complete this test business" : "Completa este negocio de prueba", missingSetup(b)); return;
+    }
     Keyboard.dismiss();
     Haptics.selectionAsync().catch(() => {});
     setSelectedBusiness(b);
@@ -1479,7 +1485,8 @@ export function BookingSearchOverlay({
                             >
                               <View style={[s.bizColorDot, { backgroundColor: bookingCategoryAccent(b) }]} />
                               <View style={{ flex: 1 }}>
-                                <Text style={s.businessName}>{b.name}</Text>
+                                <Text style={s.businessName}>{b.name || (lang === "en" ? "Unnamed test business" : "Negocio de prueba sin nombre")}</Text>
+                                {!!b.setupMissingSteps?.length && <Text testID={"booking-business-requirements-" + b.id} style={s.businessMeta}>DEMO · {lang === "en" ? "Missing: " : "Falta: "}{missingSetup(b)}</Text>}
                                 <Text style={s.businessMeta}>
                                   {cat}{city ? ` · ${city}` : ""}
                                 </Text>

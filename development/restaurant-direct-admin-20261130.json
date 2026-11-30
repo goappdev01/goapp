@@ -1,0 +1,63 @@
+{
+  "mission": "restaurant-direct-creation-admin-test",
+  "date": "2026-11-30",
+  "computer": "PC2",
+  "mainBase": "da2dedfef37e57159bfffa46abe6a8fdaf9a3480",
+  "scope": "Existing owner-authorized DEMO company catalogue, wizard and booking adapter; live enrollment and permissions unchanged",
+  "changes": [
+    "Activity opens an independent, durably saved draft through the existing eight-step wizard",
+    "Several restaurants retain different stable IDs; previous businesses preserved",
+    "ADMIN uses the same owner DEMO catalogue for test bookings; incomplete businesses remain visible with missing setup",
+    "Existing availability, hold, confirmation, floor reservation and calendar projections reused"
+  ],
+  "storage": {
+    "adapter": "existing AsyncStorage owner/company DEMO namespace",
+    "serverBookings": false,
+    "supabaseMigrationRequired": false,
+    "backendChanged": false,
+    "realDataWritten": false
+  },
+  "technicalValidation": {
+    "typescript": "passed",
+    "iosExport": "passed; Expo SDK 58; Hermes 2.4 MB",
+    "directAndRegressionTests": {
+      "passed": 152,
+      "failed": 8,
+      "total": 160
+    },
+    "baselineComparison": {
+      "mainUnmodified": true,
+      "tests": [
+        "business-enrollment.test.mjs",
+        "business-form.test.mjs"
+      ],
+      "passed": 18,
+      "failed": 8,
+      "total": 26,
+      "sameFailureNames": true
+    },
+    "diffCheck": "passed"
+  },
+  "knownBaselineFailures": [
+    "edits persist through background/remount and stay isolated by owner and business",
+    "ordered drafts keep the newest edit and a late successful submission cannot erase newer edits",
+    "404/network/technical errors preserve the draft and show only the user message",
+    "repeated taps submit once, clear only after acknowledgement, and leave verification to the provider",
+    "storage failure prevents submission and never claims the data was preserved",
+    "iPhone form uses keyboard avoidance, scroll, and next/done input navigation",
+    "company DEMO does not present subscription, renewal or numeric mocks as actual data",
+    "professional/space step and summary share the full label and two-line layout"
+  ],
+  "physicalIphoneValidation": "pending owner",
+  "qaRoute": [
+    "GO Empresa > Configuración > Restauración > Restaurante",
+    "Complete the existing name, location, hours, services, tables, rules, floor and final review steps",
+    "Mis negocios: verify new name and previous businesses",
+    "Administrator > Calendario y Reservas: select the same DEMO restaurant",
+    "Missing setup is displayed and prevents a reservation; complete it first",
+    "Confirm one test reservation, return to that same company and inspect its reservations and calendar"
+  ],
+  "pending": "Physical iPhone validation. Do not claim cloud persistence or a production restaurant reservation. Real restaurant setup must be completed; repeat end-to-end after missions 02–04 if tables/availability remain incomplete.",
+  "factory": "off",
+  "extraCosts": 0
+}

@@ -2631,8 +2631,8 @@ function HomeScreenContent() {
       setGoSearchOpen(false); setGoSearchSub(null); setGoSearchBusinesses([]);
     }
   }, [bookingPublication, bookingInternalAccess, reservasOrbitalCat, goSearchSub?.id, visibleOrbitalBookingCategories]);
-  const demoBookingRepository = useMemo(() => goView.view === "USER" && adminAccess.isOwner && !adminAccess.checking && ownerDemo.loaded && ownerDemo.demo
-    ? (ownerDemo.catalog ? createDemoCatalogBookingRepository(ownerDemo.catalog, {customerIdentity:getBookingParticipantIdentity}) : createDemoBookingRepository(ownerDemo.demo, {customerIdentity:getBookingParticipantIdentity})) : undefined, [goView.view, adminAccess.isOwner, adminAccess.checking, ownerDemo.loaded, ownerDemo.demo, ownerDemo.catalog]);
+  const demoBookingRepository = useMemo(() => (goView.view === "USER" || goView.view === "ADMIN") && adminAccess.isOwner && !adminAccess.checking && ownerDemo.loaded && ownerDemo.demo
+    ? (ownerDemo.catalog ? createDemoCatalogBookingRepository(ownerDemo.catalog, {customerIdentity:getBookingParticipantIdentity, includeIncomplete:goView.view === "ADMIN"}) : createDemoBookingRepository(ownerDemo.demo, {customerIdentity:getBookingParticipantIdentity})) : undefined, [goView.view, adminAccess.isOwner, adminAccess.checking, ownerDemo.loaded, ownerDemo.demo, ownerDemo.catalog]);
   const [demoCustomerCalendarSelected, setDemoCustomerCalendarSelected] = useState(false);
   const [demoCalendarFocus, setDemoCalendarFocus] = useState<{ dateISO: string; timeHHMM: string; entryId: string; token: number }>();
   const [demoInitialBusinessId, setDemoInitialBusinessId] = useState<string>();
@@ -2640,7 +2640,7 @@ function HomeScreenContent() {
   const commercialHandled = useRef("");
   const demoCalendarOwnerRef = useRef(adminAccess.userId);
   useEffect(() => {
-    if (demoCalendarOwnerRef.current !== adminAccess.userId || goView.view !== "USER" || (!adminAccess.checking && !adminAccess.unavailable && !adminAccess.isOwner)) {
+    if (demoCalendarOwnerRef.current !== adminAccess.userId || (goView.view !== "USER" && goView.view !== "ADMIN") || (!adminAccess.checking && !adminAccess.unavailable && !adminAccess.isOwner)) {
       setDemoCustomerCalendarSelected(false); setDemoCalendarFocus(undefined); setDemoInitialBusinessId(undefined);
     }
     demoCalendarOwnerRef.current = adminAccess.userId;
@@ -2649,7 +2649,7 @@ function HomeScreenContent() {
     if (!goSearchOpen || !goSearchSub || adminAccess.checking || !bookingActivityEnabled(goSearchSub.id, bookingPublication, bookingInternalAccess)) { setGoSearchBusinesses([]); return; }
     let active = true;
     const query = demoBookingRepository ? demoBookingRepository.searchBusinesses(goSearchQuery) : getActivebusinesses();
-    void query.then(all => { if (active) setGoSearchBusinesses(all.filter(b => b.bookingActive !== false && canonicalBookingActivity(b.category) === goSearchSub.id && bookingActivityEnabled(b.category, bookingPublication, bookingInternalAccess))); })
+    void query.then(all => { if (active) setGoSearchBusinesses(all.filter(b => (b.bookingActive !== false || !!demoBookingRepository && goView.view === "ADMIN") && canonicalBookingActivity(b.category) === goSearchSub.id && bookingActivityEnabled(b.category, bookingPublication, bookingInternalAccess))); })
       .catch(() => { if (active) setGoSearchBusinesses([]); });
     return () => { active = false; };
   }, [goSearchOpen, goSearchSub?.id, demoBookingRepository, adminAccess.checking, demoBookingRepository ? goSearchQuery : null, bookingPublication, bookingInternalAccess]);

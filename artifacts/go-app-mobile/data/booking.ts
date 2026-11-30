@@ -34,6 +34,8 @@ export type Business = {
   phone: string;
   whatsapp?: string;
   bookingActive: boolean;
+  /** Private DEMO discovery only; never grants permission to reserve an incomplete business. */
+  setupMissingSteps?: number[];
   bookingColor: string; // hex color for external calendar border
   timezone: string;
   createdAt: string;

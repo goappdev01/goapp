@@ -21,7 +21,7 @@ type ClaimResult = { ok: true; booking: DemoBooking } | { ok: false; conflict: D
 type BookingInput = Omit<Booking, "id" | "status" | "holdExpiresAt" | "paymentStatus">;
 
 /** Local-only facade for the existing customer booking screen. Nothing delegates to a live repository. */
-type RepositoryDisplayOptions = { now?: () => number; customerIdentity?: () => Promise<{id:string;name:string;phone:string}> };
+type RepositoryDisplayOptions = { includeIncomplete?: boolean; now?: () => number; customerIdentity?: () => Promise<{id:string;name:string;phone:string}> };
 function createLocalDemoBookingRepository(store: BusinessDemoStore, options: RepositoryDisplayOptions = {}) {
   const now = options.now ?? Date.now;
   const serviceId = (name: string) => `${store.businessId}_service_${token(name)}`;
@@ -40,13 +40,16 @@ function createLocalDemoBookingRepository(store: BusinessDemoStore, options: Rep
   const quoteFor = (config: BusinessConfig, roots: string[], selected: string[] = []) => localCatalogQuote(store.businessId, catalogFor(config), config.catalogAssociations ?? [], roots, selected);
   const companyShifts = (config: BusinessConfig, dateISO: string) => getBusinessDemoShifts(config,dateISO);
   const professionalShifts = (config: BusinessConfig, dateISO: string, member?: Staff) => getBusinessDemoShifts(config,dateISO,member);
-  const businessFor = (data: BusinessDemoData): Business | null => getBusinessDemoSetupState(data.config, data.plan).ready ? ({
+  const businessFor = (data: BusinessDemoData, includeIncomplete = false): Business | null => {
+    const setup = getBusinessDemoSetupState(data.config, data.plan);
+    if (!setup.ready && (!includeIncomplete || !data.config.subId && !data.config.businessName.trim())) return null;
+    return ({
     id: store.businessId, name: data.config.businessName, category: data.config.subId ?? data.config.sectorId ?? "demo",
     location: data.config.address || (data.config.coordinates ? `${data.config.coordinates.latitude}, ${data.config.coordinates.longitude}` : ""),
     phone: data.config.phoneE164 ?? data.config.phone ?? "", whatsapp: data.config.whatsappE164 ?? data.config.whatsapp,
-    bookingActive: true, bookingColor: "#3D9A84", timezone: data.config.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Madrid", createdAt: "",
+    bookingActive: setup.ready, ...(setup.ready ? {} : { setupMissingSteps: setup.steps.flatMap((done, index) => done ? [] : [index]) }), bookingColor: "#3D9A84", timezone: data.config.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Madrid", createdAt: "",
     paymentPolicy: data.config.paymentPolicy, bookingDepositPercent: data.config.bookingDepositPercent,
-  }) : null;
+  }); };
   const requireBusiness = (id: string) => { if (id !== store.businessId) throw new Error("DEMO no puede consultar empresas reales."); };
   const resourceOptions = (data: BusinessDemoData, service: BookableItem, member?: Staff, serviceIds = [service.id]) => {
     const allElements = data.plan?.elements ?? [];
@@ -245,8 +248,8 @@ function createLocalDemoBookingRepository(store: BusinessDemoStore, options: Rep
   });
   return {
     ownerUserId:store.ownerUserId, businessId:store.businessId, store, projectReservation:syncReservation, getAvailableDates:undefined as undefined | ((businessId:string,services:string[],date:string,professional:string|undefined,days:number)=>Promise<string[]>),
-    getActiveBusinesses: async () => { const data=await store.load(), business=businessFor(data); return business ? [business] : []; },
-    searchBusinesses: async (query:string) => { const data=await store.load(), business=businessFor(data); if (!business) return [];
+    getActiveBusinesses: async () => { const data=await store.load(), business=businessFor(data, options.includeIncomplete); return business ? [business] : []; },
+    searchBusinesses: async (query:string) => { const data=await store.load(), business=businessFor(data, options.includeIncomplete); if (!business) return [];
       const text=normalized([business.name,business.category,data.config.sectorId,data.config.address,...data.config.services.map(service=>service.name)].join(" "));
       return !query.trim() || normalized(query.trim()).split(/\s+/).every(term=>text.includes(term)) ? [business] : []; },
     getBookableItems: async (id:string) => { requireBusiness(id); return servicesFor((await store.load()).config); },
