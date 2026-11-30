@@ -1,6 +1,11 @@
 import { lookup } from "node:dns/promises";
 import { get } from "node:https";
 import { isIP } from "node:net";
+import { Unzip, UnzipInflate } from "fflate";
+import { validatedKiriModel, type ExtractedSpaceModel } from "./spaceModelArchive";
+
+const MAX_ARCHIVE_BYTES = 250_000_000;
+const MAX_MODEL_BYTES = 40_000_000;
 
 /** Node's HTTPS client can request all DNS answers. Its lookup callback then
  * requires an array, even when we intentionally pin a single public address. */
@@ -11,8 +16,7 @@ export function pinnedPublicLookup(address: string) {
   };
 }
 
-/** KIRI supplies a short-lived signed URL, sometimes on a CDN. Pin a resolved
- * public IPv4 address so a redirect or DNS rebinding cannot read private hosts. */
+/** Reject internal, link-local and documentation hosts before connecting. */
 export function publicAssetIpv4(value: string) {
   if (isIP(value) !== 4) return false;
   const [a, b, c] = value.split(".").map(Number);
@@ -25,33 +29,71 @@ export function publicAssetIpv4(value: string) {
     || (a === 203 && b === 0 && c === 113));
 }
 
-export async function downloadKiriArchive(url: URL): Promise<Uint8Array> {
+/** Read a potentially large ZIP without retaining it in memory. Only one mesh
+ * and one optional splat, each within the private bucket's 40 MB limit, survive. */
+export async function extractKiriModelStream(chunks: AsyncIterable<Uint8Array>) {
+  let archiveBytes = 0;
+  let fatal: Error | null = null;
+  const claimed = new Set<"mesh" | "splat">();
+  const found: ExtractedSpaceModel[] = [];
+  const unzip = new Unzip(file => {
+    const kind = /\.glb$/i.test(file.name) ? "mesh" : /\.ply$/i.test(file.name) ? "splat" : null;
+    if (!kind || claimed.has(kind) || (file.originalSize !== undefined
+      && (file.originalSize < 12 || file.originalSize > MAX_MODEL_BYTES))) return;
+    claimed.add(kind);
+    const parts: Buffer[] = [];
+    let size = 0;
+    file.ondata = (error, bytes, final) => {
+      if (fatal) return;
+      if (error) { fatal = Error("KIRI model ZIP could not be decompressed"); return; }
+      size += bytes.length;
+      if (size > MAX_MODEL_BYTES) {
+        if (kind === "mesh") fatal = Error("KIRI mesh exceeds the private storage limit");
+        else file.terminate();
+        return;
+      }
+      if (bytes.length) parts.push(Buffer.from(bytes));
+      if (final) {
+        const model = validatedKiriModel(file.name, Buffer.concat(parts, size));
+        if (model) found.push(model);
+        else if (kind === "mesh") fatal = Error("KIRI did not provide valid GLB geometry");
+      }
+    };
+    file.start();
+  });
+  unzip.register(UnzipInflate);
+  for await (const chunk of chunks) {
+    archiveBytes += chunk.length;
+    if (archiveBytes > MAX_ARCHIVE_BYTES) throw Error(`KIRI archive exceeds ${MAX_ARCHIVE_BYTES} bytes`);
+    unzip.push(chunk);
+    if (fatal) throw fatal;
+  }
+  unzip.push(new Uint8Array(0), true);
+  if (fatal) throw fatal;
+  if (!found.some(file => file.kind === "mesh"))
+    throw Error("KIRI did not provide valid GLB geometry");
+  return found.sort((a, b) => a.kind === b.kind ? 0 : a.kind === "mesh" ? -1 : 1);
+}
+
+/** KIRI supplies a short-lived signed URL, sometimes on a CDN. Pin its resolved
+ * public IPv4 address so redirects or DNS rebinding cannot reach private hosts. */
+export async function downloadKiriModels(url: URL): Promise<ExtractedSpaceModel[]> {
   if (url.protocol !== "https:" || url.port || url.username || url.password || isIP(url.hostname)
     || !url.hostname.includes(".") || url.hostname.endsWith(".local"))
     throw Error("KIRI returned an unsafe archive URL");
   const answers = await lookup(url.hostname, { family: 4, all: true });
   if (!answers.length || answers.some(row => !publicAssetIpv4(row.address)))
     throw Error("KIRI archive host did not resolve to public IPv4");
-  const pinned = answers[0];
-  return new Promise<Uint8Array>((resolve, reject) => {
-    const request = get(url, { timeout: 90_000,
-      lookup: pinnedPublicLookup(pinned.address) }, response => {
-      if (response.statusCode !== 200 || Number(response.headers["content-length"] ?? 0) > 40_000_000) {
-        response.destroy(); reject(Error("KIRI archive unavailable or too large")); return;
-      }
-      const parts: Buffer[] = [];
-      let total = 0;
-      response.on("data", (part: Buffer) => {
-        total += part.length;
-        if (total > 40_000_000) {
-          response.destroy(Error("KIRI archive exceeds private storage limit")); return;
-        }
-        parts.push(part);
-      });
-      response.once("error", reject);
-      response.once("end", () => resolve(Uint8Array.from(Buffer.concat(parts, total))));
-    });
+  const response = await new Promise<import("node:http").IncomingMessage>((resolve, reject) => {
+    const request = get(url, { timeout: 180_000, lookup: pinnedPublicLookup(answers[0].address) }, resolve);
     request.once("timeout", () => request.destroy(Error("KIRI archive timed out")));
     request.once("error", reject);
   });
+  const length = Number(response.headers["content-length"] ?? 0);
+  if (response.statusCode !== 200 || (Number.isFinite(length) && length > MAX_ARCHIVE_BYTES)) {
+    response.destroy();
+    throw Error(response.statusCode !== 200 ? `KIRI archive HTTP ${response.statusCode ?? 0}`
+      : `KIRI archive size ${length} exceeds ${MAX_ARCHIVE_BYTES} bytes`);
+  }
+  return extractKiriModelStream(response);
 }

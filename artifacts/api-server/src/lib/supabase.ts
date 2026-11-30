@@ -25,7 +25,7 @@ export async function supabaseRequest(
 // Storage needs raw bytes; never re-encode private files as a UTF-8 string.
 // Production uses the configured publishable key + user's JWT, not a service key.
 export async function supabaseStorageRequest(path: string, authorization: string | undefined, init: {
-  method?: string; contentType?: string; body?: Uint8Array<ArrayBuffer>;
+  method?: string; contentType?: string; body?: Uint8Array<ArrayBuffer>; timeoutMs?: number;
 } = {}) {
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.SUPABASE_ANON_KEY;
@@ -33,7 +33,7 @@ export async function supabaseStorageRequest(path: string, authorization: string
   return fetch(`${url.replace(/\/$/, "")}${path}`, {
     method: init.method ?? "GET", headers: { apikey: key, Authorization: authorization,
       ...(init.contentType ? { "Content-Type": init.contentType, "x-upsert": "false" } : {}) },
-    ...(init.body ? { body: init.body } : {}), signal: AbortSignal.timeout(20000),
+    ...(init.body ? { body: init.body } : {}), signal: AbortSignal.timeout(init.timeoutMs ?? 20000),
   });
 }
 
