@@ -179,7 +179,7 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
     };
   }, [sourceUrl, spaceId, versionId]);
 
-  return <div ref={rootRef} style={{ width: '100%', height: '100%', position: 'relative', overflow: 'hidden', touchAction: 'none' }}>
+  return <div ref={rootRef} style={{ position: 'fixed', inset: 0, width: '100vw', height: '100vh', overflow: 'hidden', touchAction: 'none' }}>
     <div style={{ position: 'absolute', zIndex: 2, left: 8, right: 8, bottom: 8,
       color: '#fff', background: 'rgba(4,12,22,.78)', borderRadius: 8, padding: 6,
       fontSize: 12, pointerEvents: 'none' }}>{message}</div>
