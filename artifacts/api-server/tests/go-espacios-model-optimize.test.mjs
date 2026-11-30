@@ -77,3 +77,33 @@ test('mesh simplification compacts positions and UVs together without changing t
     assert.equal(reopenedPrimitive.getAttribute('POSITION').getCount(), reducedPositions.length / 3);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
+
+test('triangle-soup photogrammetry vertices are welded before simplification', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'go-space-weld-'));
+  try {
+    const file = join(directory, 'optimize.mjs');
+    await build({ entryPoints: [fileURLToPath(new URL('../src/lib/spaceModelOptimize.ts', import.meta.url))],
+      outfile: file, bundle: true, platform: 'node', format: 'esm', external: ['sharp'],
+      banner: { js: "import { createRequire as __testCreateRequire } from 'node:module'; globalThis.require = __testCreateRequire(import.meta.url);" } });
+    const { simplifyGeometry } = await import(pathToFileURL(file).href);
+    const document = new Document(), buffer = document.createBuffer();
+    const positions = [], uvs = [], side = 24;
+    const corner = (x, y) => { positions.push(x, y, Math.sin(x / 4) * Math.cos(y / 4)); uvs.push(x / side, y / side); };
+    for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+      corner(x, y); corner(x + 1, y); corner(x, y + 1);
+      corner(x + 1, y); corner(x + 1, y + 1); corner(x, y + 1);
+    }
+    const primitive = document.createPrimitive()
+      .setAttribute('POSITION', document.createAccessor().setType('VEC3')
+        .setArray(new Float32Array(positions)).setBuffer(buffer))
+      .setAttribute('TEXCOORD_0', document.createAccessor().setType('VEC2')
+        .setArray(new Float32Array(uvs)).setBuffer(buffer));
+    document.createScene().addChild(document.createNode().setMesh(document.createMesh().addPrimitive(primitive)));
+    const result = await simplifyGeometry(document, 0.18);
+    assert.ok(result.after < result.before / 2, `expected substantial reduction, got ${result.after}/${result.before}`);
+    const glb = await new NodeIO().writeBinary(document);
+    const reopened = (await new NodeIO().readBinary(glb)).getRoot().listMeshes()[0].listPrimitives()[0];
+    assert.equal(reopened.getIndices().getCount() / 3, result.after);
+    assert.equal(reopened.getAttribute('POSITION').getCount(), reopened.getAttribute('TEXCOORD_0').getCount());
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});

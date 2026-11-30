@@ -50,10 +50,11 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
   const [pointClearToken, setPointClearToken] = useState(0);
   const incidentRequest = useRef<{ id: string; requestId: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [materializingJobId, setMaterializingJobId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const activeScope = useRef("");
-  const materializeAttempted = useRef(new Set<string>());
+  const materializeInFlight = useRef(false);
   const request = useRef<{ id: string; name: string } | null>(null);
   const selected = spaces.find(row => row.id === selectedId) ?? null;
   activeScope.current = `${userId}:${selectedId ?? ""}`;
@@ -207,23 +208,16 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
   };
 
   const materialize = async (job: SpaceReconstructionJob) => {
-    if (!selected || busy) return;
+    if (!selected || busy || materializeInFlight.current) return;
+    materializeInFlight.current = true;
     const spaceId = selected.id;
-    setBusy(true); setError("");
+    setBusy(true); setMaterializingJobId(job.id); setError("");
     try {
       const saved = await saveSpaceReconstructionResult(userId, spaceId, job.id);
       if (isActive(userId, spaceId)) setJobs(current => current.map(row => row.id === saved.id ? saved : row));
     } catch (cause) { if (isActive(userId, spaceId)) setError(errorText(cause)); }
-    finally { setBusy(false); }
+    finally { materializeInFlight.current = false; setMaterializingJobId(null); setBusy(false); }
   };
-
-  useEffect(() => {
-    if (!visible || busy || !selected || review) return;
-    const ready = jobs.find(row => row.state === "provider_ready" && !materializeAttempted.current.has(row.id));
-    if (!ready) return;
-    materializeAttempted.current.add(ready.id);
-    void materialize(ready);
-  }, [visible, busy, selectedId, jobs, review]);
 
   const create = async () => {
     const clean = name.trim();
@@ -389,7 +383,8 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
             style={styles.file}><Text style={styles.fileText}>
               #{row.record.number} · {row.record.title} · Ir al punto</Text></Pressable>)}
         </ScrollView>
-      </View> : selected ? <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
+      </View> : selected ? <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ gap: 12, paddingBottom: Math.max(150, insets.bottom + 120) }}>
         <Text style={styles.heading}>{selected.name} · privado</Text>
         <Text style={styles.note}>Graba en horizontal, a 1080p o menos, una habitación por recorrido corto, o sube varios vídeos. GO prepara MOV de iPhone antes de reconstruir. Límite: 40 MB y 3 minutos por archivo. Conserva zonas de unión entre estancias.</Text>
         {pending.length > 0 && <Pressable accessibilityRole="button" disabled={busy}
@@ -426,27 +421,37 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
                 : job.state === "provider_ready" ? "El resultado está listo para conservarse en GO."
                   : "El espacio sigue privado."}</Text></View>
           {job.state === "provider_ready" && <Pressable accessibilityRole="button" disabled={busy}
+            accessibilityState={{ busy: materializingJobId === job.id, disabled: busy }}
             onPress={() => { void materialize(job); }} style={styles.small}>
-            <Text style={styles.buttonText}>Guardar modelo</Text></Pressable>}
+            {materializingJobId === job.id && <ActivityIndicator color="#fff" size="small" />}
+            <Text style={styles.buttonText}>{materializingJobId === job.id
+              ? "Guardando modelo…" : "Guardar modelo"}</Text></Pressable>}
           {job.state === "review" && <Pressable accessibilityRole="button" disabled={busy}
             onPress={() => { void openModel(job); }} style={styles.small}>
             <Text style={styles.buttonText}>Ver modelo</Text></Pressable>}
         </View>)}
         <Text style={styles.note}>La publicación y la precisión métrica exigen revisión del modelo. Un vídeo o una captura no equivalen a una reconstrucción validada.</Text>
+        <View style={styles.captureActions}>
+          <View style={styles.row}>
+            <Pressable accessibilityRole="button" disabled={busy || loading} onPress={() => { void pick(true); }} style={styles.button}>
+              <Text style={styles.buttonText}>Grabar vídeo</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={busy || loading} onPress={() => { void pick(false); }} style={styles.button}>
+              <Text style={styles.buttonText}>Subir vídeos</Text></Pressable>
+          </View>
+          <View style={styles.row}><TextInput value={name} onChangeText={setName} maxLength={160}
+              accessibilityLabel="Nombre del nuevo espacio" placeholder="Nombre del espacio" placeholderTextColor="#9CACBF"
+              style={[styles.input, { flex: 1 }]} />
+            <Pressable accessibilityRole="button" disabled={busy || !name.trim()} onPress={() => { void create(); }}
+              style={styles.button}><Text style={styles.buttonText}>Crear</Text></Pressable></View>
+        </View>
       </ScrollView> : <View style={{ flex: 1, justifyContent: "center" }}><Text style={styles.note}>Crea un espacio privado para comenzar la captura.</Text></View>}
-      <View style={{ gap: 8, paddingBottom: 4 }}>
-        {selected && !review && <View style={styles.row}>
-          <Pressable accessibilityRole="button" disabled={busy || loading} onPress={() => { void pick(true); }} style={styles.button}>
-            <Text style={styles.buttonText}>Grabar vídeo</Text></Pressable>
-          <Pressable accessibilityRole="button" disabled={busy || loading} onPress={() => { void pick(false); }} style={styles.button}>
-            <Text style={styles.buttonText}>Subir vídeos</Text></Pressable>
-        </View>}
+      {!selected && <View style={{ gap: 8, paddingBottom: insets.bottom + 120 }}>
         <View style={styles.row}><TextInput value={name} onChangeText={setName} maxLength={160}
             accessibilityLabel="Nombre del nuevo espacio" placeholder="Nombre del espacio" placeholderTextColor="#9CACBF"
             style={[styles.input, { flex: 1 }]} />
           <Pressable accessibilityRole="button" disabled={busy || !name.trim()} onPress={() => { void create(); }}
             style={styles.button}><Text style={styles.buttonText}>Crear</Text></Pressable></View>
-      </View>
+      </View>}
       <SpaceFloatingNavigation screenKey="capture" onBack={back} onExit={onExit} disabled={busy} />
     </KeyboardAvoidingView>
   </Modal>;
@@ -472,5 +477,6 @@ const styles = StyleSheet.create({
   file: { flexDirection: "row", alignItems: "center", gap: 8, padding: 10, borderRadius: 12,
     backgroundColor: "#fff", borderWidth: 1, borderColor: "#dce7f2" },
   small: { minHeight: 44, paddingHorizontal: 12, justifyContent: "center",
-    backgroundColor: "#087def", borderRadius: 10 },
+    alignItems: "center", gap: 6, backgroundColor: "#087def", borderRadius: 10 },
+  captureActions: { gap: 8, paddingRight: 100 },
 });
