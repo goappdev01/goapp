@@ -8,10 +8,11 @@ type Props = {
   onHouse: () => void;
   onPlan: () => void;
   onModel: () => void;
+  onRealistic: () => void;
 };
 
 /** Only an entry surface: the existing capture, plan and model retain their own data and logic. */
-export function SpaceEntryPanel({ section, onCapture, onHouse, onPlan, onModel }: Props) {
+export function SpaceEntryPanel({ section, onCapture, onHouse, onPlan, onModel, onRealistic }: Props) {
   const card = (id: string, icon: React.ComponentProps<typeof Feather>["name"], title: string,
     detail: string, onPress: () => void) =>
     <Pressable key={id} testID={`space-entry-${id}`} accessibilityRole="button" onPress={onPress}
@@ -41,6 +42,7 @@ export function SpaceEntryPanel({ section, onCapture, onHouse, onPlan, onModel }
     </> : <>
       {card("plan-2d", "map", "Plano 2D", "Ver estancias, referencias e incidencias", onPlan)}
       {card("model-3d", "box", "Visor 3D", "Recorrer la vivienda y señalar superficies", onModel)}
+      {card("realistic", "aperture", "Espacios realistas", "Visitar reconstrucciones reales disponibles", onRealistic)}
     </>}
     </View>
   </ScrollView>;

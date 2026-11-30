@@ -70,6 +70,8 @@ export function GoEspaciosScreen() {
   const [commercialOpen, setCommercialOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
+  const [capturePurpose, setCapturePurpose] = useState<"manage" | "visit">("manage");
+  const openCapture = (purpose: "manage" | "visit") => { setCapturePurpose(purpose); setCaptureOpen(true); };
   const [templateState, setTemplateState] = useState<SectorTemplateState>(emptyTemplateState);
   const [incidentTemplate, setIncidentTemplate] = useState<{
     ref: SpaceIncident["templateRef"]; definition: SpaceIncident["templateDefinition"];
@@ -604,7 +606,7 @@ export function GoEspaciosScreen() {
       case "documents": setDocumentsOpen(true); break;
       case "notices": setNoticesOpen(true); break;
       case "admin": Alert.alert("Opciones de espacio", "Selecciona una gestión.", [
-        { text: "Capturar espacio privado", onPress: () => setCaptureOpen(true) },
+        { text: "Capturar espacio privado", onPress: () => openCapture("manage") },
         { text: "Tarifas y contratación", onPress: () => setCommercialOpen(true) },
         { text: "Plantillas sectoriales", onPress: () => setTemplatesOpen(true) },
         { text: "Cancelar", style: "cancel" },
@@ -626,8 +628,9 @@ export function GoEspaciosScreen() {
         openSpaceAi: "espacios", spaceAiToken: String(Date.now()) } })}
       pending={counters.pending} notices={unread} />}
     {(viewMode === "spaces" || viewMode === "plans") && <SpaceEntryPanel section={viewMode}
-      onCapture={() => setCaptureOpen(true)} onHouse={() => setViewMode("plans")}
-      onPlan={() => setViewMode("plan")} onModel={openModel} />}
+      onCapture={() => openCapture("manage")} onHouse={() => setViewMode("plans")}
+      onPlan={() => setViewMode("plan")} onModel={openModel}
+      onRealistic={() => openCapture("visit")} />}
     {(viewMode === "model" || viewMode === "plan" || viewMode === "photos") && <View style={styles.scene} onLayout={event => {
       const { width, height } = event.nativeEvent.layout;
       if (width > 1 && height > 1) setSceneSize(previous => previous?.width === width && previous.height === height
@@ -671,7 +674,7 @@ export function GoEspaciosScreen() {
         </ScrollView>
         <Pressable accessibilityRole="button" disabled={referenceBusy} onPress={() => { void importReference("photo", "image"); }} style={styles.referenceButton}>
           <Text style={styles.primaryText}>+ Añadir imagen del espacio</Text></Pressable>
-        {hostedSpaceId && <Pressable accessibilityRole="button" onPress={() => setCaptureOpen(true)} style={styles.referenceButton}>
+        {hostedSpaceId && <Pressable accessibilityRole="button" onPress={() => openCapture("manage")} style={styles.referenceButton}>
           <Text style={styles.primaryText}>Capturar otro espacio privado</Text></Pressable>}
       </View>}
       {viewMode === "model" && sceneStatus !== "ready" && <View style={styles.sceneOverlay}>
@@ -692,8 +695,8 @@ export function GoEspaciosScreen() {
       backLabel={viewMode === "landing" ? "Volver a GO" : undefined} onBack={() => {
       if (spaceBackView(viewMode) === "go") goBack(); else setViewMode("landing");
     }} onExit={exitModule} />
-    {access.userId && <SpaceCapturePanel visible={captureOpen} userId={access.userId}
-      onClose={() => { setCaptureOpen(false); setViewMode("landing"); }}
+    {access.userId && <SpaceCapturePanel visible={captureOpen} userId={access.userId} purpose={capturePurpose}
+      onClose={() => { setCaptureOpen(false); setViewMode(capturePurpose === "visit" ? "plans" : "landing"); }}
       onExit={() => { setCaptureOpen(false); exitModule(); }} />}
 
     <Modal visible={!!anchor} transparent animationType="fade"
