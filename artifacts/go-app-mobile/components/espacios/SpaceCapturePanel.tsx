@@ -32,6 +32,7 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const modelViewportHeight = Math.max(260, Math.min(windowHeight * 0.45, 440));
+  const immersiveViewportHeight = Math.max(320, windowHeight - insets.top - insets.bottom - 24);
   const [spaces, setSpaces] = useState<PrivateCaptureSpace[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -39,6 +40,7 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
   const [pending, setPending] = useState<SpaceAttachment[]>([]);
   const [jobs, setJobs] = useState<SpaceReconstructionJob[]>([]);
   const [review, setReview] = useState<{ jobId: string; modelUrl: string; versionId: string } | null>(null);
+  const [immersive, setImmersive] = useState(false);
   const [modelState, setModelState] = useState<"loading" | "ready" | "error">("loading");
   const [modelIncidents, setModelIncidents] = useState<HostedModelIncident[]>([]);
   const [focusRequest, setFocusRequest] = useState<{ token: number; anchor: SpatialAnchorV2 } | null>(null);
@@ -67,7 +69,7 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
     let live = true;
     request.current = null;
     setLoading(true); setError(""); setSpaces([]); setSelectedId(null); setRemote([]); setPending([]); setJobs([]);
-    setReview(null); setPoint(null); setModelIncidents([]); setFocusRequest(null);
+    setReview(null); setImmersive(false); setPoint(null); setModelIncidents([]); setFocusRequest(null);
     incidentRequest.current = null;
     void loadPrivateCaptureSpaces(userId).then(rows => {
       if (!live) return;
@@ -133,6 +135,7 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
       setPoint(null); incidentRequest.current = null;
       setModelIncidents(incidents); setFocusRequest(null);
       setModelState("loading");
+      setImmersive(false);
       setReview({ jobId: job.id, modelUrl: access.modelUrl, versionId: access.versionId });
     } catch (cause) { setError(errorText(cause)); }
     finally { setBusy(false); }
@@ -151,6 +154,7 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
         || anchor.versionId !== review.versionId || anchor.location.mode !== "mesh3d"
         || anchor.location.calibratedMeters !== false) throw Error("Punto espacial inválido.");
       setPoint(anchor); setPointTitle(""); setPointDescription(""); setPointPriority("media");
+      setImmersive(false);
       setPlannedFor(""); setDueOn(""); setDatePicker(null);
       incidentRequest.current = { id: newId(), requestId: newId() };
     } catch (cause) { setError(errorText(cause)); }
@@ -335,11 +339,13 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
     finally { setBusy(false); }
   };
 
-  const back = onClose;
+  const back = immersive ? () => setImmersive(false) : onClose;
   return <Modal visible={visible} animationType="slide" onRequestClose={back}>
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}
-      style={[styles.screen, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
-      <View style={styles.row}><Text style={styles.title}>Capturar espacio</Text></View>
+      style={[styles.screen, { paddingTop: insets.top + (immersive ? 0 : 12),
+        paddingBottom: insets.bottom + (immersive ? 0 : 12), paddingHorizontal: immersive ? 0 : 16,
+        gap: immersive ? 0 : 10 }]}>
+      {!immersive && <><View style={styles.row}><Text style={styles.title}>Capturar espacio</Text></View>
       <Text style={styles.note}>Tus espacios son privados. Los vídeos solo se envían para reconstrucción con tu autorización expresa.</Text>
       {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
       <ScrollView horizontal style={{ flexGrow: 0, marginVertical: 10 }} contentContainerStyle={{ gap: 8 }}>
@@ -348,27 +354,33 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
           style={[styles.tab, space.id === selectedId && styles.selectedTab]}>
           <Text style={styles.tabText} numberOfLines={1}>{space.name}</Text></Pressable>)}
       </ScrollView>
-      {loading && <ActivityIndicator color="#8DC5FF" />}
-      {selected && review ? <View style={{ flex: 1, gap: 10 }}>
-        <View style={styles.row}>
+      {loading && <ActivityIndicator color="#8DC5FF" />}</>}
+      {selected && review ? <View style={{ flex: 1, gap: immersive ? 0 : 10 }}>
+        {!immersive && <View style={styles.row}>
           <Pressable accessibilityRole="button" onPress={() => { cancelPoint(); setReview(null); }}
             style={styles.button}><Text style={styles.buttonText}>Volver a capturas</Text></Pressable>
           <Text style={styles.heading}>Modelo privado · sin calibrar</Text>
-        </View>
-        <Text style={styles.note}>Gira con un dedo y amplía con dos. Mantén pulsado más de medio segundo, sin desplazar, para señalar un punto. La precisión métrica no está verificada.</Text>
-        <View style={{ height: modelViewportHeight, overflow: "hidden", borderRadius: 12, backgroundColor: "#132139" }}>
+          <Pressable accessibilityRole="button" onPress={() => setImmersive(true)}
+            style={styles.button}><Text style={styles.buttonText}>Pantalla completa</Text></Pressable>
+        </View>}
+        {!immersive && <Text style={styles.note}>Gira con un dedo y amplía con dos. Mantén pulsado más de medio segundo, sin desplazar, para señalar un punto. La precisión métrica no está verificada.</Text>}
+        <View style={{ height: immersive ? immersiveViewportHeight : modelViewportHeight,
+          overflow: "hidden", borderRadius: immersive ? 0 : 12, backgroundColor: "#132139" }}>
           <SpaceModelReview sourceUrl={review.modelUrl} spaceId={selected.id} versionId={review.versionId}
             clearSelectionToken={pointClearToken} focusRequest={focusRequest}
             savedAnchors={modelIncidents.map(row => row.record?.spatialAnchor)
               .filter((anchor): anchor is SpatialAnchorV2 => !!anchor && validSpatialAnchor(anchor))}
             dom={{ useExpoDOMWebView: false, scrollEnabled: false, bounces: false,
-              onMessage: onModelMessage, style: { width: "100%", height: modelViewportHeight },
-              containerStyle: { width: "100%", height: modelViewportHeight } }} />
+              onMessage: onModelMessage, style: { width: "100%", height: immersive ? immersiveViewportHeight : modelViewportHeight },
+              containerStyle: { width: "100%", height: immersive ? immersiveViewportHeight : modelViewportHeight } }} />
+          {immersive && <Pressable accessibilityRole="button" accessibilityLabel="Salir de pantalla completa"
+            onPress={() => setImmersive(false)} style={styles.immersiveExit}>
+            <Text style={styles.buttonText}>Salir de pantalla completa</Text></Pressable>}
           {modelState === "loading" && <View pointerEvents="none" style={{ position: "absolute", alignSelf: "center", top: "45%" }}>
             <ActivityIndicator color="#8DC5FF" accessibilityLabel="Abriendo modelo" />
           </View>}
         </View>
-        <ScrollView contentContainerStyle={{ gap: 10, paddingBottom: 170 }} keyboardShouldPersistTaps="handled">
+        {!immersive && <ScrollView contentContainerStyle={{ gap: 10, paddingBottom: 170 }} keyboardShouldPersistTaps="handled">
         {point && <View style={{ gap: 8 }}>
           <Text style={styles.heading}>Incidencia en punto seleccionado</Text>
           <TextInput value={pointTitle} onChangeText={setPointTitle} maxLength={200}
@@ -398,7 +410,7 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
             onPress={() => { setFocusRequest({ token: Date.now(), anchor: row.record.spatialAnchor }); }}
             style={styles.file}><Text style={styles.fileText}>
               #{row.record.number} · {row.record.title} · Ir al punto</Text></Pressable>)}
-        </ScrollView>
+        </ScrollView>}
       </View> : selected ? <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ gap: 12, paddingBottom: Math.max(150, insets.bottom + 120) }}>
         <Text style={styles.heading}>{selected.name} · privado</Text>
@@ -495,4 +507,7 @@ const styles = StyleSheet.create({
   small: { minHeight: 44, paddingHorizontal: 12, justifyContent: "center",
     alignItems: "center", gap: 6, backgroundColor: "#087def", borderRadius: 10 },
   captureActions: { gap: 8, paddingRight: 100 },
+  immersiveExit: { position: "absolute", left: 12, top: 12, minHeight: 44,
+    justifyContent: "center", paddingHorizontal: 12, borderRadius: 10,
+    backgroundColor: "rgba(8, 29, 54, 0.86)" },
 });
