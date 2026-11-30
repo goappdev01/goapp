@@ -45,8 +45,11 @@ import { COUNTRY_CONFIGS, MARKET_STORAGE_KEY, type Market } from "@/utils/countr
 import { useOwnerBusinessDemo } from "@/contexts/OwnerBusinessDemoContext";
 import { adjacentDemoCompanyId } from "@/data/businessDemoCatalog";
 import { businessSetupValidationMessage } from "@/data/businessSetupValidation";
-import { getBusinessDemoSetupState, ensureBusinessDemoStaffIds } from "@/data/businessDemoStore";
+import { getBusinessDemoSetupState, ensureBusinessDemoStaffIds, businessDemoSpaceType, businessDemoGroupReservationState } from "@/data/businessDemoStore";
 import { OwnerContextModal as Modal } from "@/components/debug/OwnerContextIndicator";
+import { PhysicalElementIcon } from "@/components/booking/PhysicalElementIcon";
+import { loadFloorPlan, loadReservations, type PhysicalSeatType } from "@/data/floorPlan";
+import { getLiveBusinessBookings } from "@/data/booking";
 import { PlanoEmpresaScreen } from "@/components/booking/PlanoEmpresaScreen";
 import { Feather } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
@@ -1814,6 +1817,11 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
   const [newLabel,     setNewLabel]     = useState("");
   const [newEmoji,     setNewEmoji]     = useState("🪑");
   const [newSpaceError, setNewSpaceError] = useState("");
+  const spaceContext = useRef(demo ?? config.businessId);
+  spaceContext.current = demo ?? config.businessId;
+  const spaceMounted = useRef(true);
+  useEffect(() => { spaceMounted.current = true; return () => { spaceMounted.current = false; }; }, []);
+  const [newElementType, setNewElementType] = useState<PhysicalSeatType | undefined>(config.sectorId === "restauracion" ? "mesa" : ["teatro", "cine", "concierto"].includes(config.subId ?? "") ? "butaca" : undefined);
 
   // Sustitución inline: qué slot se está sustituyendo y nombre temporal
   const [substituting, setSubstituting] = useState<{
@@ -1850,7 +1858,13 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
   }, []);
 
   const saveItems = useCallback((plantillaItems: PlantillaItem[]) => demo
-    ? demo.updateConfig({ plantillaItems }) : updateConfig({ plantillaItems }), [demo, updateConfig]);
+    ? demo.transformConfig(current => {
+      for (const item of current.plantillaItems) if (!plantillaItems.some(next => next.id === item.id)) {
+        const linked = businessDemoGroupReservationState(demo.getSnapshot(), item.id);
+        if (linked.active || linked.uncertain) throw new Error(lang === "en" ? "This group has linked or unverified reservations. Manage them before removing it." : "Este grupo tiene reservas vinculadas o sin verificar. Gestiónalas antes de eliminarlo.");
+      }
+      return { ...current, plantillaItems };
+    }) : updateConfig({ plantillaItems }), [demo, updateConfig, lang]);
   const withIds = useCallback((value: PlantillaItem[]) => demo ? ensureBusinessDemoStaffIds(value, demo.businessId) : value, [demo]);
   const { draft: items, setValue: setDraftItems, flush: flushItems, getDraft: getItems } = useConfigArrayDraft(
     config.plantillaItems, withIds, value => value, saveItems);
@@ -1875,12 +1889,74 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
   const sectorId = SUB_TO_SECTOR[config.subId ?? ""] ?? "";
   const isPeople = PEOPLE_SECTORS.has(sectorId);
 
+  const newSpaceKind = newEmoji === "🌿" ? "terraza" : ["🍺", "☕"].includes(newEmoji) ? "barra" : newElementType ?? "espacio";
+  const nameFields = {
+    mesa: ["Nombre del grupo de mesas", "Table group name", "Mesas de la sala", "Dining room tables"],
+    silla: ["Nombre del grupo de sillas", "Chair group name", "Sillas de la primera fila", "Front row chairs"],
+    butaca: ["Nombre del grupo de butacas", "Armchair group name", "Butacas del patio", "Stalls seats"],
+    terraza: ["Nombre de la terraza", "Terrace name", "Terraza del jardín", "Garden terrace"],
+    barra: ["Nombre de la barra", "Bar name", "Barra principal", "Main bar"],
+    espacio: ["Nombre del espacio", "Space name", "Zona principal", "Main area"],
+  };
+  const nameField = nameFields[newSpaceKind], newSpaceNameRequired = !newLabel.trim();
+  const nameTitle = nameField[lang === "en" ? 1 : 0], nameExample = nameField[lang === "en" ? 3 : 2];
+
   // Services defined in the previous step
   const availableServices = (config.services ?? []).filter(s => s.name.trim());
 
-  const removeItem = (id: string) => {
-    Haptics.selectionAsync().catch(() => {});
-    setItems(prev => prev.filter(it => it.id !== id));
+  const getItemType = (item: PlantillaItem) => {
+    const prefix = config.businessId + "_space_" + encodeURIComponent(item.id) + "_";
+    const placed = demo?.getSnapshot().plan?.elements.filter(element => element.demoSpaceId?.startsWith(prefix)) ?? [];
+    const types = [...new Set(placed.map(element => element.type))];
+    // Existing placed types take precedence: this is presentation, never conversion.
+    return types.length === 1 ? types[0] : businessDemoSpaceType(item.label, sectorId, item.elementType);
+  };
+  const removeItem = async (id: string) => {
+    const item = getItems().find(value => value.id === id); if (!item) return;
+    try {
+      const context = spaceContext.current, who = await captureAuthIdentity();
+      const currentContext = async () => spaceMounted.current && spaceContext.current === context && !!who && await isAuthIdentityCurrent(who);
+      if (!await currentContext()) return;
+      const inspect = async () => {
+        const data = demo ? await demo.load() : {
+          config, plan: config.businessId ? await loadFloorPlan(config.businessId) : null,
+          bookings: isCloudId(config.businessId) ? await getLiveBusinessBookings(config.businessId!, who!.userId) : [], reservations: [],
+        };
+        if (!demo && data.plan) data.reservations = await loadReservations(data.plan.id) as typeof data.reservations;
+        return businessDemoGroupReservationState(data, id);
+      };
+      const linked = await inspect();
+      if (!await currentContext()) return;
+
+      if (linked.active || linked.uncertain) {
+        Alert.alert(lang === "en" ? "Group protected" : "Grupo protegido", lang === "en"
+          ? "This group has active or unverified reservations. Manage them before removing it. Nothing has been removed."
+          : "Este grupo tiene reservas activas o que no se han podido vincular con seguridad. Gestiónalas antes de eliminarlo. No se ha eliminado nada.");
+        return;
+      }
+      const type = getItemType(item);
+      const group = isPeople ? (lang === "en" ? "this group of professionals" : "este grupo de profesionales")
+        : type === "mesa" ? (lang === "en" ? "this group of tables" : "este grupo de mesas")
+        : type === "silla" ? (lang === "en" ? "this group of chairs" : "este grupo de sillas")
+        : type === "butaca" ? (lang === "en" ? "this group of armchairs" : "este grupo de butacas")
+        : (lang === "en" ? "this group of spaces" : "este grupo de espacios");
+      Alert.alert(lang === "en" ? "Remove group" : "Eliminar grupo",
+        (lang === "en" ? "Are you sure you want to remove " : "¿Seguro que quieres eliminar ") + group + " «" + item.label + "»" + (lang === "en" ? "?" : "?")
+          + (linked.history ? (lang === "en" ? "\nIts reservation history will be preserved." : "\nSe conservará el historial de sus reservas.") : ""), [
+          { text: lang === "en" ? "Cancel" : "Cancelar", style: "cancel" },
+          { text: lang === "en" ? "Remove" : "Eliminar", style: "destructive", onPress: async () => {
+            try {
+              if (!await currentContext()) return;
+              const latest = await inspect();
+              if (!await currentContext()) return;
+              if (latest.active || latest.uncertain) throw new Error(lang === "en" ? "A linked reservation prevents removing this group." : "Una reserva vinculada impide eliminar este grupo.");
+              await setItems(prev => prev.filter(value => value.id !== id));
+            } catch (error) { Alert.alert(lang === "en" ? "Group protected" : "Grupo protegido", error instanceof Error ? error.message : String(error)); }
+          } },
+        ]);
+    } catch (error) {
+      Alert.alert(lang === "en" ? "Could not check the group" : "No se pudo comprobar el grupo", error instanceof Error ? error.message : String(error));
+    }
   };
 
   // Elimina un slot individual (una persona) dentro de un ítem
@@ -2030,7 +2106,7 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
     Haptics.selectionAsync().catch(() => {});
     // Use the existing serialized draft writer and its error handling.
     void setItems(prev => [...prev, {
-      id: "pi_" + Date.now(), emoji: newEmoji, label, count: 1,
+      id: "pi_" + Date.now(), emoji: newEmoji, label, count: 1, ...(newElementType ? { elementType: newElementType } : {}),
       staffNames: [""], staffServices: [[]],
     }]);
     setNewSpaceError(""); setNewLabel(""); setNewEmoji("🪑"); setAddingNew(false);
@@ -2068,9 +2144,10 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
         {items.map(item => (
           <View key={item.id}>
             {/* ── Item header row ── */}
-            <View style={[c.itemRow, { borderColor: color + "25", backgroundColor: color + "04" }]}>
-              <TouchableOpacity onPress={() => cycleEmoji(item.id)} hitSlop={8} activeOpacity={0.6}>
-                <Text style={{ fontSize: 20, minWidth: 28, textAlign: "center" }}>{item.emoji}</Text>
+            <View testID={"space-group-" + item.id} style={[c.itemRow, { borderColor: color + "25", backgroundColor: color + "04" }, !isPeople && { gap: 0 }]}>
+              <View style={isPeople ? { flexDirection: "row", alignItems: "center", flex: 1, gap: 10 } : { width: "30%", flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <TouchableOpacity onPress={() => cycleEmoji(item.id)} disabled={!isPeople && ["mesa", "silla", "butaca"].includes(getItemType(item))} hitSlop={8} activeOpacity={0.6}>
+                {!isPeople && ["mesa", "silla", "butaca"].includes(getItemType(item)) ? <PhysicalElementIcon type={getItemType(item) as PhysicalSeatType} size={24} color={color} /> : <Text style={{ fontSize: 20, minWidth: 28, textAlign: "center" }}>{item.emoji}</Text>}
               </TouchableOpacity>
               <TextInput
                 style={[c.itemInput, { flex: 1 }]}
@@ -2081,9 +2158,10 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
                 returnKeyType="done"
                 multiline
               />
+              </View>
               {/* Sectores de espacios: contador con + y -. Personas: solo la ❌ del ítem. */}
               {!isPeople && (
-                <View style={c.counter}>
+                <View testID={"space-counter-" + item.id} style={[c.counter, { width: "40%", justifyContent: "center" }]}>
                   <TouchableOpacity
                     onPress={() => patchCount(item.id, -1)}
                     hitSlop={8}
@@ -2099,9 +2177,11 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
                   </TouchableOpacity>
                 </View>
               )}
-              <TouchableOpacity onPress={() => removeItem(item.id)} hitSlop={10} activeOpacity={0.7} style={c.deleteBtn}>
+              <View style={isPeople ? undefined : { width: "30%", alignItems: "flex-end" }}>
+              <TouchableOpacity testID={"space-remove-" + item.id} accessibilityLabel={(lang === "en" ? "Remove group " : "Eliminar grupo ") + item.label} onPress={() => void removeItem(item.id)} activeOpacity={0.7} style={[c.deleteBtn, { width: 44, height: 44 }]}>
                 <Feather name="x" size={15} color={DIM} />
               </TouchableOpacity>
+              </View>
             </View>
 
             {/* ── Slots individuales de profesionales (isPeople only) ── */}
@@ -2326,6 +2406,14 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
           <View style={[c.itemRow, { flexDirection: "column", alignItems: "stretch", borderColor: BLUE + "40", backgroundColor: BLUE + "04", gap: 10 }]}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               <View style={{ flexDirection: "row", gap: 6 }}>
+                {(["mesa", "silla", "butaca"] as const).map(type => <TouchableOpacity key={type} testID={"space-type-" + type}
+                  accessibilityRole="radio" accessibilityState={{ selected: newElementType === type }}
+                  accessibilityLabel={type === "mesa" ? (lang === "en" ? "Table" : "Mesa") : type === "silla" ? (lang === "en" ? "Chair" : "Silla") : (lang === "en" ? "Armchair" : "Butaca")}
+                  onPress={() => { setNewElementType(type); setNewEmoji(type === "mesa" ? "🍽️" : type === "silla" ? "🪑" : "💺"); }}
+                  style={[c.emojiChip, { width: 64, height: 58 }, newElementType === type && { borderColor: BLUE, backgroundColor: BLUE + "12" }]}>
+                  <PhysicalElementIcon type={type} size={24} color={BLUE} />
+                  <Text style={{ fontSize: 11, color: TEXT }}>{type === "mesa" ? (lang === "en" ? "Table" : "Mesa") : type === "silla" ? (lang === "en" ? "Chair" : "Silla") : (lang === "en" ? "Armchair" : "Butaca")}</Text>
+                </TouchableOpacity>)}
                 {EMOJI_PALETTE.map(em => (
                   <TouchableOpacity
                     key={em}
@@ -2338,18 +2426,27 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
                 ))}
               </View>
             </ScrollView>
+            <Text testID="new-space-name-title" style={{ fontSize: 13, fontWeight: "700", color: TEXT }}>
+              {nameTitle} · {lang === "en" ? "Required" : "Obligatorio"}
+            </Text>
             <TextInput
               testID="new-space-name"
-              accessibilityLabel={t("biz_space_name_placeholder")}
-              style={c.itemInput}
+              accessibilityLabel={nameTitle + (lang === "en" ? ". Required" : ". Obligatorio")}
+              accessibilityHint={lang === "en" ? "Enter a name before pressing Add." : "Escribe un nombre antes de pulsar Añadir."}
+              style={[c.itemInput, { minHeight: 44, paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1.5, borderRadius: 10,
+                backgroundColor: newSpaceNameRequired ? "#FFF4BF" : "#FFFFFF", borderColor: newSpaceNameRequired ? "#A67C00" : BORDER,
+                color: newSpaceNameRequired ? "#000000" : TEXT }]}
               value={newLabel}
               onChangeText={value => { setNewLabel(value); setNewSpaceError(""); }}
-              placeholder={t("biz_space_name_placeholder")}
-              placeholderTextColor={DIM}
+              placeholder={(lang === "en" ? "Example: " : "Ejemplo: ") + nameExample}
+              placeholderTextColor={newSpaceNameRequired ? "#000000" : DIM}
               autoFocus
               returnKeyType="done"
               onSubmitEditing={() => void commitNew()}
             />
+            {newSpaceNameRequired && <Text testID="new-space-name-required" style={{ fontSize: 12, color: TEXT }}>
+              {lang === "en" ? "Enter a name before pressing Add." : "Escribe un nombre antes de pulsar Añadir."}
+            </Text>}
             {!!newSpaceError && <Text testID="new-space-error" accessibilityRole="alert" style={{ color: RED, fontSize: 13 }}>{newSpaceError}</Text>}
             <View style={{ flexDirection: "row", gap: 10 }}>
               <TouchableOpacity testID="add-space-confirm" activeOpacity={0.8} onPress={() => void commitNew()} style={c.addBtn}>

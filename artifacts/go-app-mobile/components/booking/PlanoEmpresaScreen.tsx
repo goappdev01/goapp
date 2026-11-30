@@ -24,7 +24,7 @@ import Animated, {
   withDecay,
   withTiming,
 } from "react-native-reanimated";
-import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
+import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import * as ImagePicker from "expo-image-picker";
 import { Image } from "expo-image";
@@ -51,9 +51,10 @@ import {
 import { useBusinessConfig } from "@/contexts/GoBusinessConfigContext";
 import { getCloudConfiguration, getLiveBusinessBookings, isCloudId } from "@/data/booking";
 import type { BusinessConfig } from "@/contexts/GoBusinessConfigContext";
+import { PhysicalElementIcon } from "./PhysicalElementIcon";
 import { type PlantillaItem } from "@/data/goSectorData";
 import { getBusinessIcon } from "@/lib/businessIcons";
-import { visibleBusinessDemoElements, businessDemoElementRequiresReview } from "@/data/businessDemoStore";
+import { visibleBusinessDemoElements, businessDemoElementRequiresReview, businessDemoSpaceType } from "@/data/businessDemoStore";
 
 // ── Native-only gesture helper ─────────────────────────────────────────────────
 // blocksExternalGestureHandlers() is unavailable on web — guard it safely.
@@ -99,6 +100,7 @@ const elementTypeItems: Array<{ type: FloorElementType; icon: string; label: str
   { type: "plaza",      icon: "square",   label: "Plaza",       color: "#C4883A" },
   { type: "zona",       icon: "map",      label: "Zona",        color: "#64748B" },
   { type: "silla",      icon: "user",     label: "Silla",       color: "#C25A5A" },
+  { type: "butaca", icon: "square", label: "Butaca", color: "#C25A5A" },
   { type: "custom",     icon: "star",     label: "Otro",        color: "#9CA3AF" },
 ];
 
@@ -514,19 +516,26 @@ function buildElementsFromPlantilla(
   let curX = 10;
   let curY = 10;
   let firstGroup = true;
+  let rowHeight = 0;
 
   for (const item of items) {
     if (item.count <= 0) continue;
+    const itemType = businessDemoSpaceType(item.label, sectorId ?? "", item.elementType);
+    const itemDefs = ELEMENT_DEFAULTS[itemType];
+    const itemW = item.elementType ? (itemDefs.width ?? elW) : elW;
+    const itemH = item.elementType ? (itemDefs.height ?? baseH) : baseH;
     if (!firstGroup) {
       curX = 10;
-      curY += baseH + GAP;
+      curY += rowHeight + GAP;
+      rowHeight = 0;
     }
     firstGroup = false;
 
     for (let i = 0; i < item.count; i++) {
-      if (i > 0 && curX + elW > MAX_ROW_W + 10) {
+      if (i > 0 && curX + itemW > MAX_ROW_W + 10) {
         curX = 10;
-        curY += baseH + GAP;
+        curY += rowHeight + GAP;
+        rowHeight = 0;
       }
 
       const staffName = item.staffNames?.[i]?.trim();
@@ -537,17 +546,18 @@ function buildElementsFromPlantilla(
 
       elements.push({
         id: makeElementId(),
-        type: elType,
+        type: item.elementType ? itemType : elType,
         label,
-        capacity: defs.capacity ?? 1,
+        capacity: (item.elementType ? itemDefs.capacity : defs.capacity) ?? 1,
         x: curX,
         y: curY,
-        width:  elW,
-        height: baseH,
+        width:  itemW,
+        height: itemH,
         status:    "disponible",
         reservable: true,
       });
-      curX += elW + GAP;
+      curX += itemW + GAP;
+      rowHeight = Math.max(rowHeight, itemH);
     }
   }
 
@@ -741,7 +751,7 @@ function FloorElementView({
 
   const statusColor = STATUS_COLORS[el.status];
   const circle  = isCircle(el.type);
-  const pill    = isPill(el.type);
+  const pill    = isPill(el.type) && (el.demoKind === "professional" || !el.demoKind && el.height === 52);
   const dashed  = isDashed(el.type);
 
   // Cápsula: radio = la mitad del lado más corto → forma de pastilla
@@ -813,12 +823,8 @@ function FloorElementView({
             alignItems:  "center",
             marginTop:   (el.capacity ?? 0) > 0 ? -10 : 0,
           }}>
-            {showIcon && (el.type === "mesa" ? (
-              <MaterialCommunityIcons
-                name="silverware-fork-knife"
-                size={iconSz}
-                color={statusColor}
-              />
+            {showIcon && (["mesa", "silla", "butaca"].includes(el.type) ? (
+              <PhysicalElementIcon type={el.type as "mesa" | "silla" | "butaca"} size={iconSz} color={statusColor} />
             ) : (
               <Feather
                 name={(ELEMENT_ICONS[el.type] ?? "star") as any}
@@ -932,8 +938,8 @@ function ElementTypeSelector({ visible, onSelect, onClose }: {
               onPress={() => { Haptics.selectionAsync().catch(() => {}); onSelect(item.type); }}
             >
               <View style={[sel.typeIcon, { backgroundColor: item.color + "22" }]}>
-                {item.type === "mesa" ? (
-                  <MaterialCommunityIcons name="silverware-fork-knife" size={22} color={item.color} />
+                {["mesa", "silla", "butaca"].includes(item.type) ? (
+                  <PhysicalElementIcon type={item.type as "mesa" | "silla" | "butaca"} size={22} color={item.color} />
                 ) : (
                   <Feather name={item.icon as any} size={22} color={item.color} />
                 )}
@@ -1007,8 +1013,8 @@ function ElementEditor({ el, visible, onSave, onDelete, onDuplicate, onMassDupli
           >
             <View style={ed.headerRow}>
               <View style={[ed.typePill, { backgroundColor: ACCENT + "22" }]}>
-                {draft.type === "mesa" ? (
-                  <MaterialCommunityIcons name="silverware-fork-knife" size={13} color={ACCENT} />
+                {["mesa", "silla", "butaca"].includes(draft.type) ? (
+                  <PhysicalElementIcon type={draft.type as "mesa" | "silla" | "butaca"} size={13} color={ACCENT} />
                 ) : (
                   <Feather name={(ELEMENT_ICONS[draft.type] ?? "star") as any} size={13} color={ACCENT} />
                 )}
@@ -1899,7 +1905,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
       if (saved && saved.elements.length > 0) {
         // ── 1. Migrate pill widths so long names always fit ────────────────
         const migrated = saved.elements.map(el =>
-          isPill(el.type)
+          isPill(el.type) && (el.demoKind === "professional" || !el.demoKind && el.height === 52)
             ? { ...el, width: Math.max(el.width, pillWidthForLabel(el.label)) }
             : el
         );
