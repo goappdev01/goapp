@@ -162,7 +162,7 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
       controls.minDistance = Math.max(radius / 1000, 0.001); controls.maxDistance = radius * 8;
       marker.scale.setScalar(Math.max(radius * 0.008, 0.001));
       for (const pin of savedGroup.children) pin.scale.setScalar(Math.max(radius * 0.8, 0.1));
-      controls.update(); setMessage('Gira con un dedo, amplía con dos y mantén pulsado para señalar.');
+      controls.update(); setMessage('');
       if (focusRequestRef.current) focusRef.current?.(focusRequestRef.current.anchor);
       send('ready', { surfaces: surfaces.length, calibratedMeters: false });
     }).catch(error => { if (live) { setMessage('No se pudo abrir la malla privada.');
@@ -180,8 +180,8 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
   }, [sourceUrl, spaceId, versionId]);
 
   return <div ref={rootRef} style={{ position: 'fixed', inset: 0, width: '100vw', height: '100vh', overflow: 'hidden', touchAction: 'none' }}>
-    <div style={{ position: 'absolute', zIndex: 2, left: 8, right: 8, bottom: 8,
+    {message && <div style={{ position: 'absolute', zIndex: 2, left: 8, right: 8, bottom: 8,
       color: '#fff', background: 'rgba(4,12,22,.78)', borderRadius: 8, padding: 6,
-      fontSize: 12, pointerEvents: 'none' }}>{message}</div>
+      fontSize: 12, pointerEvents: 'none' }}>{message}</div>}
   </div>;
 }
