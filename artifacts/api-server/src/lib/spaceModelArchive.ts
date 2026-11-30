@@ -3,8 +3,9 @@ import { unzipSync } from "fflate";
 export type ExtractedSpaceModel = { kind: "mesh" | "splat"; mimeType: string;
   extension: "glb" | "ply"; bytes: Uint8Array };
 
-export function validatedKiriModel(name: string, bytes: Uint8Array): ExtractedSpaceModel | null {
-  if (bytes.length < 12 || bytes.length > 40_000_000) return null;
+export function validatedKiriModel(name: string, bytes: Uint8Array,
+  maxBytes = 40_000_000): ExtractedSpaceModel | null {
+  if (bytes.length < 12 || bytes.length > maxBytes) return null;
   if (/\.glb$/i.test(name)
     && Buffer.from(bytes.subarray(0, 4)).toString("ascii") === "glTF"
     && new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(4, true) === 2
