@@ -14,7 +14,7 @@ import { SpaceDateControl } from "./SpaceDateControl";
 import { validSpatialAnchor, type SpatialAnchorV2 } from "./spaceAssetContract";
 import { copySpaceMedia, deleteSpaceMedia, spaceMediaExists, spaceMediaUri } from "./localMediaStore";
 import { spaceCaptureDraftStore } from "./spaceCaptureDraftStore";
-import { pendingCaptureItems } from "./spaceCaptureQueue";
+import { captureVideoMime, pendingCaptureItems } from "./spaceCaptureQueue";
 import type { SpaceAttachment } from "./spatialTypes";
 import { SpaceFloatingNavigation } from "./SpaceFloatingNavigation";
 
@@ -52,8 +52,12 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const activeScope = useRef("");
+  const materializeAttempted = useRef(new Set<string>());
   const request = useRef<{ id: string; name: string } | null>(null);
   const selected = spaces.find(row => row.id === selectedId) ?? null;
+  activeScope.current = `${userId}:${selectedId ?? ""}`;
+  const isActive = (accountId: string, spaceId: string) => activeScope.current === `${accountId}:${spaceId}`;
 
   useEffect(() => {
     if (!visible || !userId) return;
@@ -184,12 +188,19 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
       { text: "Autorizar y procesar", onPress: () => {
         const spaceId = selected.id, requestId = newId();
         setBusy(true); setError("");
-        void startSpaceReconstruction(userId, spaceId, item, requestId)
-          .then(job => setJobs(current => [job, ...current.filter(row => row.id !== job.id)]))
+        void loadSpaceReconstructionJobs(userId, spaceId).then(rows => {
+          const existing = rows.find(row => row.source_media_id === item.id);
+          return existing ?? startSpaceReconstruction(userId, spaceId, item, requestId);
+        }).then(job => {
+          if (isActive(userId, spaceId)) setJobs(current => [job, ...current.filter(row => row.id !== job.id)]);
+        })
           .catch(async cause => {
-            setError(`${errorText(cause)} Si el envío es incierto, consulta el registro antes de intentarlo de nuevo.`);
             const rows = await loadSpaceReconstructionJobs(userId, spaceId).catch(() => null);
-            if (rows) setJobs(rows);
+            if (isActive(userId, spaceId)) {
+              if (rows) setJobs(rows);
+              if (!rows?.some(row => row.source_media_id === item.id))
+                setError(`${errorText(cause)} Si el envío es incierto, consulta el registro antes de intentarlo de nuevo.`);
+            }
           }).finally(() => setBusy(false));
       } },
     ]);
@@ -197,13 +208,22 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
 
   const materialize = async (job: SpaceReconstructionJob) => {
     if (!selected || busy) return;
+    const spaceId = selected.id;
     setBusy(true); setError("");
     try {
-      const saved = await saveSpaceReconstructionResult(userId, selected.id, job.id);
-      setJobs(current => current.map(row => row.id === saved.id ? saved : row));
-    } catch (cause) { setError(errorText(cause)); }
+      const saved = await saveSpaceReconstructionResult(userId, spaceId, job.id);
+      if (isActive(userId, spaceId)) setJobs(current => current.map(row => row.id === saved.id ? saved : row));
+    } catch (cause) { if (isActive(userId, spaceId)) setError(errorText(cause)); }
     finally { setBusy(false); }
   };
+
+  useEffect(() => {
+    if (!visible || busy || !selected || review) return;
+    const ready = jobs.find(row => row.state === "provider_ready" && !materializeAttempted.current.has(row.id));
+    if (!ready) return;
+    materializeAttempted.current.add(ready.id);
+    void materialize(ready);
+  }, [visible, busy, selectedId, jobs, review]);
 
   const create = async () => {
     const clean = name.trim();
@@ -220,42 +240,52 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
   };
 
   const upload = async (item: SpaceAttachment, spaceId: string, queue: SpaceAttachment[]) => {
-    await uploadHostedMedia(userId, spaceId, item, "capture");
+    const confirmed = await uploadHostedMedia(userId, spaceId, item, "capture");
     const next = queue.filter(row => row.id !== item.id);
     await spaceCaptureDraftStore.save(userId, spaceId, next);
-    setPending(next);
-    setRemote(current => current.some(row => row.id === item.id) ? current : [...current, item]);
+    if (isActive(userId, spaceId)) {
+      setPending(next);
+      setRemote(current => current.some(row => row.id === item.id) ? current : [...current, confirmed]);
+    }
     return next;
   };
 
   const pick = async (camera: boolean) => {
-    if (!selected || busy) return;
+    if (!selected || busy || loading) return;
     if (Platform.OS === "web") { setError("La cámara y galería de esta captura se prueban en Expo Go móvil."); return; }
     setBusy(true); setError("");
     try {
       const permission = camera ? await ImagePicker.requestCameraPermissionsAsync()
         : await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) throw Error("GO necesita el permiso de cámara o galería para elegir el vídeo.");
-      const result = camera ? await ImagePicker.launchCameraAsync({ mediaTypes: ["videos"], videoMaxDuration: 30 })
-        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["videos"], allowsMultipleSelection: true });
+      const compression = Platform.OS === "ios"
+        ? { videoExportPreset: ImagePicker.VideoExportPreset.H264_1280x720 } : {};
+      const result = camera ? await ImagePicker.launchCameraAsync({ mediaTypes: ["videos"],
+        videoMaxDuration: 30, videoQuality: ImagePicker.UIImagePickerControllerQualityType.Medium,
+        ...compression })
+        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["videos"],
+          allowsMultipleSelection: true, ...compression });
       if (result.canceled) return;
-      let queue = await spaceCaptureDraftStore.load(userId, selected.id);
+      const spaceId = selected.id;
+      let queue = await spaceCaptureDraftStore.load(userId, spaceId);
       for (const asset of result.assets) {
         if (queue.length + remote.length >= 12) throw Error("Máximo 12 vídeos por espacio en esta prueba.");
-        const mime = asset.mimeType ?? (asset.fileName?.toLowerCase().endsWith(".mov")
-          ? "video/quicktime" : "video/mp4");
+        const mime = captureVideoMime(asset.mimeType, asset.fileName);
         const copied = await copySpaceMedia(userId, asset.uri, asset.fileName ?? `captura-${Date.now()}`,
           mime, null, { width: asset.width, height: asset.height,
             durationSeconds: asset.duration ? Math.ceil(asset.duration / 1000) : undefined });
         const next = [...queue, copied];
-        try { await spaceCaptureDraftStore.save(userId, selected.id, next); }
+        try { await spaceCaptureDraftStore.save(userId, spaceId, next); }
         catch (cause) { await deleteSpaceMedia(userId, copied).catch(() => {}); throw cause; }
         queue = next;
-        setPending(queue);
-        try { queue = await upload(copied, selected.id, queue); }
-        catch (cause) { setError(`El vídeo se conservó en este dispositivo. Reintenta la carga: ${errorText(cause)}`); }
+        if (isActive(userId, spaceId)) setPending(queue);
+        try { queue = await upload(copied, spaceId, queue); }
+        catch (cause) {
+          if (isActive(userId, spaceId))
+            setError(`El vídeo se conservó en este dispositivo. Reintenta la carga: ${errorText(cause)}`);
+        }
       }
-    } catch (cause) { setError(errorText(cause)); }
+    } catch (cause) { if (selected && isActive(userId, selected.id)) setError(errorText(cause)); }
     finally { setBusy(false); }
   };
 
@@ -306,7 +336,7 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
       <Text style={styles.note}>Tus espacios son privados. Los vídeos solo se envían para reconstrucción con tu autorización expresa.</Text>
       {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
       <ScrollView horizontal style={{ flexGrow: 0, marginVertical: 10 }} contentContainerStyle={{ gap: 8 }}>
-        {spaces.map(space => <Pressable key={space.id} accessibilityRole="button"
+        {spaces.map(space => <Pressable key={space.id} accessibilityRole="button" disabled={busy || loading}
           accessibilityLabel={`Abrir espacio privado ${space.name}`} onPress={() => setSelectedId(space.id)}
           style={[styles.tab, space.id === selectedId && styles.selectedTab]}>
           <Text style={styles.tabText} numberOfLines={1}>{space.name}</Text></Pressable>)}
@@ -401,9 +431,9 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
       </ScrollView> : <View style={{ flex: 1, justifyContent: "center" }}><Text style={styles.note}>Crea un espacio privado para comenzar la captura.</Text></View>}
       <View style={{ gap: 8, paddingBottom: 4 }}>
         {selected && !review && <View style={styles.row}>
-          <Pressable accessibilityRole="button" disabled={busy} onPress={() => { void pick(true); }} style={styles.button}>
+          <Pressable accessibilityRole="button" disabled={busy || loading} onPress={() => { void pick(true); }} style={styles.button}>
             <Text style={styles.buttonText}>Grabar vídeo</Text></Pressable>
-          <Pressable accessibilityRole="button" disabled={busy} onPress={() => { void pick(false); }} style={styles.button}>
+          <Pressable accessibilityRole="button" disabled={busy || loading} onPress={() => { void pick(false); }} style={styles.button}>
             <Text style={styles.buttonText}>Subir vídeos</Text></Pressable>
         </View>}
         <View style={styles.row}><TextInput value={name} onChangeText={setName} maxLength={160}

@@ -28,6 +28,24 @@ async function probe(path: string) {
   return readProbe(stdout);
 }
 
+/** Inspect a private capture before it is stored, so the provider metadata comes
+ * from the actual video rather than optional picker fields supplied by a phone. */
+export async function inspectKiriVideo(source: Uint8Array, mimeType: string) {
+  if (!["video/mp4", "video/quicktime"].includes(mimeType) || source.length < 12
+    || source.length > 40_000_000
+    || Buffer.from(source.subarray(4, 8)).toString("ascii") !== "ftyp")
+    throw Error("Captura de vídeo inválida.");
+  const folder = await mkdtemp(join(tmpdir(), "go-space-probe-"));
+  try {
+    const input = join(folder, mimeType === "video/mp4" ? "input.mp4" : "input.mov");
+    await writeFile(input, source, { mode: 0o600 });
+    const details = await probe(input);
+    if (details.width > 1920 || details.height > 1080)
+      throw Error("Graba a 1080p o menos para reconstruir.");
+    return { durationSeconds: Math.ceil(details.duration), width: details.width, height: details.height };
+  } finally { await rm(folder, { recursive: true, force: true }); }
+}
+
 /** Converts private MOV/HEVC to bounded H.264 MP4 without retaining a second
  * copy. The temporary files are private to this process and removed on failure. */
 export async function prepareKiriVideo(source: Uint8Array, mimeType: string): Promise<KiriPreparedVideo> {

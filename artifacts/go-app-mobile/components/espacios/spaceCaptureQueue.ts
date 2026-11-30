@@ -1,5 +1,21 @@
 import type { SpaceAttachment } from "./spatialTypes";
 
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function captureQueueKey(userId: string, spaceId: string): string | null {
+  return userId && uuid.test(spaceId) ? `go_espacios_capture_pending_v1:${userId}:${spaceId}` : null;
+}
+
+/** iOS may label a camera MOV as generic video; the server still verifies its bytes. */
+export function captureVideoMime(mimeType: string | null | undefined, fileName: string | null | undefined): string {
+  const mime = mimeType?.toLowerCase();
+  if (mime === "video/mp4" || mime === "video/quicktime") return mime;
+  if (/\.mov$/i.test(fileName ?? "")) return "video/quicktime";
+  if (!mime || mime === "application/octet-stream" || mime === "video/x-m4v")
+    return "video/mp4";
+  return mime;
+}
+
 export function validCaptureItem(userId: string, item: SpaceAttachment): boolean {
   return item?.kind === "video" && item.phase === null
     && ["video/mp4", "video/quicktime"].includes(item.mimeType)
