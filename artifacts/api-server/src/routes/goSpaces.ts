@@ -4,6 +4,7 @@ import { requireAdmin, requireAdminPermission } from "../middleware/requireAdmin
 import { bearerHeader, supabaseRequest, supabaseStorageRequest } from "../lib/supabase";
 import { createKiriVideoAdapter } from "../lib/spaceReconstructionProvider";
 import { downloadKiriModels, extractKiriModelStream } from "../lib/spaceModelDownload";
+import { optimizeSpaceGlb } from "../lib/spaceModelOptimize";
 import { inspectKiriVideo, prepareKiriVideo } from "../lib/spaceVideoPrepare";
 
 const router: IRouter = Router();
@@ -337,7 +338,7 @@ router.post("/:spaceId/reconstructions/:jobId/materialize", async (req, res) => 
         if (total !== Number(manifest.bytes) || digest.digest("hex") !== expectedHash)
           throw Error("Private archive checksum mismatch");
       }
-      files = await extractKiriModelStream(privateArchive());
+      files = await extractKiriModelStream(privateArchive(), 230_000_000);
     } else if (manifestResponse.status === 404) {
       const provider = reconstructionProvider();
       stage = "provider_status";
@@ -372,7 +373,7 @@ router.post("/:spaceId/reconstructions/:jobId/materialize", async (req, res) => 
         await archivePart(`${archivePrefix}-manifest.bin`, manifest);
         console.info("GO_SPACES_ARCHIVE_SAVED", { jobId, parts, bytes });
       },
-    });
+    }, 230_000_000);
     } else throw Error(`Private archive manifest HTTP ${manifestResponse.status}`);
     stage = "version";
     const versionKey = `kiri-${job.id}`;
@@ -396,10 +397,12 @@ router.post("/:spaceId/reconstructions/:jobId/materialize", async (req, res) => 
     if (!uuid.test(versionId) || versionRow?.calibrated !== false)
       throw Error("Uncalibrated model version could not be verified");
     for (const file of files) {
+      stage = `optimize_${file.kind}`;
+      const modelBytes = file.kind === "mesh" ? await optimizeSpaceGlb(file.bytes) : file.bytes;
       stage = `store_${file.kind}`;
       const id = `${job.id.replace(/-/g, "")}-${file.kind}`;
       await storeReconstructionModel(req, job, id, file.extension, file.mimeType,
-        file.bytes, versionId, file.kind);
+        modelBytes, versionId, file.kind);
     }
     const meshId = `${job.id.replace(/-/g, "")}-mesh`;
     stage = "confirm_job";

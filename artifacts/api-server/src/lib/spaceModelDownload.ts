@@ -60,7 +60,8 @@ export function publicAssetIpv4(value: string) {
 
 /** Read a potentially large ZIP without retaining it in memory. Only one mesh
  * and one optional splat, each within the private bucket's 40 MB limit, survive. */
-export async function extractKiriModelStream(chunks: AsyncIterable<Uint8Array>) {
+export async function extractKiriModelStream(chunks: AsyncIterable<Uint8Array>,
+  maxMeshBytes = MAX_MODEL_BYTES) {
   let archiveBytes = 0;
   let fatal: Error | null = null;
   const claimed = new Set<"mesh" | "splat">();
@@ -72,7 +73,8 @@ export async function extractKiriModelStream(chunks: AsyncIterable<Uint8Array>) 
     if (!kind) { inventory.other++; return; }
     if (kind === "mesh") { inventory.glb++; inventory.glbBytes = Math.max(inventory.glbBytes, file.originalSize ?? 0); }
     else { inventory.ply++; inventory.plyBytes = Math.max(inventory.plyBytes, file.originalSize ?? 0); }
-    if (file.originalSize !== undefined && file.originalSize > MAX_MODEL_BYTES) {
+    const limit = kind === "mesh" ? maxMeshBytes : MAX_MODEL_BYTES;
+    if (file.originalSize !== undefined && file.originalSize > limit) {
       if (kind === "mesh") inventory.glbTooLarge++; else inventory.plyTooLarge++;
       return;
     }
@@ -84,14 +86,14 @@ export async function extractKiriModelStream(chunks: AsyncIterable<Uint8Array>) 
       if (fatal) return;
       if (error) { fatal = Error("KIRI model ZIP could not be decompressed"); return; }
       size += bytes.length;
-      if (size > MAX_MODEL_BYTES) {
+      if (size > limit) {
         if (kind === "mesh") inventory.glbTooLarge++; else inventory.plyTooLarge++;
         file.terminate();
         return;
       }
       if (bytes.length) parts.push(Buffer.from(bytes));
       if (final) {
-        const model = validatedKiriModel(file.name, Buffer.concat(parts, size));
+        const model = validatedKiriModel(file.name, Buffer.concat(parts, size), limit);
         if (model) found.push(model);
         else if (kind === "mesh") inventory.glbInvalid++;
       }
@@ -116,7 +118,8 @@ export async function extractKiriModelStream(chunks: AsyncIterable<Uint8Array>) 
 
 /** KIRI supplies a short-lived signed URL, sometimes on a CDN. Pin its resolved
  * public IPv4 address so redirects or DNS rebinding cannot reach private hosts. */
-export async function downloadKiriModels(url: URL, capture?: ArchiveCapture): Promise<ExtractedSpaceModel[]> {
+export async function downloadKiriModels(url: URL, capture?: ArchiveCapture,
+  maxMeshBytes = MAX_MODEL_BYTES): Promise<ExtractedSpaceModel[]> {
   if (url.protocol !== "https:" || url.port || url.username || url.password || isIP(url.hostname)
     || !url.hostname.includes(".") || url.hostname.endsWith(".local"))
     throw Error("KIRI returned an unsafe archive URL");
@@ -134,6 +137,6 @@ export async function downloadKiriModels(url: URL, capture?: ArchiveCapture): Pr
     throw Error(response.statusCode !== 200 ? `KIRI archive HTTP ${response.statusCode ?? 0}`
       : `KIRI archive size ${length} exceeds ${MAX_ARCHIVE_BYTES} bytes`);
   }
-  if (!capture) return extractKiriModelStream(response);
-  return extractKiriModelStream(captureArchiveChunks(response, capture));
+  if (!capture) return extractKiriModelStream(response, maxMeshBytes);
+  return extractKiriModelStream(captureArchiveChunks(response, capture), maxMeshBytes);
 }
