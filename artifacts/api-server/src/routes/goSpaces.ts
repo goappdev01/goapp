@@ -68,6 +68,17 @@ function reconstructionProvider() {
   if (!key) throw Error("Reconstrucción no configurada en el servidor.");
   return createKiriVideoAdapter(key);
 }
+// Read-only startup probe. It never sends a video, and logs only credit count or
+// a bounded provider error; Railway does not expose the KIRI credential.
+if (process.env.KIRI_API_KEY) {
+  setTimeout(() => {
+    void reconstructionProvider().balance()
+      .then(balance => console.info("GO_SPACES_KIRI_BALANCE_OK", { balance }))
+      .catch(cause => console.error("GO_SPACES_KIRI_BALANCE_FAILED", {
+        reason: cause instanceof Error ? cause.message.slice(0, 160) : "Error desconocido",
+      }));
+  }, 1000);
+}
 async function reconstructionJob(req: import("express").Request, spaceId: string, jobId: string) {
   const query = new URLSearchParams({ space_id: `eq.${spaceId}`, id: `eq.${jobId}`,
     select: reconstructionSelect, limit: "1" });

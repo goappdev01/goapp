@@ -28,8 +28,10 @@ export function createKiriVideoAdapter(apiKey: string, fetcher: Fetcher = fetch)
       checkResponse(response);
       const payload = await response.json() as { code?: number; data?: { balance?: number } };
       const balance = payload.data?.balance;
-      if (payload.code !== 0 || !Number.isSafeInteger(balance) || balance! < 0)
-        throw Error("No se pudo verificar el saldo del proveedor.");
+      if (payload.code !== 0)
+        throw Error(`KIRI rechazó la consulta de saldo (código ${Number.isSafeInteger(payload.code) ? payload.code : "inválido"}).`);
+      if (!Number.isSafeInteger(balance) || balance! < 0)
+        throw Error("KIRI devolvió un saldo no válido.");
       return balance!;
     },
     async submit(input) {
