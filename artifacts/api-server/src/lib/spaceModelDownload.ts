@@ -36,10 +36,16 @@ export async function extractKiriModelStream(chunks: AsyncIterable<Uint8Array>) 
   let fatal: Error | null = null;
   const claimed = new Set<"mesh" | "splat">();
   const found: ExtractedSpaceModel[] = [];
+  const inventory = { glb: 0, glbTooLarge: 0, glbInvalid: 0, ply: 0, plyTooLarge: 0, other: 0 };
   const unzip = new Unzip(file => {
     const kind = /\.glb$/i.test(file.name) ? "mesh" : /\.ply$/i.test(file.name) ? "splat" : null;
-    if (!kind || claimed.has(kind) || (file.originalSize !== undefined
-      && (file.originalSize < 12 || file.originalSize > MAX_MODEL_BYTES))) return;
+    if (!kind) { inventory.other++; return; }
+    if (kind === "mesh") inventory.glb++; else inventory.ply++;
+    if (file.originalSize !== undefined && file.originalSize > MAX_MODEL_BYTES) {
+      if (kind === "mesh") inventory.glbTooLarge++; else inventory.plyTooLarge++;
+      return;
+    }
+    if (claimed.has(kind)) return;
     claimed.add(kind);
     const parts: Buffer[] = [];
     let size = 0;
@@ -48,15 +54,15 @@ export async function extractKiriModelStream(chunks: AsyncIterable<Uint8Array>) 
       if (error) { fatal = Error("KIRI model ZIP could not be decompressed"); return; }
       size += bytes.length;
       if (size > MAX_MODEL_BYTES) {
-        if (kind === "mesh") fatal = Error("KIRI mesh exceeds the private storage limit");
-        else file.terminate();
+        if (kind === "mesh") inventory.glbTooLarge++; else inventory.plyTooLarge++;
+        file.terminate();
         return;
       }
       if (bytes.length) parts.push(Buffer.from(bytes));
       if (final) {
         const model = validatedKiriModel(file.name, Buffer.concat(parts, size));
         if (model) found.push(model);
-        else if (kind === "mesh") fatal = Error("KIRI did not provide valid GLB geometry");
+        else if (kind === "mesh") inventory.glbInvalid++;
       }
     };
     file.start();
@@ -71,7 +77,9 @@ export async function extractKiriModelStream(chunks: AsyncIterable<Uint8Array>) 
   unzip.push(new Uint8Array(0), true);
   if (fatal) throw fatal;
   if (!found.some(file => file.kind === "mesh"))
-    throw Error("KIRI did not provide valid GLB geometry");
+    throw Error(`KIRI ZIP lacks usable GLB: archive=${archiveBytes}, glb=${inventory.glb}, `
+      + `large=${inventory.glbTooLarge}, invalid=${inventory.glbInvalid}, `
+      + `ply=${inventory.ply}, plyLarge=${inventory.plyTooLarge}, other=${inventory.other}`);
   return found.sort((a, b) => a.kind === b.kind ? 0 : a.kind === "mesh" ? -1 : 1);
 }
 

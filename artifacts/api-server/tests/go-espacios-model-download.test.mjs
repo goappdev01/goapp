@@ -44,5 +44,9 @@ test('KIRI result downloader rejects private and reserved IPv4 destinations', as
     const files = await extractKiriModelStream(pieces());
     assert.deepEqual(files.map(row => row.kind), ['mesh']);
     assert.deepEqual(Buffer.from(files[0].bytes), glb);
+    const noMesh = zipSync({ 'result/scene.ply': Buffer.from('ply\nformat ascii 1.0\nend_header\n'),
+      'result/preview.jpg': Buffer.from([255, 216, 255]) });
+    await assert.rejects(extractKiriModelStream((async function* () { yield noMesh; })()),
+      /glb=0, large=0, invalid=0, ply=1/);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
