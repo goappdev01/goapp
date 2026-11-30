@@ -1,0 +1,53 @@
+{
+  "mission": "PC2 - Restaurant card 01: field validation and space insertion",
+  "date": "2026-11-30",
+  "baseMain": "5ef7fbe7dab6566c3acc362cefc1f4e451d968f4",
+  "rootCauses": {
+    "validation": "advanceStep discarded field-level reasons and displayed only a step number. Optional invalid phone fields shared a generic message.",
+    "spaces": "commitNew silently returned for an empty/whitespace name after emoji selection. Icon selection alone does not provide the required space name."
+  },
+  "changes": [
+    "Use the existing setup predicates to expose individual missing/invalid fields, retaining all original requirement rules and saved-step review gates.",
+    "Display Spanish/English field-level messages, including each invalid contact without requiring empty optional contacts.",
+    "Show an accessible inline error for an empty space/zone name. Retain the existing serialized array writer, IDs, counters and remove actions."
+  ],
+  "verification": {
+    "directedTests": {
+      "passed": 139,
+      "failed": 0,
+      "command": "node --test tests/business-demo.test.mjs tests/business-access.test.mjs tests/admin-access.test.mjs tests/module-publication.test.mjs"
+    },
+    "typeScript": "PASS: tsc -p tsconfig.json --noEmit",
+    "diffCheck": "PASS",
+    "iosBundle": {
+      "entry": "components/empresa/EmpresaConfigScreen.tsx",
+      "method": "expo export:embed --platform ios --entry-file ... --dev false --minify false --max-workers 2",
+      "modules": 1765,
+      "bytes": 8718100,
+      "containsNewMessagesAndZoneError": true
+    },
+    "scenarios": [
+      "Restaurant, salon and sports activity: missing location prevents advancing with an exact message; manual address then allows advancing with blank optional contacts.",
+      "Each invalid contact plus missing location is identified. Multiple missing service fields and bilingual formatting are covered.",
+      "Owner-only isolated catalogue with two configured salons: restaurant reduced to Barra; choose icon with blank name -> explicit error and no insertion; restore Terraza/Mesas, add another space, increment/decrement/delete; Next, Back and new catalogue instance retain edits; salons unchanged."
+    ],
+    "physicalIPhone": "PENDING OWNER VERIFICATION"
+  },
+  "scope": {
+    "deviceDataModified": false,
+    "storageSchemaChanged": false,
+    "backendChanged": false,
+    "migrationsRequired": false,
+    "pc1Touched": false,
+    "port8089Touched": false,
+    "factoryActivated": false,
+    "nextCardStarted": false
+  },
+  "physicalSteps": [
+    "Expo Go 8088: Reload -> EMPRESA -> Mis negocios -> select the existing test restaurant -> Configuración.",
+    "Ubicación -> with no address or coordinates, scroll to contact and press Siguiente: expect Cumplimenta la ubicación antes de continuar. Fill the location; leave optional contacts blank; Siguiente should work. Do not remove a saved location on a configured salon.",
+    "Profesionales y espacios -> Añadir espacio (existing activity action) -> select icon -> Añadir with blank name: expect explicit name error and no new zone.",
+    "Type Terraza -> Añadir. Repeat for Mesas interiores or another name. Use + and -, remove only the extra test zone, advance, go back, exit and reopen. Check Barra and the restored zones remain.",
+    "Check both existing salons are still in Mis negocios; no physical success is claimed."
+  ]
+}

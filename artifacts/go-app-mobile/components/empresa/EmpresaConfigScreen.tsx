@@ -44,6 +44,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { COUNTRY_CONFIGS, MARKET_STORAGE_KEY, type Market } from "@/utils/countryConfig";
 import { useOwnerBusinessDemo } from "@/contexts/OwnerBusinessDemoContext";
 import { adjacentDemoCompanyId } from "@/data/businessDemoCatalog";
+import { businessSetupValidationMessage } from "@/data/businessSetupValidation";
 import { getBusinessDemoSetupState, ensureBusinessDemoStaffIds } from "@/data/businessDemoStore";
 import { OwnerContextModal as Modal } from "@/components/debug/OwnerContextIndicator";
 import { PlanoEmpresaScreen } from "@/components/booking/PlanoEmpresaScreen";
@@ -510,11 +511,15 @@ export function EmpresaConfigScreen({ onBack, onOpenVerificacion, onManageCalend
         }
       }
       if (currentStep === 1) {
-        const country = resolveBusinessPhoneCountry(config.countryCode);
-        const validContacts = validateBusinessPhone(config.phone ?? "", country, "landline").valid
-          && validateBusinessPhone(config.mobile ?? "", country, "mobile").valid
-          && validateBusinessPhone(config.whatsapp ?? "", country, "whatsapp").valid;
-        if (!validContacts) throw new Error(lang === "en" ? "Check the contact numbers and their country/calling code." : "Revisa los números de contacto y su país/prefijo.");
+        const country = resolveBusinessPhoneCountry(savedConfig.countryCode);
+        const invalidContacts = [
+          { field: "phone", value: savedConfig.phone, kind: "landline" as const },
+          { field: "mobile", value: savedConfig.mobile, kind: "mobile" as const },
+          { field: "whatsapp", value: savedConfig.whatsapp, kind: "whatsapp" as const },
+        ].filter(contact => !validateBusinessPhone(contact.value ?? "", country, contact.kind).valid).map(contact => contact.field);
+        if (invalidContacts.length) throw new Error(businessSetupValidationMessage([
+          ...(demo ? getBusinessDemoSetupState(savedConfig, demo.getSnapshot().plan).missingFields[1] : []), ...invalidContacts,
+        ], lang));
       }
       if (demo) {
         // Serialized after pending field edits: never announce completion before the data reaches disk.
@@ -525,8 +530,7 @@ export function EmpresaConfigScreen({ onBack, onOpenVerificacion, onManageCalend
           const progress = getBusinessDemoSetupState(next, demo.getSnapshot().plan);
           if (!progress.steps[currentStep] || (isLast && !progress.ready)) {
             const missing = isLast ? progress.nextStep : currentStep;
-            throw new Error(lang === "en" ? "Complete the required data in step " + (missing + 1) + " before continuing."
-              : "Completa los datos necesarios del paso " + (missing + 1) + " antes de continuar.");
+            throw new Error(businessSetupValidationMessage(progress.missingFields[missing], lang));
           }
           return next;
         });
@@ -1809,6 +1813,7 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
   const [addingNew,    setAddingNew]    = useState(false);
   const [newLabel,     setNewLabel]     = useState("");
   const [newEmoji,     setNewEmoji]     = useState("🪑");
+  const [newSpaceError, setNewSpaceError] = useState("");
 
   // Sustitución inline: qué slot se está sustituyendo y nombre temporal
   const [substituting, setSubstituting] = useState<{
@@ -2017,22 +2022,18 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
   };
 
   const commitNew = () => {
-    if (!newLabel.trim()) return;
+    const label = newLabel.trim();
+    if (!label) {
+      setNewSpaceError(lang === "en" ? "Enter the space or zone name before adding it." : "Escribe el nombre del espacio o zona antes de añadirlo.");
+      return;
+    }
     Haptics.selectionAsync().catch(() => {});
-    setItems(prev => [
-      ...prev,
-      {
-        id:           `pi_${Date.now()}`,
-        emoji:        newEmoji,
-        label:        newLabel.trim(),
-        count:        1,
-        staffNames:   [""],
-        staffServices: [[]],
-      },
-    ]);
-    setNewLabel("");
-    setNewEmoji("🪑");
-    setAddingNew(false);
+    // Use the existing serialized draft writer and its error handling.
+    void setItems(prev => [...prev, {
+      id: "pi_" + Date.now(), emoji: newEmoji, label, count: 1,
+      staffNames: [""], staffServices: [[]],
+    }]);
+    setNewSpaceError(""); setNewLabel(""); setNewEmoji("🪑"); setAddingNew(false);
   };
 
   return (
@@ -2338,23 +2339,26 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
               </View>
             </ScrollView>
             <TextInput
+              testID="new-space-name"
+              accessibilityLabel={t("biz_space_name_placeholder")}
               style={c.itemInput}
               value={newLabel}
-              onChangeText={setNewLabel}
+              onChangeText={value => { setNewLabel(value); setNewSpaceError(""); }}
               placeholder={t("biz_space_name_placeholder")}
               placeholderTextColor={DIM}
               autoFocus
               returnKeyType="done"
-              onSubmitEditing={commitNew}
+              onSubmitEditing={() => void commitNew()}
             />
+            {!!newSpaceError && <Text testID="new-space-error" accessibilityRole="alert" style={{ color: RED, fontSize: 13 }}>{newSpaceError}</Text>}
             <View style={{ flexDirection: "row", gap: 10 }}>
-              <TouchableOpacity activeOpacity={0.8} onPress={commitNew} style={c.addBtn}>
+              <TouchableOpacity testID="add-space-confirm" activeOpacity={0.8} onPress={() => void commitNew()} style={c.addBtn}>
                 <Feather name="check" size={14} color={BLUE} />
                 <Text style={c.addBtnTxt}>{t("biz_add")}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 activeOpacity={0.7}
-                onPress={() => { setAddingNew(false); setNewLabel(""); setNewEmoji("🪑"); }}
+                onPress={() => { setAddingNew(false); setNewLabel(""); setNewEmoji("🪑"); setNewSpaceError(""); }}
                 style={{ paddingHorizontal: 10, paddingVertical: 8, justifyContent: "center" }}
               >
                 <Text style={{ fontSize: 13, color: DIM, fontWeight: "600" }}>{t("biz_cancel")}</Text>

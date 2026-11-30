@@ -543,20 +543,34 @@ export function getBusinessDemoSetupState(config: BusinessConfig, plan?: FloorPl
     const entry = config.daySchedules?.[String(day)];
     return entry ? [entry.shift1,entry.shift2].filter(shift=>shift?.active).length > 0 && [entry.shift1,entry.shift2].filter(shift=>shift?.active).every(validShift) : validTime(config.openFrom) && validTime(config.openTo) && config.openFrom < config.openTo;
   });
-  const validSteps = [
-    !!config.businessName?.trim() && !!config.sectorId && !!config.subId,
-    located,
-    schedule,
-    !!config.services?.length && config.services.every(service => !!service.name?.trim() && Number.isFinite(service.duration) && service.duration > 0 && Number.isFinite(service.price) && service.price >= 0 && (service.capacity === undefined || Number.isInteger(service.capacity) && service.capacity > 0)),
-    !!config.plantillaItems?.some(item => item.count > 0),
-    marked.has(5) && [config.paymentPolicy,config.approvalPolicy,config.cancelPolicy].every((value,index) => Number.isInteger(value) && value >= 0 && value <= (index === 0 || index === 2 ? 2 : 1))
-      && (config.paymentPolicy !== 2 || Number.isInteger(config.bookingDepositPercent) && config.bookingDepositPercent! >= 1 && config.bookingDepositPercent! <= 99),
-    plan === undefined ? marked.has(6) : !!plan?.elements.length && plan.businessId === config.businessId,
-    marked.has(7),
-  ];
+  // Existing requirements, individually identified; optional fields stay optional.
+  const missingFields: string[][] = [[], [], [], [], [], [], [], []];
+  const requireField = (step: number, valid: boolean, field: string) => { if (!valid) missingFields[step].push(field); };
+  requireField(0, !!config.businessName?.trim(), "businessName");
+  requireField(0, !!config.sectorId, "sector");
+  requireField(0, !!config.subId, "activity");
+  requireField(1, located, "location");
+  requireField(2, !!config.activeDays?.length, "activeDays");
+  if (config.activeDays?.length) requireField(2, schedule, "schedule");
+  requireField(3, !!config.services?.length, "services");
+  for (const [index, service] of (config.services ?? []).entries()) {
+    const field = (name: string) => name + ":" + (index + 1);
+    requireField(3, !!service.name?.trim(), field("serviceName"));
+    requireField(3, Number.isFinite(service.duration) && service.duration > 0, field("serviceDuration"));
+    requireField(3, Number.isFinite(service.price) && service.price >= 0, field("servicePrice"));
+    requireField(3, service.capacity === undefined || Number.isInteger(service.capacity) && service.capacity > 0, field("serviceCapacity"));
+  }
+  requireField(4, !!config.plantillaItems?.some(item => item.count > 0), "spaces");
+  requireField(5, marked.has(5), "bookingReview");
+  for (const [index, value] of [config.paymentPolicy, config.approvalPolicy, config.cancelPolicy].entries())
+    requireField(5, Number.isInteger(value) && value >= 0 && value <= (index === 0 || index === 2 ? 2 : 1), ["paymentPolicy", "approvalPolicy", "cancelPolicy"][index]);
+  if (config.paymentPolicy === 2) requireField(5, Number.isInteger(config.bookingDepositPercent) && config.bookingDepositPercent! >= 1 && config.bookingDepositPercent! <= 99, "deposit");
+  requireField(6, plan === undefined ? marked.has(6) : !!plan?.elements.length && plan.businessId === config.businessId, "floorPlan");
+  requireField(7, marked.has(7), "publishReview");
+  const validSteps = missingFields.map(fields => fields.length === 0);
   // Suggested defaults are not completed work: each DEMO step must be reviewed
   // and saved for this business. A checkmark alone never makes invalid data ready.
   const steps = validSteps.map((valid, index) => valid && (!config.businessId?.startsWith("demo_business_") || marked.has(index)));
   const completed = steps.filter(Boolean).length;
-  return { steps, completed, total: 8, ready: completed === 8, nextStep: Math.max(0, steps.findIndex(value => !value)) };
+  return { steps, missingFields, completed, total: 8, ready: completed === 8, nextStep: Math.max(0, steps.findIndex(value => !value)) };
 }

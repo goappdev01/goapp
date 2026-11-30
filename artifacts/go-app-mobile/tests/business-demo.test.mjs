@@ -1884,3 +1884,54 @@ test("card 01: opening activity creation then cancelling keeps both existing sal
  const props={visible:true,previewReadOnly:true,onClose(){}};const render=()=>{ui.render(Provider);return ui.render(Panel,props);};render();await turn();let tree=render();nodes(tree).find(node=>node.props.testID==="empresa-create-by-activity").props.onPress();tree=render();const wizard=component(tree,"EmpresaConfigScreen");ui.render(Config,wizard.props);wizard.props.goPrevRef.current();tree=render();assert.ok(nodes(tree).some(node=>node.props.testID==="empresa-create-by-activity"));
  assert.equal(f.catalog.getSelectedId(),selected);assert.equal(f.catalog.getCompanies().filter(row=>!row.placeholder).length,2);for(const salon of salons)assert.deepEqual(plain(salon.store.getSnapshot()),salon.snapshot);
 });
+
+
+test("field validation names every existing requirement and keeps optional contacts optional across activities",async()=>{
+ const messages=loadPure("data/businessSetupValidation.ts");
+ for(const [sectorId,subId] of [["restauracion","restaurante"],["belleza","peluqueria"],["deporte","padel"]]){
+  const f=dataFixture();await f.store.updateConfig({sectorId,subId,businessName:"Negocio",address:"",coordinates:undefined,phone:"",mobile:"",whatsapp:""});
+  const ui=configurationUI(f,1);ui.enterStep("StepUbicacion");let tree=ui.render();nodes(tree).find(n=>n.type==="ScrollView"&&n.props.onScroll).props.onScroll({nativeEvent:{contentOffset:{y:100}}});
+  tree=ui.render();assert.equal(button(tree,"biz_next").props.disabled,false);button(tree,"biz_next").props.onPress();await turn();
+  assert.ok(component(ui.render(),"StepUbicacion"));assert.equal(ui.alerts.at(-1)[1],"Cumplimenta la ubicación antes de continuar.");
+  assert.ok(!f.store.getSnapshot().config.completedSteps.includes(1));
+  await f.store.updateConfig({address:"Ubicación manual"});tree=ui.render();button(tree,"biz_next").props.onPress();await turn();assert.ok(component(ui.render(),"StepHorario"));
+  const valid=storeModule.getBusinessDemoSetupState(f.store.getSnapshot().config);assert.deepEqual(plain(valid.missingFields[1]),[]);
+ }
+ const cfg={...initial,businessId:"demo_business_check",sectorId:null,subId:null,businessName:"",services:[{name:"",duration:0,price:-1,capacity:0}],activeDays:[],completedSteps:[]};
+ const result=storeModule.getBusinessDemoSetupState(cfg,null);
+ assert.deepEqual(plain(result.missingFields[0]),["businessName","sector","activity"]);
+ assert.deepEqual(plain(result.missingFields[3]),["serviceName:1","serviceDuration:1","servicePrice:1","serviceCapacity:1"]);
+ const es=messages.businessSetupValidationMessage(result.missingFields[3],"es"),en=messages.businessSetupValidationMessage(result.missingFields[3],"en");
+ for(const field of ["Nombre","Duración","Precio","Capacidad"])assert.ok(es.includes(field));for(const field of ["name","duration","price","capacity"])assert.ok(en.includes(field));
+});
+
+test("location reports each invalid optional contact plus missing location without requiring blank contacts",async()=>{
+ const f=dataFixture();await f.store.updateConfig({businessName:"Restaurante",sectorId:"restauracion",subId:"restaurante",address:"",countryCode:"ES",phone:"abc",mobile:"123",whatsapp:"xyz"});
+ const ui=configurationUI(f,1);ui.enterStep("StepUbicacion");button(ui.render(),"biz_next").props.onPress();await turn();
+ const message=ui.alerts.at(-1)[1];for(const field of ["Ubicación","Teléfono fijo","Móvil","WhatsApp"])assert.ok(message.includes(field));
+ assert.ok(component(ui.render(),"StepUbicacion"));assert.ok(!f.store.getSnapshot().config.completedSteps.includes(1));
+});
+
+test("restaurant spaces: icon-only Add reports required name, restored zones and quantities survive Next, Back and reopening without editing salons",async()=>{
+ const {f,salons}=await existingTwoSalonDirectory();await f.catalog.createForActivity("restauracion","restaurante");f.store=f.catalog.getSelectedStore();
+ const bar={id:"bar-kept",label:"Barra",emoji:"🍺",count:1,staffNames:[""],staffServices:[[]]};await f.store.updateConfig({businessName:"Restaurante",plantillaItems:[bar]});
+ const savedBar=plain(f.store.getSnapshot().config.plantillaItems[0]);const beforeOther=salons.map(s=>plain(s.store.getSnapshot()));const ui=configurationUI(f,4),{step,page}=ui.enterStep("StepEspacios");
+ const addButton=()=>nodes(page()).find(n=>n.props.testID==="add-space-confirm");
+ button(page(),"Añadir").props.onPress();let tree=page();button(tree,"🌿").props.onPress();tree=page();addButton().props.onPress();await turn();
+ tree=page();assert.ok(text(nodes(tree).find(n=>n.props.testID==="new-space-error")).includes("Escribe el nombre"));assert.deepEqual(plain(f.store.getSnapshot().config.plantillaItems),[savedBar]);
+ for(const [name,emoji] of [["Terraza","🌿"],["Mesas interiores","🪑"],["Sala nueva","🪑"]]){
+  if(!nodes(page()).some(n=>n.props.testID==="new-space-name"))button(page(),"Añadir").props.onPress();
+  tree=page();button(tree,emoji).props.onPress();nodes(page()).find(n=>n.props.testID==="new-space-name").props.onChangeText(name);page();addButton().props.onPress();await turn();
+  assert.ok(!nodes(page()).some(n=>n.props.testID==="new-space-name"));
+ }
+ const itemRow=label=>{const tree=page();const input=nodes(tree).find(n=>n.type==="TextInput"&&n.props.value===label);assert.ok(input);return nodes(tree).find(n=>n.children?.includes(input));};
+ const iconButton=(row,icon)=>nodes(row).find(n=>n.type==="TouchableOpacity"&&nodes(n).some(child=>child.props.name===icon));
+ iconButton(itemRow("Mesas interiores"),"plus").props.onPress();await turn();assert.equal(f.store.getSnapshot().config.plantillaItems.find(i=>i.label==="Mesas interiores").count,2);
+ iconButton(itemRow("Mesas interiores"),"minus").props.onPress();await turn();assert.equal(f.store.getSnapshot().config.plantillaItems.find(i=>i.label==="Mesas interiores").count,1);assert.equal(iconButton(itemRow("Mesas interiores"),"minus").props.disabled,true);
+ iconButton(itemRow("Sala nueva"),"x").props.onPress();await turn();assert.ok(!f.store.getSnapshot().config.plantillaItems.some(i=>i.label==="Sala nueva"));
+ const saved=plain(f.store.getSnapshot().config.plantillaItems);button(ui.render(),"biz_next").props.onPress();await turn();assert.ok(component(ui.render(),"StepReservas"));
+ ui.props.goPrevRef.current();await turn();assert.ok(component(ui.render(),"StepEspacios"));ui.unmount(step.type);await turn();
+ const catalogAPI=loadPure("data/businessDemoCatalog.ts",{"./businessDemoStore":storeModule});const reopened=catalogAPI.createBusinessDemoCatalog({ownerUserId:owner,storage:f.storage,canUse:()=>true,initialConfig:initial});await reopened.load();
+ assert.deepEqual(plain(reopened.getSelectedStore().getSnapshot().config.plantillaItems),saved);assert.deepEqual(plain(saved.find(i=>i.id==="bar-kept")),savedBar);
+ for(const [index,salon]of salons.entries())assert.deepEqual(plain(salon.store.getSnapshot()),beforeOther[index]);assert.equal(ui.calls.external,0);assert.equal(ui.calls.liveFloor,0);
+});
