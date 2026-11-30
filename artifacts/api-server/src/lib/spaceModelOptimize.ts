@@ -3,11 +3,62 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { NodeIO } from "@gltf-transform/core";
+import { NodeIO, type Document } from "@gltf-transform/core";
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
+import { MeshoptSimplifier } from "meshoptimizer/simplifier";
 
 const exec = promisify(execFile);
 const MOBILE_LIMIT = 39_000_000;
+
+/** Retain the original ZIP; compact every attribute using the same vertex map as
+ * the simplified triangles, so texture coordinates and normals remain aligned. */
+export async function simplifyGeometry(document: Document, ratio: number): Promise<{ before: number; after: number; error: number }> {
+  await MeshoptSimplifier.ready;
+  let before = 0, after = 0, maxError = 0;
+  for (const mesh of document.getRoot().listMeshes()) for (const primitive of mesh.listPrimitives()) {
+    if (primitive.getMode() !== 4 || primitive.listTargets().length) continue;
+    const position = primitive.getAttribute("POSITION");
+    const positions = position?.getArray();
+    if (!(positions instanceof Float32Array) || position?.getElementSize() !== 3) continue;
+    const count = position.getCount();
+    const buffer = position.getBuffer();
+    if (!buffer) throw Error("Model geometry buffer is missing");
+    const oldIndices = primitive.getIndices()?.getArray();
+    const indices = oldIndices ? Uint32Array.from(oldIndices) : Uint32Array.from({ length: count }, (_, index) => index);
+    if (indices.length < 6 || indices.length % 3) continue;
+    const target = Math.max(3, Math.floor(indices.length * ratio / 3) * 3);
+    const [simplified, error] = MeshoptSimplifier.simplify(indices, positions, 3, target, 1);
+    if (simplified.length < 3 || simplified.length >= indices.length) continue;
+    const [remap, vertexCount] = MeshoptSimplifier.compactMesh(simplified);
+    for (const semantic of primitive.listSemantics()) {
+      const source = primitive.getAttribute(semantic);
+      if (!source) continue;
+      const array = source.getArray();
+      if (!array) throw Error(`Model attribute ${semantic} is empty`);
+      const width = source.getElementSize();
+      const reduced = array.slice(0, vertexCount * width);
+      for (let sourceIndex = 0; sourceIndex < remap.length; sourceIndex++) {
+        const destinationIndex = remap[sourceIndex];
+        if (destinationIndex === 0xffffffff) continue;
+        for (let element = 0; element < width; element++)
+          reduced[destinationIndex * width + element] = array[sourceIndex * width + element];
+      }
+      primitive.setAttribute(semantic, document.createAccessor().setName(source.getName())
+        .setType(source.getType()).setArray(reduced).setBuffer(source.getBuffer())
+        .setNormalized(source.getNormalized()));
+      if (source.listParents().length === 1) source.dispose();
+    }
+    const previous = primitive.getIndices();
+    const compactIndices = vertexCount <= 65535 ? Uint16Array.from(simplified) : Uint32Array.from(simplified);
+    primitive.setIndices(document.createAccessor().setArray(compactIndices)
+      .setBuffer(buffer));
+    if (previous && previous.listParents().length === 1) previous.dispose();
+    before += indices.length / 3;
+    after += simplified.length / 3;
+    maxError = Math.max(maxError, error);
+  }
+  return { before, after, error: maxError };
+}
 
 /** Produce a bounded GLB for the existing mobile viewer. The original ZIP stays
  * private and untouched; this is an explicitly uncalibrated visual derivative. */
@@ -42,6 +93,14 @@ export async function optimizeSpaceGlb(original: Uint8Array): Promise<Uint8Array
         if (reduced.length < source.length) texture.setImage(reduced);
       }
       output = await io.writeBinary(document);
+      if (output.length <= MOBILE_LIMIT) return output;
+    }
+    for (const ratio of [0.18, 0.75, 0.66, 0.62]) {
+      const result = await simplifyGeometry(document, ratio);
+      if (!result.before || result.after >= result.before) break;
+      output = await io.writeBinary(document);
+      console.info("GO_SPACES_MODEL_SIMPLIFIED", { beforeTriangles: result.before,
+        afterTriangles: result.after, relativeError: result.error, bytes: output.length });
       if (output.length <= MOBILE_LIMIT) return output;
     }
     throw Error(`Mobile model still exceeds private storage: ${output.length} bytes, textures ${textureBytes}`);
