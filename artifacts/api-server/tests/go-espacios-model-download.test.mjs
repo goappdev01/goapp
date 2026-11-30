@@ -15,7 +15,7 @@ test('KIRI result downloader rejects private and reserved IPv4 destinations', as
     await build({ entryPoints: [fileURLToPath(new URL('../src/lib/spaceModelDownload.ts', import.meta.url))],
       outfile: file, bundle: true, platform: 'node', format: 'esm' });
     const { publicAssetIpv4, pinnedPublicLookup, downloadKiriModels,
-      extractKiriModelStream } = await import(pathToFileURL(file).href);
+      extractKiriModelStream, captureArchiveChunks } = await import(pathToFileURL(file).href);
     for (const ip of ['127.0.0.1', '10.1.2.3', '169.254.169.254', '172.16.0.1',
       '192.168.1.34', '100.69.103.120', '203.0.113.7', '::1'])
       assert.equal(publicAssetIpv4(ip), false, ip);
@@ -48,5 +48,15 @@ test('KIRI result downloader rejects private and reserved IPv4 destinations', as
       'result/preview.jpg': Buffer.from([255, 216, 255]) });
     await assert.rejects(extractKiriModelStream((async function* () { yield noMesh; })()),
       /glb=0, large=0, invalid=0, ply=1/);
+    const raw = randomBytes(30_000_101), stored = [];
+    let completed = null, streamed = 0;
+    for await (const chunk of captureArchiveChunks((async function* () {
+      yield raw.subarray(0, 7); yield raw.subarray(7);
+    })(), { onPart: async (index, bytes) => { stored[index] = Buffer.from(bytes); },
+      onComplete: async (parts, bytes) => { completed = { parts, bytes }; } })) streamed += chunk.length;
+    assert.deepEqual(completed, { parts: 2, bytes: raw.length });
+    assert.deepEqual(stored.map(part => part.length), [30_000_000, 101]);
+    assert.deepEqual(Buffer.concat(stored), raw);
+    assert.equal(streamed, raw.length);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

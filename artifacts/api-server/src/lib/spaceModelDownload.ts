@@ -6,6 +6,35 @@ import { validatedKiriModel, type ExtractedSpaceModel } from "./spaceModelArchiv
 
 const MAX_ARCHIVE_BYTES = 250_000_000;
 const MAX_MODEL_BYTES = 40_000_000;
+const ARCHIVE_PART_BYTES = 30_000_000;
+export type ArchiveCapture = {
+  onPart: (index: number, bytes: Uint8Array) => Promise<void>;
+  onComplete: (parts: number, bytes: number) => Promise<void>;
+};
+
+/** Tee the exact provider archive into bounded private parts before parsing.
+ * The completion callback writes a manifest only after every part is durable. */
+export async function* captureArchiveChunks(chunks: AsyncIterable<Uint8Array>, capture: ArchiveCapture) {
+  let pending = Buffer.allocUnsafe(ARCHIVE_PART_BYTES), used = 0, index = 0, total = 0;
+  for await (const chunk of chunks) {
+    total += chunk.length;
+    if (total > MAX_ARCHIVE_BYTES) throw Error(`KIRI archive exceeds ${MAX_ARCHIVE_BYTES} bytes`);
+    let offset = 0;
+    while (offset < chunk.length) {
+      const take = Math.min(ARCHIVE_PART_BYTES - used, chunk.length - offset);
+      Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength)
+        .copy(pending, used, offset, offset + take);
+      offset += take; used += take;
+      if (used === ARCHIVE_PART_BYTES) {
+        await capture.onPart(index++, pending);
+        pending = Buffer.allocUnsafe(ARCHIVE_PART_BYTES); used = 0;
+      }
+    }
+    yield chunk;
+  }
+  if (used) await capture.onPart(index++, pending.subarray(0, used));
+  await capture.onComplete(index, total);
+}
 
 /** Node's HTTPS client can request all DNS answers. Its lookup callback then
  * requires an array, even when we intentionally pin a single public address. */
@@ -85,7 +114,7 @@ export async function extractKiriModelStream(chunks: AsyncIterable<Uint8Array>) 
 
 /** KIRI supplies a short-lived signed URL, sometimes on a CDN. Pin its resolved
  * public IPv4 address so redirects or DNS rebinding cannot reach private hosts. */
-export async function downloadKiriModels(url: URL): Promise<ExtractedSpaceModel[]> {
+export async function downloadKiriModels(url: URL, capture?: ArchiveCapture): Promise<ExtractedSpaceModel[]> {
   if (url.protocol !== "https:" || url.port || url.username || url.password || isIP(url.hostname)
     || !url.hostname.includes(".") || url.hostname.endsWith(".local"))
     throw Error("KIRI returned an unsafe archive URL");
@@ -103,5 +132,6 @@ export async function downloadKiriModels(url: URL): Promise<ExtractedSpaceModel[
     throw Error(response.statusCode !== 200 ? `KIRI archive HTTP ${response.statusCode ?? 0}`
       : `KIRI archive size ${length} exceeds ${MAX_ARCHIVE_BYTES} bytes`);
   }
-  return extractKiriModelStream(response);
+  if (!capture) return extractKiriModelStream(response);
+  return extractKiriModelStream(captureArchiveChunks(response, capture));
 }

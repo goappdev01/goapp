@@ -315,7 +315,32 @@ router.post("/:spaceId/reconstructions/:jobId/materialize", async (req, res) => 
     stage = "result_url";
     const resultUrl = await provider.resultZipUrl(taskId);
     stage = "download";
-    const files = await downloadKiriModels(resultUrl);
+    const archivePrefix = `${spaceId}/${jobId.replace(/-/g, "")}-archive`;
+    const auth = req.header("authorization");
+    const archiveHash = createHash("sha256");
+    const archivePart = async (path: string, bytes: Uint8Array) => {
+      const uploaded = await supabaseStorageRequest(`/storage/v1/object/go-space-files/${path}`,
+        auth, { method: "POST", contentType: "application/octet-stream",
+          body: Uint8Array.from(bytes), timeoutMs: 120_000 });
+      if (uploaded.ok) return;
+      if (uploaded.status !== 409) throw Error(`Private archive upload HTTP ${uploaded.status}`);
+      const existing = await supabaseStorageRequest(
+        `/storage/v1/object/authenticated/go-space-files/${path}`, auth, { timeoutMs: 120_000 });
+      if (!existing.ok || createHash("sha256").update(Buffer.from(await existing.arrayBuffer())).digest("hex")
+        !== createHash("sha256").update(bytes).digest("hex")) throw Error("Private archive part conflict");
+    };
+    const files = await downloadKiriModels(resultUrl, {
+      onPart: async (index, bytes) => {
+        archiveHash.update(bytes);
+        await archivePart(`${archivePrefix}-${index}.bin`, bytes);
+      },
+      onComplete: async (parts, bytes) => {
+        const manifest = Buffer.from(JSON.stringify({ jobId, spaceId, parts, bytes,
+          sha256: archiveHash.digest("hex") }), "utf8");
+        await archivePart(`${archivePrefix}-manifest.bin`, manifest);
+        console.info("GO_SPACES_ARCHIVE_SAVED", { jobId, parts, bytes });
+      },
+    });
     stage = "version";
     const versionKey = `kiri-${job.id}`;
     const versionQuery = new URLSearchParams({ space_id: `eq.${spaceId}`, version_key: `eq.${versionKey}`,
