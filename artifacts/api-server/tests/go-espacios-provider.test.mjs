@@ -15,19 +15,21 @@ test('KIRI adapter uses consent and limits before requests, then normalizes real
     const { createKiriVideoAdapter } = await import(pathToFileURL(outfile));
     const calls = [];
     let status = 3;
+    let responseCode = 0;
+    let responseOk = true;
     const fetcher = async (url, init) => {
       calls.push({ url, init });
       if (String(url).includes('/3dgs/video')) {
         assert.equal(init.body.get('isMesh'), '1');
         assert.equal(init.body.get('fileFormat'), 'glb');
-        return Response.json({ code: 0, data: { serialize: 'synthetic-task-123' } });
+        return Response.json({ code: responseCode, ok: responseOk, data: { serialize: 'synthetic-task-123' } });
       }
       if (String(url).endsWith('/balance'))
-        return Response.json({ code: 0, data: { balance: 10 } });
+        return Response.json({ code: responseCode, ok: responseOk, data: { balance: 10 } });
       if (String(url).includes('/getModelZip'))
-        return Response.json({ code: 0, data: { serialize: 'synthetic-task-123',
+        return Response.json({ code: responseCode, ok: responseOk, data: { serialize: 'synthetic-task-123',
           modelUrl: 'https://assets.kiriengine.app/model.zip' } });
-      return Response.json({ code: 0, data: { serialize: 'synthetic-task-123', status } });
+      return Response.json({ code: responseCode, ok: responseOk, data: { serialize: 'synthetic-task-123', status } });
     };
     assert.throws(() => createKiriVideoAdapter('', fetcher), /clave/);
     const adapter = createKiriVideoAdapter('synthetic-test-key', fetcher);
@@ -49,5 +51,15 @@ test('KIRI adapter uses consent and limits before requests, then normalizes real
     assert.equal((await adapter.status('synthetic-task-123')).state, 'provider_ready');
     assert.equal((await adapter.resultZipUrl('synthetic-task-123')).protocol, 'https:');
     assert.equal(calls.every(call => String(call.url).startsWith('https://api.kiriengine.app/')), true);
+    responseCode = 200;
+    assert.equal(await adapter.balance(), 10);
+    assert.equal((await adapter.submit({ ...input, consentToExternalTransfer: true })).state, 'queued');
+    assert.equal((await adapter.status('synthetic-task-123')).state, 'provider_ready');
+    assert.equal((await adapter.resultZipUrl('synthetic-task-123')).protocol, 'https:');
+    responseOk = false;
+    await assert.rejects(adapter.balance(), /rechazó/);
+    const emptyBalance = createKiriVideoAdapter('synthetic-test-key', async () =>
+      Response.json({ code: 200, ok: true, data: {} }));
+    await assert.rejects(emptyBalance.balance(), /saldo no válido/);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

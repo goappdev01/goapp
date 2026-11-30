@@ -16,6 +16,11 @@ const taskIdPattern = /^[a-zA-Z0-9_-]{8,120}$/;
 function checkResponse(response: Response) {
   if (!response.ok) throw Error(`El proveedor de reconstrucción respondió HTTP ${response.status}.`);
 }
+// The live KIRI API returns code 200 on success, while its public examples use 0.
+// Never infer success from HTTP alone: require the expected payload for each call.
+function successfulPayload(payload: { code?: number; ok?: boolean }) {
+  return (payload.code === 0 || payload.code === 200) && payload.ok !== false;
+}
 
 /** KIRI accepts one <=3 minute, <=1080p video per task and can return a separate mesh.
  * Geometry and cross-room alignment must still pass GO review before publication. */
@@ -26,9 +31,9 @@ export function createKiriVideoAdapter(apiKey: string, fetcher: Fetcher = fetch)
     async balance() {
       const response = await fetcher(`${KIRI_URL}/balance`, { headers, signal: AbortSignal.timeout(15_000) });
       checkResponse(response);
-      const payload = await response.json() as { code?: number; data?: { balance?: number } };
+      const payload = await response.json() as { code?: number; ok?: boolean; data?: { balance?: number } };
       const balance = payload.data?.balance;
-      if (payload.code !== 0)
+      if (!successfulPayload(payload))
         throw Error(`KIRI rechazó la consulta de saldo (código ${Number.isSafeInteger(payload.code) ? payload.code : "inválido"}).`);
       if (!Number.isSafeInteger(balance) || balance! < 0)
         throw Error("KIRI devolvió un saldo no válido.");
@@ -48,8 +53,8 @@ export function createKiriVideoAdapter(apiKey: string, fetcher: Fetcher = fetch)
       const response = await fetcher(`${KIRI_URL}/3dgs/video`, { method: "POST", headers, body: form,
         signal: AbortSignal.timeout(180_000) });
       checkResponse(response);
-      const payload = await response.json() as { code?: number; data?: { serialize?: string } };
-      if (payload.code !== 0 || !taskIdPattern.test(payload.data?.serialize ?? ""))
+      const payload = await response.json() as { code?: number; ok?: boolean; data?: { serialize?: string } };
+      if (!successfulPayload(payload) || !taskIdPattern.test(payload.data?.serialize ?? ""))
         throw Error("El proveedor no confirmó la tarea de reconstrucción.");
       return { provider: "kiri", taskId: payload.data!.serialize!, state: "queued" };
     },
@@ -58,8 +63,8 @@ export function createKiriVideoAdapter(apiKey: string, fetcher: Fetcher = fetch)
       const response = await fetcher(`${KIRI_URL}/model/getStatus?serialize=${encodeURIComponent(taskId)}`,
         { headers, signal: AbortSignal.timeout(15_000) });
       checkResponse(response);
-      const payload = await response.json() as { code?: number; data?: { serialize?: string; status?: number } };
-      if (payload.code !== 0 || payload.data?.serialize !== taskId) throw Error("Estado de proveedor no verificable.");
+      const payload = await response.json() as { code?: number; ok?: boolean; data?: { serialize?: string; status?: number } };
+      if (!successfulPayload(payload) || payload.data?.serialize !== taskId) throw Error("Estado de proveedor no verificable.");
       const states: Record<number, ReconstructionState> = {
         [-1]: "uploading", 0: "processing", 1: "failed", 2: "provider_ready", 3: "queued", 4: "expired",
       };
@@ -72,8 +77,8 @@ export function createKiriVideoAdapter(apiKey: string, fetcher: Fetcher = fetch)
       const response = await fetcher(`${KIRI_URL}/model/getModelZip?serialize=${encodeURIComponent(taskId)}`,
         { headers, signal: AbortSignal.timeout(15_000) });
       checkResponse(response);
-      const payload = await response.json() as { code?: number; data?: { serialize?: string; modelUrl?: string } };
-      if (payload.code !== 0 || payload.data?.serialize !== taskId || !payload.data.modelUrl)
+      const payload = await response.json() as { code?: number; ok?: boolean; data?: { serialize?: string; modelUrl?: string } };
+      if (!successfulPayload(payload) || payload.data?.serialize !== taskId || !payload.data.modelUrl)
         throw Error("El proveedor no confirmó el archivo de reconstrucción.");
       const url = new URL(payload.data.modelUrl);
       if (url.protocol !== "https:" || url.username || url.password)
