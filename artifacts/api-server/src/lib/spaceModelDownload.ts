@@ -2,6 +2,15 @@ import { lookup } from "node:dns/promises";
 import { get } from "node:https";
 import { isIP } from "node:net";
 
+/** Node's HTTPS client can request all DNS answers. Its lookup callback then
+ * requires an array, even when we intentionally pin a single public address. */
+export function pinnedPublicLookup(address: string) {
+  return (_hostname: string, options: { all?: boolean }, callback: (...args: any[]) => void) => {
+    if (options.all) callback(null, [{ address, family: 4 }]);
+    else callback(null, address, 4);
+  };
+}
+
 /** KIRI supplies a short-lived signed URL, sometimes on a CDN. Pin a resolved
  * public IPv4 address so a redirect or DNS rebinding cannot read private hosts. */
 export function publicAssetIpv4(value: string) {
@@ -26,7 +35,7 @@ export async function downloadKiriArchive(url: URL): Promise<Uint8Array> {
   const pinned = answers[0];
   return new Promise<Uint8Array>((resolve, reject) => {
     const request = get(url, { timeout: 90_000,
-      lookup: (_hostname, _options, callback) => callback(null, pinned.address, 4) }, response => {
+      lookup: pinnedPublicLookup(pinned.address) }, response => {
       if (response.statusCode !== 200 || Number(response.headers["content-length"] ?? 0) > 40_000_000) {
         response.destroy(); reject(Error("KIRI archive unavailable or too large")); return;
       }
