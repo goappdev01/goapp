@@ -31,6 +31,7 @@ type Props = { visible: boolean; userId: string; onClose: () => void; onExit: ()
 export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
+  const modelViewportHeight = Math.max(260, Math.min(windowHeight * 0.45, 440));
   const [spaces, setSpaces] = useState<PrivateCaptureSpace[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -38,6 +39,7 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
   const [pending, setPending] = useState<SpaceAttachment[]>([]);
   const [jobs, setJobs] = useState<SpaceReconstructionJob[]>([]);
   const [review, setReview] = useState<{ jobId: string; modelUrl: string; versionId: string } | null>(null);
+  const [modelState, setModelState] = useState<"loading" | "ready" | "error">("loading");
   const [modelIncidents, setModelIncidents] = useState<HostedModelIncident[]>([]);
   const [focusRequest, setFocusRequest] = useState<{ token: number; anchor: SpatialAnchorV2 } | null>(null);
   const [point, setPoint] = useState<SpatialAnchorV2 | null>(null);
@@ -111,6 +113,15 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
     return () => clearInterval(timer);
   }, [visible, userId, selectedId, jobs]);
 
+  useEffect(() => {
+    if (!review || modelState !== "loading") return;
+    const timer = setTimeout(() => {
+      setModelState("error");
+      setError("El modelo tarda demasiado en abrirse. Vuelve a capturas y abre el modelo de nuevo.");
+    }, 60_000);
+    return () => clearTimeout(timer);
+  }, [review, modelState]);
+
   const openModel = async (job: SpaceReconstructionJob) => {
     if (!selected || busy) return;
     setBusy(true); setError("");
@@ -121,6 +132,7 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
       ]);
       setPoint(null); incidentRequest.current = null;
       setModelIncidents(incidents); setFocusRequest(null);
+      setModelState("loading");
       setReview({ jobId: job.id, modelUrl: access.modelUrl, versionId: access.versionId });
     } catch (cause) { setError(errorText(cause)); }
     finally { setBusy(false); }
@@ -131,7 +143,8 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
     try {
       const packet = JSON.parse(event.nativeEvent.data) as { type?: string; kind?: string; value?: unknown };
       if (packet.type !== "GO_SPACE_MODEL") return;
-      if (packet.kind === "error") { setError("No se pudo mostrar el modelo privado."); return; }
+      if (packet.kind === "error") { setModelState("error"); setError("No se pudo mostrar el modelo privado."); return; }
+      if (packet.kind === "ready") { setModelState("ready"); setError(""); return; }
       if (packet.kind !== "selection" || !packet.value || typeof packet.value !== "object") return;
       const anchor = packet.value as SpatialAnchorV2;
       if (!validSpatialAnchor(anchor) || anchor.spaceId !== selected.id
@@ -343,14 +356,17 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
           <Text style={styles.heading}>Modelo privado · sin calibrar</Text>
         </View>
         <Text style={styles.note}>Gira con un dedo y amplía con dos. Mantén pulsado más de medio segundo, sin desplazar, para señalar un punto. La precisión métrica no está verificada.</Text>
-        <View style={{ height: Math.max(220, Math.min(windowHeight * 0.42, 420)), overflow: "hidden", borderRadius: 12 }}>
+        <View style={{ height: modelViewportHeight, overflow: "hidden", borderRadius: 12, backgroundColor: "#132139" }}>
           <SpaceModelReview sourceUrl={review.modelUrl} spaceId={selected.id} versionId={review.versionId}
             clearSelectionToken={pointClearToken} focusRequest={focusRequest}
             savedAnchors={modelIncidents.map(row => row.record?.spatialAnchor)
               .filter((anchor): anchor is SpatialAnchorV2 => !!anchor && validSpatialAnchor(anchor))}
             dom={{ useExpoDOMWebView: false, scrollEnabled: false, bounces: false,
-              onMessage: onModelMessage, style: { width: "100%", height: "100%" },
-              containerStyle: { width: "100%", height: "100%" } }} />
+              onMessage: onModelMessage, style: { width: "100%", height: modelViewportHeight },
+              containerStyle: { width: "100%", height: modelViewportHeight } }} />
+          {modelState === "loading" && <View pointerEvents="none" style={{ position: "absolute", alignSelf: "center", top: "45%" }}>
+            <ActivityIndicator color="#8DC5FF" accessibilityLabel="Abriendo modelo" />
+          </View>}
         </View>
         <ScrollView contentContainerStyle={{ gap: 10, paddingBottom: 170 }} keyboardShouldPersistTaps="handled">
         {point && <View style={{ gap: 8 }}>
