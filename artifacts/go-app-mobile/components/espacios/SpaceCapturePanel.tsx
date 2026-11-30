@@ -183,7 +183,7 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
 
   const reconstruct = (item: SpaceAttachment) => {
     if (!selected || busy || jobs.some(row => row.source_media_id === item.id)) return;
-    Alert.alert("Enviar a KIRI Engine", "Este vídeo privado saldrá de GO para crear una reconstrucción 3D. KIRI conservará el modelo hasta tres días. Se utilizará un crédito gratuito disponible. ¿Autorizas el envío de este vídeo?", [
+    Alert.alert("Procesar vídeo", "Este vídeo privado saldrá de GO para crear una reconstrucción 3D. KIRI Engine conservará el modelo hasta tres días. Se utilizará un crédito gratuito disponible. ¿Autorizas el envío de este vídeo?", [
       { text: "Cancelar", style: "cancel" },
       { text: "Autorizar y procesar", onPress: () => {
         const spaceId = selected.id, requestId = newId();
@@ -386,7 +386,7 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
           .map(row => <Pressable key={row.id} accessibilityRole="button"
             accessibilityLabel={`Ir al punto de ${row.record.title}`}
             onPress={() => { setFocusRequest({ token: Date.now(), anchor: row.record.spatialAnchor }); }}
-            style={styles.file}><Text style={styles.buttonText}>
+            style={styles.file}><Text style={styles.fileText}>
               #{row.record.number} · {row.record.title} · Ir al punto</Text></Pressable>)}
         </ScrollView>
       </View> : selected ? <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
@@ -397,12 +397,12 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
             Reintentar carga · {pending.length}</Text></Pressable>}
         {[...remote.map(item => ({ item, uploaded: true })), ...pending.map(item => ({ item, uploaded: false }))]
           .map(({ item, uploaded }) => <View key={item.id} style={styles.file}>
-            <View style={{ flex: 1 }}><Text style={styles.buttonText} numberOfLines={1}>{item.name}</Text>
+            <View style={{ flex: 1 }}><Text style={styles.fileText} numberOfLines={1}>{item.name}</Text>
               <Text style={styles.note}>{(item.bytes / 1_000_000).toFixed(1)} MB · {uploaded ? "En GO privado" : "Pendiente de subir"}</Text></View>
             {uploaded && ["video/mp4", "video/quicktime"].includes(item.mimeType)
               && item.durationSeconds && item.width && item.height
               && !jobs.some(row => row.source_media_id === item.id) &&
-              <Pressable accessibilityRole="button" accessibilityLabel={`Reconstruir ${item.name} con KIRI`}
+              <Pressable accessibilityRole="button" accessibilityLabel={`Procesar ${item.name}`}
                 disabled={busy} onPress={() => reconstruct(item)} style={styles.small}>
                 <Text style={styles.buttonText}>Procesar</Text></Pressable>}
             <Pressable accessibilityRole="button" accessibilityLabel={`Abrir ${item.name}`} disabled={busy}
@@ -414,12 +414,17 @@ export function SpaceCapturePanel({ visible, userId, onClose, onExit }: Props) {
               <Text style={styles.buttonText}>Quitar</Text></Pressable>
           </View>)}
         {jobs.map(job => <View key={job.id} style={styles.file}>
-          <View style={{ flex: 1 }}><Text style={styles.buttonText}>Reconstrucción · {job.state}</Text>
+          <View style={{ flex: 1 }}><Text style={styles.fileText}>{job.state === "review" ? "Espacio disponible"
+            : job.state === "provider_ready" ? "Preparando espacio navegable"
+              : job.state === "queued" || job.state === "processing" ? "Reconstrucción en curso"
+                : job.state === "submitting" ? "Preparando vídeo"
+                  : job.state === "failed" || job.state === "expired" ? "Incidencia en la reconstrucción"
+                    : "Revisión necesaria"}</Text>
             <Text style={styles.note}>{job.state === "needs_review"
               ? "Envío incierto: no se repetirá automáticamente."
-              : job.state === "review" ? "Malla privada guardada; requiere revisión y calibración."
-                : job.state === "provider_ready" ? "Resultado disponible en KIRI hasta tres días. Guárdalo en GO."
-                  : "Estado real del proveedor; permanece privado."}</Text></View>
+              : job.state === "review" ? "Modelo privado guardado; requiere revisión antes de publicarlo."
+                : job.state === "provider_ready" ? "El resultado está listo para conservarse en GO."
+                  : "El espacio sigue privado."}</Text></View>
           {job.state === "provider_ready" && <Pressable accessibilityRole="button" disabled={busy}
             onPress={() => { void materialize(job); }} style={styles.small}>
             <Text style={styles.buttonText}>Guardar modelo</Text></Pressable>}
@@ -459,11 +464,13 @@ const styles = StyleSheet.create({
   button: { minHeight: 44, borderRadius: 11, paddingHorizontal: 13, justifyContent: "center",
     alignItems: "center", backgroundColor: "#087def" },
   buttonText: { color: "#FFFFFF", fontSize: 13, fontWeight: "700" },
+  fileText: { color: "#17365f", fontSize: 13, fontWeight: "700" },
   tabText: { color: "#17365f", fontSize: 13, fontWeight: "700" },
   tab: { minHeight: 42, maxWidth: 180, paddingHorizontal: 13, borderRadius: 12, backgroundColor: "#e5f0fa",
     justifyContent: "center" },
   selectedTab: { backgroundColor: "#cde7fa", borderColor: "#8DC5FF", borderWidth: 1 },
   file: { flexDirection: "row", alignItems: "center", gap: 8, padding: 10, borderRadius: 12,
     backgroundColor: "#fff", borderWidth: 1, borderColor: "#dce7f2" },
-  small: { minHeight: 40, paddingHorizontal: 8, justifyContent: "center" },
+  small: { minHeight: 44, paddingHorizontal: 12, justifyContent: "center",
+    backgroundColor: "#087def", borderRadius: 10 },
 });

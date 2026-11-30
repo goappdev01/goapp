@@ -299,18 +299,26 @@ router.get("/:spaceId/reconstructions/:jobId", async (req, res) => {
 router.post("/:spaceId/reconstructions/:jobId/materialize", async (req, res) => {
   const spaceId = String(req.params.spaceId), jobId = String(req.params.jobId);
   if (!uuid.test(spaceId) || !uuid.test(jobId)) { fail(res, 400, "SPACE_INVALID"); return; }
+  let stage = "load_job";
   try {
     let job = await reconstructionJob(req, spaceId, jobId);
     if (!job || !job.provider_task_id) { fail(res, 404, "SPACE_NOT_FOUND"); return; }
     const taskId = job.provider_task_id;
     if (job.state === "review" && job.result_media_id) { res.json({ job }); return; }
     const provider = reconstructionProvider();
+    stage = "provider_status";
     const live = await provider.status(taskId);
     if (live.state !== "provider_ready") {
       res.status(409).json({ code: "RECONSTRUCTION_NOT_READY", state: live.state }); return;
     }
     if (job.state !== "provider_ready") job = await advanceReconstruction(req, job, "provider_ready");
-    const files = extractKiriModels(await downloadKiriArchive(await provider.resultZipUrl(taskId)));
+    stage = "result_url";
+    const resultUrl = await provider.resultZipUrl(taskId);
+    stage = "download";
+    const archive = await downloadKiriArchive(resultUrl);
+    stage = "extract";
+    const files = extractKiriModels(archive);
+    stage = "version";
     const versionKey = `kiri-${job.id}`;
     const versionQuery = new URLSearchParams({ space_id: `eq.${spaceId}`, version_key: `eq.${versionKey}`,
       select: "id,space_id,version_key,calibrated", limit: "1" });
@@ -332,14 +340,20 @@ router.post("/:spaceId/reconstructions/:jobId/materialize", async (req, res) => 
     if (!uuid.test(versionId) || versionRow?.calibrated !== false)
       throw Error("Uncalibrated model version could not be verified");
     for (const file of files) {
+      stage = `store_${file.kind}`;
       const id = `${job.id.replace(/-/g, "")}-${file.kind}`;
       await storeReconstructionModel(req, job, id, file.extension, file.mimeType,
         file.bytes, versionId, file.kind);
     }
     const meshId = `${job.id.replace(/-/g, "")}-mesh`;
+    stage = "confirm_job";
     job = await advanceReconstruction(req, job, "review", taskId, meshId);
     res.json({ job, versionId, assets: files.map(file => file.kind) });
-  } catch { res.status(502).json({ code: "RECONSTRUCTION_RESULT_UNAVAILABLE",
+  } catch (cause) {
+    const reason = cause instanceof Error ? cause.message.replace(/https?:\/\/\S+/g, "[URL]").slice(0, 160)
+      : "Unknown error";
+    console.error("GO_SPACES_RESULT_FAILED", { jobId, stage, reason });
+    res.status(502).json({ code: "RECONSTRUCTION_RESULT_UNAVAILABLE",
     error: "El resultado no pudo conservarse en GO. Sigue privado y requiere revisión; no se repetirá el procesamiento." }); }
 });
 
