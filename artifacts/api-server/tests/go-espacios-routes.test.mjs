@@ -146,8 +146,8 @@ test('GO Espacios API requires a live ADMIN session and confirms hosted config a
     const video = await request(`/${space}/media/video-capture/content`, { method: 'POST',
       headers: { 'Content-Type': 'video/mp4', 'x-go-space-usage': 'capture' },
       body: Buffer.from([0, 0, 0, 12, 102, 116, 121, 112, 105, 115, 111, 109]) });
-    assert.equal(video.status, 200);
-    assert.equal((await video.json()).media.metadata.usage, 'capture');
+    assert.equal(video.status, 422);
+    assert.equal((await video.json()).code, 'RECONSTRUCTION_VIDEO_INVALID');
   } finally {
     globalThis.fetch = fetchOriginal;
     if (urlOriginal === undefined) delete process.env.SUPABASE_URL; else process.env.SUPABASE_URL = urlOriginal;

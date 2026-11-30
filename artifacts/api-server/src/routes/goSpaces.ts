@@ -3,8 +3,7 @@ import { createHash } from "node:crypto";
 import { requireAdmin, requireAdminPermission } from "../middleware/requireAdmin";
 import { bearerHeader, supabaseRequest, supabaseStorageRequest } from "../lib/supabase";
 import { createKiriVideoAdapter } from "../lib/spaceReconstructionProvider";
-import { extractKiriModels } from "../lib/spaceModelArchive";
-import { downloadKiriArchive } from "../lib/spaceModelDownload";
+import { downloadKiriModels } from "../lib/spaceModelDownload";
 import { inspectKiriVideo, prepareKiriVideo } from "../lib/spaceVideoPrepare";
 
 const router: IRouter = Router();
@@ -113,10 +112,11 @@ async function storeReconstructionModel(req: import("express").Request, row: Rec
   }
   const auth = req.header("authorization");
   const upload = await supabaseStorageRequest(`/storage/v1/object/go-space-files/${path}`, auth,
-    { method: "POST", contentType: mimeType, body: Uint8Array.from(bytes) });
+    { method: "POST", contentType: mimeType, body: Uint8Array.from(bytes), timeoutMs: 120_000 });
   if (!upload.ok) {
     if (upload.status !== 409) throw Error("Private model upload failed");
-    const stored = await supabaseStorageRequest(`/storage/v1/object/authenticated/go-space-files/${path}`, auth);
+    const stored = await supabaseStorageRequest(`/storage/v1/object/authenticated/go-space-files/${path}`,
+      auth, { timeoutMs: 120_000 });
     if (!stored.ok || createHash("sha256").update(Buffer.from(await stored.arrayBuffer())).digest("hex")
       !== createHash("sha256").update(bytes).digest("hex")) throw Error("Private model conflict");
   }
@@ -315,9 +315,7 @@ router.post("/:spaceId/reconstructions/:jobId/materialize", async (req, res) => 
     stage = "result_url";
     const resultUrl = await provider.resultZipUrl(taskId);
     stage = "download";
-    const archive = await downloadKiriArchive(resultUrl);
-    stage = "extract";
-    const files = extractKiriModels(archive);
+    const files = await downloadKiriModels(resultUrl);
     stage = "version";
     const versionKey = `kiri-${job.id}`;
     const versionQuery = new URLSearchParams({ space_id: `eq.${spaceId}`, version_key: `eq.${versionKey}`,

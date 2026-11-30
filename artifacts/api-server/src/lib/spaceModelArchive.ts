@@ -3,6 +3,18 @@ import { unzipSync } from "fflate";
 export type ExtractedSpaceModel = { kind: "mesh" | "splat"; mimeType: string;
   extension: "glb" | "ply"; bytes: Uint8Array };
 
+export function validatedKiriModel(name: string, bytes: Uint8Array): ExtractedSpaceModel | null {
+  if (bytes.length < 12 || bytes.length > 40_000_000) return null;
+  if (/\.glb$/i.test(name)
+    && Buffer.from(bytes.subarray(0, 4)).toString("ascii") === "glTF"
+    && new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(4, true) === 2
+    && new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(8, true) === bytes.length)
+    return { kind: "mesh", mimeType: "model/gltf-binary", extension: "glb", bytes };
+  if (/\.ply$/i.test(name) && Buffer.from(bytes.subarray(0, 4)).toString("ascii") === "ply\n")
+    return { kind: "splat", mimeType: "application/octet-stream", extension: "ply", bytes };
+  return null;
+}
+
 /** KIRI returns a ZIP. Extract only bounded geometry, never filesystem paths. */
 export function extractKiriModels(archive: Uint8Array): ExtractedSpaceModel[] {
   if (archive.length < 4 || archive.length > 40_000_000
@@ -17,15 +29,8 @@ export function extractKiriModels(archive: Uint8Array): ExtractedSpaceModel[] {
   } });
   const found: ExtractedSpaceModel[] = [];
   for (const [name, bytes] of Object.entries(files)) {
-    if (bytes.length < 12 || bytes.length > 40_000_000) continue;
-    if (/\.glb$/i.test(name) && !found.some(row => row.kind === "mesh")
-      && Buffer.from(bytes.subarray(0, 4)).toString("ascii") === "glTF"
-      && new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(4, true) === 2
-      && new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(8, true) === bytes.length)
-      found.push({ kind: "mesh", mimeType: "model/gltf-binary", extension: "glb", bytes });
-    if (/\.ply$/i.test(name) && !found.some(row => row.kind === "splat")
-      && Buffer.from(bytes.subarray(0, 4)).toString("ascii") === "ply\n")
-      found.push({ kind: "splat", mimeType: "application/octet-stream", extension: "ply", bytes });
+    const model = validatedKiriModel(name, bytes);
+    if (model && !found.some(row => row.kind === model.kind)) found.push(model);
   }
   if (!found.some(row => row.kind === "mesh"))
     throw Error("KIRI no entregó una malla GLB válida para seleccionar superficies.");
