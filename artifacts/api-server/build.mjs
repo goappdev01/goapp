@@ -118,6 +118,8 @@ globalThis.__dirname = __bannerPath.dirname(globalThis.__filename);
     `,
     },
   });
+  await cp(path.resolve(artifactDir, "node_modules/@playcanvas/splat-transform/lib/webp.wasm"),
+    path.resolve(distDir, "webp.wasm"));
 
   await mkdir(path.join(distDir, "assets"), { recursive: true });
   await cp(path.join(artifactDir, "assets", "commercial-qr-poster-a6.png"),

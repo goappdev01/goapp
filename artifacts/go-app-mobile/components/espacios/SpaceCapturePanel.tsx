@@ -7,9 +7,11 @@ import { cacheHostedMedia, createPrivateCaptureSpace, deleteHostedMedia, loadHos
   loadPrivateCaptureSpaces, uploadHostedMedia, loadSpaceReconstructionJobs,
   refreshSpaceReconstructionJob, saveSpaceReconstructionResult, startSpaceReconstruction,
   openSpaceReconstructionModel, loadModelIncidents, saveModelIncident,
+  prepareSpaceSplat, spaceSplatStatus,
   type HostedModelIncident, type ModelIncidentRecord, type PrivateCaptureSpace,
   type SpaceReconstructionJob } from "./goSpaceGateway";
 import SpaceModelReview from "./SpaceModelReview.dom";
+import SpaceSplatReview from "./SpaceSplatReview.dom";
 import { SpaceDateControl } from "./SpaceDateControl";
 import { validSpatialAnchor, type SpatialAnchorV2 } from "./spaceAssetContract";
 import { copySpaceMedia, deleteSpaceMedia, spaceMediaExists, spaceMediaUri } from "./localMediaStore";
@@ -41,7 +43,10 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
   const [pending, setPending] = useState<SpaceAttachment[]>([]);
   const [jobs, setJobs] = useState<SpaceReconstructionJob[]>([]);
   const [jobsLoading, setJobsLoading] = useState(false);
-  const [review, setReview] = useState<{ jobId: string; modelUrl: string; versionId: string } | null>(null);
+  const [review, setReview] = useState<{ jobId: string; modelUrl: string; splatUrl: string | null;
+    versionId: string } | null>(null);
+  const [visualMode, setVisualMode] = useState<"mesh" | "splat">("mesh");
+  const [splatState, setSplatState] = useState<"idle" | "preparing" | "error">("idle");
   const reviewScroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [immersive, setImmersive] = useState(false);
   const [modelState, setModelState] = useState<"loading" | "ready" | "error">("loading");
@@ -73,6 +78,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
     request.current = null;
     setLoading(true); setError(""); setSpaces([]); setSelectedId(null); setRemote([]); setPending([]); setJobs([]);
     setReview(null); setImmersive(false); setPoint(null); setModelIncidents([]); setFocusRequest(null);
+    setVisualMode("mesh"); setSplatState("idle");
     incidentRequest.current = null;
     void loadPrivateCaptureSpaces(userId).then(async rows => {
       if (purpose === "manage") return rows;
@@ -148,10 +154,55 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
       setModelIncidents(incidents); setFocusRequest(null);
       setModelState("loading");
       setImmersive(false);
-      setReview({ jobId: job.id, modelUrl: access.modelUrl, versionId: access.versionId });
+      setVisualMode("mesh"); setSplatState("idle");
+      setReview({ jobId: job.id, modelUrl: access.modelUrl, splatUrl: access.splatUrl,
+        versionId: access.versionId });
     } catch (cause) { setError(errorText(cause)); }
     finally { setBusy(false); }
   };
+
+  const openSplat = async () => {
+    if (!review || !selected || busy || splatState === "preparing") return;
+    setError("");
+    try {
+      const access = await openSpaceReconstructionModel(userId, selected.id, review.jobId);
+      if (access.versionId !== review.versionId) throw Error("La versión del espacio ha cambiado.");
+      if (access.splatUrl) {
+        setReview({ ...review, modelUrl: access.modelUrl, splatUrl: access.splatUrl });
+        setVisualMode("splat"); setModelState("loading"); return;
+      }
+      setSplatState("preparing");
+      await prepareSpaceSplat(userId, selected.id, review.jobId, splatState === "error");
+    } catch (cause) { setSplatState("error"); setError(errorText(cause)); }
+  };
+
+  useEffect(() => {
+    if (splatState !== "preparing" || !review || !selected) return;
+    let active = true, checking = false;
+    const check = async () => {
+      if (checking) return;
+      checking = true;
+      try {
+        const status = await spaceSplatStatus(userId, selected.id, review.jobId);
+        if (!active) return;
+        if (status === "ready") {
+          const access = await openSpaceReconstructionModel(userId, selected.id, review.jobId);
+          if (!active) return;
+          if (access.versionId !== review.versionId || !access.splatUrl)
+            throw Error("La vista realista no se pudo verificar.");
+          setReview({ ...review, modelUrl: access.modelUrl, splatUrl: access.splatUrl });
+          setSplatState("idle"); setVisualMode("splat"); setModelState("loading");
+        } else if (status === "failed" || status === "not_started") {
+          setSplatState("error");
+          setError("No se pudo preparar la vista realista. La malla privada sigue disponible.");
+        }
+      } catch (cause) { if (active) { setSplatState("error"); setError(errorText(cause)); } }
+      finally { checking = false; }
+    };
+    const timer = setInterval(() => { void check(); }, 10_000);
+    void check();
+    return () => { active = false; clearInterval(timer); };
+  }, [splatState, review?.jobId, selected?.id, userId]);
 
   const onModelMessage = (event: { nativeEvent: { data: string } }) => {
     if (!review || !selected) return;
@@ -171,6 +222,15 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
       setPlannedFor(""); setDueOn(""); setDatePicker(null);
       incidentRequest.current = { id: newId(), requestId: newId() };
     } catch (cause) { setError(errorText(cause)); }
+  };
+  const onSplatMessage = (event: { nativeEvent: { data: string } }) => {
+    try {
+      const packet = JSON.parse(event.nativeEvent.data) as { type?: string; kind?: string };
+      if (packet.type !== "GO_SPACE_SPLAT") return;
+      if (packet.kind === "ready") { setModelState("ready"); setError(""); }
+      if (packet.kind === "error") { setModelState("error");
+        setError("La vista realista no se pudo abrir. La malla privada sigue disponible."); }
+    } catch { setModelState("error"); }
   };
 
   const cancelPoint = () => {
@@ -384,13 +444,29 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
         {!immersive && <Text style={styles.note}>Gira con un dedo y amplía con dos. Mantén pulsado más de medio segundo, sin desplazar, para señalar un punto. La precisión métrica no está verificada.</Text>}
         <View style={{ height: immersive ? immersiveViewportHeight : modelViewportHeight,
           overflow: "hidden", borderRadius: immersive ? 0 : 12, backgroundColor: "#132139" }}>
-          <SpaceModelReview sourceUrl={review.modelUrl} spaceId={selected.id} versionId={review.versionId}
+          {visualMode === "mesh" ? <SpaceModelReview sourceUrl={review.modelUrl} spaceId={selected.id} versionId={review.versionId}
             clearSelectionToken={pointClearToken} focusRequest={focusRequest}
             savedAnchors={modelIncidents.map(row => row.record?.spatialAnchor)
               .filter((anchor): anchor is SpatialAnchorV2 => !!anchor && validSpatialAnchor(anchor))}
             dom={{ useExpoDOMWebView: false, scrollEnabled: false, bounces: false,
               onMessage: onModelMessage, style: { width: "100%", height: immersive ? immersiveViewportHeight : modelViewportHeight },
               containerStyle: { width: "100%", height: immersive ? immersiveViewportHeight : modelViewportHeight } }} />
+            : <SpaceSplatReview sourceUrl={review.splatUrl!}
+              dom={{ useExpoDOMWebView: false, scrollEnabled: false, bounces: false,
+                onMessage: onSplatMessage, style: { width: "100%", height: immersive ? immersiveViewportHeight : modelViewportHeight },
+                containerStyle: { width: "100%", height: immersive ? immersiveViewportHeight : modelViewportHeight } }} />}
+          <Pressable accessibilityRole="button" disabled={splatState === "preparing"}
+            accessibilityLabel={visualMode === "mesh" ? "Abrir vista realista" : "Volver a malla e incidencias"}
+            onPress={() => { if (visualMode === "mesh") void openSplat();
+              else { setVisualMode("mesh"); setModelState("loading"); } }}
+            style={[styles.viewSwitch, { top: immersive ? 64 : 12 }]}>
+            {splatState === "preparing" && <ActivityIndicator size="small" color="#fff" />}
+            <Text style={styles.buttonText}>{visualMode === "splat" ? "Malla e incidencias"
+              : splatState === "preparing" ? "Preparando vista…" : splatState === "error"
+                ? "Reintentar vista realista" : "Vista realista"}</Text>
+          </Pressable>
+          {visualMode === "splat" && <View pointerEvents="none" style={styles.visualOnlyNote}>
+            <Text style={{ color: "#fff", fontSize: 12 }}>Para señalar incidencias, abre la malla.</Text></View>}
           {immersive && <Pressable accessibilityRole="button" accessibilityLabel="Salir de pantalla completa"
             onPress={() => setImmersive(false)} style={styles.immersiveExit}>
             <Text style={styles.buttonText}>Salir de pantalla completa</Text></Pressable>}
@@ -552,6 +628,11 @@ const styles = StyleSheet.create({
   immersiveExit: { position: "absolute", left: 12, top: 12, minHeight: 44,
     justifyContent: "center", paddingHorizontal: 12, borderRadius: 10,
     backgroundColor: "rgba(8, 29, 54, 0.86)" },
+  viewSwitch: { position: "absolute", left: 12, zIndex: 5, minHeight: 44,
+    flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12,
+    borderRadius: 10, backgroundColor: "rgba(8, 29, 54, 0.86)" },
+  visualOnlyNote: { position: "absolute", left: 12, right: 12, bottom: 60,
+    alignItems: "center", padding: 6, borderRadius: 8, backgroundColor: "rgba(8,29,54,.78)" },
   reviewScrollHandle: { minHeight: 44, alignItems: "center", justifyContent: "center",
     borderRadius: 10, backgroundColor: "#e9f4ff" },
   modelError: { position: "absolute", left: 16, right: 16, top: "35%", padding: 14,

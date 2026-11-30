@@ -76,8 +76,10 @@
     "zod-validation-error": "^3.4.0"
   },
   "dependencies": {
+    "@playcanvas/supersplat-viewer": "1.44.0",
     "expo-asset": "~58.0.18",
     "expo-sharing": "~58.0.23",
+    "playcanvas": "2.24.3",
     "react-native-webview": "14.0.1",
     "three": "0.187.0"
   }

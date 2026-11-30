@@ -17,6 +17,9 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
   const clearRef = useRef<(() => void) | null>(null);
   const savedGroupRef = useRef<THREE.Group | null>(null);
   const focusRef = useRef<((anchor: SpatialAnchorV2) => void) | null>(null);
+  const navigationRef = useRef<((mode: 'general' | 'interior') => void) | null>(null);
+  const moveRef = useRef({ forward: 0, right: 0 });
+  const [navigationMode, setNavigationMode] = useState<'general' | 'interior'>('general');
   const focusRequestRef = useRef(focusRequest);
   const savedAnchorsRef = useRef(savedAnchors);
   focusRequestRef.current = focusRequest;
@@ -74,6 +77,28 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
     controls.touches.ONE = THREE.TOUCH.ROTATE;
     controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
     const surfaces: THREE.Mesh[] = [];
+    let loadedCenter: THREE.Vector3 | null = null;
+    let loadedRadius = 1;
+    let currentMode: 'general' | 'interior' = 'general';
+    let yaw = 0, pitch = 0;
+    const setLook = () => camera.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));
+    const switchMode = (mode: 'general' | 'interior') => {
+      if (!loadedCenter || currentMode === mode) return;
+      currentMode = mode; moveRef.current = { forward: 0, right: 0 };
+      if (mode === 'interior') {
+        const facing = camera.getWorldDirection(new THREE.Vector3()).normalize();
+        camera.position.copy(loadedCenter);
+        yaw = Math.atan2(-facing.x, -facing.z);
+        pitch = Math.asin(Math.max(-0.95, Math.min(0.95, facing.y)));
+        setLook(); controls.enabled = false;
+      } else {
+        camera.position.copy(loadedCenter).add(new THREE.Vector3(loadedRadius * 1.3,
+          loadedRadius * 0.8, loadedRadius * 1.3));
+        controls.target.copy(loadedCenter); controls.enabled = true; controls.update();
+      }
+      setNavigationMode(mode);
+    };
+    navigationRef.current = switchMode;
     const marker = new THREE.Mesh(new THREE.SphereGeometry(0.01, 10, 10),
       new THREE.MeshBasicMaterial({ color: 0x39e6bd, depthTest: false }));
     marker.visible = false; marker.renderOrder = 999; scene.add(marker); markerRef.current = marker;
@@ -91,6 +116,7 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
       if (anchor.spaceId !== spaceId || anchor.versionId !== versionId
         || anchor.location.mode !== 'mesh3d') return;
       const loc = anchor.location;
+      if (currentMode === 'interior') switchMode('general');
       camera.position.set(loc.camera.position.x, loc.camera.position.y, loc.camera.position.z);
       controls.target.set(loc.point.x, loc.point.y, loc.point.z);
       controls.update();
@@ -100,6 +126,7 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
       camera.aspect = width / height; camera.updateProjectionMatrix(); renderer.setSize(width, height); };
     const observer = new ResizeObserver(resize); observer.observe(root);
     let start: { id: number; x: number; y: number } | null = null;
+    let navigationStart: { id: number; x: number; y: number } | null = null;
     let fingers = 0, timer: ReturnType<typeof setTimeout> | null = null;
     const cancel = () => { if (timer) clearTimeout(timer); timer = null; };
     const select = (x: number, y: number) => {
@@ -128,6 +155,7 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
       fingers++;
       if (fingers !== 1) { cancel(); start = null; return; }
       start = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      navigationStart = { ...start };
       timer = setTimeout(() => {
         if (start?.id === event.pointerId && fingers === 1)
           select(start.x, start.y);
@@ -137,13 +165,47 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
     const move = (event: PointerEvent) => {
       if (start?.id === event.pointerId && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8)
         { cancel(); start = null; }
+      if (currentMode === 'interior' && navigationStart?.id === event.pointerId && fingers === 1) {
+        const dx = event.clientX - navigationStart.x, dy = event.clientY - navigationStart.y;
+        if (Math.abs(dx) + Math.abs(dy) > 1) {
+          yaw -= dx * 0.004; pitch = Math.max(-1.45, Math.min(1.45, pitch - dy * 0.004));
+          setLook(); navigationStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
+        }
+      }
     };
-    const up = () => { fingers = Math.max(0, fingers - 1); cancel(); start = null; };
+    const up = () => { fingers = Math.max(0, fingers - 1); cancel(); start = null; navigationStart = null; };
+    const key = (event: KeyboardEvent, pressed: boolean) => {
+      if (currentMode !== 'interior') return;
+      const value = pressed ? 1 : 0;
+      if (event.code === 'KeyW' || event.code === 'ArrowUp') moveRef.current.forward = value;
+      if (event.code === 'KeyS' || event.code === 'ArrowDown') moveRef.current.forward = -value;
+      if (event.code === 'KeyD' || event.code === 'ArrowRight') moveRef.current.right = value;
+      if (event.code === 'KeyA' || event.code === 'ArrowLeft') moveRef.current.right = -value;
+    };
+    const keyDown = (event: KeyboardEvent) => key(event, true);
+    const keyUp = (event: KeyboardEvent) => key(event, false);
+    window.addEventListener('keydown', keyDown); window.addEventListener('keyup', keyUp);
     canvas.addEventListener('pointerdown', down);
     canvas.addEventListener('pointermove', move);
     canvas.addEventListener('pointerup', up);
     canvas.addEventListener('pointercancel', up);
-    const animate = () => { if (!live) return; controls.update(); renderer.render(scene, camera);
+    let previousFrame = performance.now();
+    const animate = () => { if (!live) return;
+      const now = performance.now(), dt = Math.min(0.05, Math.max(0, (now - previousFrame) / 1000));
+      previousFrame = now;
+      if (currentMode === 'interior') {
+        const input = moveRef.current;
+        const forward = camera.getWorldDirection(new THREE.Vector3()); forward.y = 0; forward.normalize();
+        const right = new THREE.Vector3().crossVectors(forward, camera.up).normalize();
+        const delta = forward.multiplyScalar(input.forward).addScaledVector(right, input.right);
+        if (delta.lengthSq() > 0) {
+          const step = delta.normalize().multiplyScalar(loadedRadius * 0.12 * dt);
+          const collision = new THREE.Raycaster(camera.position, step.clone().normalize(), 0,
+            step.length() + Math.max(loadedRadius * 0.01, 0.01));
+          if (!collision.intersectObjects(surfaces, false).length) camera.position.add(step);
+        }
+      } else controls.update();
+      renderer.render(scene, camera);
       frame = requestAnimationFrame(animate); };
     frame = requestAnimationFrame(animate);
     void new GLTFLoader().loadAsync(sourceUrl).then(gltf => {
@@ -156,6 +218,7 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
       const box = new THREE.Box3().setFromObject(selected);
       const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
       const radius = Math.max(size.length() / 2, 0.01);
+      loadedCenter = center.clone(); loadedRadius = radius;
       camera.position.copy(center).add(new THREE.Vector3(radius * 1.3, radius * 0.8, radius * 1.3));
       camera.near = Math.max(radius / 10000, 0.0001); camera.far = radius * 100;
       camera.updateProjectionMatrix(); controls.target.copy(center);
@@ -175,7 +238,9 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
         node.geometry.dispose(); for (const material of Array.isArray(node.material) ? node.material : [node.material])
           material.dispose(); } });
       renderer.dispose(); if (canvas.parentNode === root) root.removeChild(canvas);
+      window.removeEventListener('keydown', keyDown); window.removeEventListener('keyup', keyUp);
       clearRef.current = null; markerRef.current = null; savedGroupRef.current = null; focusRef.current = null;
+      navigationRef.current = null; moveRef.current = { forward: 0, right: 0 };
     };
   }, [sourceUrl, spaceId, versionId]);
 
@@ -183,6 +248,25 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
   // In particular, hiding the loading message after ready must not remove that canvas.
   return <div style={{ position: 'fixed', inset: 0, width: '100vw', height: '100vh', overflow: 'hidden', touchAction: 'none' }}>
     <div ref={rootRef} style={{ position: 'absolute', inset: 0, overflow: 'hidden', touchAction: 'none' }} />
+    <button type="button" onClick={() => navigationRef.current?.(navigationMode === 'general' ? 'interior' : 'general')}
+      style={{ position: 'absolute', top: 8, right: 8, zIndex: 3, minHeight: 44, padding: '7px 12px',
+        color: '#fff', background: 'rgba(5,20,40,.84)', border: '1px solid #9db8d8', borderRadius: 9 }}>
+      {navigationMode === 'general' ? 'Recorrer interior' : 'Vista general'}
+    </button>
+    {navigationMode === 'interior' && <div style={{ position: 'absolute', bottom: 12, left: 12, zIndex: 3,
+      display: 'flex', gap: 8, touchAction: 'none' }}>
+      {(['←', '↑', '↓', '→'] as const).map(symbol => {
+        const direction = symbol === '←' ? { forward: 0, right: -1 } : symbol === '→'
+          ? { forward: 0, right: 1 } : symbol === '↑' ? { forward: 1, right: 0 } : { forward: -1, right: 0 };
+        return <button key={symbol} type="button" aria-label={{ '←': 'Ir a la izquierda', '↑': 'Avanzar',
+          '↓': 'Retroceder', '→': 'Ir a la derecha' }[symbol]}
+          onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); moveRef.current = direction; }}
+          onPointerUp={() => { moveRef.current = { forward: 0, right: 0 }; }}
+          onPointerCancel={() => { moveRef.current = { forward: 0, right: 0 }; }}
+          style={{ minWidth: 44, minHeight: 44, color: '#fff', fontSize: 22,
+            background: 'rgba(5,20,40,.84)', border: '1px solid #9db8d8', borderRadius: 9 }}>{symbol}</button>;
+      })}
+    </div>}
     <div style={{ position: 'absolute', zIndex: 2, left: 8, right: 8, bottom: 8,
       color: '#fff', background: 'rgba(4,12,22,.78)', borderRadius: 8, padding: 6,
       fontSize: 12, pointerEvents: 'none', display: message ? 'block' : 'none' }}>{message}</div>

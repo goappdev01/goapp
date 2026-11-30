@@ -5,6 +5,7 @@ import { bearerHeader, supabaseRequest, supabaseStorageRequest } from "../lib/su
 import { createKiriVideoAdapter } from "../lib/spaceReconstructionProvider";
 import { downloadKiriModels, extractKiriModelStream } from "../lib/spaceModelDownload";
 import { optimizeSpaceGlb } from "../lib/spaceModelOptimize";
+import { extractPrivateSplat, preparePrivateSog } from "../lib/spaceSplatPrepare";
 import { inspectKiriVideo, prepareKiriVideo } from "../lib/spaceVideoPrepare";
 
 const router: IRouter = Router();
@@ -130,6 +131,104 @@ async function storeReconstructionModel(req: import("express").Request, row: Rec
   if (!saved.ok || !Array.isArray(await saved.json().catch(() => null)))
     throw Error("Model registry was not confirmed");
 }
+
+const splatPreparation = new Map<string, { state: "preparing" | "failed"; reason?: string }>();
+const splatMediaId = (jobId: string) => `${jobId.replace(/-/g, "")}-splat-sog`;
+async function storedSplat(req: import("express").Request, spaceId: string, jobId: string) {
+  const result = await request(req, `/rest/v1/go_space_media?${new URLSearchParams({
+    space_id: `eq.${spaceId}`, id: `eq.${splatMediaId(jobId)}`,
+    select: "id,object_path,mime_type,byte_size,metadata", limit: "1",
+  })}`);
+  if (!result.ok || !Array.isArray(result.payload) || result.payload.length > 1)
+    throw Error("Private Gaussian registry unavailable");
+  const row = result.payload[0] as { object_path: string; mime_type: string; byte_size: number;
+    metadata?: { jobId?: string; versionId?: string; role?: string } } | undefined;
+  if (row && (row.object_path !== `${spaceId}/${splatMediaId(jobId)}.sog`
+    || row.mime_type !== "application/octet-stream"
+    || row.byte_size < 100 || row.byte_size > 39_000_000
+    || row.metadata?.jobId !== jobId || row.metadata?.role !== "splat"
+    || !uuid.test(row.metadata?.versionId ?? "")))
+    throw Error("Private Gaussian metadata invalid");
+  return row;
+}
+
+/** Derive only a visual SOG from the already archived original; never contacts KIRI. */
+router.post("/:spaceId/reconstructions/:jobId/prepare-splat", async (req, res) => {
+  const spaceId = String(req.params.spaceId), jobId = String(req.params.jobId);
+  if (!uuid.test(spaceId) || !uuid.test(jobId)) { fail(res, 400, "SPACE_INVALID"); return; }
+  try {
+    const job = await reconstructionJob(req, spaceId, jobId);
+    if (!job || job.state !== "review" || !job.result_media_id) {
+      fail(res, 404, "SPACE_NOT_FOUND"); return;
+    }
+    if (await storedSplat(req, spaceId, jobId)) { res.json({ state: "ready" }); return; }
+    const running = splatPreparation.get(jobId);
+    if (running?.state === "preparing") { res.status(202).json({ state: "preparing" }); return; }
+    if (running?.state === "failed" && req.body?.retry !== true) {
+      res.status(409).json({ state: "failed", code: "SPLAT_PREPARATION_FAILED" }); return;
+    }
+    const auth = req.header("authorization");
+    splatPreparation.set(jobId, { state: "preparing" });
+    void (async () => {
+      const prefix = `${spaceId}/${jobId.replace(/-/g, "")}-archive`;
+      const manifestResponse = await supabaseStorageRequest(
+        `/storage/v1/object/authenticated/go-space-files/${prefix}-manifest.bin`, auth);
+      if (!manifestResponse.ok) throw Error(`Private archive manifest HTTP ${manifestResponse.status}`);
+      const manifest = await manifestResponse.json() as { jobId?: unknown; spaceId?: unknown;
+        parts?: unknown; bytes?: unknown; sha256?: unknown };
+      if (manifest.jobId !== jobId || manifest.spaceId !== spaceId
+        || !Number.isSafeInteger(manifest.parts) || Number(manifest.parts) < 1
+        || Number(manifest.parts) > 9 || !Number.isSafeInteger(manifest.bytes)
+        || Number(manifest.bytes) < 1 || Number(manifest.bytes) > 250_000_000
+        || typeof manifest.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(manifest.sha256))
+        throw Error("Private archive manifest invalid");
+      async function* privateArchive() {
+        const digest = createHash("sha256"); let total = 0;
+        for (let index = 0; index < Number(manifest.parts); index++) {
+          const response = await supabaseStorageRequest(
+            `/storage/v1/object/authenticated/go-space-files/${prefix}-${index}.bin`, auth,
+            { timeoutMs: 120_000 });
+          if (!response.ok) throw Error(`Private archive part HTTP ${response.status}`);
+          const part = Buffer.from(await response.arrayBuffer());
+          if (!part.length || part.length > 30_000_000) throw Error("Private archive part invalid");
+          total += part.length; digest.update(part); yield part;
+        }
+        if (total !== Number(manifest.bytes) || digest.digest("hex") !== manifest.sha256)
+          throw Error("Private archive checksum mismatch");
+      }
+      const ply = await extractPrivateSplat(privateArchive());
+      const sog = await preparePrivateSog(ply);
+      const mesh = await request(req, `/rest/v1/go_space_media?${new URLSearchParams({
+        space_id: `eq.${spaceId}`, id: `eq.${job.result_media_id}`,
+        select: "metadata", limit: "1" })}`);
+      const versionId = Array.isArray(mesh.payload) && mesh.payload.length === 1
+        ? String(mesh.payload[0]?.metadata?.versionId ?? "") : "";
+      if (!mesh.ok || !uuid.test(versionId)) throw Error("Model version unavailable");
+      await storeReconstructionModel(req, job, splatMediaId(jobId), "sog", "application/octet-stream",
+        sog.bytes, versionId, "splat");
+      splatPreparation.delete(jobId);
+      console.info("GO_SPACES_SPLAT_SAVED", { jobId, bytes: sog.bytes.length, splats: sog.splats });
+    })().catch(cause => {
+      const reason = cause instanceof Error ? cause.message.slice(0, 120) : "Unknown error";
+      splatPreparation.set(jobId, { state: "failed", reason });
+      console.error("GO_SPACES_SPLAT_FAILED", { jobId, reason });
+    });
+    res.status(202).json({ state: "preparing" });
+  } catch { fail(res, 502, "SPACE_UNAVAILABLE"); }
+});
+
+router.get("/:spaceId/reconstructions/:jobId/splat-status", async (req, res) => {
+  const spaceId = String(req.params.spaceId), jobId = String(req.params.jobId);
+  if (!uuid.test(spaceId) || !uuid.test(jobId)) { fail(res, 400, "SPACE_INVALID"); return; }
+  try {
+    const job = await reconstructionJob(req, spaceId, jobId);
+    if (!job || job.state !== "review" || !job.result_media_id) {
+      fail(res, 404, "SPACE_NOT_FOUND"); return;
+    }
+    if (await storedSplat(req, spaceId, jobId)) { res.json({ state: "ready" }); return; }
+    res.json({ state: splatPreparation.get(jobId)?.state ?? "not_started" });
+  } catch { fail(res, 502, "SPACE_UNAVAILABLE"); }
+});
 
 /** Creates only the caller's private DEMO home, once, under live ADMIN membership. */
 router.post("/demo", async (req, res) => {
@@ -436,22 +535,34 @@ router.post("/:spaceId/reconstructions/:jobId/view", async (req, res) => {
       || model.mime_type !== "model/gltf-binary" || model.metadata?.jobId !== job.id
       || model.metadata?.role !== "mesh" || !uuid.test(model.metadata?.versionId ?? ""))
       throw Error("Private model metadata invalid");
-    const signed = await supabaseRequest(`/storage/v1/object/sign/go-space-files/${model.object_path}`, {
-      method: "POST", headers: { ...bearerHeader(req.header("authorization")),
-        "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn: 300 }),
-    });
-    if (!signed.ok) { fail(res, signed.status === 403 ? 403 : 502,
-      signed.status === 403 ? "SPACE_FORBIDDEN" : "SPACE_UNAVAILABLE"); return; }
-    const payload = await signed.json() as { signedURL?: string };
     const base = process.env.SUPABASE_URL;
-    const signedPath = payload.signedURL?.startsWith("/storage/v1/object/sign/")
-      ? payload.signedURL : payload.signedURL?.startsWith("/object/sign/")
-        ? `/storage/v1${payload.signedURL}` : "";
-    if (!base || !signedPath.startsWith(`/storage/v1/object/sign/go-space-files/${model.object_path}?`))
-      throw Error("Private model URL invalid");
-    res.json({ modelUrl: `${base.replace(/\/$/, "")}${signedPath}`,
+    const sign = async (path: string) => {
+      const signed = await supabaseRequest(`/storage/v1/object/sign/go-space-files/${path}`, {
+        method: "POST", headers: { ...bearerHeader(req.header("authorization")),
+          "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn: 300 }),
+      });
+      if (!signed.ok) throw Error(`Private model signing HTTP ${signed.status}`);
+      const payload = await signed.json() as { signedURL?: string };
+      const signedPath = payload.signedURL?.startsWith("/storage/v1/object/sign/")
+        ? payload.signedURL : payload.signedURL?.startsWith("/object/sign/")
+          ? `/storage/v1${payload.signedURL}` : "";
+      if (!base || !signedPath.startsWith(`/storage/v1/object/sign/go-space-files/${path}?`))
+        throw Error("Private model URL invalid");
+      return `${base.replace(/\/$/, "")}${signedPath}`;
+    };
+    const splat = await storedSplat(req, spaceId, jobId);
+    const splatPath = `${spaceId}/${splatMediaId(jobId)}.sog`;
+    if (splat && (splat.object_path !== splatPath || splat.mime_type !== "application/octet-stream"
+      || splat.byte_size < 100 || splat.byte_size > 39_000_000
+      || splat.metadata?.jobId !== jobId || splat.metadata?.versionId !== model.metadata.versionId
+      || splat.metadata?.role !== "splat")) throw Error("Private Gaussian metadata invalid");
+    res.json({ modelUrl: await sign(model.object_path), splatUrl: splat ? await sign(splatPath) : null,
       spaceId, jobId, versionId: model.metadata.versionId, expiresIn: 300 });
-  } catch { fail(res, 502, "SPACE_UNAVAILABLE"); }
+  } catch (cause) {
+    console.error("GO_SPACES_VIEW_FAILED", { jobId,
+      reason: cause instanceof Error ? cause.message.replace(/https?:\/\/\S+/g, "[URL]").slice(0, 120) : "Unknown" });
+    fail(res, 502, "SPACE_UNAVAILABLE");
+  }
 });
 
 router.get("/:spaceId/captures", async (req, res) => {
