@@ -1889,6 +1889,18 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
   const sectorId = SUB_TO_SECTOR[config.subId ?? ""] ?? "";
   const isPeople = PEOPLE_SECTORS.has(sectorId);
 
+  const newSpaceKind = newEmoji === "🌿" ? "terraza" : ["🍺", "☕"].includes(newEmoji) ? "barra" : newElementType ?? "espacio";
+  const nameFields = {
+    mesa: ["Nombre del grupo de mesas", "Table group name", "Mesas de la sala", "Dining room tables"],
+    silla: ["Nombre del grupo de sillas", "Chair group name", "Sillas de la primera fila", "Front row chairs"],
+    butaca: ["Nombre del grupo de butacas", "Armchair group name", "Butacas del patio", "Stalls seats"],
+    terraza: ["Nombre de la terraza", "Terrace name", "Terraza del jardín", "Garden terrace"],
+    barra: ["Nombre de la barra", "Bar name", "Barra principal", "Main bar"],
+    espacio: ["Nombre del espacio", "Space name", "Zona principal", "Main area"],
+  };
+  const nameField = nameFields[newSpaceKind], newSpaceNameRequired = !newLabel.trim();
+  const nameTitle = nameField[lang === "en" ? 1 : 0], nameExample = nameField[lang === "en" ? 3 : 2];
+
   // Services defined in the previous step
   const availableServices = (config.services ?? []).filter(s => s.name.trim());
 
@@ -2414,18 +2426,27 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
                 ))}
               </View>
             </ScrollView>
+            <Text testID="new-space-name-title" style={{ fontSize: 13, fontWeight: "700", color: TEXT }}>
+              {nameTitle} · {lang === "en" ? "Required" : "Obligatorio"}
+            </Text>
             <TextInput
               testID="new-space-name"
-              accessibilityLabel={t("biz_space_name_placeholder")}
-              style={c.itemInput}
+              accessibilityLabel={nameTitle + (lang === "en" ? ". Required" : ". Obligatorio")}
+              accessibilityHint={lang === "en" ? "Enter a name before pressing Add." : "Escribe un nombre antes de pulsar Añadir."}
+              style={[c.itemInput, { minHeight: 44, paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1.5, borderRadius: 10,
+                backgroundColor: newSpaceNameRequired ? "#FFF4BF" : "#FFFFFF", borderColor: newSpaceNameRequired ? "#A67C00" : BORDER,
+                color: newSpaceNameRequired ? "#000000" : TEXT }]}
               value={newLabel}
               onChangeText={value => { setNewLabel(value); setNewSpaceError(""); }}
-              placeholder={t("biz_space_name_placeholder")}
-              placeholderTextColor={DIM}
+              placeholder={(lang === "en" ? "Example: " : "Ejemplo: ") + nameExample}
+              placeholderTextColor={newSpaceNameRequired ? "#000000" : DIM}
               autoFocus
               returnKeyType="done"
               onSubmitEditing={() => void commitNew()}
             />
+            {newSpaceNameRequired && <Text testID="new-space-name-required" style={{ fontSize: 12, color: TEXT }}>
+              {lang === "en" ? "Enter a name before pressing Add." : "Escribe un nombre antes de pulsar Añadir."}
+            </Text>}
             {!!newSpaceError && <Text testID="new-space-error" accessibilityRole="alert" style={{ color: RED, fontSize: 13 }}>{newSpaceError}</Text>}
             <View style={{ flexDirection: "row", gap: 10 }}>
               <TouchableOpacity testID="add-space-confirm" activeOpacity={0.8} onPress={() => void commitNew()} style={c.addBtn}>

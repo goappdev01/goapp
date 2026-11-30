@@ -52,5 +52,22 @@
     "Añadir zona / mesa / espacio -> choose Mesa, Silla or Butaca -> enter a custom name -> Añadir. Repeat for types needed.",
     "Open Plano -> compare Empresa/Cliente views: tables, chairs and armchairs retain their corresponding type and glyph. Changing the group name does not change its resource type.",
     "Leave and reopen; check quantities/types and the original shops remain preserved."
-  ]
+  ],
+  "requiredNameAmendment": {
+    "baseMain": "3ce00a545c5b15513224ca112ab3c7e89de1e6e1",
+    "scope": "Presentation of the existing new-space name field only; unchanged insertion, type, quantity and reservation behaviour.",
+    "changes": [
+      "Visible Spanish/English title and example for table/chair/armchair groups, terrace, bar and generic space.",
+      "Visible required instruction and screen-reader hint before Add. Empty or whitespace-only name uses a soft yellow background, visible border and black text.",
+      "A nonempty trimmed name restores the normal field appearance; no new validation rule or component."
+    ],
+    "tests": {
+      "targetedPassed": 3,
+      "targetedFailed": 0,
+      "types": "PASS",
+      "diffCheck": "PASS",
+      "ios": "PASS - explicit iOS entry, 1766 modules; titles and yellow style verified in bundle."
+    },
+    "physicalIPhone": "PENDING OWNER VERIFICATION"
+  }
 }

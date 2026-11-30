@@ -1997,3 +1997,20 @@ test("the existing space form offers Table by default and adds real chair/armcha
  }
  await f.store.reconcileProfessionalPlan();assert.deepEqual(plain(f.store.getSnapshot().plan.elements.map(e=>e.type)),["mesa","silla","butaca"]);
 });
+
+
+test("required space name adapts title and example, highlights empty/whitespace values and restores normal styling without changing the selected type",async()=>{
+ for(const [sectorId,subId]of [["restauracion","restaurante"],["deportes","padel"]]){
+  const f=dataFixture();await f.store.updateConfig({sectorId,subId,plantillaItems:[]});const ui=configurationUI(f,4),{page}=ui.enterStep("StepEspacios");button(page(),"Añadir").props.onPress();
+  const field=()=>nodes(page()).find(n=>n.props.testID==="new-space-name"),style=()=>Object.assign({},...field().props.style);
+  if(sectorId==="deportes"){assert.equal(field().props.accessibilityLabel,"Nombre del espacio. Obligatorio");assert.ok(field().props.placeholder.includes("Zona principal"));}
+  for(const [type,title,example]of [["mesa","Nombre del grupo de mesas","Mesas de la sala"],["silla","Nombre del grupo de sillas","Sillas de la primera fila"],["butaca","Nombre del grupo de butacas","Butacas del patio"]]){
+   nodes(page()).find(n=>n.props.testID==="space-type-"+type).props.onPress();assert.equal(field().props.accessibilityLabel,title+". Obligatorio");assert.equal(field().props.placeholder,"Ejemplo: "+example);assert.ok(text(nodes(page()).find(n=>n.props.testID==="new-space-name-title")).includes(title));
+   assert.equal(style().backgroundColor,"#FFF4BF");assert.equal(style().color,"#000000");assert.ok(style().borderWidth>0);assert.ok(nodes(page()).some(n=>n.props.testID==="new-space-name-required"));
+   field().props.onChangeText("   ");assert.equal(style().backgroundColor,"#FFF4BF");field().props.onChangeText("Nombre válido");assert.equal(style().backgroundColor,"#FFFFFF");assert.ok(!nodes(page()).some(n=>n.props.testID==="new-space-name-required"));field().props.onChangeText("");
+  }
+  for(const [emoji,title,example]of [["🌿","Nombre de la terraza","Terraza del jardín"],["🍺","Nombre de la barra","Barra principal"]]){button(page(),emoji).props.onPress();assert.equal(field().props.accessibilityLabel,title+". Obligatorio");assert.ok(field().props.placeholder.includes(example));}
+  ui.setLanguage("en");assert.equal(field().props.accessibilityLabel,"Bar name. Required");assert.equal(field().props.placeholder,"Example: Main bar");assert.ok(field().props.accessibilityHint.includes("before pressing Add"));
+  assert.equal(f.store.getSnapshot().config.plantillaItems.length,0,"Presentation and selection do not create data");
+ }
+});
