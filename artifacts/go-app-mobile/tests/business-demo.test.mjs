@@ -211,6 +211,7 @@ test("DEMO catalogue photos survive reopen and reset without touching real stora
 function uiFixture(data, { authorized = true, businessPreview = authorized, adminView = false, adminAllowed = authorized, ownerIdentity = authorized, realCompanyManager = false, reactCompiler = false, bookingToday, realActivity = false, width = 390, height = 844, fontScale = 1, insets = { top: 44, bottom: 34, left: 0, right: 0 }, isPad = false, liveMode = false, unlinkedDraft = false, liveEntries = [], liveReservations = [], gpsAdapter, timezoneAdapter = async (_source,zone) => zone, timezoneResolver = async () => { throw Object.assign(Error("Unlinked"),{code:"BOOKING_CALENDAR_BUSINESS_NOT_LINKED"}); } } = {}) {
   const cache = new Map(), hooks = new Map(), alerts = [], calls = { liveAgenda: 0, liveFloor: 0, external: 0, liveReservationReads: [] };
   let current, cursor = 0, effects = [], lang = "es", keyboardVisible = false, focusedInput = null, keyboardDismisses = 0;
+  const searchTimers = new Map(); let timerSequence = 0;
   const keyboardListeners = new Map();
   const hook = () => { const i = cursor++; return [current, i]; };
   const same = (a,b) => a && b && a.length === b.length && a.every((v,i) => Object.is(v,b[i]));
@@ -309,7 +310,7 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
   function load(name) {
     if (cache.has(name)) return cache.get(name);
     const exports = {}; cache.set(name,exports);
-    vm.runInNewContext(compile(name, reactCompiler && ["contexts/GoBusinessConfigContext.tsx", "components/booking/GoReservasConfigScreen.tsx", "components/empresa/EmpresaConfigScreen.tsx"].includes(name)), { exports, console, Date, Set, Map, setTimeout: () => 1, clearTimeout() {},
+    vm.runInNewContext(compile(name, reactCompiler && ["contexts/GoBusinessConfigContext.tsx", "components/booking/GoReservasConfigScreen.tsx", "components/empresa/EmpresaConfigScreen.tsx"].includes(name)), { exports, console, Date, Set, Map, setTimeout: (callback, delay) => { const id = ++timerSequence; if (delay === 300) searchTimers.set(id, callback); return id; }, clearTimeout(id) { searchTimers.delete(id); },
       setInterval: () => 1, clearInterval() {}, require(key) {
         if (realCompanyManager && key === "./DemoCompanyManager") return load("components/empresa/DemoCompanyManager.tsx");
         if (key === "@/hooks/useGoDockPreference") return load("hooks/useGoDockPreference.ts");
@@ -362,6 +363,7 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
     return tree;
   };
   return { load, render, alerts, calls, configApi,
+    async flushSearchTimers() { const queued = [...searchTimers.values()]; searchTimers.clear(); for (const callback of queued) await callback(); },
     isKeyboardVisible: () => keyboardVisible, keyboardDismissCount: () => keyboardDismisses,
     focusInput(input) {
       const node = { focused: true, blur() { this.focused = false; }, isFocused() { return this.focused; } };
@@ -1838,4 +1840,47 @@ test("ADMIN can select the same incomplete restaurant and sees missing setup wit
  assert.ok(ui.alerts.some(args=>String(args[1]).includes("Mesas / recursos")));assert.equal(f.store.getSnapshot().bookings.length,0);assert.equal(ui.calls.external,0);
  const index=source("app/index.tsx"),binding=index.slice(index.indexOf("const demoBookingRepository ="),index.indexOf("const [demoCustomerCalendarSelected"));
  assert.match(binding,/goView.view === "ADMIN"/);assert.match(binding,/adminAccess.isOwner && !adminAccess.checking && ownerDemo.loaded/);assert.match(binding,/includeIncomplete:goView.view === "ADMIN"/);
+});
+
+
+async function existingTwoSalonDirectory() {
+ const f=dataFixture();f.catalog=loadPure("data/businessDemoCatalog.ts",{"./businessDemoStore":storeModule}).createBusinessDemoCatalog({ownerUserId:owner,storage:f.storage,canUse:()=>true,initialConfig:initial});await f.catalog.load();
+ const salons=[];
+ for(const name of ["PELUQUERÍA MARIA","PELUQUERÍA ROSA"]){const id=await f.catalog.create(name);const store=f.catalog.getSelectedStore();await configuredSalon({store});await store.updateConfig({businessName:name});salons.push({id,store,snapshot:plain(store.getSnapshot())});}
+ f.store=f.catalog.getSelectedStore();return {f,salons};
+}
+
+test("card 01 navigation: EMPRESA with Maria and Rosa exposes activity creation, opens the wizard, lists the restaurant and ADMIN finds it through Restauracion/Restaurante",async()=>{
+ const {f,salons}=await existingTwoSalonDirectory();
+ const ui=uiFixture(f,{realActivity:true,realCompanyManager:true,reactCompiler:true});
+ const Provider=ui.load("contexts/GoBusinessConfigContext.tsx").GoBusinessPreviewProvider,Panel=ui.load("components/empresa/EmpresaPanel.tsx").EmpresaPanel,Config=ui.load("components/empresa/EmpresaConfigScreen.tsx").EmpresaConfigScreen;
+ let route="home";const props=()=>({visible:true,previewReadOnly:true,onClose(){},initialModulo:route==="configuration"?"empresa_config":route==="reservations"?"reservas_config":"home",initialCompaniesOpen:route==="companies",onDemoNavigate:value=>{route=value;}});
+ const panel=()=>{ui.render(Provider);return ui.render(Panel,props());};panel();await turn();let tree=panel();
+ assert.ok(button(tree,"biz_panel_configuration"));assert.ok(button(tree,"biz_panel_daily"));
+ const creation=nodes(tree).find(node=>node.props.testID==="empresa-create-by-activity");assert.ok(creation,"A visible home action is required, not just an internal catalogue method");assert.equal(creation.props.accessibilityLabel,"Crear negocio por actividad");
+ creation.props.onPress();tree=panel();const wizard=component(tree,"EmpresaConfigScreen");assert.ok(wizard);assert.equal(wizard.props.startAtSteps,false);assert.equal(route,"configuration");
+ let page=ui.render(Config,wizard.props);assert.equal(text(nodes(page).find(node=>node.props.testID==="config-business-name")),"Crear negocio por actividad");
+ let activity=component(page,"Step0Actividad");let selection=ui.render(activity.type,activity.props);button(selection,"Restauración").props.onPress();page=ui.render(Config,wizard.props);activity=component(page,"Step0Actividad");selection=ui.render(activity.type,activity.props);
+ for(const salon of salons)assert.deepEqual(plain(salon.store.getSnapshot()),salon.snapshot,"Opening/browsing activity must not edit either salon");
+ button(selection,"Restaurante").props.onPress();await turn();
+ const restaurantId=f.catalog.getSelectedId();assert.ok(!salons.some(s=>s.id===restaurantId));f.store=f.catalog.getSelectedStore();
+ // The Landing uses the selected company ID as a key: exercise that actual remount contract.
+ ui.unmount(Panel);ui.unmount(Config);tree=panel();await turn();tree=panel();const newWizard=component(tree,"EmpresaConfigScreen");assert.ok(newWizard);assert.equal(newWizard.props.startAtSteps,true);assert.ok(newWizard.props.key.includes(f.store.businessId));
+ page=ui.render(Config,newWizard.props);let name=component(page,"StepNombre");assert.ok(name);let field=ui.render(name.type,name.props);const input=nodes(field).find(node=>node.type==="TextInput");input.props.onChangeText("RESTAURANTE PRUEBA 01");field=ui.render(name.type,name.props);nodes(field).find(node=>node.type==="TextInput").props.onBlur?.();await turn();
+ ui.render(Provider);page=ui.render(Config,newWizard.props);button(page,"biz_next").props.onPress();await turn();ui.render(Provider);page=ui.render(Config,newWizard.props);assert.ok(component(page,"StepUbicacion"));
+ nodes(page).find(node=>node.props.testID==="config-company-list").props.onPress();await turn();tree=panel();assert.equal(route,"companies");
+ const manager=component(tree,"DemoCompanyManager");assert.ok(manager);const directory=ui.render(manager.type,manager.props);for(const label of ["PELUQUERÍA MARIA","PELUQUERÍA ROSA","RESTAURANTE PRUEBA 01"])assert.ok(text(directory).includes(label),label);
+ const reopened=loadPure("data/businessDemoCatalog.ts",{"./businessDemoStore":storeModule}).createBusinessDemoCatalog({ownerUserId:owner,storage:f.storage,canUse:()=>true,initialConfig:initial});await reopened.load();assert.equal(reopened.getSelectedId(),restaurantId);assert.ok(reopened.getCompanies().some(row=>row.id===restaurantId&&row.name==="RESTAURANTE PRUEBA 01"));
+ const repo=bookingRepositoryModule.createDemoCatalogBookingRepository(reopened,{includeIncomplete:true});const admin=uiFixture(f,{businessPreview:false,adminView:true});const Overlay=admin.load("components/booking/BookingSearchOverlay.tsx").BookingSearchOverlay;const bookingProps={visible:true,demoRepository:repo,onClose(){}};
+ admin.render(Overlay,bookingProps);await turn();let booking=admin.render(Overlay,bookingProps);button(booking,"Restauración").props.onPress();booking=admin.render(Overlay,bookingProps);nodes(booking).find(node=>node.props.testID==="booking-subcategory-restaurante").props.onPress();admin.render(Overlay,bookingProps);await admin.flushSearchTimers();await turn();booking=admin.render(Overlay,bookingProps);
+ const result=nodes(booking).find(node=>node.props.testID==="booking-business-"+f.store.businessId);assert.ok(result,"The real subcategory search must show the newly saved restaurant");assert.ok(text(result).includes("RESTAURANTE PRUEBA 01"));const requirements=nodes(result).find(node=>node.props.testID==="booking-business-requirements-"+f.store.businessId);assert.ok(requirements);assert.ok(text(requirements).includes("Mesas / recursos"));
+ result.props.onPress();assert.ok(admin.alerts.some(args=>String(args[1]).includes("Mesas / recursos")));assert.equal(f.store.getSnapshot().bookings.length,0);
+ for(const salon of salons)assert.deepEqual(plain(salon.store.getSnapshot()),salon.snapshot);
+ assert.equal(ui.calls.external,0);assert.equal(admin.calls.external,0);assert.equal(ui.calls.liveAgenda,0);assert.equal(admin.calls.liveAgenda,0);
+});
+
+test("card 01: opening activity creation then cancelling keeps both existing salons and their selection unchanged",async()=>{
+ const {f,salons}=await existingTwoSalonDirectory(),selected=f.catalog.getSelectedId();const ui=uiFixture(f,{realActivity:true,reactCompiler:true}),Provider=ui.load("contexts/GoBusinessConfigContext.tsx").GoBusinessPreviewProvider,Panel=ui.load("components/empresa/EmpresaPanel.tsx").EmpresaPanel,Config=ui.load("components/empresa/EmpresaConfigScreen.tsx").EmpresaConfigScreen;
+ const props={visible:true,previewReadOnly:true,onClose(){}};const render=()=>{ui.render(Provider);return ui.render(Panel,props);};render();await turn();let tree=render();nodes(tree).find(node=>node.props.testID==="empresa-create-by-activity").props.onPress();tree=render();const wizard=component(tree,"EmpresaConfigScreen");ui.render(Config,wizard.props);wizard.props.goPrevRef.current();tree=render();assert.ok(nodes(tree).some(node=>node.props.testID==="empresa-create-by-activity"));
+ assert.equal(f.catalog.getSelectedId(),selected);assert.equal(f.catalog.getCompanies().filter(row=>!row.placeholder).length,2);for(const salon of salons)assert.deepEqual(plain(salon.store.getSnapshot()),salon.snapshot);
 });

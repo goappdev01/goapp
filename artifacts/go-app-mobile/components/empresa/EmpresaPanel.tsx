@@ -447,8 +447,8 @@ export function EmpresaPanel({ visible, onClose, initialModulo, onModuloChange, 
     }
     try { if (!previewReadOnly) onModuloChange?.(); } catch { /* silencioso */ }
   };
-  const openDemoConfiguration = () => {
-    setDemoManagerOpen(false); setConfigInitialStep(0); setOpenSelectedConfig(true);
+  const openDemoConfiguration = (startAtSteps = true) => {
+    setDemoManagerOpen(false); setConfigInitialStep(0); setOpenSelectedConfig(startAtSteps);
     setNewEmpresaKey(key => key + 1);
     if (onDemoNavigate) { setModulo("empresa_config"); slideAnim.setValue(0); onDemoNavigate("configuration"); }
     else goToModulo("empresa_config");
@@ -560,6 +560,18 @@ export function EmpresaPanel({ visible, onClose, initialModulo, onModuloChange, 
                 </TouchableOpacity>}
               </View>
             )}
+            {demo && <TouchableOpacity testID="empresa-create-by-activity" accessibilityRole="button"
+              accessibilityLabel={lang === "en" ? "Create business by activity" : "Crear negocio por actividad"}
+              activeOpacity={0.88} onPress={() => openDemoConfiguration(false)} style={s.suiteCard}>
+              <View style={s.suiteCardTop}>
+                <View style={[s.suiteCardIcon, { backgroundColor: "#4A80BD18" }]}><Feather name="plus-circle" size={22} color="#4A80BD" /></View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[s.suiteLabel, { color: "#4A80BD" }]}>{lang === "en" ? "Create business by activity" : "Crear negocio por actividad"}</Text>
+                  <Text style={s.suiteDesc}>{lang === "en" ? "Choose an activity and configure a separate business." : "Elige una actividad y configura un negocio independiente."}</Text>
+                </View>
+                <Feather name="chevron-right" size={16} color="#4A80BD" />
+              </View>
+            </TouchableOpacity>}
             {/* Existing GO Reservas home: configuration and daily operations. */}
             {(() => {
                 const { completed, total, nextStep, statusColor, statusDot } = computeConfigProgress(businessConfig, demo ? businessDemo?.getSnapshot().plan : undefined);

@@ -1,0 +1,62 @@
+{
+  "mission": "GO RESTAURANTES V1 - tarjeta 01/08 - correccion de navegacion",
+  "date": "2026-11-30",
+  "computer": "PC2",
+  "mainBase": "5e63ba568690a7943b8e8309c8c697c8531b4e1b",
+  "rootCause": "Configured businesses opened the existing wizard at its saved steps. There was no visible home action to open activity selection independently of New business. The previous internal callback tests did not cover this home entry.",
+  "correction": {
+    "button": "Crear negocio por actividad",
+    "testId": "empresa-create-by-activity",
+    "location": "EMPRESA home, above Configuracion",
+    "target": "existing EmpresaConfigScreen, startAtSteps=false",
+    "existingBusinessConfiguration": "unchanged; Configuracion and Mis negocios still edit/select the existing business",
+    "activitySelectorTitle": "Crear negocio por actividad"
+  },
+  "evidence": {
+    "route": "Actual EmpresaPanel action > real activity selector > Restauracion > Restaurante > existing name step > Siguiente > Mis negocios > ADMIN BookingSearchOverlay > Restauracion > Restaurante > actual debounced subcategory search > restaurant card > missing-requirements notice",
+    "isolatedFixtures": "Two named hair businesses with saved services, staff and floor layouts; deep snapshots unchanged before/after creation and cancellation. Fictional data only, no writes to the iPhone or live accounts.",
+    "reload": "The created restaurant and its name were read through a newly opened owner catalogue before ADMIN search.",
+    "permissions": "Existing owner/admin and DEMO storage contracts reused; no roles, credentials or access changes.",
+    "iphoneInspector": "8088 /json/list and /json returned zero connected devices. No physical or live-device validation claimed."
+  },
+  "tests": {
+    "routeAndCancellation": {
+      "passed": 2,
+      "failed": 0
+    },
+    "businessDemoBusinessAccessAdminAccessPublication": {
+      "passed": 136,
+      "failed": 0
+    },
+    "typescript": "passed",
+    "gitDiffCheck": "passed",
+    "iosComponentBundle": {
+      "entry": "components/empresa/EmpresaPanel.tsx",
+      "modules": 2001,
+      "bytes": 12471532,
+      "sha256": "2091816587b8deb87208b6100c052d8efd7735d73b7b68bab010a1ceac9f6097",
+      "markers": [
+        "empresa-create-by-activity",
+        "Crear negocio por actividad",
+        "createForActivity"
+      ]
+    },
+    "genericExpoRouterExport": "Not accepted as application evidence: symlinked dependencies only exported the router shell. Explicit component bundle verified instead; active 8088 bundle also must contain the new control after publication."
+  },
+  "iphoneSteps": [
+    "Recargar GO desde Expo Go 8088 de PC2.",
+    "EMPRESA: pulsar Crear negocio por actividad, encima de Configuracion.",
+    "Pulsar Restauracion y luego Restaurante. Debe abrir Nombre del negocio, sin pedir el alta previa Nuevo negocio.",
+    "Escribir RESTAURANTE PRUEBA 01 y pulsar Siguiente una vez para guardar el nombre.",
+    "Pulsar Mis negocios y comprobar que siguen PELUQUERIA MARIA y PELUQUERIA ROSA, junto al nuevo restaurante.",
+    "Cerrar EMPRESA con X, cambiar a ADMIN con el selector habitual y abrir Reservas > Restauracion > Restaurante.",
+    "Comprobar que aparece RESTAURANTE PRUEBA 01 aunque este incompleto. Pulsarlo y comprobar el aviso de requisitos pendientes.",
+    "No crear reservas mientras falten requisitos. Volver a EMPRESA > Mis negocios para completar el mismo restaurante cuando corresponda."
+  ],
+  "storage": "Existing local owner/company DEMO storage. No Supabase migration, schema change, real business enrollment or production reservation write.",
+  "card01Status": "PENDING_OWNER_PHYSICAL_ROUTE_VERIFICATION",
+  "card02Started": false,
+  "factory": "off",
+  "PC1": "untouched",
+  "8089": "preserved"
+}

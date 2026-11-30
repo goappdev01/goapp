@@ -663,8 +663,8 @@ export function EmpresaConfigScreen({ onBack, onOpenVerificacion, onManageCalend
         <View testID="config-company-swipe-header" style={c.header} {...companyHeaderPan.panHandlers}>
           <View style={{ width: 36 }} />
           <View style={c.headerCenter}>
-            <Text testID="config-business-name" style={c.headerTitle}>{config.businessName?.trim() || t("biz_my_business")}</Text>
-            {companyPosition}
+            <Text testID="config-business-name" style={c.headerTitle}>{demo && catalog ? (lang === "en" ? "Create business by activity" : "Crear negocio por actividad") : config.businessName?.trim() || t("biz_my_business")}</Text>
+            {!(demo && catalog) && companyPosition}
             {activeSector && (
               <Text style={[c.headerSub, { color: activeSector.color }]}>
                 {activeSector.emoji} {activeSector.label}{activeSub ? ` · ${activeSub.name}` : ""}
