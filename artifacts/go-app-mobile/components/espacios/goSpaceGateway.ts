@@ -65,13 +65,32 @@ export async function saveSpaceReconstructionResult(userId: string, spaceId: str
 }
 export async function openSpaceReconstructionModel(userId: string, spaceId: string, jobId: string) {
   if (!uuid.test(spaceId) || !uuid.test(jobId)) throw Error("Modelo inválido.");
-  const result = await checked<{ modelUrl: string; spaceId: string; jobId: string;
+  const result = await checked<{ modelUrl: string; splatUrl: string | null; spaceId: string; jobId: string;
     versionId: string; expiresIn: number }>(userId,
     `/${spaceId}/reconstructions/${jobId}/view`, { method: "POST", body: "{}" });
   if (result.spaceId !== spaceId || result.jobId !== jobId || !uuid.test(result.versionId)
-    || !result.modelUrl?.startsWith("https://") || result.expiresIn !== 300)
+    || !result.modelUrl?.startsWith("https://") || result.expiresIn !== 300
+    || result.splatUrl !== null && (typeof result.splatUrl !== "string"
+      || !result.splatUrl.startsWith("https://")))
     throw Error("El acceso privado al modelo no se pudo verificar.");
   return result;
+}
+export async function prepareSpaceSplat(userId: string, spaceId: string, jobId: string,
+  retry = false): Promise<"preparing" | "ready"> {
+  if (!uuid.test(spaceId) || !uuid.test(jobId)) throw Error("Modelo inválido.");
+  const result = await checked<{ state: "preparing" | "ready" }>(userId,
+    `/${spaceId}/reconstructions/${jobId}/prepare-splat`, { method: "POST",
+      body: JSON.stringify({ retry }) });
+  if (!['preparing', 'ready'].includes(result.state)) throw Error("La preparación no se pudo verificar.");
+  return result.state;
+}
+export async function spaceSplatStatus(userId: string, spaceId: string, jobId: string) {
+  if (!uuid.test(spaceId) || !uuid.test(jobId)) throw Error("Modelo inválido.");
+  const result = await checked<{ state: "not_started" | "preparing" | "ready" | "failed" }>(userId,
+    `/${spaceId}/reconstructions/${jobId}/splat-status`);
+  if (!['not_started', 'preparing', 'ready', 'failed'].includes(result.state))
+    throw Error("El estado de la vista realista no se pudo verificar.");
+  return result.state;
 }
 export type ModelIncidentRecord = { id: string; number: number; title: string; description: string;
   status: "pendiente" | "asignada" | "en_proceso" | "resuelta" | "reabierta";
