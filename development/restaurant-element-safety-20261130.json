@@ -1,0 +1,56 @@
+{
+  "mission": "PC2 - Restaurant card 01 final resource safety and type correction",
+  "date": "2026-11-30",
+  "baseMain": "f7dff4eb9c623a92d2082f252020347812e762da",
+  "changes": [
+    "Counter uses a central 40% column; removal uses a separate trailing 25% column and 44x44 touch surface, without hitSlop extending toward the counter.",
+    "Whole-group removal displays Cancelar/Eliminar and names the selected group (tables, chairs, armchairs, professionals or spaces).",
+    "Check current authenticated identity and original company context before showing/accepting confirmation. Recheck linked reservations after confirmation; serialized DEMO writes retain the existing active-resource guard.",
+    "Protect groups with active reservations or unresolved legacy links. Warn about retained history before removal; archive physical representations without deleting reservations, IDs, capacities or geometry.",
+    "Extend the existing FloorElementType catalogue with butaca and share installed MaterialCommunityIcons glyphs through one small renderer: table-furniture, chair-school, seat.",
+    "Add optional explicit elementType to new configured groups. Restaurants offer Mesa by default; theatre/cinema/concert additions offer seats. Existing other activity defaults remain unchanged unless the owner explicitly picks a physical type.",
+    "New restaurant templates use Mesa and new theatre templates use Butaca. Existing persisted groups are not reset or bulk converted. Legacy placed types remain authoritative; custom names never retype a placed element.",
+    "Business and customer use the same floor component and physical glyph renderer; professional capsules remain distinct."
+  ],
+  "verification": {
+    "directedRegressionTests": {
+      "passed": 144,
+      "failed": 0,
+      "command": "node --test tests/business-demo.test.mjs tests/business-access.test.mjs tests/admin-access.test.mjs tests/module-publication.test.mjs"
+    },
+    "finalTouchAdjustment": "PASS: reran the affected geometry/removal case after changing the removal target to 44x44.",
+    "types": "PASS: tsc -p tsconfig.json --noEmit",
+    "diffCheck": "PASS",
+    "iosCompile": "PASS: explicit EmpresaConfigScreen iOS entry, 1766 modules; final active 8088 bundle verification required after publication.",
+    "scenarios": [
+      "New explicit types ignore misleading/custom names and persist after Reload. The actual editor/client floor modes render their appropriate physical icons.",
+      "Existing form adds Mesa/Silla/Butaca through real controls. Restaurant templates default to Mesa and theatre templates offer Butaca.",
+      "320/390/430 viewport widths with enlarged text: central counter, separate removal zone, named confirmation and Cancel without writes.",
+      "Active linked reservations block removal and reducing a booked quantity. A booking arriving while confirmation is open is detected before deletion.",
+      "Cancelled reservation history and original physical IDs remain retained after group removal.",
+      "Existing legacy chair keeps type, ID, capacity, geometry and cancelled reservation history; it is not converted into a restaurant table.",
+      "Existing salon identity, staff, services, calendars and owner isolation regressions remain green."
+    ],
+    "physicalIPhone": "PENDING OWNER VERIFICATION",
+    "authenticatedProductionBookings": "Not created or modified by this task."
+  },
+  "scope": {
+    "storageMigration": false,
+    "backendCodeChange": false,
+    "databaseChanges": false,
+    "pc1Touched": false,
+    "port8089Touched": false,
+    "pilotsVisibilityChanged": false,
+    "newPaidServices": false,
+    "factoryActivated": false,
+    "nextCardStarted": false
+  },
+  "physicalRoute": [
+    "Expo Go 8088 -> Reload -> EMPRESA -> Mis negocios -> select the test restaurant -> Configuración -> Profesionales y espacios.",
+    "Use + and -; observe the centred counter and separate X. Tap the X of a disposable test group, inspect its name/type, choose Cancelar, then try Eliminar only when desired.",
+    "If the group already has an active reservation, expect Grupo protegido and no removal. Do not create real reservations merely for this UI check.",
+    "Añadir zona / mesa / espacio -> choose Mesa, Silla or Butaca -> enter a custom name -> Añadir. Repeat for types needed.",
+    "Open Plano -> compare Empresa/Cliente views: tables, chairs and armchairs retain their corresponding type and glyph. Changing the group name does not change its resource type.",
+    "Leave and reopen; check quantities/types and the original shops remain preserved."
+  ]
+}

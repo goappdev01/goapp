@@ -320,6 +320,7 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
         if (key === "@/theme/goAssistantColors") return load("theme/goAssistantColors.ts");
         if (key === "./CatalogAssociationManager") return { CatalogAssociationManager: () => null };
         if (key === "./CatalogPhotoButton") return { CatalogPhotoButton: () => null };
+        if (key === "./PhysicalElementIcon" || key === "@/components/booking/PhysicalElementIcon") return load("components/booking/PhysicalElementIcon.tsx");
         if (key === "./BookingDepositSplitRow") return load("components/empresa/BookingDepositSplitRow.tsx");
         if (key === "./ServiceComplementManager") return { ServiceAssociatedProducts: () => null,
           useServiceComplementCatalog: () => ({ items: [], relations: [], error: "", loading: false, busy: false }) };
@@ -1924,14 +1925,75 @@ test("restaurant spaces: icon-only Add reports required name, restored zones and
   tree=page();button(tree,emoji).props.onPress();nodes(page()).find(n=>n.props.testID==="new-space-name").props.onChangeText(name);page();addButton().props.onPress();await turn();
   assert.ok(!nodes(page()).some(n=>n.props.testID==="new-space-name"));
  }
- const itemRow=label=>{const tree=page();const input=nodes(tree).find(n=>n.type==="TextInput"&&n.props.value===label);assert.ok(input);return nodes(tree).find(n=>n.children?.includes(input));};
+ const itemRow=label=>{const tree=page();const input=nodes(tree).find(n=>n.type==="TextInput"&&n.props.value===label);assert.ok(input);return nodes(tree).find(n=>n.props.testID?.startsWith("space-group-")&&nodes(n).includes(input));};
  const iconButton=(row,icon)=>nodes(row).find(n=>n.type==="TouchableOpacity"&&nodes(n).some(child=>child.props.name===icon));
  iconButton(itemRow("Mesas interiores"),"plus").props.onPress();await turn();assert.equal(f.store.getSnapshot().config.plantillaItems.find(i=>i.label==="Mesas interiores").count,2);
  iconButton(itemRow("Mesas interiores"),"minus").props.onPress();await turn();assert.equal(f.store.getSnapshot().config.plantillaItems.find(i=>i.label==="Mesas interiores").count,1);assert.equal(iconButton(itemRow("Mesas interiores"),"minus").props.disabled,true);
- iconButton(itemRow("Sala nueva"),"x").props.onPress();await turn();assert.ok(!f.store.getSnapshot().config.plantillaItems.some(i=>i.label==="Sala nueva"));
+ iconButton(itemRow("Sala nueva"),"x").props.onPress();await turn();ui.alerts.at(-1)[2].find(b=>b.text==="Eliminar").onPress();await turn();assert.ok(!f.store.getSnapshot().config.plantillaItems.some(i=>i.label==="Sala nueva"));
  const saved=plain(f.store.getSnapshot().config.plantillaItems);button(ui.render(),"biz_next").props.onPress();await turn();assert.ok(component(ui.render(),"StepReservas"));
  ui.props.goPrevRef.current();await turn();assert.ok(component(ui.render(),"StepEspacios"));ui.unmount(step.type);await turn();
  const catalogAPI=loadPure("data/businessDemoCatalog.ts",{"./businessDemoStore":storeModule});const reopened=catalogAPI.createBusinessDemoCatalog({ownerUserId:owner,storage:f.storage,canUse:()=>true,initialConfig:initial});await reopened.load();
  assert.deepEqual(plain(reopened.getSelectedStore().getSnapshot().config.plantillaItems),saved);assert.deepEqual(plain(saved.find(i=>i.id==="bar-kept")),savedBar);
  for(const [index,salon]of salons.entries())assert.deepEqual(plain(salon.store.getSnapshot()),beforeOther[index]);assert.equal(ui.calls.external,0);assert.equal(ui.calls.liveFloor,0);
+});
+
+
+async function resourceGroupsFixture(){
+ const f=dataFixture();await f.store.updateConfig({businessName:"Restaurante sintético",sectorId:"restauracion",subId:"restaurante",address:"Dirección sintética",activeDays:[0,1,2,3,4,5,6],services:[{name:"Comida",duration:30,price:0}],plantillaItems:[{id:"tables",label:"Mesas interiores",emoji:"🍽️",elementType:"mesa",count:2},{id:"chairs",label:"Nombre personalizado mesa",emoji:"🪑",elementType:"silla",count:1},{id:"seats",label:"Nombre personalizado silla",emoji:"💺",elementType:"butaca",count:1}]});
+ await f.store.reconcileProfessionalPlan();return f;
+}
+
+test("explicit table/chair/armchair types ignore custom names, persist and render identical physical glyphs in business and customer floors",async()=>{
+ const f=await resourceGroupsFixture(),ui=configurationUI(f,4),{page}=ui.enterStep("StepEspacios");
+ const floorAPI=ui.load("data/floorPlan.ts"),sectorAPI=ui.load("data/goSectorData.ts");assert.equal(sectorAPI.initPlantillaItems("restaurante")[0].elementType,"mesa");assert.equal(sectorAPI.initPlantillaItems("teatro")[0].elementType,"butaca");
+ for(const [id,type] of [["tables","mesa"],["chairs","silla"],["seats","butaca"]]){
+  const row=nodes(page()).find(n=>n.props.testID==="space-group-"+id),icon=component(row,"PhysicalElementIcon");assert.equal(icon.props.type,type);
+  const field=nodes(row).find(n=>n.type==="TextInput");field.props.onChangeText("Etiqueta que no determina el tipo "+id);await turn();
+  const element=f.store.getSnapshot().plan.elements.find(e=>e.demoSpaceId.includes("_space_"+id+"_"));assert.equal(element.type,type);
+ }
+ const saved=plain(f.store.getSnapshot());const again=f.make();await again.load();assert.deepEqual(plain(again.getSnapshot()),saved);
+ const floorUI=uiFixture({...f,store:again}),Floor=floorUI.load("components/booking/PlanoEmpresaScreen.tsx").PlanoEmpresaScreen,props={businessId:again.businessId,onClose(){},hideFAB:true};floorUI.render(Floor,props);await turn();
+ for(const mode of ["editor","cliente"]){let tree=floorUI.render(Floor,props);if(mode==="cliente"){nodes(tree).find(n=>n.type==="TouchableOpacity"&&n.props.accessibilityLabel===localized.es.floor_client).props.onPress();tree=floorUI.render(Floor,props);}
+  const cards=nodes(tree).filter(n=>n.type?.name==="FloorElementView");assert.equal(cards.length,4);
+  for(const card of cards){const visual=floorUI.render(card.type,card.props),glyph=component(visual,"PhysicalElementIcon");assert.ok(glyph);assert.equal(glyph.props.type,card.props.el.type);const rendered=floorUI.render(glyph.type,glyph.props);assert.equal(rendered.props.name,floorAPI.PHYSICAL_ELEMENT_ICONS[card.props.el.type]);}
+ }
+});
+
+test("space removal confirms selected group, Cancel leaves data unchanged, and counter/delete touch zones remain separated on narrow and enlarged layouts",async()=>{
+ for(const width of [320,390,430]){const f=await resourceGroupsFixture(),ui=configurationUI(f,4,{width,fontScale:1.6}),{page}=ui.enterStep("StepEspacios");const before=plain(f.store.getSnapshot());
+  const row=nodes(page()).find(n=>n.props.testID==="space-group-tables"),counter=nodes(row).find(n=>n.props.testID==="space-counter-tables"),remove=nodes(row).find(n=>n.props.testID==="space-remove-tables");
+  const style=Object.assign({},...counter.props.style);assert.equal(style.width,"40%");assert.equal(style.justifyContent,"center");assert.equal(remove.props.hitSlop,undefined);
+  const inner=width-24-24;const counterRight=inner*.55+39+8,deleteLeft=inner-44;assert.ok(deleteLeft-counterRight>=16);
+  await remove.props.onPress();await turn();let alert=ui.alerts.at(-1);assert.ok(alert[1].includes("grupo de mesas"));assert.ok(alert[1].includes("Mesas interiores"));assert.deepEqual(plain(alert[2].map(b=>b.text)),["Cancelar","Eliminar"]);assert.equal(alert[2][0].style,"cancel");assert.deepEqual(plain(f.store.getSnapshot()),before);
+  await remove.props.onPress();await turn();alert=ui.alerts.at(-1);await alert[2].find(b=>b.text==="Eliminar").onPress();await turn();assert.ok(!f.store.getSnapshot().config.plantillaItems.some(i=>i.id==="tables"));
+  assert.ok(f.store.getSnapshot().plan.elements.filter(e=>e.demoSpaceId.includes("_space_tables_")).every(e=>e.demoArchived));assert.equal(f.store.getSnapshot().plan.elements.length,before.plan.elements.length);
+ }
+});
+
+test("active reservations block group removal and quantity reduction; confirmation is rechecked and cancelled history is retained",async()=>{
+ const f=await resourceGroupsFixture(),ui=configurationUI(f,4),{page}=ui.enterStep("StepEspacios"),element=f.store.getSnapshot().plan.elements.find(e=>e.demoSpaceId.endsWith("_tables_1"));
+ const remove=()=>nodes(page()).find(n=>n.props.testID==="space-remove-tables");await remove().props.onPress();await turn();const pending=ui.alerts.at(-1)[2].find(b=>b.text==="Eliminar");
+ const booking={...reservation(f.store),elementId:element.id};await f.store.saveReservations(f.store.planId,[booking]);const before=plain(f.store.getSnapshot());
+ await pending.onPress();await turn();assert.deepEqual(plain(f.store.getSnapshot()),before);assert.equal(ui.alerts.at(-1)[0],"Grupo protegido");
+ await remove().props.onPress();await turn();assert.equal(ui.alerts.at(-1)[0],"Grupo protegido");assert.equal(ui.alerts.at(-1)[2],undefined);
+ await assert.rejects(()=>f.store.updateConfig({plantillaItems:f.store.getSnapshot().config.plantillaItems.map(i=>i.id==="tables"?{...i,count:1}:i)}),/reserva activa/);assert.deepEqual(plain(f.store.getSnapshot()),before);
+ await f.store.saveReservations(f.store.planId,[{...booking,status:"cancelada"}]);const history=plain(f.store.getSnapshot().reservations);await remove().props.onPress();await turn();let alert=ui.alerts.at(-1);assert.ok(alert[1].includes("historial"));await alert[2].find(b=>b.text==="Eliminar").onPress();await turn();assert.deepEqual(plain(f.store.getSnapshot().reservations),history);assert.ok(f.store.getSnapshot().plan.elements.some(e=>e.id===element.id&&e.demoArchived));
+});
+
+test("legacy chairs keep ID, type, capacity, geometry and reservation history instead of being converted to restaurant tables",async()=>{
+ const f=dataFixture();await f.store.updateConfig({sectorId:"restauracion",subId:"restaurante",plantillaItems:[{id:"old",label:"Mesas",emoji:"🪑",count:1}]});
+ const chair={...floor(f.store).elements[0],id:"legacy-chair",type:"silla",label:"Mesas 1",height:48,width:48,capacity:1};await f.store.saveFloorPlan({...floor(f.store),elements:[chair]});
+ await f.store.saveReservations(f.store.planId,[{...reservation(f.store),elementId:"legacy-chair",status:"cancelada"}]);const history=plain(f.store.getSnapshot().reservations);const before=plain(f.store.getSnapshot().plan.elements.find(e=>e.id==="legacy-chair"));await f.store.updateConfig({businessName:"Nombre actualizado"});await f.store.reconcileProfessionalPlan();const actual=f.store.getSnapshot().plan.elements.find(e=>e.id==="legacy-chair");assert.deepEqual(plain(actual),before);assert.equal(actual.type,"silla");assert.equal(f.store.getSnapshot().plan.elements.length,1);assert.deepEqual(plain(f.store.getSnapshot().reservations),history);
+});
+
+
+test("the existing space form offers Table by default and adds real chair/armchair groups with independent names",async()=>{
+ const f=dataFixture();await f.store.updateConfig({sectorId:"restauracion",subId:"restaurante",plantillaItems:[]});const ui=configurationUI(f,4),{page}=ui.enterStep("StepEspacios");
+ for(const [type,label]of [["mesa","Nombre libre 1"],["silla","Mesa VIP"],["butaca","Silla VIP"]]){
+  button(page(),"Añadir").props.onPress();let tree=page();assert.ok(nodes(tree).some(n=>n.props.testID==="space-type-mesa"));
+  if(type==="mesa")assert.equal(nodes(tree).find(n=>n.props.testID==="space-type-mesa").props.accessibilityState.selected,true);
+  nodes(tree).find(n=>n.props.testID==="space-type-"+type).props.onPress();nodes(page()).find(n=>n.props.testID==="new-space-name").props.onChangeText(label);nodes(page()).find(n=>n.props.testID==="add-space-confirm").props.onPress();await turn();
+  const item=f.store.getSnapshot().config.plantillaItems.find(i=>i.label===label);assert.equal(item.elementType,type);assert.equal(item.count,1);
+ }
+ await f.store.reconcileProfessionalPlan();assert.deepEqual(plain(f.store.getSnapshot().plan.elements.map(e=>e.type)),["mesa","silla","butaca"]);
 });

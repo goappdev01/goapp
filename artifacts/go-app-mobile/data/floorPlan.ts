@@ -9,6 +9,7 @@ export type FloorElementType =
   | "plaza"
   | "zona"
   | "silla"
+  | "butaca"
   | "custom";
 
 export type FloorElementStatus =
@@ -91,6 +92,7 @@ export const ELEMENT_DEFAULTS: Record<FloorElementType, Partial<FloorElement>> =
   plaza:      { width: 90,  height: 55,  capacity: 1  },
   zona:       { width: 150, height: 110, capacity: 20 },
   silla:      { width: 48,  height: 48,  capacity: 1  },
+  butaca:     { width: 52, height: 56, capacity: 1 },
   custom:     { width: 90,  height: 72,  capacity: 2  },
 };
 
@@ -101,6 +103,7 @@ export const ELEMENT_ICONS: Record<FloorElementType, string> = {
   plaza:      "square",
   zona:       "map",
   silla:      "user",
+  butaca:     "square",
   custom:     "star",
 };
 
@@ -111,8 +114,13 @@ export const ELEMENT_LABELS: Record<FloorElementType, string> = {
   plaza:      "Plaza",
   zona:       "Zona",
   silla:      "Silla",
+  butaca:     "Butaca",
   custom:     "Custom",
 };
+
+/** Physical resource glyphs from the existing installed MaterialCommunityIcons set. */
+export const PHYSICAL_ELEMENT_ICONS = { mesa: "table-furniture", silla: "chair-school", butaca: "seat" } as const;
+export type PhysicalSeatType = keyof typeof PHYSICAL_ELEMENT_ICONS;
 
 // ── Storage ────────────────────────────────────────────────────────────────────
 

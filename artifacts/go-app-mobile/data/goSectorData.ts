@@ -1,3 +1,4 @@
+import type { FloorElementType } from "./floorPlan";
 /**
  * goSectorData.ts
  * ═══════════════════════════════════════════════════════════════════════════
@@ -261,7 +262,7 @@ export const SUGGESTED_SERVICES: Record<string, SuggestedServiceDef[]> = {
 
 // ─── Pre-loaded space/zone structures per sub-activity ─────────────────────────
 
-export const SECTOR_STRUCTURES: Record<string, { emoji: string; label: string }[]> = {
+export const SECTOR_STRUCTURES: Record<string, { emoji: string; label: string; elementType?: FloorElementType }[]> = {
   // Belleza
   peluqueria:   [{ emoji: "💺", label: "Puestos de trabajo" }],
   unas:         [{ emoji: "💅", label: "Puestos de manicura" }],
@@ -271,10 +272,10 @@ export const SECTOR_STRUCTURES: Record<string, { emoji: string; label: string }[
   estetica:     [{ emoji: "✨", label: "Cabinas de estética" }],
   maquillaje:   [{ emoji: "💄", label: "Puestos de maquillaje" }],
   // Restauración
-  restaurante:  [{ emoji: "🪑", label: "Mesas interiores" }, { emoji: "🌿", label: "Terraza" }, { emoji: "🍺", label: "Barra" }],
-  cafeteria:    [{ emoji: "🪑", label: "Mesas" }, { emoji: "☕", label: "Barra" }, { emoji: "🌿", label: "Zona exterior" }],
-  bar:          [{ emoji: "🍺", label: "Barra" }, { emoji: "🪑", label: "Mesas" }, { emoji: "🌿", label: "Terraza" }],
-  terraza:      [{ emoji: "🌿", label: "Terraza exterior" }, { emoji: "🪑", label: "Zona interior" }],
+  restaurante:  [{ emoji: "🍽️", label: "Mesas interiores", elementType: "mesa" }, { emoji: "🌿", label: "Terraza" }, { emoji: "🍺", label: "Barra" }],
+  cafeteria:    [{ emoji: "🍽️", label: "Mesas", elementType: "mesa" }, { emoji: "☕", label: "Barra" }, { emoji: "🌿", label: "Zona exterior" }],
+  bar:          [{ emoji: "🍺", label: "Barra" }, { emoji: "🍽️", label: "Mesas", elementType: "mesa" }, { emoji: "🌿", label: "Terraza" }],
+  terraza:      [{ emoji: "🌿", label: "Terraza exterior" }, { emoji: "🍽️", label: "Zona interior", elementType: "mesa" }],
   comida_rapida:[{ emoji: "🍔", label: "Mesas" }, { emoji: "🥡", label: "Mostrador / barra" }],
   confiteria:   [{ emoji: "🧁", label: "Mesas de degustación" }, { emoji: "🏪", label: "Mostrador" }],
   heladeria:    [{ emoji: "🍦", label: "Mesas interiores" }, { emoji: "🌿", label: "Mesas exteriores" }],
@@ -320,7 +321,7 @@ export const SECTOR_STRUCTURES: Record<string, { emoji: string; label: string }[
   // Actividades
   escape_room:  [{ emoji: "🔐", label: "Salas de escape" }],
   karting:      [{ emoji: "🏎️", label: "Circuito principal" }],
-  teatro:       [{ emoji: "🎭", label: "Sala principal" }],
+  teatro:       [{ emoji: "💺", label: "Butacas", elementType: "butaca" }],
   cine:         [{ emoji: "🎬", label: "Salas de proyección" }],
   concierto:    [{ emoji: "🎵", label: "Sala de conciertos" }, { emoji: "🎤", label: "Palcos / zonas VIP" }],
   laser_tag:    [{ emoji: "🎯", label: "Arenas de juego" }],
@@ -391,6 +392,8 @@ export type PlantillaItem = {
   emoji: string;
   label: string;
   count: number;
+  /** Explicit physical type; legacy items keep their original interpretation. */
+  elementType?: FloorElementType;
   staffIds?: string[];        // stable DEMO identity per slot; preserved across renames/reordering
   staffNames?: string[];      // nombre de cada profesional/puesto (length == count)
   staffServices?: string[][]; // servicios seleccionados por slot (length == count)
@@ -425,7 +428,7 @@ export const PEOPLE_SECTORS = new Set(["belleza", "salud"]);
 export function initPlantillaItems(subId: string | null | undefined): PlantillaItem[] {
   if (!subId) return [];
   const structures = SECTOR_STRUCTURES[subId] ?? [];
-  return structures.map((s, i) => ({ id: `pi_${i}`, emoji: s.emoji, label: s.label, count: 1 }));
+  return structures.map((s, i) => ({ id: `pi_${i}`, emoji: s.emoji, label: s.label, count: 1, ...(s.elementType ? { elementType: s.elementType } : {}) }));
 }
 
 export function getAddLabel(subId: string | null | undefined, lang: Lang = "es"): string {

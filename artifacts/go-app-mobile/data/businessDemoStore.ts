@@ -75,15 +75,34 @@ export function businessDemoProfessionalElement(data: BusinessDemoData, professi
 }
 
 /** Recover the old plantilla-to-floor expansion, with persistent slot identities instead of random IDs. */
-export function businessDemoSpaceType(label: string, sector: string): FloorElement["type"] {
+export function businessDemoSpaceType(label: string, sector: string, explicitType?: FloorElement["type"]): FloorElement["type"] {
+  if (explicitType && ["mesa", "silla", "butaca", "habitacion", "sala", "plaza", "zona", "custom"].includes(explicitType)) return explicitType;
   const value = normalizedDemoName(label);
   if (/mesa/.test(value)) return "mesa";
   if (/terraza|zona|barra|mostrador/.test(value)) return "zona";
   if (/cabina|sala|salon/.test(value)) return "sala";
   if (/habitacion|cama/.test(value)) return "habitacion";
+  if (/butaca/.test(value)) return "butaca";
   if (/puesto|silla/.test(value)) return "silla";
   const sectorTypes: Record<string, FloorElement["type"]> = { restauracion: "mesa", deportes: "plaza", hoteles: "habitacion", servicios: "sala", hogar: "custom", actividades: "plaza" };
   return sectorTypes[sector] ?? "custom";
+}
+/** Resolve linked bookings without deriving resource identity from its editable name. */
+export function businessDemoGroupReservationState(data: Pick<BusinessDemoData, "config" | "plan" | "bookings" | "reservations">, itemId: string) {
+  const item = data.config.plantillaItems.find(value => value.id === itemId);
+  if (!item) return { active: false, history: false, uncertain: false };
+  const staff = new Set(item.staffIds ?? []), prefix = data.config.businessId + "_space_" + encodeURIComponent(itemId) + "_";
+  const elements = new Set((data.plan?.elements ?? []).filter(element => element.demoSpaceId?.startsWith(prefix)
+    || element.demoStaffId && staff.has(element.demoStaffId)).map(element => element.id));
+  const bookings = data.bookings.filter(booking => elements.has(booking.elementId ?? "") || staff.has(booking.staffId ?? ""));
+  const reservations = data.reservations.filter(reservation => elements.has(reservation.elementId));
+  const active = bookings.some(booking => blocking(booking) && Date.parse(booking.endDatetime) > Date.now())
+    || reservations.some(reservation => reservation.status !== "cancelada" && (!reservation.dateISO
+      || Date.parse(reservation.endDatetime ?? addMinutes(stamp(reservation.dateISO, reservation.time), reservation.durationMinutes ?? 30)) > Date.now()));
+  const unlinked = new Set((data.plan?.elements ?? []).filter(element => !element.demoSpaceId && !element.demoStaffId).map(element => element.id));
+  const uncertain = elements.size < item.count && (data.bookings.some(booking => !booking.elementId && !booking.staffId || unlinked.has(booking.elementId ?? ""))
+    || data.reservations.some(reservation => unlinked.has(reservation.elementId)));
+  return { active, history: bookings.length > 0 || reservations.length > 0, uncertain };
 }
 function reconcileBusinessDemoPhysicalPlan(data: BusinessDemoData, createMissing: boolean) {
   if (!data.plan || !data.config.sectorId || ["belleza", "salud"].includes(data.config.sectorId)) return;
@@ -92,9 +111,13 @@ function reconcileBusinessDemoPhysicalPlan(data: BusinessDemoData, createMissing
   const groups = data.config.plantillaItems.filter(item => !item.staffNames?.some(name => name.trim()));
   const desired = new Map<string, { label: string; type: FloorElement["type"] }>();
   const elements = plan.elements.map(element => ({ ...element }));
-  const types = groups.map(item => businessDemoSpaceType(item.label, data.config.sectorId!));
+  const types = groups.map(item => {
+    const groupPrefix = prefix + encodeURIComponent(item.id) + "_";
+    const placed = [...new Set(elements.filter(element => element.demoSpaceId?.startsWith(groupPrefix)).map(element => element.type))];
+    return placed.length === 1 ? placed[0] : businessDemoSpaceType(item.label, data.config.sectorId!, item.elementType);
+  });
   const legacyType = businessDemoSpaceType("", data.config.sectorId);
-  const typeNames = { mesa: "Mesa", habitacion: "Habitación", sala: "Sala", plaza: "Plaza", zona: "Zona", silla: "Silla", custom: "Elemento" };
+  const typeNames = { mesa: "Mesa", habitacion: "Habitación", sala: "Sala", plaza: "Plaza", zona: "Zona", silla: "Silla", butaca: "Butaca", custom: "Elemento" };
   for (const [groupIndex, item] of groups.entries()) for (let index = 0; index < item.count; index++) {
     const id = prefix + encodeURIComponent(item.id) + "_" + index, type = types[groupIndex];
     const label = item.label + " " + (index + 1);
@@ -104,10 +127,12 @@ function reconcileBusinessDemoPhysicalPlan(data: BusinessDemoData, createMissing
     const aliases = [label, item.emoji + " " + (index + 1), ...(index === 0 ? [item.emoji, item.label] : [])];
     if (types.filter(value => value === type).length === 1) aliases.push(typeNames[type] + " " + (index + 1));
     const matches = elements.filter(element => !element.demoSpaceId && !element.demoStaffId && element.demoKind !== "professional"
-      && !element.demoArchived && (element.type === type || element.type === legacyType) && aliases.some(value => value && normalizedDemoName(value) === normalizedDemoName(element.label)));
+      && !element.demoArchived && (element.type === type || element.type === legacyType || ["mesa", "silla", "butaca"].includes(element.type)) && aliases.some(value => value && normalizedDemoName(value) === normalizedDemoName(element.label)));
     if (matches.length === 1) {
-      matches[0].demoSpaceId = id; matches[0].demoKind = "physical"; matches[0].type = type;
+      matches[0].demoSpaceId = id; matches[0].demoKind = "physical"; // Never convert a placed legacy resource.
       matches[0].demoSpaceLabel = label; // Preserve existing custom labels and geometry.
+      types[groupIndex] = matches[0].type;
+      desired.set(id, { label, type: matches[0].type });
     }
   }
   const hasActiveReservation = (elementId: string) => data.bookings.some(booking => booking.elementId === elementId
@@ -139,7 +164,7 @@ function reconcileBusinessDemoPhysicalPlan(data: BusinessDemoData, createMissing
   }
   if (createMissing) {
     // Same bounded-row arrangement as the original Replit expansion; existing elements never move.
-    const dimensions = { mesa: [72,72,4], habitacion: [110,80,2], sala: [130,95,10], plaza: [90,55,1], zona: [150,110,20], silla: [48,48,1], custom: [90,72,2] };
+    const dimensions = { mesa: [72,72,4], habitacion: [110,80,2], sala: [130,95,10], plaza: [90,55,1], zona: [150,110,20], silla: [48,48,1], butaca: [52,56,1], custom: [90,72,2] };
     let x = 10, y = elements.some(element => !element.demoArchived)
       ? Math.max(...elements.filter(element => !element.demoArchived).map(element => element.y + element.height)) + 24 : 10;
     let rowHeight = 0;
