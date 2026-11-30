@@ -54,7 +54,7 @@ import type { BusinessConfig } from "@/contexts/GoBusinessConfigContext";
 import { PhysicalElementIcon } from "./PhysicalElementIcon";
 import { type PlantillaItem } from "@/data/goSectorData";
 import { getBusinessIcon } from "@/lib/businessIcons";
-import { visibleBusinessDemoElements, businessDemoElementRequiresReview, businessDemoSpaceType } from "@/data/businessDemoStore";
+import { visibleBusinessDemoElements, businessDemoElementRequiresReview, businessDemoSpaceType, layoutNewFloorElements, newFloorElementSize, floorElementTextMetrics, floorViewportTransform } from "@/data/businessDemoStore";
 
 // ── Native-only gesture helper ─────────────────────────────────────────────────
 // blocksExternalGestureHandlers() is unavailable on web — guard it safely.
@@ -488,9 +488,6 @@ function buildElementsFromPlantilla(
     (sectorId && SECTOR_TO_FLOOR_TYPE[sectorId]) ? SECTOR_TO_FLOOR_TYPE[sectorId] : "custom";
   const defs        = ELEMENT_DEFAULTS[elType];
   const isPillType  = isPill(elType);
-  const GAP         = 12;
-  const MAX_ROW_W   = 380;
-
   // ── Tamaño uniforme para cápsulas ──────────────────────────────────────────
   // El nombre más largo de TODOS los elementos del plano define el ancho global.
   // Así todos los elementos quedan alineados visualmente.
@@ -513,31 +510,13 @@ function buildElementsFromPlantilla(
   const baseH = isPillType ? 52           : (defs.height ?? 80);
 
   const elements: FloorElement[] = [];
-  let curX = 10;
-  let curY = 10;
-  let firstGroup = true;
-  let rowHeight = 0;
-
   for (const item of items) {
     if (item.count <= 0) continue;
     const itemType = businessDemoSpaceType(item.label, sectorId ?? "", item.elementType);
     const itemDefs = ELEMENT_DEFAULTS[itemType];
     const itemW = item.elementType ? (itemDefs.width ?? elW) : elW;
     const itemH = item.elementType ? (itemDefs.height ?? baseH) : baseH;
-    if (!firstGroup) {
-      curX = 10;
-      curY += rowHeight + GAP;
-      rowHeight = 0;
-    }
-    firstGroup = false;
-
     for (let i = 0; i < item.count; i++) {
-      if (i > 0 && curX + itemW > MAX_ROW_W + 10) {
-        curX = 10;
-        curY += rowHeight + GAP;
-        rowHeight = 0;
-      }
-
       const staffName = item.staffNames?.[i]?.trim();
       const slotEmoji = item.staffEmojis?.[i] ?? item.emoji;
       const label = staffName
@@ -549,19 +528,17 @@ function buildElementsFromPlantilla(
         type: item.elementType ? itemType : elType,
         label,
         capacity: (item.elementType ? itemDefs.capacity : defs.capacity) ?? 1,
-        x: curX,
-        y: curY,
-        width:  itemW,
-        height: itemH,
+        x: 0,
+        y: 0,
+        ...(isPillType && !item.elementType ? { width: itemW, height: itemH } : newFloorElementSize(item.elementType ? itemType : elType, label, itemW, itemH)),
         status:    "disponible",
         reservable: true,
       });
-      curX += itemW + GAP;
-      rowHeight = Math.max(rowHeight, itemH);
+
     }
   }
 
-  return elements;
+  return layoutNewFloorElements(elements);
 }
 
 const floorStatusKey = (status: FloorElementStatus): TranslationKey => `floor_status_${status}`;
@@ -760,7 +737,8 @@ function FloorElementView({
 
   // Iconos: los elementos cápsula (profesionales) muestran sólo el nombre
   const showIcon  = !pill;
-  const iconSz    = Math.min(el.width, el.height) * 0.28;
+  const physicalText = floorElementTextMetrics(el);
+  const iconSz    = physicalText.iconSize;
   // Para cápsulas: texto un poco más grande y ajustado al ancho
   const labelSz   = pill
     ? Math.max(10, Math.min(el.width * 0.16, 15))
@@ -819,10 +797,7 @@ function FloorElementView({
           </View>
         ) : (
           /* Otros elementos: icono + label */
-          <View style={{
-            alignItems:  "center",
-            marginTop:   (el.capacity ?? 0) > 0 ? -10 : 0,
-          }}>
+          <View style={{ width: "100%", height: "100%", alignItems: "center", justifyContent: "center", paddingTop: 3, paddingBottom: (el.capacity ?? 0) > 0 ? 18 : 3 }}>
             {showIcon && (["mesa", "silla", "butaca"].includes(el.type) ? (
               <PhysicalElementIcon type={el.type as "mesa" | "silla" | "butaca"} size={iconSz} color={statusColor} />
             ) : (
@@ -833,15 +808,18 @@ function FloorElementView({
               />
             ))}
             <Text
-              numberOfLines={2}
+              testID={"floor-element-label-" + el.id}
+              adjustsFontSizeToFit
+              minimumFontScale={0.65}
               style={{
                 color:             "#111827",
-                fontSize:          labelSz,
+                fontSize:          physicalText.fontSize,
+                width:             physicalText.width,
                 fontWeight:        "700",
                 textAlign:         "center",
                 marginTop:         2,
-                paddingHorizontal: 3,
-                lineHeight:        Math.max(9, labelSz * 1.2),
+                paddingHorizontal: 0,
+                lineHeight:        physicalText.lineHeight,
               }}
             >
               {el.label}
@@ -1699,7 +1677,8 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
   const savedScale      = useSharedValue(0.72);
   const savedPanX       = useSharedValue(0);
   const savedPanY       = useSharedValue(8);
-  const canvasAreaHeight = useSharedValue(SH); // measured via onLayout
+  const canvasAreaWidth = useSharedValue(0);
+  const canvasAreaHeight = useSharedValue(0); // measured via onLayout
   // Dynamic canvas size (born from elements, not fixed).
   // Initialize to 320 (empty plan default) — useEffect below keeps them in sync.
   const sharedCW = useSharedValue(320);
@@ -1728,56 +1707,16 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
   }, [canvasDims]);
 
 
-  // ── fitToElements — auto-fit the canvas so elements fill ~85 % of the screen ─
-  // FILL_TARGET: fraction of the visible viewport the element bounding-box
-  // should occupy.  0.85 → elements fill 85 %, leaving a comfortable 7.5 % margin
-  // on each side.  The scale is NOT lower-clamped so the view always zooms IN
-  // enough to make the content large and readable.
-  const FILL_TARGET = 0.88;
-
+  // Fit only the viewport; personalized resource coordinates remain untouched.
   const fitToElements = useCallback((elements: FloorElement[]) => {
+    const areaW = canvasAreaWidth.value > 0 ? canvasAreaWidth.value : viewportWidth;
     const areaH = canvasAreaHeight.value > 0 ? canvasAreaHeight.value : SH * 0.70;
-
-    if (elements.length === 0) {
-      // Empty canvas — 320×320 working area centered on screen.
-      // screen_x = px * s + panX → canvas center at SW/2: panX = SW/2 - cw/2 * s
-      const cw = 320, ch = 320;
-      const s    = Math.min(MAX_SCALE, Math.min(SW / cw, areaH / ch) * 0.80);
-      const panX = SW    / 2 - (cw / 2) * s;
-      const panY = areaH / 2 - (ch / 2) * s;
-      canvasScale.value = withTiming(s,    { duration: 380 });
-      canvasPanX.value  = withTiming(panX, { duration: 380 });
-      canvasPanY.value  = withTiming(panY, { duration: 380 });
-      savedScale.value  = s;
-      savedPanX.value   = panX;
-      savedPanY.value   = panY;
-      return;
-    }
-
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const el of elements) {
-      minX = Math.min(minX, el.x);
-      minY = Math.min(minY, el.y);
-      maxX = Math.max(maxX, el.x + el.width);
-      maxY = Math.max(maxY, el.y + el.height);
-    }
-    const bboxW  = Math.max(maxX - minX, 60);
-    const bboxH  = Math.max(maxY - minY, 60);
-    // Scale so the bounding-box fills FILL_TARGET of the visible area.
-    // Correct centering formula: screen_x = px * s + panX
-    // → panX = screenCenterX - bboxCX * s
-    const s      = Math.min(MAX_SCALE, Math.min(SW / bboxW, areaH / bboxH) * FILL_TARGET);
-    const bboxCX = (minX + maxX) / 2;
-    const bboxCY = (minY + maxY) / 2;
-    const panX   = SW    / 2 - bboxCX * s;
-    const panY   = areaH / 2 - bboxCY * s;
-    canvasScale.value = withTiming(s,    { duration: 380 });
-    canvasPanX.value  = withTiming(panX, { duration: 380 });
-    canvasPanY.value  = withTiming(panY, { duration: 380 });
-    savedScale.value  = s;
-    savedPanX.value   = panX;
-    savedPanY.value   = panY;
-  }, [canvasScale, canvasPanX, canvasPanY, savedScale, savedPanX, savedPanY, canvasAreaHeight]);
+    const { scale, panX, panY } = floorViewportTransform(elements, areaW, areaH, MAX_SCALE);
+    canvasScale.value = withTiming(scale, { duration: 380 });
+    canvasPanX.value = withTiming(panX, { duration: 380 });
+    canvasPanY.value = withTiming(panY, { duration: 380 });
+    savedScale.value = scale; savedPanX.value = panX; savedPanY.value = panY;
+  }, [canvasScale, canvasPanX, canvasPanY, savedScale, savedPanX, savedPanY, canvasAreaHeight, canvasAreaWidth, viewportWidth]);
 
   // ── Canvas gestures ──────────────────────────────────────────────────────────
   // clampPan — worklet that computes pan bounds dynamically from current scale.
@@ -1933,27 +1872,12 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
           }
 
           if (missing.length > 0) {
-            const GAP    = 12;
-            const elH    = 52;
-            let newPillW = 90;
-            for (const lbl of missing) newPillW = Math.max(newPillW, pillWidthForLabel(lbl));
-            let maxY = 0;
-            for (const el of migrated) maxY = Math.max(maxY, el.y + el.height);
-            let curX = 10;
-            let curY = maxY + GAP * 2;
-            const MAX_ROW_W = 380;
-
-            const extraEls: FloorElement[] = missing.map(label => {
-              if (curX > 10 && curX + newPillW > MAX_ROW_W + 10) { curX = 10; curY += elH + GAP; }
-              const el: FloorElement = {
-                id: makeElementId(), type: "silla", label,
-                capacity: 1, x: curX, y: curY,
-                width: newPillW, height: elH,
-                status: "disponible", reservable: true,
-              };
-              curX += newPillW + GAP;
-              return el;
-            });
+            const elH = 52;
+            const newPillW = Math.max(90, ...missing.map(pillWidthForLabel));
+            const extraEls = layoutNewFloorElements(missing.map(label => ({
+              id: makeElementId(), type: "silla" as const, label, capacity: 1, x: 0, y: 0,
+              width: newPillW, height: elH, status: "disponible" as const, reservable: true,
+            })), migrated);
 
             const merged = [...migrated, ...extraEls];
             setPlan({ ...saved, elements: merged });
@@ -2070,36 +1994,19 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
     const elW = defaults.width  ?? 80;
     const elH = defaults.height ?? 80;
 
-    // ── Smart placement: cluster near existing elements ──────────────────────
-    // First element → canvas centre. Subsequent ones → orbit around the
-    // centroid of the existing cluster (90–140 px away, random angle) so the
-    // bounding-box stays compact and fitToElements zooms in tightly.
-    let x: number, y: number;
-    if (plan.elements.length === 0) {
-      // Start compact — canvas is born from elements, not a fixed 900×1200 space
-      x = 20;
-      y = 20;
-    } else {
-      const centX = plan.elements.reduce((acc, e) => acc + e.x + e.width  / 2, 0) / plan.elements.length;
-      const centY = plan.elements.reduce((acc, e) => acc + e.y + e.height / 2, 0) / plan.elements.length;
-      const dist  = 90 + Math.random() * 50;
-      const angle = Math.random() * Math.PI * 2;
-      x = Math.max(10, centX - elW / 2 + Math.cos(angle) * dist);
-      y = Math.max(10, centY - elH / 2 + Math.sin(angle) * dist);
-    }
-
     const el: FloorElement = {
       id: makeElementId(), type,
       label:    `${t(floorElementKey(type))} ${n}`,
       ...(demo ? { demoKind: "physical" as const } : {}),
       capacity: defaults.capacity ?? 2,
-      x, y,
+      x: 0, y: 0,
       width:    elW,
       height:   elH,
       status:   "disponible",
       reservable: true,
     };
-    const nextElements = [...plan.elements, el];
+    const [placed] = layoutNewFloorElements([el], plan.elements);
+    const nextElements = [...plan.elements, placed];
     updatePlan(p => ({ ...p, elements: nextElements }));
     setSelectedId(el.id);
     setShowTypeSelector(false);
@@ -2291,7 +2198,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
             { overflow: "hidden", backgroundColor: BG },
             mode === "split" ? { flex: Math.round(splitRatio * 10) } : { flex: 1 },
           ]}
-          onLayout={(e) => { canvasAreaHeight.value = e.nativeEvent.layout.height; }}
+          onLayout={(e) => { const { width, height } = e.nativeEvent.layout; const changed = Math.abs(canvasAreaWidth.value - width) > 1 || Math.abs(canvasAreaHeight.value - height) > 1; canvasAreaWidth.value = width; canvasAreaHeight.value = height; if (changed && width > 0 && height > 0) fitToElements(mode === "cliente" ? plan.elements.filter(element => element.reservable && ["disponible", "reservado"].includes(element.status)) : plan.elements); }}
         >
           {/* Canvas surface — sized to the element bounding-box + padding */}
           <Animated.View

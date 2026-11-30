@@ -107,6 +107,8 @@ function uiFixture(data, { authorized = true, windowWidth = 390, iosPad = false 
     vm.runInNewContext(compile(name), { exports, console, Date, Set, Map, setTimeout: () => 1, clearTimeout() {},
       setInterval: () => 1, clearInterval() {}, require(key) {
         if (key in imports) return imports[key];
+        if (key === "@/hooks/useConfigPanelPreference") return load("hooks/useConfigPanelPreference.ts");
+        if (key === "./PhysicalElementIcon") return load("components/booking/PhysicalElementIcon.tsx");
         if (key === "@/data/floorPlan") {
           const module = load("data/floorPlan.ts");
           return { ...module, loadFloorPlan: external, saveFloorPlan: external, loadReservations: external, saveReservations: external };

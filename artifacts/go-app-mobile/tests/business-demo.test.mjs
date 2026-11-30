@@ -1962,8 +1962,8 @@ test("explicit table/chair/armchair types ignore custom names, persist and rende
 test("space removal confirms selected group, Cancel leaves data unchanged, and counter/delete touch zones remain separated on narrow and enlarged layouts",async()=>{
  for(const width of [320,390,430]){const f=await resourceGroupsFixture(),ui=configurationUI(f,4,{width,fontScale:1.6}),{page}=ui.enterStep("StepEspacios");const before=plain(f.store.getSnapshot());
   const row=nodes(page()).find(n=>n.props.testID==="space-group-tables"),counter=nodes(row).find(n=>n.props.testID==="space-counter-tables"),remove=nodes(row).find(n=>n.props.testID==="space-remove-tables");
-  const style=Object.assign({},...counter.props.style);assert.equal(style.width,"40%");assert.equal(row.children[0].props.style.width,"30%");assert.equal(row.children.at(-1).props.style.width,"30%");assert.equal(style.justifyContent,"center");assert.equal(remove.props.hitSlop,undefined);
-  const inner=width-24-24;const counterRight=inner*.50+39+8,deleteLeft=inner-44;assert.ok(deleteLeft-counterRight>=16);
+  const style=Object.assign({},...counter.props.style);assert.ok(style.width>=78);assert.equal(row.children[0].props.style.flexGrow,1);assert.equal(row.children.at(-1).props.style.width,44);assert.equal(row.children.at(-1).props.style.marginLeft,8);assert.equal(style.justifyContent,"center");assert.equal(remove.props.hitSlop,undefined);
+  assert.equal(Object.assign({},...row.props.style).columnGap+row.children.at(-1).props.style.marginLeft,16);
   await remove.props.onPress();await turn();let alert=ui.alerts.at(-1);assert.ok(alert[1].includes("grupo de mesas"));assert.ok(alert[1].includes("Mesas interiores"));assert.deepEqual(plain(alert[2].map(b=>b.text)),["Cancelar","Eliminar"]);assert.equal(alert[2][0].style,"cancel");assert.deepEqual(plain(f.store.getSnapshot()),before);
   await remove.props.onPress();await turn();alert=ui.alerts.at(-1);await alert[2].find(b=>b.text==="Eliminar").onPress();await turn();assert.ok(!f.store.getSnapshot().config.plantillaItems.some(i=>i.id==="tables"));
   assert.ok(f.store.getSnapshot().plan.elements.filter(e=>e.demoSpaceId.includes("_space_tables_")).every(e=>e.demoArchived));assert.equal(f.store.getSnapshot().plan.elements.length,before.plan.elements.length);
@@ -2013,4 +2013,53 @@ test("required space name adapts title and example, highlights empty/whitespace 
   ui.setLanguage("en");assert.equal(field().props.accessibilityLabel,"Bar name. Required");assert.equal(field().props.placeholder,"Example: Main bar");assert.ok(field().props.accessibilityHint.includes("before pressing Add"));
   assert.equal(f.store.getSnapshot().config.plantillaItems.length,0,"Presentation and selection do not create data");
  }
+});
+
+
+test("space rows give ordinary words their available width, align all counters and adapt to measured widths and enlarged text",async()=>{
+ for(const width of [320,390,430])for(const fontScale of [1,1.6]){
+  const f=await resourceGroupsFixture(),ui=configurationUI(f,4,{width,fontScale}),{page}=ui.enterStep("StepEspacios");
+  const rows=()=>nodes(page()).filter(n=>n.props.testID?.startsWith("space-group-"));let tree=rows();tree[0].props.onLayout({nativeEvent:{layout:{width:width-62}}});tree=rows();
+  const counterWidths=tree.map(row=>Object.assign({},...nodes(row).find(n=>n.props.testID?.startsWith("space-counter-")).props.style).width);assert.equal(new Set(counterWidths).size,1);
+  for(const row of tree){const style=Object.assign({},...row.props.style),label=row.children[0];assert.equal(label.props.style.flexGrow,1);assert.equal(row.children.at(-1).props.style.width,44);assert.equal(style.columnGap+row.children.at(-1).props.style.marginLeft,16);
+   if(style.flexWrap==="wrap")assert.equal(label.props.style.flexBasis,"100%");else{const nameWidth=width-88-counterWidths[0]-44-16-8;assert.ok(nameWidth>width*.30-34,"Name gains real width over the old 30% column");}
+  }
+  const sectorAPI=ui.load("data/goSectorData.ts"),geometry=sectorAPI.spaceRowLayout([{label:"Terraza",count:2},{label:"Barra",count:12}],width-88,fontScale);
+  const needed=34+7*14*.58*fontScale;assert.ok(geometry.stacked||geometry.usableNameWidth>=needed);
+ }
+});
+
+const noFloorOverlaps=elements=>{for(let i=0;i<elements.length;i++)for(let j=i+1;j<elements.length;j++){const a=elements[i],b=elements[j];assert.ok(a.x+a.width<=b.x||b.x+b.width<=a.x||a.y+a.height<=b.y||b.y+b.height<=a.y, a.id+" overlaps "+b.id);}};
+test("shared automatic floor packing balances new mixed resources, is deterministic and preserves all input geometry",()=>{
+ for(const count of [2,4,9,25,50]){
+  const input=Array.from({length:count},(_,i)=>({id:"new-"+i,x:0,y:0,width:i%3===0?104:88,height:i%3===0?76:88})),before=plain(input);
+  const result=storeModule.layoutNewFloorElements(input);assert.deepEqual(plain(input),before);assert.deepEqual(plain(storeModule.layoutNewFloorElements(input)),plain(result));noFloorOverlaps(result);
+  assert.ok(new Set(result.map(e=>e.x)).size>=2);if(count>=4)assert.ok(new Set(result.map(e=>e.y)).size>=2);
+  const w=Math.max(...result.map(e=>e.x+e.width))-10,h=Math.max(...result.map(e=>e.y+e.height))-10;assert.ok(w/h>.45&&w/h<2.8);
+ }
+ const fixed=[{id:"custom",x:200,y:40,width:170,height:90},{id:"custom2",x:200,y:170,width:110,height:80}],before=plain(fixed),added=storeModule.layoutNewFloorElements([{id:"added",x:0,y:0,width:88,height:88}],fixed);assert.deepEqual(plain(fixed),before);noFloorOverlaps([...fixed,...added]);
+});
+
+test("incremental restaurant quantity fills horizontal gaps without moving saved tables; reload, capacities and types remain stable",async()=>{
+ const f=dataFixture();await f.store.updateConfig({sectorId:"restauracion",subId:"restaurante",plantillaItems:[{id:"table-group",label:"Mesas interiores",emoji:"🍽️",elementType:"mesa",count:1}]});await f.store.reconcileProfessionalPlan();
+ for(let count=2;count<=12;count++){const old=plain(f.store.getSnapshot().plan.elements);await f.store.updateConfig({plantillaItems:f.store.getSnapshot().config.plantillaItems.map(i=>({...i,count}))});const current=f.store.getSnapshot().plan.elements;for(const element of old)assert.deepEqual(plain(current.find(e=>e.id===element.id)),element);noFloorOverlaps(current);}
+ const saved=plain(f.store.getSnapshot().plan);assert.equal(saved.elements.length,12);assert.ok(new Set(saved.elements.map(e=>e.x)).size>=2);assert.ok(saved.elements.every(e=>e.type==="mesa"&&e.capacity===4));
+ const again=f.make();await again.load();assert.deepEqual(plain(again.getSnapshot().plan),saved);
+});
+
+test("floor viewport fit includes complete bounds at real portrait, landscape and split sizes; generated labels have no line truncation",async()=>{
+ const f=await resourceGroupsFixture(),elements=f.store.getSnapshot().plan.elements,before=plain(elements);
+ for(const [width,height]of [[320,280],[390,460],[430,600],[700,300],[210,500]]){const view=storeModule.floorViewportTransform(elements,width,height);for(const el of elements){assert.ok(el.x*view.scale+view.panX>=-0.01);assert.ok(el.y*view.scale+view.panY>=-0.01);assert.ok((el.x+el.width)*view.scale+view.panX<=width+.01);assert.ok((el.y+el.height)*view.scale+view.panY<=height+.01);}}
+ assert.deepEqual(plain(elements),before);
+ const ui=uiFixture(f),Floor=ui.load("components/booking/PlanoEmpresaScreen.tsx").PlanoEmpresaScreen,props={businessId:f.store.businessId,onClose(){},hideFAB:true};ui.render(Floor,props);await turn();let tree=ui.render(Floor,props);
+ const viewport=nodes(tree).find(n=>n.props.testID==="floor-canvas-viewport");viewport.props.onLayout({nativeEvent:{layout:{width:320,height:320}}});tree=ui.render(Floor,props);
+ for(const card of nodes(tree).filter(n=>n.type?.name==="FloorElementView")){const rendered=ui.render(card.type,card.props),label=nodes(rendered).find(n=>n.props.testID==="floor-element-label-"+card.props.el.id);assert.ok(label);assert.equal(text(label),card.props.el.label);assert.equal(label.props.numberOfLines,undefined);assert.equal(label.props.ellipsizeMode,undefined);const metric=storeModule.floorElementTextMetrics(card.props.el);assert.ok(metric.width<=card.props.el.width);assert.ok(metric.fontSize>0);}
+});
+
+
+test("recovering a reduced group keeps its saved coordinates and never overlaps later additions",async()=>{
+ const f=await resourceGroupsFixture(),original=plain(f.store.getSnapshot().plan.elements);await f.store.updateConfig({plantillaItems:f.store.getSnapshot().config.plantillaItems.map(i=>i.id==="tables"?{...i,count:1}:i)});
+ await f.store.updateConfig({plantillaItems:[...f.store.getSnapshot().config.plantillaItems,{id:"extra-group",label:"Zona añadida",elementType:"mesa",emoji:"🍽️",count:2}]});
+ await f.store.updateConfig({plantillaItems:f.store.getSnapshot().config.plantillaItems.map(i=>i.id==="tables"?{...i,count:2}:i)});const visible=f.store.getSnapshot().plan.elements.filter(e=>!e.demoArchived);noFloorOverlaps(visible);
+ for(const el of original){const actual=visible.find(e=>e.id===el.id);assert.ok(actual);for(const field of ["x","y","width","height","capacity","type"])assert.equal(actual[field],el[field]);}
 });

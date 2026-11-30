@@ -74,6 +74,75 @@ export function businessDemoProfessionalElement(data: BusinessDemoData, professi
   return data.plan?.elements.find(element => !element.demoArchived && element.demoStaffId === professional.id);
 }
 
+/** Common placement for NEW floor resources. Occupied rectangles are read-only. */
+export function layoutNewFloorElements<T extends Pick<FloorElement, "x" | "y" | "width" | "height">>(additions: T[], occupied: Pick<FloorElement, "x" | "y" | "width" | "height">[] = [], aspect = 1.25): T[] {
+  if (!additions.length) return [];
+  const all = [...occupied, ...additions], ratio = Number.isFinite(aspect) && aspect > 0 ? aspect : 1.25;
+  const gap = Math.max(10, Math.min(24, Math.round(Math.min(...all.map(item => Math.min(item.width, item.height))) * 0.17)));
+  const largest = Math.max(...all.map(item => item.width));
+  const area = all.reduce((sum, item) => sum + (item.width + gap) * (item.height + gap), 0);
+  const candidates = new Set([largest, ...[0.8, 1, 1.25].map(factor => Math.max(largest, Math.sqrt(area * ratio) * factor))]);
+  let prefix = -gap; for (const item of all.slice(0, 10)) { prefix += item.width + gap; candidates.add(Math.max(largest, prefix)); }
+  let bestWidth = largest, bestScore = Infinity;
+  for (const width of candidates) {
+    let x = 0, y = 0, row = 0, used = 0;
+    for (const item of all) {
+      if (x > 0 && x + item.width > width + 0.01) { x = 0; y += row + gap; row = 0; }
+      used = Math.max(used, x + item.width); x += item.width + gap; row = Math.max(row, item.height);
+    }
+    const height = y + row, score = used * height * (1 + Math.abs(Math.log((used / height) / ratio)));
+    if (score < bestScore) { bestScore = score; bestWidth = width; }
+  }
+  const originX = occupied.length ? Math.min(...occupied.map(item => item.x)) : 10;
+  const originY = occupied.length ? Math.min(...occupied.map(item => item.y)) : 10;
+  const placed = occupied.map(item => ({ ...item }));
+  return additions.map(item => {
+    const xs = new Set([originX]);
+    for (const obstacle of placed) { xs.add(obstacle.x); xs.add(obstacle.x + obstacle.width + gap); }
+    const obstacles = [...placed].sort((a,b) => a.y - b.y || a.x - b.x);
+    let best = { x: originX, y: Infinity };
+    for (const x of [...xs].sort((a,b) => a-b)) {
+      if (x < originX || x + item.width > originX + bestWidth + 0.01) continue;
+      let y = originY;
+      for (const obstacle of obstacles) if (x < obstacle.x + obstacle.width + gap && x + item.width + gap > obstacle.x
+        && y < obstacle.y + obstacle.height + gap && y + item.height + gap > obstacle.y) y = obstacle.y + obstacle.height + gap;
+      if (y < best.y || y === best.y && x < best.x) best = { x, y };
+    }
+    const next = { ...item, ...best }; placed.push(next); return next;
+  });
+}
+
+/** View-only fit; it never changes resource coordinates or dimensions. */
+export function floorViewportTransform(elements: Pick<FloorElement, "x" | "y" | "width" | "height">[], width: number, height: number, maxScale = 2.5) {
+  const minX = elements.length ? Math.min(...elements.map(item => item.x)) : 0;
+  const minY = elements.length ? Math.min(...elements.map(item => item.y)) : 0;
+  const maxX = elements.length ? Math.max(...elements.map(item => item.x + item.width)) : 320;
+  const maxY = elements.length ? Math.max(...elements.map(item => item.y + item.height)) : 320;
+  const contentWidth = Math.max(60, maxX - minX), contentHeight = Math.max(60, maxY - minY);
+  const scale = Math.min(maxScale, Math.min(width / contentWidth, height / contentHeight) * (elements.length ? 0.88 : 0.8));
+  return { scale, panX: width / 2 - (minX + maxX) / 2 * scale, panY: height / 2 - (minY + maxY) / 2 * scale };
+}
+
+/** Size only generated resources; saved custom geometry is never resized. */
+export function newFloorElementSize(type: FloorElement["type"], label: string, width: number, height: number) {
+  const longest = Math.max(1, ...label.split(/\s+/).map(word => Array.from(word).length));
+  const textWidth = Math.ceil((longest * 6.4 + 22) / 4) * 4;
+  if (type === "mesa") { const diameter = Math.max(width, height, 88, textWidth); return { width: diameter, height: diameter }; }
+  return { width: Math.max(width, textWidth), height: Math.max(height, label.length > 10 ? 76 : 64) };
+}
+
+/** Fit complete words inside an existing physical resource without changing its geometry. */
+export function floorElementTextMetrics(element: Pick<FloorElement, "width" | "height" | "type" | "label" | "capacity">) {
+  const width = Math.max(16, element.width * (element.type === "mesa" ? 0.76 : 0.88));
+  const iconSize = Math.max(8, Math.min(element.width, element.height) * 0.20);
+  const available = Math.max(8, element.height - iconSize - ((element.capacity ?? 0) > 0 ? 20 : 6) - 6);
+  const words = element.label.split(/\s+/), longest = Math.max(1, ...words.map(word => Array.from(word).length));
+  let fontSize = Math.min(13, Math.max(8, Math.min(element.width, element.height) * 0.155), width / (longest * 0.60));
+  const lineCount = (font: number) => { let lines = 1, used = 0; for (const word of words) { const size = word.length * font * 0.60; if (used && used + font * 0.3 + size > width) { lines++; used = size; } else used += (used ? font * 0.3 : 0) + size; } return lines; };
+  while (fontSize > 5 && lineCount(fontSize) * fontSize * 1.15 > available) fontSize -= 0.25;
+  return { width, fontSize, lineHeight: fontSize * 1.15, iconSize };
+}
+
 /** Recover the old plantilla-to-floor expansion, with persistent slot identities instead of random IDs. */
 export function businessDemoSpaceType(label: string, sector: string, explicitType?: FloorElement["type"]): FloorElement["type"] {
   if (explicitType && ["mesa", "silla", "butaca", "habitacion", "sala", "plaza", "zona", "custom"].includes(explicitType)) return explicitType;
@@ -163,20 +232,17 @@ function reconcileBusinessDemoPhysicalPlan(data: BusinessDemoData, createMissing
     }
   }
   if (createMissing) {
-    // Same bounded-row arrangement as the original Replit expansion; existing elements never move.
     const dimensions = { mesa: [72,72,4], habitacion: [110,80,2], sala: [130,95,10], plaza: [90,55,1], zona: [150,110,20], silla: [48,48,1], butaca: [52,56,1], custom: [90,72,2] };
-    let x = 10, y = elements.some(element => !element.demoArchived)
-      ? Math.max(...elements.filter(element => !element.demoArchived).map(element => element.y + element.height)) + 24 : 10;
-    let rowHeight = 0;
+    const additions: FloorElement[] = [];
     for (const [slotId, slot] of desired) if (!assigned.has(slotId)) {
-      const [width, height, capacity] = dimensions[slot.type];
-      if (x > 10 && x + width > 390) { x = 10; y += rowHeight + 12; rowHeight = 0; }
-      elements.push({ id: "demo_space_element_" + slotId, demoSpaceId: slotId, demoSpaceLabel: slot.label,
-        demoKind: "physical", demoArchived: false, type: slot.type, label: slot.label, x, y, width, height, capacity,
+      const [width, height, capacity] = dimensions[slot.type], size = newFloorElementSize(slot.type, slot.label, width, height);
+      additions.push({ id: "demo_space_element_" + slotId, demoSpaceId: slotId, demoSpaceLabel: slot.label,
+        demoKind: "physical", demoArchived: false, type: slot.type, label: slot.label, x: 0, y: 0, ...size, capacity,
         status: "disponible", reservable: true });
-      x += width + 12; rowHeight = Math.max(rowHeight, height);
     }
+    elements.push(...layoutNewFloorElements(additions, elements));
   }
+
   data.plan = { ...plan, elements };
 }
 
@@ -218,17 +284,16 @@ export function reconcileBusinessDemoProfessionalPlan(data: BusinessDemoData, cr
     if (element.demoKind === "professional") { element.label = person.name; element.demoArchived = false; }
   }
   if (createMissing) {
-    let y = Math.max(0, ...elements.filter(element => !element.demoArchived).map(element => element.y + element.height)) + 24;
-    let x = 10;
+    const additions: FloorElement[] = [];
     for (const person of people) if (!assigned.has(person.id)) {
-      const width = Math.max(90, person.name.length * 8 + 30);
-      if (x > 10 && x + width > 390) { x = 10; y += 64; }
-      const id = "demo_professional_element_" + person.id;
-      elements.push({ id, type: "silla", label: person.name, capacity: 1, x, y, width, height: 52,
+      const width = Math.max(90, person.name.length * 8 + 30), id = "demo_professional_element_" + person.id;
+      additions.push({ id, type: "silla", label: person.name, capacity: 1, x: 0, y: 0, width, height: 52,
         status: "disponible", reservable: true, demoStaffId: person.id, demoKind: "professional", demoArchived: false });
-      assigned.add(person.id); x += width + 12;
+      assigned.add(person.id);
     }
+    elements.push(...layoutNewFloorElements(additions, elements));
   }
+
   data.plan = { ...data.plan, elements };
   reconcileBusinessDemoPhysicalPlan(data, createMissing);
 }

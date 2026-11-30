@@ -534,3 +534,16 @@ export function usePlantillaItems(subId: string | null | undefined) {
 
   return { items, setItems, loaded };
 }
+
+/** Reserve only real controls; all names share the same aligned trailing columns. */
+export function spaceRowLayout(items: Pick<PlantillaItem, "label" | "count">[], width: number, fontScale = 1) {
+  const scale = Number.isFinite(fontScale) && fontScale > 0 ? fontScale : 1;
+  const digits = Math.max(1, ...items.map(item => String(item.count).length));
+  const numberWidth = Math.max(18, Math.ceil(digits * 13 * 0.62 * scale));
+  const counterWidth = 52 + 8 + numberWidth, deleteWidth = 44, safeGap = 16, nameGap = 8;
+  const longestWord = Math.max(1, ...items.flatMap(item => item.label.split(/\s+/).map(word => Array.from(word).length)));
+  const usableNameWidth = Math.max(0, width - counterWidth - deleteWidth - safeGap - nameGap);
+  const minimumNameWidth = 34 + longestWord * 14 * 0.58 * scale;
+  return { counterWidth, numberWidth, deleteWidth, safeGap, nameGap, usableNameWidth,
+    stacked: usableNameWidth < Math.min(minimumNameWidth, width) };
+}

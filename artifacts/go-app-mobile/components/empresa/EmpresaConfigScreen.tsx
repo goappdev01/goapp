@@ -77,6 +77,7 @@ import {
   SECTORS,
   SUB_TO_SECTOR,
   getAddLabel,
+  spaceRowLayout,
   getDefaultStaffEmoji,
   getStaffEmojiPalette,
   getSectorLabel,
@@ -1884,6 +1885,9 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
   }, [flushItems, getItems, setItems]);
   useStepSave(saveRef, flushNames);
 
+  const { width: spaceScreenWidth, fontScale: spaceFontScale } = useWindowDimensions();
+  const [spaceRowWidth, setSpaceRowWidth] = useState(0);
+  const rowLayout = spaceRowLayout(items, spaceRowWidth || Math.max(160, spaceScreenWidth - 88), spaceFontScale);
   const color    = currentSector?.color ?? BLUE;
   const addLabel = getAddLabel(config.subId);
   const sectorId = SUB_TO_SECTOR[config.subId ?? ""] ?? "";
@@ -2144,8 +2148,8 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
         {items.map(item => (
           <View key={item.id}>
             {/* ── Item header row ── */}
-            <View testID={"space-group-" + item.id} style={[c.itemRow, { borderColor: color + "25", backgroundColor: color + "04" }, !isPeople && { gap: 0 }]}>
-              <View style={isPeople ? { flexDirection: "row", alignItems: "center", flex: 1, gap: 10 } : { width: "30%", flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <View testID={"space-group-" + item.id} onLayout={event => { if (!isPeople) { const width = Math.max(0, event.nativeEvent.layout.width - 26); setSpaceRowWidth(previous => Math.abs(previous - width) > 1 ? width : previous); } }} style={[c.itemRow, { borderColor: color + "25", backgroundColor: color + "04" }, !isPeople && { columnGap: 8, rowGap: 8, flexWrap: rowLayout.stacked ? "wrap" : "nowrap" }]}>
+              <View style={isPeople ? { flexDirection: "row", alignItems: "center", flex: 1, gap: 10 } : { flexDirection: "row", alignItems: "center", gap: 6, flexGrow: 1, flexShrink: 1, flexBasis: rowLayout.stacked ? "100%" : 0 }}>
               <TouchableOpacity onPress={() => cycleEmoji(item.id)} disabled={!isPeople && ["mesa", "silla", "butaca"].includes(getItemType(item))} hitSlop={8} activeOpacity={0.6}>
                 {!isPeople && ["mesa", "silla", "butaca"].includes(getItemType(item)) ? <PhysicalElementIcon type={getItemType(item) as PhysicalSeatType} size={24} color={color} /> : <Text style={{ fontSize: 20, minWidth: 28, textAlign: "center" }}>{item.emoji}</Text>}
               </TouchableOpacity>
@@ -2161,7 +2165,7 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
               </View>
               {/* Sectores de espacios: contador con + y -. Personas: solo la ❌ del ítem. */}
               {!isPeople && (
-                <View testID={"space-counter-" + item.id} style={[c.counter, { width: "40%", justifyContent: "center" }]}>
+                <View testID={"space-counter-" + item.id} style={[c.counter, { width: rowLayout.counterWidth, justifyContent: "center", ...(rowLayout.stacked ? { marginLeft: "auto" as const } : {}) }]}>
                   <TouchableOpacity
                     onPress={() => patchCount(item.id, -1)}
                     hitSlop={8}
@@ -2171,13 +2175,13 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
                   >
                     <Feather name="minus" size={12} color={BLUE} />
                   </TouchableOpacity>
-                  <Text style={c.counterNum}>{item.count}</Text>
+                  <Text style={[c.counterNum, { minWidth: rowLayout.numberWidth }]}>{item.count}</Text>
                   <TouchableOpacity onPress={() => patchCount(item.id, 1)} hitSlop={8} activeOpacity={0.7} style={c.counterBtn}>
                     <Feather name="plus" size={12} color={BLUE} />
                   </TouchableOpacity>
                 </View>
               )}
-              <View style={isPeople ? undefined : { width: "30%", alignItems: "flex-end" }}>
+              <View style={isPeople ? undefined : { width: rowLayout.deleteWidth, marginLeft: rowLayout.safeGap - 8, alignItems: "flex-end" }}>
               <TouchableOpacity testID={"space-remove-" + item.id} accessibilityLabel={(lang === "en" ? "Remove group " : "Eliminar grupo ") + item.label} onPress={() => void removeItem(item.id)} activeOpacity={0.7} style={[c.deleteBtn, { width: 44, height: 44 }]}>
                 <Feather name="x" size={15} color={DIM} />
               </TouchableOpacity>

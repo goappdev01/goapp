@@ -1,0 +1,73 @@
+{
+  "mission": "PC2 - Restaurant card 01 proportional rows and shared automatic floor layout",
+  "completedDate": "2026-12-01",
+  "startedDate": "2026-11-30",
+  "initialMain": "ac68ae20087b530ffa17a4db01f1cd4df62e1368",
+  "integratedMain": "b3b5b26bbeb58ee19a072509742ea6f18f58ba82",
+  "rootCauses": [
+    "Fixed 30/40/30 percent columns left insufficient width for ordinary group names.",
+    "Incremental resource batches were always appended below the saved bounding box; non-DEMO generation also forced every group onto a fresh row.",
+    "The initial fit used global window width instead of the measured canvas viewport. Physical labels had a fixed two-line truncation."
+  ],
+  "changes": [
+    "Shared row measurements reserve only the actual counter, 44px removal target and 16px safety separation; the name receives the remaining width. Counter width is common to all groups and adapts to quantity digits and font scale.",
+    "Native row measurement replaces the screen-width estimate. Narrow/enlarged layouts give the full first line to the name and keep aligned trailing controls on a second line when required.",
+    "Extract one deterministic new-resource placement routine, reused by DEMO physical/professional generation, ordinary floor generation, missing professional additions and the existing Add Element action.",
+    "Choose a compact footprint from element count and dimensions. Fill horizontal gaps using existing rectangles as immutable obstacles; no random placement or group-forced vertical rows.",
+    "Existing positions/dimensions, IDs, types, capacities and bookings remain unchanged. Archived resource footprints remain reserved so restoring quantities does not overlap later additions.",
+    "Size only newly generated physical resources for their labels. Render complete physical labels using word-aware font metrics instead of a fixed two-line ellipsis; keep capacity visible.",
+    "Viewport-only fitting uses actual measured width/height, including orientation/split/footer changes. It never writes resource geometry.",
+    "Keep the approved yellow required-name field, adapted titles/examples and existing safe deletion workflow intact."
+  ],
+  "verification": {
+    "uniqueDirectedTestsPassed": 27,
+    "businessFlowCases": 12,
+    "floorInterfaceCases": 15,
+    "failed": 0,
+    "tests": "Targeted business-demo cases (11 plus archived-resource recovery) and existing floor-localization cases (13 plus 2 reruns after restoring its real preference-hook fixture import). No full historical audit.",
+    "typesBeforeMerge": "PASS",
+    "typesAfterMainIntegration": "PASS",
+    "diffCheck": "PASS",
+    "iosCompile": {
+      "method": "Explicit EmpresaConfigScreen iOS entry",
+      "modules": 1766,
+      "bytes": 8738958,
+      "geometryAndRequiredFieldMarkers": true
+    },
+    "geometry": [
+      "320/390/430 viewport widths with standard/enlarged text; native row width and aligned controls.",
+      "2/4/9/25/50 mixed new resources: multiple columns, deterministic geometry and no overlaps.",
+      "Increment quantities to 12, reopen and retain every existing coordinate, dimension, capacity and type.",
+      "Reduce, add other resources, restore quantity: archived positions stay intact and nonoverlapping.",
+      "Viewport bounds at portrait, landscape and split sizes; complete untruncated physical labels in the actual floor component.",
+      "Existing business/customer modes, safe removal and linked booking guards, salon identities and manually placed resources preserved."
+    ],
+    "physicalIPhone": "PENDING OWNER VERIFICATION"
+  },
+  "mainConcurrency": {
+    "preservedPC1PullRequest": 54,
+    "conflicts": false,
+    "dependencyUpdate": "Existing 8088 checkout fast-forwarded to public MAIN; reused original pnpm 10.17.1 and frozen lockfile. Only 10 new packages required by PC1 were added; no lock/config change.",
+    "dependencyIncidents": "Default pnpm 11 aborted without changes. Original pnpm 10 hit one Windows rename EPERM; one bounded retry reused downloaded packages and succeeded without stopping Metro.",
+    "webview": "PASS: Expo resolves react-native-webview 14.0.1; playcanvas 2.24.3 and supersplat-viewer 1.44.0 installed.",
+    "nativeBackendHooks": "Existing pnpm policy ignored webgpu lifecycle hooks. No approval/activation or functional GO Espacios backend claim is made by this UI mission."
+  },
+  "scope": {
+    "backendCodeChangedByThisTask": false,
+    "databaseMigrations": false,
+    "productionDataModified": false,
+    "pc1Touched": false,
+    "port8089Touched": false,
+    "metroRestarted": false,
+    "factoryActivated": false,
+    "nextCardStarted": false
+  },
+  "physicalRoute": [
+    "Expo Go 8088 -> Reload -> EMPRESA -> Mis negocios -> select the test restaurant -> Configuración -> Profesionales y espacios.",
+    "Check Terraza and other names. Counters stay aligned to the right of the names with independent removal spacing. Enlarged text/narrow screens may place controls on a second line instead of breaking normal words.",
+    "The required-name field remains yellow with black text, its adapted title/example and normal styling after entry.",
+    "For new automatic placement, add a new unbooked Mesa test group and increase quantity to several tables; open Plano and compare Empresa/Cliente. New elements use free horizontal space; saved elements are not rearranged.",
+    "Optionally move one test element manually, press Guardar, leave/reopen, then add another element: the saved element must stay where placed.",
+    "Already saved vertical layouts intentionally remain unchanged. Do not delete/reset a configured plan to obtain the new layout. Physical visual/touch validation belongs to the owner."
+  ]
+}
