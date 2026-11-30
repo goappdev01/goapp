@@ -25,7 +25,7 @@ test('GO Espacios keeps one shared floating preference and clears the landing or
     assert.equal(pair.props.width, 64);
     assert.equal(pair.props.height, 138);
     assert.equal(pair.props.vertical, true);
-    assert.equal(pair.props.allowUserOverlap, true);
+    assert.equal(pair.props.allowUserOverlap, undefined);
     if (screenKey === 'landing') {
       assert.equal(pair.props.avoidRects.length, 1);
       const obstacle = pair.props.avoidRects[0];
