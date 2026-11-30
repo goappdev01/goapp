@@ -255,7 +255,7 @@ export async function loadHostedReferences(userId: string, spaceId: string): Pro
 }
 
 export async function uploadHostedMedia(userId: string, spaceId: string, item: SpaceAttachment,
-  usage?: SpaceReference["usage"] | "capture", documentType?: SpaceReference["documentType"]): Promise<void> {
+  usage?: SpaceReference["usage"] | "capture", documentType?: SpaceReference["documentType"]): Promise<SpaceAttachment> {
   const uri = spaceMediaUri(userId, item);
   if (!uuid.test(spaceId) || !uri || usage === "capture" && (item.kind !== "video" || item.phase !== null)
     || usage === "document" && (item.kind !== "document"
@@ -280,10 +280,20 @@ export async function uploadHostedMedia(userId: string, spaceId: string, item: S
     if (!session || session.user.id !== userId) throw Error("La sesión ha cambiado.");
     result = await send(session.access_token);
   }
+  if (result.status === 413) throw Error("El vídeo supera el límite de 40 MB. Graba un recorrido más corto.");
+  if (result.status === 422) throw Error("El vídeo no se pudo preparar para reconstrucción. Comprueba duración, formato y resolución.");
   if (result.status < 200 || result.status >= 300) throw Error("El archivo no se confirmó en el almacenamiento privado.");
-  const receipt = JSON.parse(result.body) as { media?: { id?: string; space_id?: string; byte_size?: number } };
+  const receipt = JSON.parse(result.body) as { media?: { id?: string; space_id?: string; byte_size?: number;
+    metadata?: { width?: number; height?: number; durationSeconds?: number } } };
   if (receipt.media?.id !== item.id || receipt.media.space_id !== spaceId
     || receipt.media.byte_size !== item.bytes) throw Error("La confirmación del archivo no coincide.");
+  const metadata = receipt.media.metadata;
+  return { ...item,
+    ...(Number.isSafeInteger(metadata?.width) && Number.isSafeInteger(metadata?.height)
+      && (metadata?.width ?? 0) > 0 && (metadata?.height ?? 0) > 0
+      ? { width: metadata!.width, height: metadata!.height } : {}),
+    ...(Number.isSafeInteger(metadata?.durationSeconds) && (metadata?.durationSeconds ?? 0) > 0
+      ? { durationSeconds: metadata!.durationSeconds } : {}) };
 }
 
 export async function cacheHostedMedia(userId: string, spaceId: string, item: SpaceAttachment): Promise<string> {

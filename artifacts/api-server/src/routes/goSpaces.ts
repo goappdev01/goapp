@@ -5,7 +5,7 @@ import { bearerHeader, supabaseRequest, supabaseStorageRequest } from "../lib/su
 import { createKiriVideoAdapter } from "../lib/spaceReconstructionProvider";
 import { extractKiriModels } from "../lib/spaceModelArchive";
 import { downloadKiriArchive } from "../lib/spaceModelDownload";
-import { prepareKiriVideo } from "../lib/spaceVideoPrepare";
+import { inspectKiriVideo, prepareKiriVideo } from "../lib/spaceVideoPrepare";
 
 const router: IRouter = Router();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -564,6 +564,15 @@ router.post("/:spaceId/media/:mediaId/content", express.raw({ type: "*/*", limit
       }
       res.json({ media: existing }); return;
     }
+    let captureDetails: { durationSeconds: number; width: number; height: number } | null = null;
+    if (usage === "capture") {
+      try { captureDetails = await inspectKiriVideo(body, mime); }
+      catch {
+        res.status(422).json({ code: "RECONSTRUCTION_VIDEO_INVALID",
+          error: "El vídeo no se pudo verificar para reconstrucción. Graba a 1080p o menos, durante un máximo de tres minutos." });
+        return;
+      }
+    }
     const uploaded = await supabaseStorageRequest(`/storage/v1/object/go-space-files/${objectPath}`,
       req.header("authorization"), { method: "POST", contentType: mime, body: Uint8Array.from(body) });
     if (!uploaded.ok) { fail(res, uploaded.status === 403 ? 403 : 502,
@@ -573,9 +582,9 @@ router.post("/:spaceId/media/:mediaId/content", express.raw({ type: "*/*", limit
       body: JSON.stringify({ id: mediaId, space_id: spaceId, kind: format.kind, phase, object_path: objectPath,
         mime_type: mime, byte_size: body.length, metadata: { name, ...(usage ? { usage } : {}),
           ...(documentType ? { documentType } : {}),
-          ...(Number.isSafeInteger(width) && width > 0 && Number.isSafeInteger(height) && height > 0
-            ? { width, height } : {}),
-          ...(format.kind === "video" && Number.isSafeInteger(durationSeconds) && durationSeconds > 0
+          ...(captureDetails ?? (Number.isSafeInteger(width) && width > 0 && Number.isSafeInteger(height) && height > 0
+            ? { width, height } : {})),
+          ...(!captureDetails && format.kind === "video" && Number.isSafeInteger(durationSeconds) && durationSeconds > 0
             ? { durationSeconds } : {}) } }),
     });
     if (!metadata.ok) {

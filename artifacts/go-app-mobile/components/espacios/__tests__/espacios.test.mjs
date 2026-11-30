@@ -10,7 +10,7 @@ import { SPACE_LANDING_BOTTOM_PADDING, spaceLandingNavInset, spaceActionView, sp
 import { spaceCalendarEvents } from '../spaceCalendarEvents.ts';
 import { canTransferMeshAnchor, demoAnchorContract, validSpatialAnchor } from '../spaceAssetContract.ts';
 import { validatePreparedSpaceAction } from '../spaceAiContract.ts';
-import { pendingCaptureItems, validCaptureItem } from '../spaceCaptureQueue.ts';
+import { captureQueueKey, pendingCaptureItems, validCaptureItem } from '../spaceCaptureQueue.ts';
 import { createIncident, updateIncident, changeIncidentStatus, deriveSpaceNotices,
   filterIncidents, incidentCounters, pendingCalendar, validDate, validateIncidentDates } from '../incidentWorkflow.ts';
 import { emptyCommercialDemo, validatePlan, contractable, snapshotTerms,
@@ -26,6 +26,13 @@ globalThis.document = { createElement: () => ({ width: 256, height: 256,
 
 test('private video queue rejects other accounts and resumes only unconfirmed uploads', () => {
   const user = '11111111-1111-4111-8111-111111111111';
+  const space = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const otherSpace = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  assert.equal(captureQueueKey(user, space), `go_espacios_capture_pending_v1:${user}:${space}`);
+  assert.notEqual(captureQueueKey(user, space), captureQueueKey(user, otherSpace));
+  assert.notEqual(captureQueueKey(user, space),
+    captureQueueKey('22222222-2222-4222-8222-222222222222', space));
+  assert.equal(captureQueueKey(user, 'aaaaaaaa-aaaa-4aaa-aaaaaaaaaaaa'), null);
   const item = { id: 'capture-1', kind: 'video', phase: null, mimeType: 'video/mp4', bytes: 200,
     fileKey: `go-espacios-demo/${user}/capture-1.mp4`, name: 'Salón', createdAt: '2026-11-29T10:00:00Z' };
   const other = { ...item, id: 'capture-2', fileKey: `go-espacios-demo/${user}/capture-2.mp4` };
