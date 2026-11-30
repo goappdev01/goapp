@@ -41,6 +41,70 @@
       ]
     },
     {
+      "id": "admin-module-progress",
+      "purpose": "Seguimiento administrativo del progreso y evaluación de módulos",
+      "evidence": [
+        "artifacts/api-server/src/routes/adminModuleProgress.ts"
+      ],
+      "data": [
+        "identificador del administrador",
+        "evaluaciones y revisiones de módulos",
+        "historial de cambios"
+      ],
+      "recipients": [
+        "GO API",
+        "administradores autorizados"
+      ],
+      "aiAssessment": "Registro administrativo; verificar cualquier uso posterior de IA por finalidad, sin presumirlo aquí.",
+      "requirements": [
+        "data-purpose",
+        "security-scope",
+        "legal-validation"
+      ],
+      "existing": [
+        "permiso ADMIN en servidor y políticas de acceso en base de datos",
+        "historial de cambios"
+      ],
+      "added": [],
+      "pending": [
+        "Base y plazo de conservación por finalidad administrativa",
+        "Validación humana de roles, transparencia y derechos"
+      ]
+    },
+    {
+      "id": "go-spaces",
+      "purpose": "Espacios privados, capturas, reconstrucciones e incidencias espaciales",
+      "evidence": [
+        "artifacts/api-server/src/routes/goSpaces.ts"
+      ],
+      "data": [
+        "vídeos y modelos del espacio",
+        "identificador de titularidad",
+        "puntos e incidencias"
+      ],
+      "recipients": [
+        "GO API y almacenamiento privado",
+        "proveedor de reconstrucción solo bajo autorización expresa"
+      ],
+      "aiAssessment": "Reconstrucción y gestión espacial; valorar por separado cualquier asistencia IA futura y sus finalidades.",
+      "requirements": [
+        "data-purpose",
+        "security-scope",
+        "impact-assessment",
+        "legal-validation"
+      ],
+      "existing": [
+        "titularidad comprobada en servidor",
+        "almacenamiento privado y autorización de envío"
+      ],
+      "added": [],
+      "pending": [
+        "Base, información y plazo de conservación de capturas y modelos",
+        "Contratos y transferencias del proveedor externo",
+        "Derechos y acceso a imágenes de terceros en espacios capturados"
+      ]
+    },
+    {
       "id": "central-ai",
       "purpose": "Conversación general, texto y voz",
       "evidence": [
