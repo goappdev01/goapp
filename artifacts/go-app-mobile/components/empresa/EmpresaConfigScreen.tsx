@@ -46,6 +46,7 @@ import { useOwnerBusinessDemo } from "@/contexts/OwnerBusinessDemoContext";
 import { adjacentDemoCompanyId } from "@/data/businessDemoCatalog";
 import { businessSetupValidationMessage } from "@/data/businessSetupValidation";
 import { getBusinessDemoSetupState, ensureBusinessDemoStaffIds, businessDemoSpaceType, businessDemoGroupReservationState } from "@/data/businessDemoStore";
+import { GoPressable } from "@/components/ui/GoPressable";
 import { OwnerContextModal as Modal } from "@/components/debug/OwnerContextIndicator";
 import { PhysicalElementIcon } from "@/components/booking/PhysicalElementIcon";
 import { loadFloorPlan, loadReservations, type PhysicalSeatType } from "@/data/floorPlan";
@@ -348,7 +349,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
   const insets = useSafeAreaInsets();
   const { t, lang } = useLanguage();
   const STEPS = buildStepsCfg(t);
-  const { config, loaded, loadError, reloadConfig, updateConfig, resetToSubActivity, demo } = useBusinessConfig();
+  const { config, loaded, loadError, reloadConfig, updateConfig, resetToSubActivity, demo, waitForConfigSave } = useBusinessConfig();
   const { catalog, locationReturn, consumeLocationReturn } = useOwnerBusinessDemo();
   // Only a return from this owner's native GPS prompt skips the normal activity selector.
   const resumeLocation = useRef(demo && locationReturn?.userId === demo.getSnapshot().ownerUserId ? locationReturn : undefined).current;
@@ -488,6 +489,28 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
       setCurrentStep(next);
       setTimeout(() => scrollRef.current?.scrollTo({ y: 0, animated: false }), 40);
     });
+  };
+
+  const navigationBusy = useRef(false);
+  const [navigating, setNavigating] = useState(false);
+  const commitBeforeNavigation = async () => {
+    await stepSaveRef.current?.();
+    if (demo) await demo.reconcileProfessionalPlan();
+    else if (config.businessId) await waitForConfigSave?.(config.businessId);
+  };
+  const navigateToStep = async (next: number) => {
+    if (navigationBusy.current) return;
+    navigationBusy.current=true;setNavigating(true);
+    try { await commitBeforeNavigation();animateToStep(next); }
+    catch (error) { Alert.alert(t("view_mode_plano"),error instanceof Error ? error.message : String(error)); }
+    finally { navigationBusy.current=false;setNavigating(false); }
+  };
+  const openFloorEditor = async () => {
+    if (navigationBusy.current) return;
+    navigationBusy.current=true;setNavigating(true);
+    try { await commitBeforeNavigation();setPlanoEditorOpen(true); }
+    catch (error) { Alert.alert(t("view_mode_plano"),error instanceof Error ? error.message : String(error)); }
+    finally { navigationBusy.current=false;setNavigating(false); }
   };
 
   // Paso Ubicación (1) — el botón Siguiente se activa cuando:
@@ -775,10 +798,11 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
               const isActive = i === currentStep;
               const dotColor = isDone ? GREEN : (isActive ? s.color : "rgba(0,0,0,0.10)");
               return (
-                <TouchableOpacity
+                <GoPressable
                   key={s.key}
-                  activeOpacity={0.7}
-                  onPress={() => animateToStep(i)}
+                  testID={"config-step-" + s.key}
+                  busy={navigating}
+                  onPress={() => navigateToStep(i)}
                   style={[c.stepPill, { width: (s.key === "espacios" ? 138 : 92) * Math.max(1, fontScale) }]}
                 >
                   <View style={[c.stepDot, { backgroundColor: dotColor }]}>
@@ -792,7 +816,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
                   >
                     {s.label}
                   </Text>
-                </TouchableOpacity>
+                </GoPressable>
               );
             })}
           </ScrollView>
@@ -815,7 +839,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
             {currentStep === 3 && <StepServicios currentSector={currentSector} saveRef={stepSaveRef} />}
             {currentStep === 4 && <StepEspacios currentSector={currentSector} saveRef={stepSaveRef} onRevealProfessional={revealProfessional} />}
             {currentStep === 5 && <StepReservas saveRef={stepSaveRef} />}
-            {currentStep === 6 && <StepPlano currentSector={currentSector} onOpenEditor={() => setPlanoEditorOpen(true)} />}
+            {currentStep === 6 && <StepPlano currentSector={currentSector} onOpenEditor={openFloorEditor} />}
             {currentStep === 7 && (
               <StepPublicar
                 onOpenVerificacion={onOpenVerificacion}
@@ -860,7 +884,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
         onRequestClose={() => setPlanoEditorOpen(false)}
       >
         <PlanoEmpresaScreen
-          businessId={demo?.businessId ?? "my_business"}
+          businessId={demo?.businessId ?? config.businessId ?? ""}
           hideFAB={Boolean(demo)}
           showBackButton={true}
           businessName={config.businessName?.trim() || t("biz_my_business")}
@@ -3079,21 +3103,21 @@ function StepPlano({
   onOpenEditor,
 }: {
   currentSector: Sector | null;
-  onOpenEditor:  () => void;
+  onOpenEditor:  () => void | Promise<void>;
 }) {
   const { t } = useLanguage();
   const color = currentSector?.color ?? PURPLE;
 
   return (
     <View style={{ paddingTop: 4 }}>
-      <TouchableOpacity
-        activeOpacity={0.88}
-        onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); onOpenEditor(); }}
+      <GoPressable
+        testID="business-open-floor-editor"
+        onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); return onOpenEditor(); }}
         style={[c.bigBtn, { backgroundColor: color }]}
       >
         <Feather name="map" size={20} color="#fff" />
         <Text style={c.bigBtnTxt}>{t("biz_layout_btn")}</Text>
-      </TouchableOpacity>
+      </GoPressable>
 
     </View>
   );

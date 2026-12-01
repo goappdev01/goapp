@@ -1,0 +1,64 @@
+{
+  "mission": "PC2 - Real business wizard and floor screen integration",
+  "date": "2026-12-01",
+  "baseMain": "cb623916b40c17d3c6ec812c64e80fbe774271d5",
+  "diagnosisBeforeCode": {
+    "method": "Regression tests executed against the published screen and wizard components before applying fixes; all five diagnostic cases failed.",
+    "primary": "Deferred viewport fits captured obsolete resource coordinates. After confirmation reorganized the actual screen, a pending opening callback replaced the correct fit with the former tall geometry.",
+    "observedScale": {
+      "expected": 0.9375959079283886,
+      "actualBeforeFix": 0.18577075098814227
+    },
+    "otherVerifiedDefects": [
+      "Live wizard passed my_business instead of the selected config.businessId to the floor editor.",
+      "Step-pill navigation did not await the active form save; it could open the floor while quantities were pending.",
+      "Automatic organization was inside a horizontal toolbar, with no visible indication of automatic/manual/legacy state.",
+      "A stationary long press ended by marking automatic geometry manual, even when coordinates did not change."
+    ]
+  },
+  "changes": [
+    "Every delayed fit reads the current rendered plan and current viewing mode. No delayed fit retains an old element array. The geometry engine itself is unchanged.",
+    "Wait for the current form persistence and existing reconciliation/configuration-save barrier before step-pill navigation or opening the full-screen editor. A failure retains the current step and reports its real error.",
+    "Forward the selected business ID through the real wizard modal. Explain floor read errors for ordinary businesses instead of silently ignoring them.",
+    "Move the existing organization action to a permanent visible control row, outside all horizontal toolbars; show Automatic, Manual or Older plan state. No additional organization button.",
+    "Use the common GoPressable for adapted step pills, floor entry and organization, per AGENTS.md; return pending promises for immediate feedback and duplicate protection.",
+    "Ignore drag/resize completion that changes geometry by less than half a point; an actual move still selects manual mode.",
+    "No Back/Close change, no new geometry algorithm, no diagrams used as validation, no GO Espacios edit."
+  ],
+  "verification": {
+    "directedUniqueTests": 27,
+    "newIntegrationCases": 7,
+    "existingWizardAndFloorCases": 20,
+    "beforeFixFailures": 5,
+    "afterFixFailures": 0,
+    "typeScript": "PASS",
+    "diffCheck": "PASS",
+    "iosCompile": {
+      "method": "Explicit EmpresaConfigScreen iOS entry, expo export:embed",
+      "bytes": 8765783,
+      "containsCurrentFit": true,
+      "containsVisibleControls": true
+    },
+    "testedFlow": "Actual StepEspacios minus control -> step Plano pill -> full-screen PlanoEmpresaScreen -> confirmation -> save -> return -> quantity change -> reopen; flush pending callbacks and compare the real shared canvasScale against current rendered resources. Isolated storage and authorization fixtures; no real user records written.",
+    "dataPreservation": "Same plan/business IDs, stable surviving resource IDs and reservations. Existing manual/archived/save-error checks retained.",
+    "physicalIPhone": "PENDING single owner validation. No physical success claim."
+  },
+  "scope": {
+    "newButtons": false,
+    "geometryEngineChanged": false,
+    "backendChanged": false,
+    "migrations": false,
+    "productionDataWrittenByAgent": false,
+    "pc1Touched": false,
+    "goEspaciosTouched": false,
+    "port8089Touched": false,
+    "factoryActivated": false,
+    "card02Started": false
+  },
+  "ownerValidation": [
+    "Reload GO at PC2 8088. Open Go restaurante pruebas -> Configuracion -> Plano -> editor Empresa.",
+    "Confirm that the layout mode and Organizar plano automaticamente are visible without sideways scrolling. For a legacy/manual plan confirm that existing action once, then Save.",
+    "In the same check, change one table quantity through Profesionales y espacios and jump directly to Plano. Verify the count, grouped rows and fitted view after waiting a few seconds.",
+    "Do not reset or delete the business. Back and Close remain in their approved positions."
+  ]
+}

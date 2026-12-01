@@ -211,7 +211,7 @@ test("DEMO catalogue photos survive reopen and reset without touching real stora
 function uiFixture(data, { authorized = true, businessPreview = authorized, adminView = false, adminAllowed = authorized, ownerIdentity = authorized, realCompanyManager = false, reactCompiler = false, bookingToday, realActivity = false, width = 390, height = 844, fontScale = 1, insets = { top: 44, bottom: 34, left: 0, right: 0 }, isPad = false, liveMode = false, unlinkedDraft = false, liveEntries = [], liveReservations = [], gpsAdapter, timezoneAdapter = async (_source,zone) => zone, timezoneResolver = async () => { throw Object.assign(Error("Unlinked"),{code:"BOOKING_CALENDAR_BUSINESS_NOT_LINKED"}); } } = {}) {
   const cache = new Map(), hooks = new Map(), alerts = [], calls = { liveAgenda: 0, liveFloor: 0, external: 0, liveReservationReads: [] };
   let current, cursor = 0, effects = [], lang = "es", keyboardVisible = false, focusedInput = null, keyboardDismisses = 0;
-  const searchTimers = new Map(); let timerSequence = 0;
+  const searchTimers = new Map(), floorTimers = new Map(); let timerSequence = 0;
   const keyboardListeners = new Map();
   const hook = () => { const i = cursor++; return [current, i]; };
   const same = (a,b) => a && b && a.length === b.length && a.every((v,i) => Object.is(v,b[i]));
@@ -310,7 +310,7 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
   function load(name) {
     if (cache.has(name)) return cache.get(name);
     const exports = {}; cache.set(name,exports);
-    vm.runInNewContext(compile(name, reactCompiler && ["contexts/GoBusinessConfigContext.tsx", "components/booking/GoReservasConfigScreen.tsx", "components/empresa/EmpresaConfigScreen.tsx"].includes(name)), { exports, console, Date, Set, Map, setTimeout: (callback, delay) => { const id = ++timerSequence; if (delay === 300) searchTimers.set(id, callback); return id; }, clearTimeout(id) { searchTimers.delete(id); },
+    vm.runInNewContext(compile(name, reactCompiler && ["contexts/GoBusinessConfigContext.tsx", "components/booking/GoReservasConfigScreen.tsx", "components/empresa/EmpresaConfigScreen.tsx"].includes(name)), { exports, console, Date, Set, Map, setTimeout: (callback, delay) => { const id = ++timerSequence; if (delay === 300) searchTimers.set(id, callback); if ([80,120,150,350].includes(delay)) floorTimers.set(id,callback); return id; }, clearTimeout(id) { searchTimers.delete(id); floorTimers.delete(id); },
       setInterval: () => 1, clearInterval() {}, require(key) {
         if (realCompanyManager && key === "./DemoCompanyManager") return load("components/empresa/DemoCompanyManager.tsx");
         if (key === "@/hooks/useGoDockPreference") return load("hooks/useGoDockPreference.ts");
@@ -364,6 +364,7 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
     return tree;
   };
   return { load, render, alerts, calls, configApi,
+    async flushFloorTimers() { const queued=[...floorTimers.values()];floorTimers.clear();for(const callback of queued)await callback(); },
     async flushSearchTimers() { const queued = [...searchTimers.values()]; searchTimers.clear(); for (const callback of queued) await callback(); },
     isKeyboardVisible: () => keyboardVisible, keyboardDismissCount: () => keyboardDismisses,
     focusInput(input) {
@@ -2068,11 +2069,11 @@ test('floor navigation: all wizard steps keep their previous route and full-scre
   if(step===0)assert.ok(component(tree,'Step0Actividad'));else assert.notEqual(text(nodes(tree).find(n=>n.props.testID==='config-step-heading')),previous);
  }
  const ui=configurationUI(f,6);let exits=0;Object.assign(ui.props,{startAtSteps:true,onExit:()=>exits++,navigationScreenKey:'empresa-demo',navigationButtonKey:'navigation',navigationHandedness:'left'});
- const open=()=>{const step=component(ui.render(),'StepPlano');step.props.onOpenEditor();const tree=ui.render(),floor=component(tree,'PlanoEmpresaScreen');assert.equal(component(tree,'OwnerContextModal').props.visible,true);return floor;};
- let editor=open();assert.equal(editor.props.navigationScreenKey,'empresa-demo');assert.equal(editor.props.navigationButtonKey,'navigation');assert.equal(editor.props.navigationHandedness,'left');assert.equal(editor.props.showBackButton,true);
+ const open=async()=>{const step=component(ui.render(),'StepPlano');await step.props.onOpenEditor();const tree=ui.render(),floor=component(tree,'PlanoEmpresaScreen');assert.equal(component(tree,'OwnerContextModal').props.visible,true);return floor;};
+ let editor=await open();assert.equal(editor.props.navigationScreenKey,'empresa-demo');assert.equal(editor.props.navigationButtonKey,'navigation');assert.equal(editor.props.navigationHandedness,'left');assert.equal(editor.props.showBackButton,true);
  editor.props.onBack();assert.equal(component(ui.render(),'OwnerContextModal').props.visible,false);assert.equal(exits,0);assert.ok(component(ui.render(),'StepPlano'));
- editor=open();editor.props.onClose();assert.equal(component(ui.render(),'OwnerContextModal').props.visible,false);assert.equal(exits,1);
- editor=open();editor.props.onNext();assert.equal(component(ui.render(),'OwnerContextModal').props.visible,false);assert.equal(exits,1);
+ editor=await open();editor.props.onClose();assert.equal(component(ui.render(),'OwnerContextModal').props.visible,false);assert.equal(exits,1);
+ editor=await open();editor.props.onNext();assert.equal(component(ui.render(),'OwnerContextModal').props.visible,false);assert.equal(exits,1);
  assert.equal(ui.calls.external,0);assert.equal(ui.calls.liveAgenda,0);
 });
 
@@ -2109,7 +2110,7 @@ test('existing restaurant auto-organize: saved 2 bars, 8 tables, 2 terraces rema
  const withoutPosition=e=>{const {x,y,...rest}=e;return rest;};assert.deepEqual(arranged.map(withoutPosition),original.map(withoutPosition));assert.deepEqual(plain(f.store.getSnapshot().plan),before.plan,'Only a draft until Save');
  await button(tree,'Guardar').props.onPress();await turn();tree=ui.render(Floor,props);const saved=plain(f.store.getSnapshot());assert.deepEqual(saved.plan.elements,arranged);assert.equal(saved.plan.backgroundImage,before.plan.backgroundImage);assert.deepEqual(saved.reservations,before.reservations);assert.deepEqual(saved.bookings,before.bookings);assert.deepEqual(plain(otherStore.getSnapshot()),otherBefore);
  const reopened=f.make();await reopened.load();assert.deepEqual(plain(reopened.getSnapshot().plan),saved.plan);assert.deepEqual(plain(reopened.getSnapshot().reservations),before.reservations);
- const row=nodes(tree).find(n=>n.props.testID==='floor-tools-scroll');assert.ok(nodes(row).includes(floorOrganizeButton(tree)));assert.equal(floorOrganizeButton(tree).props.accessibilityRole,'button');assert.equal(ui.calls.external,0);
+ const row=nodes(tree).find(n=>n.props.testID==='floor-tools-scroll');assert.ok(!nodes(row).includes(floorOrganizeButton(tree)));assert.equal(floorOrganizeButton(tree).props.accessibilityRole,'button');assert.equal(ui.calls.external,0);
 });
 
 test('existing restaurant auto-organize: adapts to actual viewport, preserves archived resources and refuses a stale confirmation',async()=>{
@@ -2152,4 +2153,34 @@ test('floor engine: actual editor reflows added/removed resources, manual drag l
 test('floor engine: fresh auto plans cover salons and event seating; legacy and manual plans never repack on configuration changes',async()=>{
  for(const [sectorId,subId,elementType]of [['belleza','peluqueria','silla'],['actividades','teatro','butaca']]){const f=dataFixture();await f.store.load();await f.store.updateConfig({sectorId,subId,services:[{name:'Servicio',duration:30,price:0}],plantillaItems:[{id:'resources',label:'Puestos',elementType,count:12,...(sectorId==='belleza'?{staffNames:Array.from({length:12},(_,i)=>'Profesional '+(i+1))}:{})}]});await f.store.reconcileProfessionalPlan();assert.equal(f.store.getSnapshot().plan.layout.mode,'automatic');noFloorOverlaps(f.store.getSnapshot().plan.elements);assert.ok(new Set(f.store.getSnapshot().plan.elements.map(e=>e.x)).size>1);}
  for(const layout of [undefined,{mode:'manual'}]){const f=await existingRestaurantOrganizeFixture(),plan=plain(f.store.getSnapshot().plan);if(layout)plan.layout=layout;else delete plan.layout;await f.store.saveFloorPlan(plan);const fixed=plain(f.store.getSnapshot().plan.elements);await f.store.updateConfig({plantillaItems:f.store.getSnapshot().config.plantillaItems.map(i=>i.id==='tables'?{...i,count:9}:i)});for(const el of fixed)assert.deepEqual(plain(f.store.getSnapshot().plan.elements.find(e=>e.id===el.id)),el);}
+});
+
+test('floor screen integration: live wizard forwards the selected business identity rather than a legacy placeholder',async()=>{
+ const f=dataFixture();await configuredSalon(f);const ui=uiFixture(f,{liveMode:true}),Screen=ui.load('components/empresa/EmpresaConfigScreen.tsx').EmpresaConfigScreen;const tree=ui.render(Screen,{startAtSteps:true,initialStep:6,onBack(){}});assert.equal(component(tree,'PlanoEmpresaScreen').props.businessId,ui.configApi().config.businessId);
+});
+test('floor screen integration: step-pill navigation waits for pending form persistence before opening the real editor',async()=>{
+ const f=await existingRestaurantOrganizeFixture(),ui=configurationUI(f,4);ui.props.startAtSteps=true;let tree=ui.render();const step=component(tree,'StepEspacios');ui.renderComponent(step.type,step.props);let release;const gate=new Promise(resolve=>release=resolve),save=step.props.saveRef.current;step.props.saveRef.current=async()=>{await gate;await save?.();};
+ const pill=nodes(tree).find(n=>n.props.testID==='config-step-plano'||n.type==='TouchableOpacity'&&text(n).includes('biz_cfg_step_plan'));assert.ok(pill);const pending=pill.props.onPress();assert.ok(component(ui.render(),'StepEspacios'),'Do not leave the form while its save is pending');release();await pending;await turn();tree=ui.render();const plano=component(tree,'StepPlano');assert.ok(plano);await plano.props.onOpenEditor();tree=ui.render();const props=component(tree,'PlanoEmpresaScreen').props,Floor=ui.load('components/booking/PlanoEmpresaScreen.tsx').PlanoEmpresaScreen;ui.renderComponent(Floor,props);await turn();const floor=ui.renderComponent(Floor,props);assert.equal(floorCards(floor).length,12);assert.equal(props.businessId,f.store.businessId);
+});
+test('floor screen integration: reorganization and current mode are visible outside the horizontally scrolling toolbar',async()=>{
+ const f=await existingRestaurantOrganizeFixture(),ui=uiFixture(f),Floor=ui.load('components/booking/PlanoEmpresaScreen.tsx').PlanoEmpresaScreen,props={businessId:f.store.businessId,onClose(){},hideFAB:true};ui.render(Floor,props);await turn();let tree=ui.render(Floor,props);const control=floorOrganizeButton(tree),mode=nodes(tree).find(n=>n.props.testID==='floor-layout-mode');assert.ok(mode);assert.ok(control);for(const scroll of nodes(tree).filter(n=>n.type==='ScrollView'))assert.ok(!nodes(scroll).includes(control),'Main reorganization action must not require horizontal scrolling');
+});
+test('floor screen integration: a stationary long press does not silently turn an automatic plan into a manual plan',async()=>{
+ const f=await existingRestaurantOrganizeFixture();await f.store.saveFloorPlan(storeModule.arrangeAutomaticFloorPlan({...f.store.getSnapshot().plan,backgroundImage:undefined}));const ui=uiFixture(f),Floor=ui.load('components/booking/PlanoEmpresaScreen.tsx').PlanoEmpresaScreen,props={businessId:f.store.businessId,onClose(){},hideFAB:true};ui.render(Floor,props);await turn();let tree=ui.render(Floor,props);const node=component(tree,'FloorElementView'),e=node.props.el;node.props.onDragEnd(e.id,e.x,e.y);tree=ui.render(Floor,props);await button(tree,'Guardar').props.onPress();assert.equal(f.store.getSnapshot().plan.layout.mode,'automatic');
+});
+
+test('floor screen integration: delayed opening and action fits cannot overwrite the current arranged canvas with stale geometry',async()=>{
+ const f=await existingRestaurantOrganizeFixture(),ui=uiFixture(f),Floor=ui.load('components/booking/PlanoEmpresaScreen.tsx').PlanoEmpresaScreen,props={businessId:f.store.businessId,onClose(){},hideFAB:true};ui.render(Floor,props);await turn();let tree=ui.render(Floor,props);nodes(tree).find(n=>n.props.testID==='floor-canvas-viewport').props.onLayout({nativeEvent:{layout:{width:390,height:500}}});tree=ui.render(Floor,props);floorOrganizeButton(tree).props.onPress();ui.alerts.at(-1)[2][1].onPress();tree=ui.render(Floor,props);const expected=storeModule.floorViewportTransform(floorCards(tree),390,500).scale;await ui.flushFloorTimers();assert.equal(component(tree,'FloorElementView').props.canvasScale.value,expected);
+ component(tree,'ElementTypeSelector').props.onSelect('mesa');tree=ui.render(Floor,props);await ui.flushFloorTimers();assert.equal(component(tree,'FloorElementView').props.canvasScale.value,storeModule.floorViewportTransform(floorCards(tree),390,500).scale);
+});
+
+test('floor screen integration: actual spaces counter -> Plano pill -> full-screen editor -> organize/save -> counter change/reopen uses the same plan and current scale',async()=>{
+ const f=await existingRestaurantOrganizeFixture(),ui=configurationUI(f,4);ui.props.startAtSteps=true;const originalIds=f.store.getSnapshot().plan.elements.map(e=>e.id),reservations=plain(f.store.getSnapshot().reservations),Floor=ui.load('components/booking/PlanoEmpresaScreen.tsx').PlanoEmpresaScreen;
+ const pill=key=>nodes(ui.render()).find(n=>n.props.testID==='config-step-'+key);
+ const open=async()=>{await component(ui.render(),'StepPlano').props.onOpenEditor();const props=component(ui.render(),'PlanoEmpresaScreen').props;ui.renderComponent(Floor,props);await turn();let tree=ui.renderComponent(Floor,props);nodes(tree).find(n=>n.props.testID==='floor-canvas-viewport').props.onLayout({nativeEvent:{layout:{width:390,height:500}}});tree=ui.renderComponent(Floor,props);return {props,tree};};
+ await pill('plano').props.onPress();let {props,tree}=await open();floorOrganizeButton(tree).props.onPress();ui.alerts.at(-1)[2][1].onPress();tree=ui.renderComponent(Floor,props);await button(tree,'Guardar').props.onPress();await turn();tree=ui.renderComponent(Floor,props);await ui.flushFloorTimers();assert.equal(component(tree,'FloorElementView').props.canvasScale.value,storeModule.floorViewportTransform(floorCards(tree),390,500).scale);props.onBack();ui.unmount(Floor);
+ await pill('espacios').props.onPress();let step=component(ui.render(),'StepEspacios'),page=ui.renderComponent(step.type,step.props),counter=nodes(page).find(n=>n.props.testID==='space-counter-tables');const minus=nodes(counter).find(n=>n.type==='TouchableOpacity'&&nodes(n).some(icon=>icon.props.name==='minus'));assert.ok(minus);minus.props.onPress();await pill('plano').props.onPress();ui.unmount(step.type);await turn();({props,tree}=await open());await ui.flushFloorTimers();const cards=floorCards(tree);assert.equal(cards.length,11);assert.deepEqual(engineRows(cards.filter(e=>e.type==='mesa')).map(row=>row.length),[4,3]);assert.equal(cards.filter(e=>e.label.startsWith('Barra')).length,2);assert.equal(cards.filter(e=>e.label.startsWith('Terraza')).length,2);assert.equal(component(tree,'FloorElementView').props.canvasScale.value,storeModule.floorViewportTransform(cards,390,500).scale);assert.ok(cards.every(e=>originalIds.includes(e.id)));assert.deepEqual(plain(f.store.getSnapshot().reservations),reservations);
+});
+test('floor screen integration: failed pending form write keeps the current step and reports the error instead of opening a stale plan',async()=>{
+ const f=await existingRestaurantOrganizeFixture(),ui=configurationUI(f,4);ui.props.startAtSteps=true;let tree=ui.render(),step=component(tree,'StepEspacios');ui.renderComponent(step.type,step.props);step.props.saveRef.current=async()=>{throw Error('No se pudo guardar la cantidad');};const pill=nodes(tree).find(n=>n.props.testID==='config-step-plano');await pill.props.onPress();tree=ui.render();assert.ok(component(tree,'StepEspacios'));assert.ok(ui.alerts.at(-1)[1].includes('No se pudo guardar la cantidad'));assert.equal(component(tree,'OwnerContextModal').props.visible,false);
 });

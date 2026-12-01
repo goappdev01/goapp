@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { GestureDetector, Gesture } from "react-native-gesture-handler";
 import { GoNavigationFloating } from "@/components/ui/GoNavigationFloating";
+import { GoPressable } from "@/components/ui/GoPressable";
 import { GoCloseButton } from "@/components/ui/GoCloseButton";
 import { OwnerContextModal as Modal } from "@/components/debug/OwnerContextIndicator";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -1725,6 +1726,13 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
     savedScale.value = scale; savedPanX.value = panX; savedPanY.value = panY;
   }, [canvasScale, canvasPanX, canvasPanY, savedScale, savedPanX, savedPanY, canvasAreaHeight, canvasAreaWidth, viewportWidth]);
 
+  // Timers may finish after a form change or confirmation. Fit the rendered plan,
+  // never the geometry captured before that change.
+  const fitCurrentPlan = useRef<() => void>(() => {});
+  fitCurrentPlan.current = () => fitToElements(mode === "cliente"
+    ? plan.elements.filter(e => e.reservable && (e.status === "disponible" || Boolean(demo) && e.status === "reservado"))
+    : plan.elements);
+
   // ── Canvas gestures ──────────────────────────────────────────────────────────
   // clampPan — worklet that computes pan bounds dynamically from current scale.
   // Rule: at least MARGIN px of the canvas must remain visible on every side.
@@ -1845,7 +1853,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
         if (!active) return;
         const visible = visibleBusinessDemoElements(synced);
         setPlan({ ...synced, elements: visible }); setHasChanges(false);
-        setTimeout(() => fitToElements(visible), 350);
+        setTimeout(() => fitCurrentPlan.current(), 350);
         return;
       }
       if (saved && saved.elements.length > 0) {
@@ -1889,13 +1897,13 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
             const merged = [...migrated, ...extraEls];
             setPlan({ ...saved, elements: merged });
             setHasChanges(true);
-            setTimeout(() => fitToElements(merged), 350);
+            setTimeout(() => fitCurrentPlan.current(), 350);
             return;
           }
         }
 
         setPlan({ ...saved, elements: demo ? migrated.filter(element => !element.demoArchived) : migrated });
-        setTimeout(() => fitToElements(migrated), 350);
+        setTimeout(() => fitCurrentPlan.current(), 350);
         return;
       }
 
@@ -1906,7 +1914,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
         const autoElements = buildElementsFromPlantilla(plantillaItems, sectorId);
         if (autoElements.length > 0) {
           setPlan(p => arrangeAutomaticFloorPlan({ ...p, elements: autoElements }));
-          setTimeout(() => fitToElements(autoElements), 350);
+          setTimeout(() => fitCurrentPlan.current(), 350);
           return;
         }
       }
@@ -1921,14 +1929,14 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
             id: makeElementId(),
           }));
           setPlan(p => ({ ...p, layout: { mode: "manual" }, elements: autoElements }));
-          setTimeout(() => fitToElements(autoElements), 350);
+          setTimeout(() => fitCurrentPlan.current(), 350);
           return;
         }
       }
 
       // Sin plantilla → plan vacío centrado
-      setTimeout(() => fitToElements([]), 350);
-    }).catch(error => { if (active && demo) Alert.alert("Plano", String(error)); });
+      setTimeout(() => fitCurrentPlan.current(), 350);
+    }).catch(error => { if (active) Alert.alert(t("view_mode_plano"), error instanceof Error ? error.message : String(error)); });
     return () => { active = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [businessId, demoPlanSignature]);
@@ -2055,23 +2063,27 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
     setShowTypeSelector(false);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     // Auto-refit so the new element is always large and centred
-    setTimeout(() => fitToElements(nextElements), 120);
+    setTimeout(() => fitCurrentPlan.current(), 120);
   }, [plan.elements, updatePlan, fitToElements, t]);
 
   const handleDragEnd = useCallback((id: string, x: number, y: number) => {
+    const original = plan.elements.find(e => e.id === id);
+    if (!original || Math.abs(original.x-x)<0.5 && Math.abs(original.y-y)<0.5) return;
     updatePlan(p => ({
       ...p, layout: { mode: "manual" },
       elements: p.elements.map(e => e.id === id ? { ...e, x, y } : e),
     }));
-  }, [updatePlan]);
+  }, [plan.elements, updatePlan]);
 
   const handleResizeEnd = useCallback((id: string, width: number, height: number) => {
+    const original = plan.elements.find(e => e.id === id);
+    if (!original || Math.abs(original.width-width)<0.5 && Math.abs(original.height-height)<0.5) return;
     updatePlan(p => ({
       ...p, layout: { mode: "manual" },
       elements: p.elements.map(e => e.id === id ? { ...e, width, height } : e),
     }));
     Haptics.selectionAsync().catch(() => {});
-  }, [updatePlan]);
+  }, [plan.elements, updatePlan]);
 
   // Single tap → select
   const handleSelect = useCallback((id: string) => {
@@ -2101,7 +2113,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
     updatePlan(p => ({ ...p, elements: nextElements }));
     setSelectedId(null);
     // Refit so remaining elements fill the screen after a deletion
-    setTimeout(() => fitToElements(nextElements), 120);
+    setTimeout(() => fitCurrentPlan.current(), 120);
   }, [plan.elements, updatePlan, fitToElements]);
 
   const handleDuplicateElement = useCallback((id: string) => {
@@ -2111,7 +2123,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
     const next = [...plan.elements, dup];
     updatePlan(p => ({ ...p, elements: next }));
     Haptics.selectionAsync().catch(() => {});
-    setTimeout(() => fitToElements(next), 120);
+    setTimeout(() => fitCurrentPlan.current(), 120);
   }, [plan.elements, updatePlan, fitToElements]);
 
   const handleMassDuplicateElement = useCallback((id: string, count: number) => {
@@ -2153,7 +2165,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
     updatePlan(p => ({ ...p, elements: nextElements }));
     setSelectedId(null);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-    setTimeout(() => fitToElements(nextElements), 150);
+    setTimeout(() => fitCurrentPlan.current(), 150);
   }, [plan.elements, updatePlan, fitToElements]);
 
   const handleApplyTemplate = useCallback((tpl: BusinessTemplate) => {
@@ -2167,7 +2179,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
       setShowTemplates(false);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       // Auto-fit canvas to the new template elements
-      setTimeout(() => fitToElements(newElements), 80);
+      setTimeout(() => fitCurrentPlan.current(), 80);
     };
     if (plan.elements.length > 0) {
       Alert.alert(
@@ -2215,6 +2227,19 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
       {!embeddedInBookingPanel && <View style={s.titleStrip} pointerEvents="box-none">
         <Text style={s.titleTxt}>{t("view_mode_plano")}</Text>
         <Text style={s.subtitleTxt}>{businessName ?? t("floor_my_business")}</Text>
+      </View>}
+
+      {mode === "editor" && <View testID="floor-layout-controls" style={s.layoutControls}>
+        <Text testID="floor-layout-mode" style={s.layoutMode} accessibilityLiveRegion="polite">
+          {t(plan.layout?.mode === "automatic" ? "floor_mode_automatic" : plan.layout?.mode === "manual" ? "floor_mode_manual" : "floor_mode_legacy")}
+        </Text>
+        <GoPressable testID="floor-auto-organize" style={[s.tplBtn, s.organizeBtn]}
+          onPress={handleAutoOrganize} busy={saving} disabled={saving || plan.elements.length < 2}
+          accessibilityRole="button" accessibilityLabel={t("floor_auto_organize")}
+          accessibilityState={{ disabled: saving || plan.elements.length < 2 }}>
+          <Feather name="grid" size={16} color={ACCENT} />
+          <Text style={s.organizeTxt}>{t("floor_auto_organize")}</Text>
+        </GoPressable>
       </View>}
 
       {!demo && bizConfig.subId === "restaurante" && mode === "editor" && <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingVertical: 5 }}>
@@ -2372,7 +2397,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
                   const els = m === "cliente"
                     ? plan.elements.filter(e => (e.status === "disponible" || (Boolean(demo) && e.status === "reservado")) && e.reservable)
                     : plan.elements.filter(e => e.reservable !== false);
-                  setTimeout(() => fitToElements(els), 80);
+                  setTimeout(() => fitCurrentPlan.current(), 80);
                 }}
                 activeOpacity={0.8}
               >
@@ -2438,14 +2463,6 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
                 <Text style={s.addTxtCompact} numberOfLines={1}>{t("floor_add_button")}</Text>
               </TouchableOpacity>
             )}
-
-            <TouchableOpacity testID="floor-auto-organize" style={[s.tplBtn, s.organizeBtn]}
-              onPress={handleAutoOrganize} disabled={saving || plan.elements.length < 2}
-              activeOpacity={0.85} accessibilityRole="button" accessibilityLabel={t("floor_auto_organize")}
-              accessibilityState={{ disabled: saving || plan.elements.length < 2 }}>
-              <Feather name="grid" size={16} color={ACCENT} />
-              <Text style={s.organizeTxt}>{t("floor_auto_organize")}</Text>
-            </TouchableOpacity>
 
             {/* Templates */}
             {(() => {
@@ -2666,7 +2683,9 @@ const s = StyleSheet.create({
   addTxtCompact: { color: "#fff", fontWeight: "900", fontSize: 11, letterSpacing: 0.2, textAlign: "center" },
   tplBtn:      { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, paddingVertical: 9, borderRadius: 11, borderWidth: 1.5, borderColor: "#7C69BE44", backgroundColor: "#7C69BE11" },
   tplTxt:      { color: "#7C69BE", fontWeight: "800", fontSize: 11, letterSpacing: 0.4, flexShrink: 1 },
-  organizeBtn: { flexShrink: 0, width: 194, minHeight: 44, borderColor: ACCENT + "44", backgroundColor: ACCENT + "11" },
+  layoutControls: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 5, borderBottomWidth: 1, borderBottomColor: BORDER },
+  layoutMode: { color: TEXT, fontSize: 12, fontWeight: "700", flexGrow: 1, flexShrink: 1, flexBasis: 105 },
+  organizeBtn: { flexGrow: 1, flexShrink: 0, flexBasis: 194, minHeight: 44, borderColor: ACCENT + "44", backgroundColor: ACCENT + "11" },
   organizeTxt: { flex: 1, color: ACCENT, fontWeight: "800", fontSize: 13, lineHeight: 17 },
   saveBtn:     { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 16, paddingVertical: 9, backgroundColor: "#22C55E", borderRadius: 11 },
   saveTxt:     { color: "#fff", fontWeight: "900", fontSize: 13, letterSpacing: 0.6 },
