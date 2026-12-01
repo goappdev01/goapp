@@ -1964,6 +1964,43 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
 
   // ── Actions ──────────────────────────────────────────────────────────────────
 
+  // A native confirmation belongs only to the same mounted plan/context.
+  const organizeContext = useRef<{ plan: FloorPlan; businessId: string } | null>(null);
+  useEffect(() => {
+    organizeContext.current = { plan, businessId };
+    return () => { organizeContext.current = null; };
+  }, [plan, businessId, mode, demo]);
+
+  const handleAutoOrganize = () => {
+    const snapshot = organizeContext.current;
+    if (!snapshot || mode !== "editor" || saving || snapshot.plan.elements.length < 2) return;
+    let accepted = false;
+    Alert.alert(t("floor_auto_organize"), t("floor_auto_organize_confirm"), [
+      { text: t("cancel"), style: "cancel" },
+      { text: t("floor_organize"), onPress: () => {
+        if (accepted) return;
+        accepted = true;
+        if (organizeContext.current !== snapshot) {
+          Alert.alert(t("floor_auto_organize"), t("floor_organize_changed"));
+          return;
+        }
+        // Reuse the common packing engine, now with the EXISTING resources.
+        // A balanced footprint prevents a tall phone viewport becoming a single column.
+        const width = canvasAreaWidth.value || viewportWidth;
+        const height = canvasAreaHeight.value || SH * 0.70;
+        const aspect = Math.max(1, Math.min(1.6, width / Math.max(1, height)));
+        const packed = layoutNewFloorElements(snapshot.plan.elements, [], aspect);
+        // Hidden archived resources keep their saved geometry and remain restorable.
+        const archived = demo?.getSnapshot().plan?.elements.filter(element => element.demoArchived) ?? [];
+        const offset = archived.length ? Math.max(0, ...archived.map(element => element.x + element.width)) + 24 : 0;
+        const elements = offset ? packed.map(element => ({ ...element, x: element.x + offset })) : packed;
+        updatePlan(p => ({ ...p, elements }));
+        setSelectedId(null);
+        fitToElements(elements);
+      } },
+    ]);
+  };
+
   const handleSave = async (): Promise<boolean> => {
     setSaving(true);
     try {
@@ -2402,6 +2439,14 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
               </TouchableOpacity>
             )}
 
+            <TouchableOpacity testID="floor-auto-organize" style={[s.tplBtn, s.organizeBtn]}
+              onPress={handleAutoOrganize} disabled={saving || plan.elements.length < 2}
+              activeOpacity={0.85} accessibilityRole="button" accessibilityLabel={t("floor_auto_organize")}
+              accessibilityState={{ disabled: saving || plan.elements.length < 2 }}>
+              <Feather name="grid" size={16} color={ACCENT} />
+              <Text style={s.organizeTxt}>{t("floor_auto_organize")}</Text>
+            </TouchableOpacity>
+
             {/* Templates */}
             {(() => {
               // Si hay actividad seleccionada, buscamos su plano específico
@@ -2621,6 +2666,8 @@ const s = StyleSheet.create({
   addTxtCompact: { color: "#fff", fontWeight: "900", fontSize: 11, letterSpacing: 0.2, textAlign: "center" },
   tplBtn:      { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, paddingVertical: 9, borderRadius: 11, borderWidth: 1.5, borderColor: "#7C69BE44", backgroundColor: "#7C69BE11" },
   tplTxt:      { color: "#7C69BE", fontWeight: "800", fontSize: 11, letterSpacing: 0.4, flexShrink: 1 },
+  organizeBtn: { flexShrink: 0, width: 194, minHeight: 44, borderColor: ACCENT + "44", backgroundColor: ACCENT + "11" },
+  organizeTxt: { flex: 1, color: ACCENT, fontWeight: "800", fontSize: 13, lineHeight: 17 },
   saveBtn:     { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 16, paddingVertical: 9, backgroundColor: "#22C55E", borderRadius: 11 },
   saveTxt:     { color: "#fff", fontWeight: "900", fontSize: 13, letterSpacing: 0.6 },
   saveTxtCompact: { fontSize: 11, letterSpacing: 0.2, flexShrink: 1 },

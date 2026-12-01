@@ -2089,3 +2089,42 @@ test('floor navigation: company panel forwards existing handedness, preference k
   screen.props.onExit();assert.equal(exited,1);
  }
 });
+
+async function existingRestaurantOrganizeFixture(){
+ const f=dataFixture();await f.store.load();await f.store.updateConfig({businessName:'Go restaurante pruebas',sectorId:'restauracion',subId:'restaurante',plantillaItems:[{id:'bars',label:'Barra',emoji:'🍺',elementType:'zona',count:2},{id:'tables',label:'Mesa',emoji:'🍽️',elementType:'mesa',count:8},{id:'terraces',label:'Terraza',emoji:'🌿',elementType:'zona',count:2}]});
+ const plan=plain(await f.store.reconcileProfessionalPlan());plan.elements=plan.elements.map((element,index)=>({...element,x:20,y:index*220+20}));plan.backgroundImage='file://existing-local-background.jpg';await f.store.saveFloorPlan(plan);
+ const table=plan.elements.find(e=>e.type==='mesa');await f.store.saveReservations(f.store.planId,[{...reservation(f.store),elementId:table.id}]);
+ f.store=f.make();await f.store.load();return f;
+}
+const floorCards=tree=>nodes(tree).filter(n=>n.type?.name==='FloorElementView').map(n=>plain(n.props.el));
+const floorOrganizeButton=tree=>nodes(tree).find(n=>n.props.testID==='floor-auto-organize');
+
+test('existing restaurant auto-organize: saved 2 bars, 8 tables, 2 terraces remain vertical until confirmation; save/reopen preserves identities, bookings and other business',async()=>{
+ const f=await existingRestaurantOrganizeFixture();const otherStore=storeModule.createBusinessDemoStore({ownerUserId:owner,companyId:'33333333-3333-4333-8333-333333333333',storage:f.storage,initialConfig:initial,canUse:()=>true});await otherStore.load();await otherStore.updateConfig({businessName:'Otra empresa intacta'});const otherBefore=plain(otherStore.getSnapshot());
+ const before=plain(f.store.getSnapshot()),ui=uiFixture(f),Floor=ui.load('components/booking/PlanoEmpresaScreen.tsx').PlanoEmpresaScreen,props={businessId:f.store.businessId,onClose(){},hideFAB:true};ui.render(Floor,props);await turn();let tree=ui.render(Floor,props);
+ const original=floorCards(tree);assert.equal(original.length,12);assert.equal(original.filter(e=>e.label.startsWith('Barra')).length,2);assert.equal(original.filter(e=>e.type==='mesa').length,8);assert.equal(original.filter(e=>e.label.startsWith('Terraza')).length,2);assert.equal(new Set(original.map(e=>e.x)).size,1);assert.deepEqual(original,before.plan.elements);
+ floorOrganizeButton(tree).props.onPress();const cancel=ui.alerts.at(-1)[2];assert.equal(cancel[0].style,'cancel');assert.deepEqual(floorCards(ui.render(Floor,props)),original);assert.deepEqual(plain(f.store.getSnapshot().plan),before.plan);
+ floorOrganizeButton(tree).props.onPress();const confirm=ui.alerts.at(-1)[2][1];confirm.onPress();confirm.onPress();tree=ui.render(Floor,props);const arranged=floorCards(tree);noFloorOverlaps(arranged);
+ assert.ok(new Set(arranged.map(e=>e.x)).size>=2);assert.ok(new Set(arranged.map(e=>e.y)).size>=2);assert.ok(Math.max(...arranged.map(e=>e.y+e.height))<Math.max(...original.map(e=>e.y+e.height))/2);
+ const withoutPosition=e=>{const {x,y,...rest}=e;return rest;};assert.deepEqual(arranged.map(withoutPosition),original.map(withoutPosition));assert.deepEqual(plain(f.store.getSnapshot().plan),before.plan,'Only a draft until Save');
+ await button(tree,'Guardar').props.onPress();await turn();tree=ui.render(Floor,props);const saved=plain(f.store.getSnapshot());assert.deepEqual(saved.plan.elements,arranged);assert.equal(saved.plan.backgroundImage,before.plan.backgroundImage);assert.deepEqual(saved.reservations,before.reservations);assert.deepEqual(saved.bookings,before.bookings);assert.deepEqual(plain(otherStore.getSnapshot()),otherBefore);
+ const reopened=f.make();await reopened.load();assert.deepEqual(plain(reopened.getSnapshot().plan),saved.plan);assert.deepEqual(plain(reopened.getSnapshot().reservations),before.reservations);
+ const row=nodes(tree).find(n=>n.props.testID==='floor-tools-scroll');assert.ok(nodes(row).includes(floorOrganizeButton(tree)));assert.equal(floorOrganizeButton(tree).props.accessibilityRole,'button');assert.equal(ui.calls.external,0);
+});
+
+test('existing restaurant auto-organize: adapts to actual viewport, preserves archived resources and refuses a stale confirmation',async()=>{
+ const f=await existingRestaurantOrganizeFixture(),archived={...f.store.getSnapshot().plan.elements[0],id:'archived-old-zone',demoSpaceId:undefined,demoArchived:true,reservable:false,x:600,y:200};await f.store.saveFloorPlan({...f.store.getSnapshot().plan,elements:[...f.store.getSnapshot().plan.elements,archived]});
+ for(const [width,height]of [[320,420],[390,500],[430,600],[700,320]]){
+  const ui=uiFixture(f,{width,height:844}),Floor=ui.load('components/booking/PlanoEmpresaScreen.tsx').PlanoEmpresaScreen,props={businessId:f.store.businessId,onClose(){},hideFAB:true};ui.render(Floor,props);await turn();let tree=ui.render(Floor,props);nodes(tree).find(n=>n.props.testID==='floor-canvas-viewport').props.onLayout({nativeEvent:{layout:{width,height}}});
+  floorOrganizeButton(tree).props.onPress();const stale=ui.alerts.at(-1)[2][1];button(tree,'Cliente').props.onPress();tree=ui.render(Floor,props);const unchanged=floorCards(tree);assert.equal(floorOrganizeButton(tree),undefined);stale.onPress();assert.equal(ui.alerts.at(-1)[1],localized.es.floor_organize_changed);assert.deepEqual(floorCards(ui.render(Floor,props)),unchanged);
+  button(tree,'Empresa').props.onPress();tree=ui.render(Floor,props);floorOrganizeButton(tree).props.onPress();ui.alerts.at(-1)[2][1].onPress();tree=ui.render(Floor,props);const arranged=floorCards(tree);assert.equal(arranged.length,12);noFloorOverlaps([...arranged,archived]);
+  const view=storeModule.floorViewportTransform(arranged,width,height);for(const element of arranged){assert.ok(element.x*view.scale+view.panX>=0);assert.ok(element.y*view.scale+view.panY>=0);assert.ok((element.x+element.width)*view.scale+view.panX<=width);assert.ok((element.y+element.height)*view.scale+view.panY<=height);}
+  await button(tree,'Guardar').props.onPress();await turn();assert.deepEqual(plain(f.store.getSnapshot().plan.elements.find(e=>e.id===archived.id)),plain(archived));
+ }
+});
+
+test('existing restaurant auto-organize: failed save keeps the draft for retry and never changes reservations',async()=>{
+ const f=await existingRestaurantOrganizeFixture(),before=plain(f.store.getSnapshot()),ui=uiFixture(f),Floor=ui.load('components/booking/PlanoEmpresaScreen.tsx').PlanoEmpresaScreen,props={businessId:f.store.businessId,onClose(){},hideFAB:true};ui.render(Floor,props);await turn();let tree=ui.render(Floor,props);floorOrganizeButton(tree).props.onPress();ui.alerts.at(-1)[2][1].onPress();tree=ui.render(Floor,props);const arranged=floorCards(tree);
+ f.failWrites(true);assert.equal(await button(tree,'Guardar').props.onPress(),false);tree=ui.render(Floor,props);assert.equal(ui.alerts.at(-1)[0],localized.es.floor_plan_write_error);assert.deepEqual(floorCards(tree),arranged);assert.deepEqual(plain(f.store.getSnapshot().plan),before.plan);assert.deepEqual(plain(f.store.getSnapshot().reservations),before.reservations);assert.equal(button(tree,'Guardar').props.disabled,false);
+ f.failWrites(false);assert.equal(await button(tree,'Guardar').props.onPress(),true);assert.deepEqual(plain(f.store.getSnapshot().plan.elements),arranged);
+});

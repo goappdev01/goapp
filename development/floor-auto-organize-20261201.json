@@ -1,0 +1,65 @@
+{
+  "mission": "PC2 - Voluntary automatic organization of existing business floor plans",
+  "date": "2026-12-01",
+  "baseMain": "f8adeeca4ef1909231b1949e67ee37899bfeb170",
+  "rootCause": "The shared automatic packer applies to added resources. Saved coordinates are deliberately retained when loading an existing business; opening or fitting the viewport does not reorganize them.",
+  "changes": [
+    "Add Organizar plano automaticamente to the existing horizontally scrollable editor tools row, with ES/EN labels, native confirmation and a 44pt minimum target.",
+    "Reuse layoutNewFloorElements for existing elements with a balanced aspect derived from the measured viewport. Fit the resulting matrix to the viewport. No separate placement engine.",
+    "Only an explicit confirmation changes the current draft. Existing Guardar persists the result. Cancel and loading other plans do not organize anything.",
+    "Preserve element order, IDs, type, labels, dimensions, capacities, booking references/status, floor identity and background. Hidden archived resources keep their geometry; the new visible matrix clears their footprints.",
+    "Reject stale confirmations after changing plan/context/mode or unmounting. Prevent repeated confirmation execution. Reuse existing persistence and save-error recovery.",
+    "Floating Back/Close block is byte-identical to base MAIN; no common navigation or GO Espacios component edited."
+  ],
+  "verification": {
+    "directedTests": 19,
+    "existingSavedRestaurantShape": "Isolated persisted/reloaded fixture with exactly 2 bars, 8 tables, 2 terraces in a prior single vertical column. Not the real device record.",
+    "cases": [
+      "No movement on load or before confirmation; native Cancel",
+      "Confirmed multiple rows/columns, no overlap, height reduced by more than half",
+      "Preserve all element fields except x/y; keep reservation/bookings and second business unchanged",
+      "Save, reopen and retain coordinates",
+      "Four measured viewports (320x420,390x500,430x600,700x320), fitted bounds",
+      "Archived footprints retained, safe restoration space",
+      "Stale confirmation after switching to Cliente rejected; no action shown in client mode",
+      "Failed save leaves original persisted plan intact and retains draft for retry",
+      "Existing floor-localization suite: 16 cases, including floated navigation/footer, editor/customer controls, translation and saved geometry"
+    ],
+    "typeScript": "PASS",
+    "diffCheck": "PASS",
+    "physicalIPhone": "PENDING owner action on existing restaurant",
+    "iosCompile": {
+      "status": "PASS",
+      "method": "Explicit floor editor iOS entry, expo export:embed, dev=false minify=false",
+      "modules": 1309,
+      "bytes": 6518719,
+      "containsButtonAndLabel": true
+    },
+    "floatingNavigationBlock": "Byte-identical to base MAIN"
+  },
+  "deviceInspection": {
+    "deviceDetected": "Expo Go iPhone, after owner opened the floor",
+    "inspector": "WebSocket upgrade rejected with HTTP 401. No protected read or write performed and no authentication bypass attempted.",
+    "existingRestaurantActualRecordInspected": false,
+    "limitation": "Actual saved business IDs, dimensions and reservations could not be read; no claim that its real layout was changed or physically verified."
+  },
+  "scope": {
+    "newPlacementEngine": false,
+    "backendChange": false,
+    "migration": false,
+    "productionDataWrittenByAgent": false,
+    "pc1Touched": false,
+    "goEspaciosTouched": false,
+    "port8089Touched": false,
+    "floatingButtonsChanged": false,
+    "factoryActivated": false,
+    "card02Started": false
+  },
+  "physicalRoute": [
+    "Reload GO from PC2 8088 after publication.",
+    "EMPRESA -> Mis negocios -> Go restaurante pruebas -> Configuracion -> Plano -> open the editor.",
+    "In Empresa mode, scroll the lower tools strip horizontally if needed; tap Organizar plano automaticamente -> Organizar.",
+    "Review that the 2 bars, 8 tables and 2 terraces are in a compact matrix, then tap Guardar.",
+    "Leave and reopen the same restaurant floor; verify arrangement, capacities and bookings. Other businesses remain unchanged."
+  ]
+}
