@@ -121,7 +121,20 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
     let live = true;
     setJobs([]); setJobsLoading(true);
     void loadSpaceReconstructionJobs(userId, selectedId)
-      .then(rows => { if (live) setJobs(rows); })
+      .then(async rows => {
+        if (!live) return;
+        setJobs(rows);
+        const pending = rows.filter(row => ["queued", "processing"].includes(row.state));
+        if (!pending.length) return;
+        const updates = await Promise.allSettled(pending.map(row =>
+          refreshSpaceReconstructionJob(userId, selectedId, row.id)));
+        if (!live) return;
+        if (updates.some(update => update.status === "rejected"))
+          setError("No se pudo actualizar el estado de todos los espacios. Vuelve a abrir esta sección para reintentar.");
+        const refreshed = new Map(updates.flatMap(update => update.status === "fulfilled"
+          ? [[update.value.id, update.value] as const] : []));
+        if (refreshed.size) setJobs(current => current.map(row => refreshed.get(row.id) ?? row));
+      })
       .catch(cause => { if (live) setError(errorText(cause)); })
       .finally(() => { if (live) setJobsLoading(false); });
     return () => { live = false; };
@@ -581,16 +594,21 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
               <Text style={styles.buttonText}>Quitar</Text></Pressable>
           </View>)}
         {jobs.map(job => <View key={job.id} style={styles.file}>
-          <View style={{ flex: 1 }}><Text style={styles.fileText}>{job.state === "review" ? "Espacio disponible"
+          <View style={{ flex: 1 }}><Text style={[styles.fileText,
+            (job.state === "failed" || job.state === "expired") && styles.error]}>{job.state === "review" ? "Espacio disponible"
             : job.state === "provider_ready" ? "Preparando espacio navegable"
-              : job.state === "queued" || job.state === "processing" ? "Reconstrucción en curso"
+              : job.state === "queued" ? "Esperando turno para reconstruir"
+                : job.state === "processing" ? "Reconstrucción en curso"
                 : job.state === "submitting" ? "Preparando vídeo"
-                  : job.state === "failed" || job.state === "expired" ? "Incidencia en la reconstrucción"
+                  : job.state === "failed" ? "No se pudo reconstruir este espacio"
+                    : job.state === "expired" ? "El resultado ya no está disponible"
                     : "Revisión necesaria"}</Text>
-            <Text style={styles.note}>{job.state === "needs_review"
+            <Text style={job.state === "failed" || job.state === "expired" ? styles.error : styles.note}>{job.state === "needs_review"
               ? "Envío incierto: no se repetirá automáticamente."
               : job.state === "review" ? "Modelo privado guardado; requiere revisión antes de publicarlo."
                 : job.state === "provider_ready" ? "El resultado está listo para conservarse en GO."
+                  : job.state === "failed" || job.state === "expired"
+                    ? "El vídeo sigue guardado. No se creó un modelo ni se volverá a intentar automáticamente."
                   : "El espacio sigue privado."}</Text></View>
           {job.state === "provider_ready" && <Pressable accessibilityRole="button" showActivity={false} disabled={busy}
             accessibilityState={{ busy: materializingJobId === job.id, disabled: busy }}

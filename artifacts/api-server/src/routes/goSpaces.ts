@@ -389,8 +389,18 @@ router.get("/:spaceId/reconstructions/:jobId", async (req, res) => {
     if (!job) { fail(res, 404, "SPACE_NOT_FOUND"); return; }
     if (job.provider_task_id && ["queued", "processing"].includes(job.state)) {
       const current = await reconstructionProvider().status(job.provider_task_id);
-      if (current.state !== job.state && ["queued", "processing", "provider_ready", "failed", "expired"].includes(current.state))
-        job = await advanceReconstruction(req, job, current.state);
+      // KIRI -1 means its upload phase. GO has already submitted the video,
+      // so retain a pending state without regressing an observed processing job.
+      const nextState = current.state === "uploading"
+        ? job.state === "processing" ? "processing" : "queued" : current.state;
+      if (nextState !== job.state) {
+        try { job = await advanceReconstruction(req, job, nextState); }
+        catch (cause) {
+          const latest = await reconstructionJob(req, spaceId, jobId);
+          if (!latest || latest.state !== nextState) throw cause;
+          job = latest;
+        }
+      }
     }
     res.json({ job });
   } catch { fail(res, 502, "SPACE_UNAVAILABLE"); }

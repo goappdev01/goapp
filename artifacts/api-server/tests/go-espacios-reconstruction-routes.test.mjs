@@ -35,7 +35,7 @@ for (const sourceType of ['video/mp4', 'video/quicktime']) test(`a private ADMIN
     const jobId = '33333333-3333-4333-8333-333333333333';
     const mediaId = 'capture-1';
     const mp4 = Buffer.from([0, 0, 0, 12, 102, 116, 121, 112, 105, 115, 111, 109]);
-    let job = null, providerPosts = 0, inserts = 0;
+    let job = null, providerPosts = 0, inserts = 0, providerStatus = -1;
     globalThis.fetch = async (url, init = {}) => {
       const u = new URL(url);
       if (u.hostname === '127.0.0.1') return saved.fetch(url, init);
@@ -46,7 +46,7 @@ for (const sourceType of ['video/mp4', 'video/quicktime']) test(`a private ADMIN
           assert.equal(init.body.get('videoFile').name, 'captura.mp4');
           providerPosts++;
           return Response.json({ code: 0, data: { serialize: 'kiri-task-1234' } }); }
-        return Response.json({ code: 0, data: { serialize: 'kiri-task-1234', status: 0 } });
+        return Response.json({ code: 0, data: { serialize: 'kiri-task-1234', status: providerStatus } });
       }
       if (u.pathname === '/auth/v1/user') return Response.json({ id: actor });
       if (u.pathname === '/rest/v1/admin_memberships')
@@ -91,6 +91,23 @@ for (const sourceType of ['video/mp4', 'video/quicktime']) test(`a private ADMIN
     assert.equal(replay.status, 202);
     assert.equal((await replay.json()).job.id, jobId);
     assert.equal(inserts, 2);
+    assert.equal(providerPosts, 1);
+    const refresh = () => saved.fetch(
+      `http://127.0.0.1:${server.address().port}/spaces/${space}/reconstructions/${jobId}`,
+      { headers: { Authorization: 'Bearer synthetic' } });
+    const uploading = await refresh();
+    assert.equal(uploading.status, 200);
+    assert.equal((await uploading.json()).job.state, 'queued');
+    providerStatus = 0;
+    const processing = await refresh();
+    assert.equal(processing.status, 200);
+    assert.equal((await processing.json()).job.state, 'processing');
+    providerStatus = 1;
+    const failed = await refresh();
+    assert.equal(failed.status, 200);
+    assert.equal((await failed.json()).job.state, 'failed');
+    assert.equal(job.source_media_id, mediaId);
+    assert.equal(job.result_media_id, null);
     assert.equal(providerPosts, 1);
   } finally {
     globalThis.fetch = saved.fetch;
