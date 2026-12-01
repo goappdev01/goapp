@@ -20,6 +20,7 @@ import { spaceCaptureDraftStore } from "./spaceCaptureDraftStore";
 import { captureVideoMime, pendingCaptureItems } from "./spaceCaptureQueue";
 import type { SpaceAttachment } from "./spatialTypes";
 import { SpaceFloatingNavigation } from "./SpaceFloatingNavigation";
+import { GuidedRoomCapture } from "./GuidedRoomCapture";
 
 const newId = () => globalThis.crypto?.randomUUID?.() ?? "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
   const n = Math.random() * 16 | 0; return (c === "x" ? n : (n & 3) | 8).toString(16);
@@ -68,6 +69,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
   const [materializingJobId, setMaterializingJobId] = useState<string | null>(null);
   const [openingJobId, setOpeningJobId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [guidedCapture, setGuidedCapture] = useState(false);
   const [error, setError] = useState("");
   const activeScope = useRef("");
   const materializeInFlight = useRef(false);
@@ -369,6 +371,31 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
     return next;
   };
 
+  const saveGuidedVideo = async (uri: string, durationSeconds: number) => {
+    if (!selected || busy) throw Error("No hay un espacio privado seleccionado.");
+    const spaceId = selected.id;
+    setBusy(true); setError("");
+    try {
+      let queue = await spaceCaptureDraftStore.load(userId, spaceId);
+      if (queue.length + remote.length >= 12) throw Error("Máximo 12 vídeos por espacio en esta prueba.");
+      const mime = captureVideoMime(null, uri);
+      const copied = await copySpaceMedia(userId, uri,
+        `captura-guiada-${Date.now()}.${mime === "video/quicktime" ? "mov" : "mp4"}`,
+        mime, null, { width: 0, height: 0, durationSeconds }, true);
+      const next = [...queue, copied];
+      try { await spaceCaptureDraftStore.save(userId, spaceId, next); }
+      catch (cause) { await deleteSpaceMedia(userId, copied).catch(() => {}); throw cause; }
+      queue = next;
+      if (isActive(userId, spaceId)) setPending(queue);
+      try { await upload(copied, spaceId, queue); }
+      catch (cause) {
+        if (isActive(userId, spaceId)) setError(`El vídeo se conservó en este dispositivo. Reintenta la carga: ${errorText(cause)}`);
+        throw Error("El vídeo se conservó en este dispositivo, pero sigue pendiente de subir. Reintenta la carga desde la lista.");
+      }
+      setGuidedCapture(false);
+    } finally { setBusy(false); }
+  };
+
   const pick = async (camera: boolean) => {
     if (!selected || busy || loading) return;
     if (Platform.OS === "web") { setError("La cámara y galería de esta captura se prueban en Expo Go móvil."); return; }
@@ -624,6 +651,9 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
         <Text style={styles.note}>La publicación y la precisión métrica exigen revisión del modelo. Un vídeo o una captura no equivalen a una reconstrucción validada.</Text>
         <View style={styles.captureActions}>
           <View style={styles.row}>
+            <Pressable accessibilityRole="button" disabled={busy || loading}
+              onPress={() => setGuidedCapture(true)} style={styles.button}>
+              <Text style={styles.buttonText}>Captura guiada</Text></Pressable>
             <Pressable accessibilityRole="button" disabled={busy || loading} onPress={() => pick(true)} style={styles.button}>
               <Text style={styles.buttonText}>Grabar vídeo</Text></Pressable>
             <Pressable accessibilityRole="button" disabled={busy || loading} onPress={() => pick(false)} style={styles.button}>
@@ -647,6 +677,8 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
       </View>}
       <SpaceFloatingNavigation screenKey={purpose === "visit" ? "realistic" : "capture"}
         onBack={back} onExit={onExit} disabled={busy} />
+      <GuidedRoomCapture visible={guidedCapture && !!selected && purpose === "manage"}
+        onClose={() => setGuidedCapture(false)} onVideo={saveGuidedVideo} />
     </KeyboardAvoidingView>
   </Modal>;
 }
