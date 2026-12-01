@@ -14,9 +14,9 @@ const tint=(released=true)=>({name:'Tinte',duration:60,price:30,capacity:1,timin
 const compile=source=>ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React,alwaysStrict:false,esModuleInterop:false}}).outputText;
 const ast=ts.createSourceFile('config.tsx',readFileSync('components/empresa/EmpresaConfigScreen.tsx','utf8'),ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
 const declarations=['useConfigArrayDraft','useStepSave','ServiceTimingEditor','StepServicios'].map(name=>ast.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text===name));
-const styles=ast.statements.flatMap(node=>ts.isVariableStatement(node)?[...node.declarationList.declarations]:[]).find(node=>node.name.getText(ast)==='c').initializer.arguments[0];
+const styles=ast.statements.flatMap(node=>ts.isVariableStatement(node)?[...node.declarationList.declarations]:[]).find(node=>node.name.getText(ast)==='baseConfigStyles').initializer.arguments[0];
 const serviceCardStyle=vm.runInNewContext('('+styles.properties.find(node=>node.name?.getText(ast)==='svcRow').initializer.getText(ast)+')',{CARD:'#FFFFFF'});
-const presentationStyles=Object.fromEntries(['svcNameInput','importCard','importBtn','importBtnsRow','importUrlBtn','importBtnLabel','importDividerTxt'].map(name=>[name,vm.runInNewContext('('+styles.properties.find(node=>node.name?.getText(ast)===name).initializer.getText(ast)+')',{CARD:'#FFFFFF',BORDER:'rgba(0,0,0,0.08)',TEXT:'#111827',GRAY:'#6B7280',DIM:'#9CA3AF',GREEN:'#3D9A84'})]));
+const presentationStyles=Object.fromEntries(['svcNameInput','importCard','importBtn','importBtnsRow','importUrlBtn','importBtnLabel','importDividerTxt'].map(name=>[name,vm.runInNewContext('('+styles.properties.find(node=>node.name?.getText(ast)===name).initializer.getText(ast)+')',{BLUE:'#4A80BD',CARD:'#FFFFFF',BORDER:'rgba(0,0,0,0.08)',TEXT:'#111827',GRAY:'#6B7280',DIM:'#9CA3AF',GREEN:'#3D9A84'})]));
 const translations=evaluate('i18n/translations.ts').translations;
 const descendants=node=>node?[node,...node.childNodes.flatMap(descendants)]:[];
 async function fixture(service=tint(),{lang='es',resources=[],delay=false}={}){
@@ -25,7 +25,7 @@ async function fixture(service=tint(),{lang='es',resources=[],delay=false}={}){
  const components=Object.fromEntries(['Text','View','TextInput','TouchableOpacity','Switch','ScrollView'].map(name=>[name,native(name)]));
  const scope={exports:{},React,useState:React.useState,useRef:React.useRef,useEffect:React.useEffect,useCallback:React.useCallback,...components,
   useBusinessConfig:()=>React.useContext(Context),useLanguage:()=>({lang,t:key=>translations[lang][key]??key}),...timing,...adapter,newTimingId:(()=>{let n=0;return()=>`new-${++n}`;})(),
-  BLUE:'#1D4ED8',TEXT:'#111827',GRAY:'#374151',DIM:'#4B5563',RED:'#B91C1C',PURPLE:'#7E22CE',GREEN:'#166534',GOLD:'#C9A84C',c:{svcRow:serviceCardStyle,...presentationStyles},trSector:value=>value,Feather:native('Feather'),
+  BLUE:'#1D4ED8',TEXT:'#111827',GRAY:'#374151',DIM:'#4B5563',RED:'#B91C1C',PURPLE:'#7E22CE',GREEN:'#166534',GOLD:'#C9A84C',c:{svcRow:serviceCardStyle,...presentationStyles},baseConfigStyles:{svcRow:serviceCardStyle,...presentationStyles},useBusinessActivityPresentation:styles=>({styles,color:v=>v,foreground:'#ffffff'}),trSector:value=>value,Feather:native('Feather'),
   CatalogAssociationManager:()=>null,BookingResourcesEditor:()=>null,GoOcrImportSheet:native('GoOcrImportSheet'),
   catalogImportCapabilities:async()=>({url:true,image:true,pdf:true,goAi:false}),
   useServiceComplementCatalog:()=>({error:null}),ServiceAssociatedProducts:()=>null,CatalogPhotoButton:native('CatalogPhotoButton'),

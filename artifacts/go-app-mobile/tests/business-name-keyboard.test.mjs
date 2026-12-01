@@ -10,7 +10,7 @@ let nameStep;function findName(n){if(ts.isFunctionDeclaration(n)&&n.name?.text==
 async function mountName(initial=''){
  const model={config:{businessName:initial},updateConfig:patch=>writes.push(patch.businessName)},writes=[];let input;
  const host=p=>React.createElement('div',{},p.children);
- const context={exports:{},React,useState:React.useState,useEffect:React.useEffect,useRef:React.useRef,useBusinessConfig:()=>model,useLanguage:()=>({t:k=>k}),View:host,Text:host,TextInput:p=>{input=p;return React.createElement('input',{})},c:{},DIM:'#888'};
+ const context={exports:{},React,useState:React.useState,useEffect:React.useEffect,useRef:React.useRef,useBusinessConfig:()=>model,useLanguage:()=>({t:k=>k}),View:host,Text:host,TextInput:p=>{input=p;return React.createElement('input',{})},c:{},baseConfigStyles:{},useBusinessActivityPresentation:styles=>({styles,color:v=>v,foreground:"#ffffff"}),DIM:'#888'};
  vm.runInNewContext(ts.transpileModule(nameStep.getText(ast)+';exports.Step=StepNombre;',{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React}}).outputText,context);
  const root=createRoot(document.createElement('div'));const render=()=>React.act(()=>root.render(React.createElement(context.exports.Step)));
  await render();return{get input(){return input},writes,type:async value=>React.act(()=>input.onChangeText(value)),ack:async value=>{model.config={businessName:value};await render()},close:async()=>React.act(()=>root.unmount())};

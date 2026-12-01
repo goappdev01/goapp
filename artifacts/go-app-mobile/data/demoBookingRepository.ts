@@ -28,10 +28,11 @@ function createLocalDemoBookingRepository(store: BusinessDemoStore, options: Rep
   const servicesFor = (config: BusinessConfig): BookableItem[] => {
     const seen = new Set<string>();
     return config.services.filter(service => service.name.trim() && service.duration > 0 && Number.isFinite(service.duration) && service.price >= 0).filter(service => {
-      const id = serviceId(service.name); if (seen.has(id)) return false; seen.add(id); return true;
-    }).map(service => ({ id: serviceId(service.name), businessId: store.businessId, title: service.name,
+      const id = (service.catalogId??serviceId(service.name)); if (seen.has(id)) return false; seen.add(id); return true;
+    }).map(service => ({ id: (service.catalogId??serviceId(service.name)), businessId: store.businessId, title: service.name,
       ...(service.description ? { description: service.description } : {}),
       ...(service.photoUri ? { photoUri: service.photoUri } : {}),
+      ...(service.photoUris ? {photoUris:service.photoUris} : {}),
       type: config.subId ?? config.sectorId ?? "demo", durationMinutes: service.duration, customerCapacity: service.capacity ?? 1,
       unitQuantity: 1, price: service.price, currency: "EUR", priceKnown: true, paymentRequired: false, active: true, visible: true }));
   };
@@ -78,7 +79,7 @@ function createLocalDemoBookingRepository(store: BusinessDemoStore, options: Rep
     });
   };
   // The local continuous adapter must never advertise a phased plan it cannot validate.
-  const requireSupportedTiming=(config:BusinessConfig,ids:string[])=>{if(config.services.some(service=>ids.includes(serviceId(service.name))&&(service.timing?.configurationStatus==="pending"||service.timing?.mode==="phases"||!!service.timing?.professionalTimings)))throw new Error("Las reservas por fases requieren el motor de servidor; la DEMO local no confirma estos horarios.");};
+  const requireSupportedTiming=(config:BusinessConfig,ids:string[])=>{if(config.services.some(service=>ids.includes((service.catalogId??serviceId(service.name)))&&(service.timing?.configurationStatus==="pending"||service.timing?.mode==="phases"||!!service.timing?.professionalTimings)))throw new Error("Las reservas por fases requieren el motor de servidor; la DEMO local no confirma estos horarios.");};
   const slotsFor = (data: BusinessDemoData, itemId: string, dateISO: string, id?: string, serviceIds = [itemId]): SlotWithStatus[] => {
     if (!dateValid(dateISO) || !businessFor(data)) return [];
     if (serviceIds[0] !== itemId) return [];

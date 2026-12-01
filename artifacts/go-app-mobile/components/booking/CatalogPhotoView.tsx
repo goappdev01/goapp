@@ -8,7 +8,7 @@ import { getAuthenticatedUserId, getCatalogPhotoPreference, getCatalogPhotoUrl,
   isCatalogStorageReference, saveCatalogPhotoPreference, type BookableItem } from "@/data/booking";
 
 const PREFERENCE = "go_customer_catalog_photos_v1";
-type PhotoItem = Pick<BookableItem, "id" | "businessId" | "title" | "type" | "photoUri">;
+type PhotoItem = Pick<BookableItem, "id" | "businessId" | "title" | "type" | "photoUri" | "photoUris">;
 const signedUrls = new Map<string, { url: string; until: number }>();
 
 export function hasCatalogPhoto(item: PhotoItem): boolean {
@@ -28,7 +28,7 @@ export function useCatalogPhotoSource(item: PhotoItem, enabled = true): number |
       if (!userId) return;
       const key = `${userId}:${remote}`, cached = signedUrls.get(key);
       const url = cached && cached.until > Date.now() ? cached.url : await getCatalogPhotoUrl(remote, userId);
-      if (!cached || cached.until <= Date.now()) signedUrls.set(key, { url, until: Date.now() + 8 * 60_000 });
+      if (!cached || cached.until <= Date.now()) signedUrls.set(key, { url, until: Date.now() + (remote.startsWith("go-storage:owner/") ? 90_000 : 8 * 60_000) });
       if (active) setResolved({ ref: remote, uri: url, revision: sessionRevision });
     }).catch(() => { if (active) setResolved(null); });
     return () => { active = false; };
@@ -77,6 +77,9 @@ export function CatalogPhotoToggle({ showPhotos, choose, ready = true }: { showP
 export function CatalogItemPhoto({ item, enabled, absolute = false, size = 54 }: { item: BookableItem; enabled: boolean; absolute?: boolean; size?: number }) {
   const source = useCatalogPhotoSource(item, enabled);
   const [expanded, setExpanded] = useState(false);
+  const [index,setIndex]=useState(0);
+  const photos=item.photoUris?.length?item.photoUris:item.photoUri&&item.photoUri!=="none"?[item.photoUri]:[];
+  const enlarged=useCatalogPhotoSource({...item,photoUri:photos[index]??item.photoUri},expanded);
   if (!source) return null;
   return <>
     <TouchableOpacity testID={`catalog-photo-${item.id}`} accessibilityRole="button" accessibilityLabel={`Ampliar fotografía de ${item.title}`}
@@ -86,7 +89,8 @@ export function CatalogItemPhoto({ item, enabled, absolute = false, size = 54 }:
     </TouchableOpacity>
     <Modal visible={expanded} transparent animationType="fade" onRequestClose={() => setExpanded(false)}>
       <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.94)", justifyContent: "center", padding: 20 }}>
-        <Image source={source} contentFit="contain" style={{ width: "100%", height: "72%" }} accessibilityLabel={`Fotografía ampliada de ${item.title}`} />
+        <Image source={enlarged??source} contentFit="contain" style={{ width: "100%", height: "72%" }} accessibilityLabel={`Fotografía ampliada de ${item.title}`} />
+        {photos.length>1&&<View style={{flexDirection:"row",justifyContent:"space-between",gap:12}}><TouchableOpacity accessibilityLabel="Fotografía anterior" disabled={index===0} onPress={()=>setIndex(v=>Math.max(0,v-1))} style={{padding:14}}><Text style={{color:"white"}}>‹</Text></TouchableOpacity><Text style={{color:"white"}}>{index+1} / {photos.length}</Text><TouchableOpacity accessibilityLabel="Fotografía siguiente" disabled={index>=photos.length-1} onPress={()=>setIndex(v=>Math.min(photos.length-1,v+1))} style={{padding:14}}><Text style={{color:"white"}}>›</Text></TouchableOpacity></View>}
         <TouchableOpacity testID="catalog-photo-close" accessibilityRole="button" accessibilityLabel="Cerrar fotografía y volver al catálogo"
           onPress={() => setExpanded(false)} style={{ minHeight: 48, alignItems: "center", justifyContent: "center" }}>
           <Text style={{ color: "#FFFFFF", fontSize: 17, fontWeight: "700" }}>Cerrar</Text>

@@ -59,6 +59,7 @@ export function isValidDemoLocalInterval(start: string, end: string, durationMin
   return to.getTime()-from.getTime() === durationMinutes*60000 && from.getTimezoneOffset() === to.getTimezoneOffset();
 }
 const normalizedDemoName = (value: string) => value.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const catalogServiceId=(businessId:string,service:BusinessConfig["services"][number])=>service.catalogId??demoNamedId(businessId,"service",service.name);
 const demoNamedId = (businessId: string, kind: "staff" | "service", name: string) => businessId + "_" + kind + "_" + Array.from(name.normalize("NFKC").trim().toLowerCase()).map(char => char.codePointAt(0)!.toString(16)).join("_");
 
 let staffSequence = 0;
@@ -383,7 +384,7 @@ export function getBusinessDemoProfessionals(config: BusinessConfig, businessId:
     if (!name || seen.has(id)) continue;
     seen.add(id);
     const assigned = item.staffServices?.[index] ?? [];
-    const serviceIds = assigned.length ? services.filter(service => assigned.some(value => normalizedDemoName(value) === normalizedDemoName(service.name))).map(service => demoNamedId(businessId, "service", service.name)) : [];
+    const serviceIds = assigned.length ? services.filter(service => assigned.some(value => normalizedDemoName(value) === normalizedDemoName(service.name))).map(service => catalogServiceId(businessId, service)) : [];
     result.push({ id, businessId, name, emoji: item.emoji,
       serviceIds, active: assigned.length === 0 || serviceIds.length > 0 });
   }
@@ -586,7 +587,7 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
     configBatch = batch; configSave = batch.promise; return batch.promise;
   };
   const api = {
-    ownerUserId, businessId, planId, reservationBookingId, serverBookings: options.serverBookings === true,
+    ownerUserId, businessId, planId, documentKey: options.companyId ?? "legacy", reservationBookingId, serverBookings: options.serverBookings === true,
     getSnapshot: () => snapshot,
     // Validate an old document without entering its I/O queue (the remote adapter may already be loading that key).
     validateSnapshot: (raw: string) => { assertAllowed(); return clone(decode(raw)); },
@@ -699,7 +700,7 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
           }
           if (reservation.serviceId && reservation.serviceId !== "demo_floor_service") {
             const ids = reservation.services?.map(value => value.id) ?? [reservation.serviceId];
-            const services = ids.map(id => data.config.services.find(value => demoNamedId(businessId,"service",value.name) === id));
+            const services = ids.map(id => data.config.services.find(value => catalogServiceId(businessId,value) === id));
             if(services.some(service=>service?.timing?.configurationStatus==="pending"||service?.timing?.mode==="phases"||service?.timing?.professionalTimings))throw new Error("Las reservas por fases requieren el motor de servidor; no se crea una reserva local incompatible.");
             if (!ids.length || ids[0] !== reservation.serviceId || new Set(ids).size !== ids.length
               || services.some(service => !service || service.price < 0)

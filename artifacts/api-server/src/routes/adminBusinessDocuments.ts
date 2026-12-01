@@ -1,5 +1,6 @@
 import type { IRouter, RequestHandler } from "express";
 import { bearerHeader, supabaseRequest } from "../lib/supabase";
+import { registerOwnerCatalog } from "./ownerCatalog";
 
 const documentKey = /^(catalog|legacy|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 /** Registered behind requireAdmin; owner membership is checked on every request and again by RLS. */
@@ -8,6 +9,7 @@ export function registerAdminBusinessDocuments(router: IRouter) {
     if (res.locals.adminLevel !== "owner") { res.status(403).json({ error: "Se requiere el propietario autorizado." }); return; }
     next();
   };
+  registerOwnerCatalog(router,owner);
   router.get("/business-documents/:document", owner, async (req, res) => {
     const document = String(req.params.document);
     if (!documentKey.test(document)) { res.status(400).json({ error: "Documento de empresa no válido." }); return; }

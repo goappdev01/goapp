@@ -81,7 +81,7 @@ export function ConsumoScreen({ guidanceLevel: _g = 5, dark = false }: { guidanc
           <Text style={[s.heroSub, { color: C.TEXT }]}>{lang === "en" ? "Insufficient or failed" : "Insuficientes o fallidas"}: {catalogUsage.days.filter(row => row.outcome !== "success").reduce((sum, row) => sum + row.count, 0)}</Text>
           <Text style={[s.heroSub, { color: C.TEXT }]}>{lang === "en" ? "Needs further review" : "Requiere revisión adicional"}: {insufficientPercent}%</Text>
           {insufficientPercent >= 30 && attempts >= 10 && <Text style={[s.heroSub, { color: "#C97040" }]}>{lang === "en" ? "Review the increase in insufficient extractions." : "Revisa el aumento de extracciones insuficientes."}</Text>}
-          <Text style={[s.heroSub, { color: C.GRAY }]}>GO IA: {catalogUsage.aiAvailable ? catalogUsage.aiCalls : (lang === "en" ? "Unavailable" : "No disponible")}</Text>
+          <Text style={[s.heroSub, { color: C.GRAY }]}>GO IA: {catalogUsage.aiAvailable ? (catalogUsage.aiCalls ?? (lang === "en" ? "Shared GO AI accounting" : "Contabilidad GO IA compartida")) : (lang === "en" ? "Unavailable" : "No disponible")}</Text>
         </> : <Text style={[s.heroSub, { color: C.GRAY }]}>{catalogError || (lang === "en" ? "Loading actual usage…" : "Cargando uso real…")}</Text>}
       </View>
 

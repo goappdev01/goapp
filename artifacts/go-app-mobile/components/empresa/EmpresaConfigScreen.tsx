@@ -59,11 +59,13 @@ import * as Haptics from "expo-haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import QRCode from "react-native-qrcode-svg";
 import { GoOcrImportSheet } from "@/components/empresa/GoOcrImportSheet";
+import { prepareCatalogImage } from "@/data/catalogImage";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import * as FileSystem from "expo-file-system/legacy";
+import { mergeReviewedBusinessCatalog, catalogServiceId } from "@/data/catalogReview";
 import { confirmCatalogImport } from "@/data/catalogImport";
-import { catalogImportCapabilities, type CatalogImportService } from "@/data/catalogImport";
+import { catalogImportCapabilities, type CatalogImportService, type CatalogOwnerScope } from "@/data/catalogImport";
 import { ProfessionalGapPolicy } from "./ProfessionalGapPolicy";
 import { Step0Actividad } from "@/components/empresa/EmpresaSetupGuide";
 import { captureAuthIdentity, isAuthIdentityCurrent } from "@/lib/authSession";
@@ -98,9 +100,10 @@ import {
 } from "@/contexts/GoBusinessConfigContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { BookingDepositSplitRow } from "./BookingDepositSplitRow";
+import { BusinessActivityThemeContext, businessActivityTheme, businessActivityPresentation, useBusinessActivityPresentation } from "@/theme/businessActivityTheme";
 import { BusinessSpaceGroup } from "./BusinessSpaceGroup";
 import { parsePartialBookingPercent } from "@/data/bookingServices";
-import { ServiceAssociatedProducts, useServiceComplementCatalog } from "./ServiceComplementManager";
+import { CatalogProductsEditor, ServiceAssociatedProducts, useServiceComplementCatalog } from "./ServiceComplementManager";
 import { CatalogPhotoButton } from "./CatalogPhotoButton";
 import { isSharedCatalogPhotoReference } from "@/data/demoCatalogPhotos";
 import { isCatalogStorageReference } from "@/data/booking";
@@ -230,16 +233,16 @@ type StepDefCfg = {
   color:    string;
 };
 
-function buildStepsCfg(t: (k: any) => string): StepDefCfg[] {
+function buildStepsCfg(t: (k: any) => string, color: string): StepDefCfg[] {
   return [
-    { key: "nombre",    icon: "briefcase", label: t("biz_cfg_step_name"),      title: t("biz_cfg_name_title"),      subtitle: t("biz_cfg_name_subtitle"),      color: BLUE   },
-    { key: "ubicacion", icon: "map-pin",   label: t("biz_cfg_step_location"),  title: t("biz_cfg_location_title"),  subtitle: t("biz_cfg_location_subtitle"),  color: GREEN  },
-    { key: "horario",   icon: "clock",     label: t("biz_cfg_step_schedule"),  title: t("biz_cfg_schedule_title"),  subtitle: t("biz_cfg_schedule_subtitle"),  color: PURPLE },
-    { key: "servicios", icon: "list",      label: t("biz_cfg_step_services"),  title: t("biz_cfg_services_title"),  subtitle: t("biz_cfg_services_subtitle"),  color: BLUE   },
-    { key: "espacios",  icon: "layers",    label: t("biz_cfg_step_staff"),     title: t("biz_cfg_staff_title"),     subtitle: t("biz_cfg_staff_subtitle"),     color: GREEN  },
-    { key: "reservas",  icon: "shield",    label: t("biz_cfg_step_bookings"),  title: t("biz_cfg_bookings_title"),  subtitle: t("biz_cfg_bookings_subtitle"),  color: GOLD   },
-    { key: "plano",     icon: "map",       label: t("biz_cfg_step_plan"),      title: t("biz_cfg_plan_title"),      subtitle: t("biz_cfg_plan_subtitle"),      color: PURPLE },
-    { key: "publicar",  icon: "share-2",   label: t("biz_cfg_step_publish"),   title: t("biz_cfg_publish_title"),   subtitle: t("biz_cfg_publish_subtitle"),   color: GOLD   },
+    { key: "nombre",    icon: "briefcase", label: t("biz_cfg_step_name"),      title: t("biz_cfg_name_title"),      subtitle: t("biz_cfg_name_subtitle"),      color },
+    { key: "ubicacion", icon: "map-pin",   label: t("biz_cfg_step_location"),  title: t("biz_cfg_location_title"),  subtitle: t("biz_cfg_location_subtitle"),  color },
+    { key: "horario",   icon: "clock",     label: t("biz_cfg_step_schedule"),  title: t("biz_cfg_schedule_title"),  subtitle: t("biz_cfg_schedule_subtitle"),  color },
+    { key: "servicios", icon: "list",      label: t("biz_cfg_step_services"),  title: t("biz_cfg_services_title"),  subtitle: t("biz_cfg_services_subtitle"),  color },
+    { key: "espacios",  icon: "layers",    label: t("biz_cfg_step_staff"),     title: t("biz_cfg_staff_title"),     subtitle: t("biz_cfg_staff_subtitle"),     color },
+    { key: "reservas",  icon: "shield",    label: t("biz_cfg_step_bookings"),  title: t("biz_cfg_bookings_title"),  subtitle: t("biz_cfg_bookings_subtitle"),  color },
+    { key: "plano",     icon: "map",       label: t("biz_cfg_step_plan"),      title: t("biz_cfg_plan_title"),      subtitle: t("biz_cfg_plan_subtitle"),      color },
+    { key: "publicar",  icon: "share-2",   label: t("biz_cfg_step_publish"),   title: t("biz_cfg_publish_title"),   subtitle: t("biz_cfg_publish_subtitle"),   color },
   ];
 }
 
@@ -352,8 +355,10 @@ function useStepSave(saveRef: StepSaveRef | undefined, flush: () => Promise<void
 export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "empresa", navigationButtonKey = "main", navigationHandedness, onOpenVerificacion, onManageCalendarConflicts, onFinalizarConfig, onFooterHeight, floatingNavigationRef, onCompanyNavigationHeight, companyAlignment = "right", fontScale = 1, initialStep = 0, goPrevRef, onOpenCompanies, contextNavigation, keyboardManagedByParent = false, startAtSteps = false, onActivityCreated }: EmpresaConfigScreenProps & { goPrevRef?: React.MutableRefObject<(() => void) | null> }) {
   const insets = useSafeAreaInsets();
   const { t, lang } = useLanguage();
-  const STEPS = buildStepsCfg(t);
   const { config, loaded, loadError, reloadConfig, updateConfig, resetToSubActivity, demo, waitForConfigSave } = useBusinessConfig();
+  const STEPS = buildStepsCfg(t, SECTORS.find(s=>s.id===config.sectorId)?.color ?? businessActivityTheme(config.sectorId).accent);
+  const theme = businessActivityTheme(config.sectorId, SECTORS.find(s=>s.id===config.sectorId)?.color);
+  const {styles:c, color:activityColor, foreground:activityForeground} = businessActivityPresentation(baseConfigStyles,theme);
   const { catalog, locationReturn, consumeLocationReturn } = useOwnerBusinessDemo();
   // Only a return from this owner's native GPS prompt skips the normal activity selector.
   const resumeLocation = useRef(demo && locationReturn?.userId === demo.getSnapshot().ownerUserId ? locationReturn : undefined).current;
@@ -400,6 +405,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
   const scrollOffset=useRef(0),revealSequence=useRef(0);
   const activeReveal=useRef<((input:TextInputInstance)=>void)|null>(null);
   const [spaceNavigationHeight, setSpaceNavigationHeight] = useState(136);
+  const floatingScrollStep = currentStep === 2 || currentStep === 4 || currentStep === 7;
   const [wizardActionHeight, setWizardActionHeight] = useState(0);
   const [spaceContentTop, setSpaceContentTop] = useState(0);
   const spaceTopRequest = useRef<{ input: TextInputInstance; y: number } | null>(null);
@@ -662,14 +668,14 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  if (loaded === false) return <View style={c.root} testID="business-config-loading">
+  if (loaded === false) return (<BusinessActivityThemeContext.Provider value={theme}>{<View style={c.root} testID="business-config-loading">
     <Text accessibilityRole={loadError ? "alert" : "progressbar"} style={{ color: TEXT, padding: 20 }}>
       {loadError || (lang === "en" ? "Loading your business…" : "Consultando tu empresa…")}
     </Text>
     {!!loadError && <TouchableOpacity testID="business-config-retry" accessibilityRole="button" onPress={reloadConfig} style={{ minHeight: 48, padding: 20 }}>
-      <Text style={{ color: BLUE }}>{lang === "en" ? "Retry" : "Reintentar"}</Text>
+      <Text style={{ color: activityColor(BLUE) }}>{lang === "en" ? "Retry" : "Reintentar"}</Text>
     </TouchableOpacity>}
-  </View>;
+  </View>}</BusinessActivityThemeContext.Provider>);
 
   // Future backend integration boundary: the preview has no payment provider, API or financial fields.
   // Completing or closing it never changes the saved eight-step configuration.
@@ -681,7 +687,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
       previewFinishBusy.current = true;
       (onFinalizarConfig ?? onBack)();
     };
-    return <View style={c.root} testID={methods ? "business-payment-preview-methods" : "business-payment-preview-bank"}>
+    return (<BusinessActivityThemeContext.Provider value={theme}>{<View style={c.root} testID={methods ? "business-payment-preview-methods" : "business-payment-preview-bank"}>
       {companyNavigation}
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 18, paddingBottom: 106 + insets.bottom }} showsVerticalScrollIndicator={false}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
@@ -703,11 +709,11 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
             { icon: "credit-card", title: english ? "Card / gateway" : "Tarjeta / pasarela", detail: english ? "Future integration" : "Integración futura" },
             { icon: "repeat", title: english ? "Bank transfer" : "Transferencia bancaria", detail: english ? "Future integration" : "Integración futura" },
           ] as const).map(option => <View key={option.icon} style={{ backgroundColor: CARD, borderWidth: 1, borderColor: BORDER, borderRadius: 16, padding: 16, minHeight: 82, flexDirection: "row", alignItems: "center", gap: 14 }}>
-            <View style={{ width: 46, height: 46, borderRadius: 13, backgroundColor: "#EAF5F2", alignItems: "center", justifyContent: "center" }}><Feather name={option.icon} size={22} color={GREEN} /></View>
+            <View style={{ width: 46, height: 46, borderRadius: 13, backgroundColor: theme.accent + "12", alignItems: "center", justifyContent: "center" }}><Feather name={option.icon} size={22} color={activityColor(GREEN)} /></View>
             <View style={{ flex: 1, minWidth: 0 }}><Text style={{ color: TEXT, fontSize: 16, fontWeight: "700" }}>{option.title}</Text><Text style={{ color: GRAY, fontSize: 12, marginTop: 3 }}>{option.detail}</Text></View>
           </View>)}
         </View> : <View style={{ marginTop: 24, backgroundColor: CARD, borderWidth: 1, borderColor: BORDER, borderRadius: 16, padding: 18 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 16 }}><Feather name="briefcase" size={22} color={GREEN} /><Text style={{ color: TEXT, fontSize: 16, fontWeight: "700", flexShrink: 1 }}>{english ? "Business account" : "Cuenta del negocio"}</Text></View>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 16 }}><Feather name="briefcase" size={22} color={activityColor(GREEN)} /><Text style={{ color: TEXT, fontSize: 16, fontWeight: "700", flexShrink: 1 }}>{english ? "Business account" : "Cuenta del negocio"}</Text></View>
           <Text style={{ color: GRAY, fontSize: 13 }}>{english ? "Account holder" : "Titular"}</Text><Text style={{ color: TEXT, fontSize: 16, marginBottom: 16 }}>—</Text>
           <Text style={{ color: GRAY, fontSize: 13 }}>{english ? "Bank account" : "Cuenta bancaria"}</Text><Text style={{ color: TEXT, fontSize: 16, marginBottom: 16 }}>—</Text>
           <Text style={{ color: GOLD, fontSize: 14, fontWeight: "700" }}>{english ? "Pending activation" : "Pendiente de activación"}</Text>
@@ -715,9 +721,9 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
       </ScrollView>
       <View testID="business-payment-preview-footer" onLayout={event => onFooterHeight?.(event.nativeEvent.layout.height)} style={{ paddingHorizontal: 20, paddingTop: 10, paddingBottom: insets.bottom + 12, backgroundColor: CARD, borderTopWidth: 1, borderTopColor: BORDER, flexDirection: "row", gap: 12 }}>
         <TouchableOpacity testID="payment-preview-back" accessibilityRole="button" onPress={goPrev} style={{ minHeight: 48, flex: 1, borderRadius: 12, borderWidth: 1, borderColor: BORDER, alignItems: "center", justifyContent: "center" }}><Text style={{ color: TEXT, fontWeight: "700" }}>{english ? "Back" : "Atrás"}</Text></TouchableOpacity>
-        <TouchableOpacity testID={methods ? "payment-preview-next" : "payment-preview-finish"} accessibilityRole="button" onPress={methods ? () => setPaymentPreview("bank") : finishPreview} style={{ minHeight: 48, flex: 1, borderRadius: 12, backgroundColor: GREEN, alignItems: "center", justifyContent: "center" }}><Text style={{ color: "#fff", fontWeight: "800" }}>{methods ? (english ? "Next" : "Adelante") : (english ? "Finish" : "Finalizar")}</Text></TouchableOpacity>
+        <TouchableOpacity testID={methods ? "payment-preview-next" : "payment-preview-finish"} accessibilityRole="button" onPress={methods ? () => setPaymentPreview("bank") : finishPreview} style={{ minHeight: 48, flex: 1, borderRadius: 12, backgroundColor: methods ? theme.accent : GREEN, alignItems: "center", justifyContent: "center" }}><Text style={{ color: methods ? theme.foreground : "#fff", fontWeight: "800" }}>{methods ? (english ? "Next" : "Adelante") : (english ? "Finish" : "Finalizar")}</Text></TouchableOpacity>
       </View>
-    </View>;
+    </View>}</BusinessActivityThemeContext.Provider>);
   }
 
   // ── Fase previa: selección de sector y actividad ────────────────────────────
@@ -726,7 +732,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
     const activeSector = localSector;
     const activeSub = activeSector?.subs.find(s => s.id === config.subId) ?? null;
 
-    return (
+    return (<BusinessActivityThemeContext.Provider value={theme}>{(
       <View style={c.root}>
         {companyNavigation}
         {/* Header — sin flecha top-left; navegación via FAB flotante */}
@@ -773,10 +779,10 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
           </TouchableOpacity>
         </View>
       </View>
-    );
+    )}</BusinessActivityThemeContext.Provider>);
   }
 
-  return (
+  return (<BusinessActivityThemeContext.Provider value={theme}>{(
     <KeyboardAvoidingView
       style={c.root}
       behavior={Platform.OS === "ios" ? "padding" : "height"}
@@ -792,9 +798,12 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
       }]}>
         <ScrollView
           ref={scrollRef}
-          onLayout={compactFooter || currentStep === 4 ? () => { if (activeNewInput.current?.isFocused()) activeReveal.current?.(activeNewInput.current); } : undefined}
+          onLayout={compactFooter || floatingScrollStep ? () => {
+            if (floatingScrollStep) floatingNavigationRef?.current?.measureInWindow((_x,_y,_w,height) => { if (height > 0) setSpaceNavigationHeight(previous => Math.abs(previous-height)>1 ? height : previous); });
+            if (activeNewInput.current?.isFocused()) activeReveal.current?.(activeNewInput.current);
+          } : undefined}
           style={{ flex: 1 }}
-          contentContainerStyle={{ paddingTop: currentStep === 4 ? spaceContentTop : 0, paddingBottom: 84 + (keyboardVisible ? 0 : insets.bottom) + (currentStep === 4 ? spaceNavigationHeight + 8 : 0) }}
+          contentContainerStyle={{ paddingTop: currentStep === 4 ? spaceContentTop : 0, paddingBottom: 84 + (keyboardVisible ? 0 : insets.bottom) + (floatingScrollStep && !keyboardVisible ? spaceNavigationHeight + 8 : 0) }}
           onContentSizeChange={currentStep === 4 ? () => { if (activeNewInput.current?.isFocused()) activeReveal.current?.(activeNewInput.current); } : undefined}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
@@ -832,7 +841,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
             {STEPS.map((s, i) => {
               const isDone   = demo ? getBusinessDemoSetupState(config, demo.getSnapshot().plan).steps[i] : (config.completedSteps ?? []).includes(i);
               const isActive = i === currentStep;
-              const dotColor = isDone ? GREEN : (isActive ? s.color : "rgba(0,0,0,0.10)");
+              const dotColor = s.color;
               return (
                 <GoPressable
                   key={s.key}
@@ -843,12 +852,12 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
                 >
                   <View style={[c.stepDot, { backgroundColor: dotColor }]}>
                     {isDone
-                      ? <Feather name="check" size={9} color="#fff" />
-                      : <Text style={c.stepDotNum}>{i + 1}</Text>
+                      ? <Feather name="check" size={9} color={theme.foreground} />
+                      : <Text style={[c.stepDotNum,{color:theme.foreground}]}>{i + 1}</Text>
                     }
                   </View>
                   <Text
-                    style={[c.stepPillLabel, { color: isDone ? GREEN : (isActive ? s.color : DIM) }]}
+                    style={[c.stepPillLabel, { color: s.color }]}
                   >
                     {s.label}
                   </Text>
@@ -897,18 +906,18 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
           busy={isAdvancing || navigating}
           disabled={!canProceed}
           style={[c.nextBtn, { minHeight:56,paddingVertical:14,paddingHorizontal:28,
-            backgroundColor: canProceed ? GREEN : "rgba(0,0,0,0.10)",
+            backgroundColor: canProceed ? (isLast ? GREEN : theme.accent) : "rgba(0,0,0,0.10)",
             borderWidth: canProceed ? 0 : 1,
             borderColor: "rgba(0,0,0,0.10)",
           }]}
         >
-          <Text style={[c.nextBtnTxt, {fontSize:18, color: canProceed ? "#fff" : "rgba(0,0,0,0.30)" }]}>
+          <Text style={[c.nextBtnTxt, {fontSize:18, color: canProceed ? theme.foreground : "rgba(0,0,0,0.30)" }]}>
             {isLast ? t("biz_finish_config") : t("biz_next")}
           </Text>
           <Feather
             name={isLast ? "check-circle" : "arrow-right"}
             size={17}
-            color={canProceed ? "#fff" : "rgba(0,0,0,0.25)"}
+            color={canProceed ? theme.foreground : "rgba(0,0,0,0.25)"}
           />
         </GoPressable>
       </View>
@@ -936,7 +945,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
       </Modal>
 
     </KeyboardAvoidingView>
-  );
+  )}</BusinessActivityThemeContext.Provider>);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -944,6 +953,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
 // ═══════════════════════════════════════════════════════════════════════════════
 
 function StepNombre({ onFocusField }: { onFocusField?: (input: TextInputInstance) => void }) {
+  const {styles:c, color:activityColor, foreground:activityForeground} = useBusinessActivityPresentation(baseConfigStyles);
   const nameInput = useRef<TextInputInstance>(null);
   const { t } = useLanguage();
   const { config, updateConfig } = useBusinessConfig();
@@ -985,6 +995,7 @@ function StepNombre({ onFocusField }: { onFocusField?: (input: TextInputInstance
 // ═══════════════════════════════════════════════════════════════════════════════
 
 function StepUbicacion({ onFocusField }: { onFocusField?: (input: TextInputInstance) => void }) {
+  const {styles:c, color:activityColor, foreground:activityForeground} = useBusinessActivityPresentation(baseConfigStyles);
   const addressInput = useRef<TextInputInstance>(null);
   const contactInputs = useRef<Partial<Record<"phone" | "mobile" | "whatsapp", TextInputInstance | null>>>({});
   const { t, lang } = useLanguage();
@@ -1071,9 +1082,9 @@ function StepUbicacion({ onFocusField }: { onFocusField?: (input: TextInputInsta
         whatsappE164: validateBusinessPhone(config.whatsapp ?? "", item.code).international });
     } })), { text: t("biz_cancel"), style: "cancel" as const }]);
   const contacts: Array<{ field: "phone" | "mobile" | "whatsapp"; normalized: "phoneE164" | "mobileE164" | "whatsappE164"; kind: BusinessPhoneKind; label: string; icon: "phone" | "smartphone" | "message-circle"; color: string }> = [
-    { field: "phone", normalized: "phoneE164", kind: "landline", label: t("biz_landline"), icon: "phone", color: BLUE },
-    { field: "mobile", normalized: "mobileE164", kind: "mobile", label: lang === "en" ? "Mobile" : "Móvil", icon: "smartphone", color: BLUE },
-    { field: "whatsapp", normalized: "whatsappE164", kind: "whatsapp", label: t("biz_whatsapp_business"), icon: "message-circle", color: "#25D366" },
+    { field: "phone", normalized: "phoneE164", kind: "landline", label: t("biz_landline"), icon: "phone", color: activityColor(BLUE) },
+    { field: "mobile", normalized: "mobileE164", kind: "mobile", label: lang === "en" ? "Mobile" : "Móvil", icon: "smartphone", color: activityColor(BLUE) },
+    { field: "whatsapp", normalized: "whatsappE164", kind: "whatsapp", label: t("biz_whatsapp_business"), icon: "message-circle", color: activityColor(BLUE) },
   ];
   return (
     <View>
@@ -1089,7 +1100,7 @@ function StepUbicacion({ onFocusField }: { onFocusField?: (input: TextInputInsta
         </Text>}
       </View>
       <TouchableOpacity activeOpacity={0.85} disabled={gpsBusy} onPress={handleGPS} style={[c.gpsBtn, gpsBusy && { opacity: 0.5 }]}>
-        <Feather name="navigation" size={15} color={GREEN} /><Text style={c.gpsBtnTxt}>{t("biz_use_current_location")}</Text>
+        <Feather name="navigation" size={15} color={activityColor(GREEN)} /><Text style={c.gpsBtnTxt}>{t("biz_use_current_location")}</Text>
       </TouchableOpacity>
       {contacts.map(contact => {
         const value = config[contact.field] ?? "";
@@ -1163,11 +1174,12 @@ function buildDefaultStaffSchedules(cfg: { daySchedules: Record<string, DaySched
 }
 
 function StepHorario({ currentSector, onManageConflicts }: { currentSector: Sector | null; onManageConflicts?: (dateISO: string) => void }) {
+  const {styles:c, color:activityColor, foreground:activityForeground} = useBusinessActivityPresentation(baseConfigStyles);
   const { t, lang } = useLanguage();
   const SCHED_DAYS_FULL_T  = [t("biz_day_mon_full"), t("biz_day_tue_full"), t("biz_day_wed_full"), t("biz_day_thu_full"), t("biz_day_fri_full"), t("biz_day_sat_full"), t("biz_day_sun_full")];
   const SCHED_DAYS_SHORT_T = buildDaysShortT(t);
   const { config, updateConfig, demo, calendarWorkHours } = useBusinessConfig();
-  const color = currentSector?.color ?? PURPLE;
+  const color = currentSector?.color ?? activityColor(PURPLE);
   const [selectedDay, setSelectedDay] = useState(0);
   const [exceptionsOpen, setExceptionsOpen] = useState(false);
   const [discountsOpen, setDiscountsOpen] = useState(false);
@@ -1408,7 +1420,7 @@ function StepHorario({ currentSector, onManageConflicts }: { currentSector: Sect
         {timezoneLoading && <Text accessibilityRole="progressbar" style={{ color: TEXT }}>{lang === "en" ? "Loading saved time zone…" : "Consultando la zona horaria guardada…"}</Text>}
         {!!timezoneError && <><Text accessibilityRole="alert" style={{ color: RED, marginBottom: 10 }}>{timezoneError}</Text>
           <TouchableOpacity testID="business-timezone-retry" accessibilityRole="button" onPress={() => setTimezoneAttempt(value => value + 1)} style={{ minHeight: 48, padding: 12 }}>
-            <Text style={{ color: BLUE }}>{lang === "en" ? "Retry" : "Reintentar"}</Text>
+            <Text style={{ color: activityColor(BLUE) }}>{lang === "en" ? "Retry" : "Reintentar"}</Text>
           </TouchableOpacity></>}
         {/* Day pills */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 16 }}>
@@ -1423,7 +1435,7 @@ function StepHorario({ currentSector, onManageConflicts }: { currentSector: Sect
                   onPress={() => { Haptics.selectionAsync().catch(() => {}); setSelectedDay(idx); }}
                   style={[c.dayPill2, isSel && { backgroundColor: color, borderColor: color }]}
                 >
-                  <Text style={[c.dayPillTxt2, isSel && { color: "#fff", fontWeight: "700" }]}>{d}</Text>
+                  <Text style={[c.dayPillTxt2, isSel && { color: activityForeground, fontWeight: "700" }]}>{d}</Text>
                   <View style={[c.dayDot, active ? c.dayDotOn : c.dayDotOff]} />
                 </TouchableOpacity>
               );
@@ -1614,6 +1626,7 @@ function ProfessionalScheduleSection({
   businessId: string;
   color: string;
 }) {
+  const {styles:c, color:activityColor, foreground:activityForeground} = useBusinessActivityPresentation(baseConfigStyles);
   const { t, lang } = useLanguage();
   const SCHED_DAYS_FULL_T  = [t("biz_day_mon_full"), t("biz_day_tue_full"), t("biz_day_wed_full"), t("biz_day_thu_full"), t("biz_day_fri_full"), t("biz_day_sat_full"), t("biz_day_sun_full")];
   const SCHED_DAYS_SHORT_T = buildDaysShortT(t);
@@ -1881,6 +1894,7 @@ function ProfessionalScheduleSection({
 function StepEspacios({ currentSector, saveRef, onRevealProfessional, onRevealField }: {
   currentSector: Sector | null; saveRef?: StepSaveRef; onRevealProfessional?: (input: TextInputInstance) => void; onRevealField?: (input: TextInputInstance) => void;
 }) {
+  const {styles:c, color:activityColor, foreground:activityForeground} = useBusinessActivityPresentation(baseConfigStyles);
   const { t, lang } = useLanguage();
   const { config, updateConfig, demo, waitForConfigSave } = useBusinessConfig();
   const [addingNew,    setAddingNew]    = useState(false);
@@ -1990,7 +2004,7 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional, onRevealFi
   const resourceLayout = businessSpaceMetrics(spaceFontScale);
   const resourceInput = { minHeight: resourceLayout.fieldHeight, height: resourceLayout.fieldHeight, paddingHorizontal: 8, paddingVertical: 4, borderWidth: 1, borderColor: BORDER, borderRadius: 10, backgroundColor: "#FFFFFF", color: "#000000" };
   const resourceTitle = { color: "#000000", fontSize: 12, lineHeight: 14, minHeight: resourceLayout.labelHeight };
-  const color    = currentSector?.color ?? BLUE;
+  const color    = currentSector?.color ?? activityColor(BLUE);
   const addLabel = getAddLabel(config.subId);
   const sectorId = SUB_TO_SECTOR[config.subId ?? ""] ?? "";
   const isPeople = PEOPLE_SECTORS.has(sectorId);
@@ -2299,11 +2313,11 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional, onRevealFi
                     style={[c.counterBtn, item.count <= 1 && { opacity: 0.3 }]}
                     disabled={item.count <= 1}
                   >
-                    <Feather name="minus" size={12} color={BLUE} />
+                    <Feather name="minus" size={12} color={activityColor(BLUE)} />
                   </TouchableOpacity>
                   <Text style={[c.counterNum, { minWidth: rowLayout.numberWidth }]}>{item.count}</Text>
                   <TouchableOpacity onPress={() => patchCount(item.id, 1)} hitSlop={8} activeOpacity={0.7} style={c.counterBtn}>
-                    <Feather name="plus" size={12} color={BLUE} />
+                    <Feather name="plus" size={12} color={activityColor(BLUE)} />
                   </TouchableOpacity>
                 </View>
               )}
@@ -2381,7 +2395,7 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional, onRevealFi
                   style={[
                     c.staffSlot,
                     isSub
-                      ? { borderColor: BLUE + "70", backgroundColor: BLUE + "05" }
+                      ? { borderColor: activityColor(BLUE) + "70", backgroundColor: activityColor(BLUE) + "05" }
                       : isEmpty
                         ? { borderColor: GOLD + "70", backgroundColor: GOLD + "06" }
                         : { borderColor: color + "30", backgroundColor: color + "04" },
@@ -2393,15 +2407,15 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional, onRevealFi
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                         <Text style={{ fontSize: 20 }}>{item.emoji}</Text>
                         <View style={{ flex: 1 }}>
-                          <Text style={[c.staffNameLabel, { color: BLUE }]}>
+                          <Text style={[c.staffNameLabel, { color: activityColor(BLUE) }]}>
                             {lang === "en" ? `Substitute ${nameVal.trim() || `Professional ${i + 1}`}` : `Sustituir a ${nameVal.trim() || `Profesional ${i + 1}`}`}
                           </Text>
                           <TextInput
-                            style={[c.staffNameInput, { borderColor: BLUE + "60", backgroundColor: BLUE + "06" }]}
+                            style={[c.staffNameInput, { borderColor: activityColor(BLUE) + "60", backgroundColor: activityColor(BLUE) + "06" }]}
                             value={substituting!.tempName}
                             onChangeText={v => setSubstituting(s => s ? { ...s, tempName: v } : s)}
                             placeholder={t("biz_new_professional_ph")}
-                            placeholderTextColor={BLUE + "88"}
+                            placeholderTextColor={activityColor(BLUE) + "88"}
                             returnKeyType="done"
                             onSubmitEditing={commitSubstitution}
                             autoFocus
@@ -2416,7 +2430,7 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional, onRevealFi
                         <TouchableOpacity
                           activeOpacity={0.85}
                           onPress={commitSubstitution}
-                          style={[c.subConfirmBtn, { backgroundColor: BLUE }]}
+                          style={[c.subConfirmBtn, { backgroundColor: activityColor(BLUE) }]}
                         >
                           <Feather name="check" size={13} color="#fff" />
                           <Text style={c.subConfirmTxt}>{t("biz_confirm_substitution")}</Text>
@@ -2564,8 +2578,8 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional, onRevealFi
                   accessibilityRole="radio" accessibilityState={{ selected: newElementType === type }} disabled={spaceBusy}
                   accessibilityLabel={type === "mesa" ? (lang === "en" ? "Table" : "Mesa") : type === "silla" ? (lang === "en" ? "Chair" : "Silla") : (lang === "en" ? "Armchair" : "Butaca")}
                   onPress={() => { setNewElementType(type); setNewEmoji(type === "mesa" ? "🍽️" : type === "silla" ? "🪑" : "💺"); }}
-                  style={[c.emojiChip, { width: 64, height: 58 }, newElementType === type && { borderColor: BLUE, backgroundColor: BLUE + "12" }]}>
-                  <PhysicalElementIcon type={type} size={24} color={BLUE} />
+                  style={[c.emojiChip, { width: 64, height: 58 }, newElementType === type && { borderColor: activityColor(BLUE), backgroundColor: activityColor(BLUE) + "12" }]}>
+                  <PhysicalElementIcon type={type} size={24} color={activityColor(BLUE)} />
                   <Text style={{ fontSize: 11, color: TEXT }}>{type === "mesa" ? (lang === "en" ? "Table" : "Mesa") : type === "silla" ? (lang === "en" ? "Chair" : "Silla") : (lang === "en" ? "Armchair" : "Butaca")}</Text>
                 </TouchableOpacity>)}
                 {EMOJI_PALETTE.map(em => (
@@ -2574,7 +2588,7 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional, onRevealFi
                     disabled={spaceBusy}
                     activeOpacity={0.7}
                     onPress={() => setNewEmoji(em)}
-                    style={[c.emojiChip, newEmoji === em && { borderColor: BLUE, backgroundColor: BLUE + "12" }]}
+                    style={[c.emojiChip, newEmoji === em && { borderColor: activityColor(BLUE), backgroundColor: activityColor(BLUE) + "12" }]}
                   >
                     <Text style={{ fontSize: 18 }}>{em}</Text>
                   </TouchableOpacity>
@@ -2633,7 +2647,7 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional, onRevealFi
             {!!newSpaceError && <Text testID="new-space-error" accessibilityRole="alert" style={{ color: RED, fontSize: 13 }}>{newSpaceError}</Text>}
             <View style={{ flexDirection: "row", gap: 10 }}>
               <GoPressable testID="add-space-confirm" busy={spaceBusy} onPress={commitNew} style={c.addBtn}>
-                <Feather name="check" size={14} color={BLUE} />
+                <Feather name="check" size={14} color={activityColor(BLUE)} />
                 <Text style={c.addBtnTxt}>{t("biz_add")}</Text>
               </GoPressable>
               <TouchableOpacity
@@ -2652,7 +2666,7 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional, onRevealFi
             onPress={() => { Haptics.selectionAsync().catch(() => {}); setAddingNew(true); }}
             style={c.addBtn}
           >
-            <Feather name="plus" size={14} color={BLUE} />
+            <Feather name="plus" size={14} color={activityColor(BLUE)} />
             <Text style={c.addBtnTxt}>{addLabel}</Text>
           </TouchableOpacity>
         ))}
@@ -2801,6 +2815,7 @@ function ServiceTimingEditor({ service, resources, expanded, onExpandedChange, o
 }
 
 function BookingResourcesEditor({ resources, services, onSave }: { resources: BookingResource[]; services: SavedService[]; onSave: (resources: BookingResource[]) => void }) {
+  const {styles:c, color:activityColor, foreground:activityForeground} = useBusinessActivityPresentation(baseConfigStyles);
   const { lang } = useLanguage();
   const label = (es: string, en: string) => lang === "en" ? en : es;
   const [open, setOpen] = useState(false), [draft, setDraft] = useState(resources), [error, setError] = useState("");
@@ -2835,27 +2850,30 @@ function BookingResourcesEditor({ resources, services, onSave }: { resources: Bo
 }
 
 function StepServicios({ currentSector, saveRef }: { currentSector: Sector | null; saveRef?: StepSaveRef }) {
+  const {styles:c, color:activityColor, foreground:activityForeground} = useBusinessActivityPresentation(baseConfigStyles);
   const { config, updateConfig, demo, waitForConfigSave, reloadConfig } = useBusinessConfig();
   const { t, lang } = useLanguage();
-  const color = currentSector?.color ?? BLUE;
+  const color = currentSector?.color ?? activityColor(BLUE);
   const photoBusinessId = demo?.businessId ?? config.businessId;
+  const ownerScope: CatalogOwnerScope | undefined = demo ? {document:demo.documentKey,ownerUserId:demo.ownerUserId} : undefined;
 
   type LocalSvc = SavedService & { id: string };
   const serializeServices = (svcs: LocalSvc[]) => svcs.filter(service => service.name.trim())
-    .map(({ name, description, duration, price, capacity, category, timing, photoUri }) => ({ name, duration, price, capacity,
+    .map(({ name, description, duration, price, capacity, category, timing, photoUri, photoUris, catalogId }) => ({ name, duration, price, capacity, catalogId, photoUris,
       ...(category !== undefined ? { category } : {}), ...(description ? { description } : {}), ...(timing ? { timing } : {}),
       ...((demo || isSharedCatalogPhotoReference(photoUri) || isCatalogStorageReference(photoUri) || photoUri === "none") && photoUri ? { photoUri } : {}) }));
   const saveServices = useCallback((services: SavedService[]) => {
     const configuredServices = services.filter(service => service.name.trim());
     const checked = serializeServiceConfiguration(configuredServices, { resources: config.bookingResources ?? [] });
     const withPhotos = checked.map((service, index) => ({ ...service,
+      catalogId: configuredServices[index]?.catalogId, photoUris: configuredServices[index]?.photoUris,
       ...(configuredServices[index]?.category !== undefined ? { category: configuredServices[index].category } : {}),
       ...(configuredServices[index]?.photoUri ? { photoUri: configuredServices[index].photoUri } : {}) }));
     return demo ? demo.updateConfig({ services: withPhotos }) : updateConfig({ services: withPhotos });
   }, [demo, updateConfig, config.bookingResources]);
   const { draft: localSvcs, setValue: setLocalSvcs, flush } = useConfigArrayDraft<LocalSvc, SavedService>(
     config.services, services => services.length > 0
-      ? services.map((service, index) => ({ ...service, id: `svc_${index}_${service.name}`, capacity: service.capacity ?? 1 }))
+      ? services.map((service, index) => ({ ...service, id: `svc_${index}_${service.name}`, catalogId: demo ? catalogServiceId(demo.businessId,service) : service.catalogId, capacity: service.capacity ?? 1 }))
       : [{ id: "svc_0", name: "", duration: 30, price: 0, capacity: 1 }], serializeServices, saveServices);
   const [timingOpen, setTimingOpen] = useState<Record<string, boolean>>({});
   const invalidTiming = useRef(new Map<string, string>());
@@ -2865,7 +2883,7 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
     if (error) throw new Error(error);
     await flush();
   }, [flush]);
-  const associatedCatalog = useServiceComplementCatalog(config.businessId, !!demo, config.subId === "peluqueria");
+  const associatedCatalog = useServiceComplementCatalog(photoBusinessId, !!demo, true);
   useStepSave(saveRef, flushServices);
   useEffect(() => {
     for (const id of invalidTiming.current.keys()) if (!localSvcs.some(service => service.id === id)) invalidTiming.current.delete(id);
@@ -2893,20 +2911,16 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
   };
 
   const openImage = async (camera: boolean, forAi = false) => {
-    if (demo) { blockDemoExternal(lang); return; }
     try {
       if (!forAi) {
-        const capability = await catalogImportCapabilities(config.businessId ?? "");
+        const capability = await catalogImportCapabilities(photoBusinessId ?? "",ownerScope);
         if (!capability.image) throw new Error("La lectura de fotografías no está disponible en este momento.");
       }
-      if (camera && !(await ImagePicker.requestCameraPermissionsAsync()).granted) return;
-      const picked = await (camera ? ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.75, base64: true })
-        : ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.75, base64: true }));
+      if (camera && !(await ImagePicker.requestCameraPermissionsAsync()).granted) throw new Error("Permite la cámara en los ajustes del dispositivo, o utiliza Galería.");
+      const picked = await (camera ? ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 1 })
+        : ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 1 }));
       if (picked.canceled || !picked.assets?.[0]) return;
-      const asset = picked.assets[0];
-      const mime = asset.base64?.startsWith("iVBOR") ? "image/png" : asset.base64?.startsWith("/9j/") ? "image/jpeg" : "";
-      if (!mime || !asset.base64 || asset.base64.length > 7_000_000) throw new Error("Elige una imagen JPG o PNG de hasta 5 MB.");
-      setOcrFile({ source: "image", mime, content_base64: asset.base64 });
+      setOcrFile(await prepareCatalogImage(picked.assets[0]));
       if (!forAi) { setOcrIsAi(false); setOcrIsUrl(false); setOcrVisible(true); }
     } catch (error) { Alert.alert("Fotografía", error instanceof Error ? error.message : "No se pudo abrir la fotografía."); }
   };
@@ -2920,10 +2934,9 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
 
   // ── OCR: launch PDF picker ──────────────────────────────────────────────────
   const handlePdfImport = async (forAi = false) => {
-    if (demo) { blockDemoExternal(lang); return; }
     try {
       if (!forAi) {
-        const capability = await catalogImportCapabilities(config.businessId ?? "");
+        const capability = await catalogImportCapabilities(photoBusinessId ?? "",ownerScope);
         if (!capability.pdf) throw new Error("La lectura de PDF no está disponible en este momento.");
       }
       const picked = await DocumentPicker.getDocumentAsync({ type: "application/pdf", copyToCacheDirectory: true, multiple: false });
@@ -2939,7 +2952,6 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
 
   // ── OCR: launch URL import ──────────────────────────────────────────────────
   const handleUrlImport = () => {
-    if (demo) { blockDemoExternal(lang); return; }
     Haptics.selectionAsync().catch(() => {});
     setOcrFile(null);
     setOcrIsAi(false);
@@ -2947,42 +2959,46 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
     setOcrVisible(true);
   };
 
-  const handleGoAiImport = async () => {
-    if (demo) { blockDemoExternal(lang); return; }
+  const handleGoAiImport = async (keepSelectedFile = false) => {
     const generation = ++aiCapabilityGeneration.current;
-    setOcrFile(null);
+    if(!keepSelectedFile) setOcrFile(null);
     setGoAiAvailable(false);
     setOcrIsUrl(false);
     setOcrIsAi(true);
     setOcrVisible(true);
     try {
-      const capability = await catalogImportCapabilities(config.businessId ?? "");
+      const capability = await catalogImportCapabilities(photoBusinessId ?? "",ownerScope);
       if (generation === aiCapabilityGeneration.current) setGoAiAvailable(capability.goAi === true);
     } catch { /* The draft stays local and interpretation remains disabled. */ }
   };
 
   // ── OCR: import confirmed services ──────────────────────────────────────────
   const handleOcrImport = async (newServices: CatalogImportService[]) => {
+    if(demo) {
+      await flushServices();
+      await demo.transformConfig(current=>mergeReviewedBusinessCatalog(current,newServices,demo.businessId));
+      setOcrVisible(false);setOcrFile(null);return;
+    }
     if (!config.businessId || !waitForConfigSave || !reloadConfig) throw new Error("Selecciona una empresa real antes de importar.");
     await flushServices();
     await waitForConfigSave(config.businessId);
     const result = await confirmCatalogImport(config.businessId, newServices.map(service => ({
       name: service.name, description: service.description ?? "", price: service.price,
-      duration: service.duration, capacity: 1, kind: service.kind, category: service.category, variant: service.variant,
+      duration: service.duration, capacity: 1, kind: service.kind, category: service.category, variant: service.variant, updateName:service.updateName,
     })));
     reloadConfig();
     setOcrIsUrl(false);
     setOcrIsAi(false);
     setOcrFile(null);
     setOcrVisible(false);
-    if (result.imported === 0) Alert.alert("Sin cambios", "Los servicios seleccionados ya están en el catálogo de esta empresa.");
+    if (result.imported === 0 && !result.updated) Alert.alert("Sin cambios", "Los servicios seleccionados ya están en el catálogo de esta empresa.");
   };
 
   return (
     <View>
       <View style={c.sectionCard}>
         <Text style={c.sectionLabel}>{t("biz_services_offered")}</Text>
-        {config.subId === "peluqueria" && !!associatedCatalog.error &&
+        {!!associatedCatalog.error &&
           <Text accessibilityRole="alert" style={{ color: "#B91C1C", fontSize: 12 }}>{associatedCatalog.error}</Text>}
 
         {localSvcs.map((svc, idx) => (
@@ -2997,7 +3013,7 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
               placeholderTextColor={DIM}
               returnKeyType="done"
             />
-            {!!photoBusinessId && <CatalogPhotoButton id={svc.id} businessId={photoBusinessId} title={svc.name} type={config.subId ?? ""} photoUri={svc.photoUri} demo={!!demo} onChange={value => patchSvc(svc.id, { photoUri: value })} />}</View>
+            {!!photoBusinessId && <CatalogPhotoButton id={svc.id} businessId={photoBusinessId} title={svc.name} type={config.subId ?? ""} photoUri={svc.photoUri} demo={!!demo} ownerScope={ownerScope} photoUris={svc.photoUris} onChange={async(value,photos) => {patchSvc(svc.id, { photoUri: value, photoUris:photos });await flushServices();}} />}</View>
             {config.subId === "peluqueria" && <TextInput style={[c.svcNameInput, { fontSize: 13 }]} value={svc.category ?? ""}
               onChangeText={category => patchSvc(svc.id, { category })} onBlur={() => { void flush().catch(() => {}); }}
               accessibilityLabel={lang === "en" ? "Service category" : "Categoría del servicio"}
@@ -3051,7 +3067,7 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
                 </TouchableOpacity>
               )}
             </View>
-            {config.subId === "peluqueria" && !!svc.name.trim() &&
+            {!!svc.name.trim() &&
               <ServiceAssociatedProducts serviceName={svc.name} catalog={associatedCatalog} beforeSave={flushServices} />}
             <ServiceTimingEditor service={svc} resources={config.bookingResources ?? []} expanded={isTimingOpen(svc)}
               onExpandedChange={expanded => setTimingOpen(previous => ({ ...previous, [svc.id]: expanded }))}
@@ -3061,7 +3077,7 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
         ))}
 
         <TouchableOpacity onPress={addSvc} activeOpacity={0.8} style={c.addBtn}>
-          <Feather name="plus" size={14} color={BLUE} />
+          <Feather name="plus" size={14} color={activityColor(BLUE)} />
           <Text style={c.addBtnTxt}>{t("biz_add_service_btn")}</Text>
         </TouchableOpacity>
         {config.subId === "peluqueria" && config.hairCatalogReviewRequired && <TouchableOpacity testID="hair-catalog-confirm"
@@ -3099,70 +3115,61 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
           <View style={c.importDividerLine} />
         </View>
 
+        <View style={c.importBtnsRow}>
+          <GoPressable testID="service-import-camera" onPress={()=>openImage(true)} style={c.importBtn}><Feather name="camera" size={20} color={color}/><Text style={c.importBtnLabel}>CÁMARA</Text></GoPressable>
+          <GoPressable testID="service-import-gallery" onPress={()=>openImage(false)} style={c.importBtn}><Feather name="image" size={20} color={color}/><Text style={c.importBtnLabel}>GALERÍA</Text></GoPressable>
+        </View>
         {/* Import buttons */}
         <View style={c.importBtnsRow}>
-          {/* Image */}
-          <TouchableOpacity
-            testID="service-import-image"
-            onPress={handleImageImport}
-            activeOpacity={0.8}
-            style={c.importBtn}
-          >
-            <View style={[c.importBtnIconWrap, { backgroundColor: BLUE + "12" }]}>
-              <Feather name="camera" size={20} color={BLUE} />
-            </View>
-            <Text style={c.importBtnLabel}>{t("biz_import_image_label")}</Text>
-          </TouchableOpacity>
-
           {/* PDF */}
-          <TouchableOpacity
+          <GoPressable
             testID="service-import-pdf"
-            onPress={() => { void handlePdfImport(); }}
-            activeOpacity={0.8}
+            onPress={() => handlePdfImport()}
             style={c.importBtn}
           >
-            <View style={[c.importBtnIconWrap, { backgroundColor: PURPLE + "12" }]}>
-              <Feather name="file-text" size={20} color={PURPLE} />
+            <View style={[c.importBtnIconWrap, { backgroundColor: activityColor(PURPLE) + "12" }]}>
+              <Feather name="file-text" size={20} color={activityColor(PURPLE)} />
             </View>
             <Text style={c.importBtnLabel}>{t("biz_import_pdf_label")}</Text>
-          </TouchableOpacity>
+          </GoPressable>
         </View>
 
         {/* URL import — ancho completo */}
-        <TouchableOpacity
+        <GoPressable
           testID="service-import-web"
           onPress={handleUrlImport}
-          activeOpacity={0.8}
           style={c.importUrlBtn}
         >
-          <View style={[c.importBtnIconWrap, { backgroundColor: GREEN + "12", width: 36, height: 36, borderRadius: 10 }]}>
-            <Feather name="globe" size={17} color={GREEN} />
+          <View style={[c.importBtnIconWrap, { backgroundColor: activityColor(GREEN) + "12", width: 36, height: 36, borderRadius: 10 }]}>
+            <Feather name="globe" size={17} color={activityColor(GREEN)} />
           </View>
           <View style={{ flex: 1 }}>
             <Text style={c.importBtnLabel}>{t("biz_import_link_label")}</Text>
           </View>
-          <Feather name="chevron-right" size={16} color={GREEN} />
-        </TouchableOpacity>
+          <Feather name="chevron-right" size={16} color={activityColor(GREEN)} />
+        </GoPressable>
 
-        <TouchableOpacity testID="service-import-go-ai" accessibilityRole="button"
-          onPress={() => { void handleGoAiImport(); }} activeOpacity={0.8}
+        <GoPressable testID="service-import-go-ai" accessibilityRole="button"
+          onPress={()=>handleGoAiImport()}
           style={[c.importUrlBtn, { marginTop: 10, backgroundColor: GOLD + "08" }]}>
-          <View style={[c.importBtnIconWrap, { backgroundColor: GOLD + "16", width: 36, height: 36, borderRadius: 10 }]}>
-            <Feather name="message-circle" size={17} color={GOLD} />
+          <View style={[c.importBtnIconWrap, { backgroundColor: activityColor(GOLD) + "16", width: 36, height: 36, borderRadius: 10 }]}>
+            <Feather name="message-circle" size={17} color={activityColor(GOLD)} />
           </View>
           <View style={{ flex: 1 }}><Text style={c.importBtnLabel}>{lang === "en" ? "By GO AI" : "Por GO IA"}</Text></View>
-          <Feather name="chevron-right" size={16} color={GOLD} />
-        </TouchableOpacity>
+          <Feather name="chevron-right" size={16} color={activityColor(GOLD)} />
+        </GoPressable>
 
       </View>
 
+      <CatalogProductsEditor catalog={associatedCatalog} beforeSave={flushServices} />
       {/* OCR Review Sheet */}
-      {!demo && <GoOcrImportSheet
+      {<GoOcrImportSheet
         visible={ocrVisible}
         sourceFile={ocrFile}
         isUrl={ocrIsUrl}
         isAi={ocrIsAi}
         aiAvailable={goAiAvailable}
+        onTryAi={()=>handleGoAiImport(true)}
         onChooseAiImage={() => Alert.alert(lang === "en" ? "Photo" : "Fotografía", lang === "en" ? "Choose a source" : "Selecciona una fuente", [
           { text: lang === "en" ? "Gallery" : "Galería", onPress: () => { void openImage(false, true); } },
           { text: lang === "en" ? "Camera" : "Cámara", onPress: () => { void openImage(true, true); } },
@@ -3171,7 +3178,9 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
         onChooseAiPdf={() => { void handlePdfImport(true); }}
         onRemoveAiFile={() => setOcrFile(null)}
         defaultKind={["restaurante", "cafeteria", "bar", "comida_rapida", "confiteria"].includes(config.subId ?? "") ? "product" : "service"}
-        businessId={config.businessId ?? ""}
+        businessId={photoBusinessId ?? ""}
+        ownerScope={ownerScope}
+        existingServices={[...config.services,...associatedCatalog.items.filter(item=>item.catalogKind==="product").map(item=>({name:item.title,price:item.price,duration:0,catalogId:item.id}))]}
         onClose={() => { aiCapabilityGeneration.current++; setOcrVisible(false); setOcrIsUrl(false); setOcrIsAi(false); setOcrFile(null); }}
         onImport={handleOcrImport}
       />}
@@ -3184,6 +3193,7 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
 // ═══════════════════════════════════════════════════════════════════════════════
 
 function StepReservas({ saveRef }: { saveRef: StepSaveRef }) {
+  const {styles:c, color:activityColor, foreground:activityForeground} = useBusinessActivityPresentation(baseConfigStyles);
   const { t, lang } = useLanguage();
   const { config, updateConfig } = useBusinessConfig();
   const [policyDraft, setPolicyDraft] = useState(config.paymentPolicy);
@@ -3206,7 +3216,7 @@ function StepReservas({ saveRef }: { saveRef: StepSaveRef }) {
         opts={PAYMENT_OPTS}
         value={policyDraft}
         onChange={v => { setPolicyDraft(v); if (v !== 2) updateConfig({ paymentPolicy: v }); }}
-        color={GOLD}
+        color={activityColor(GOLD)}
       />
 
       {policyDraft === 2 && <View style={[c.sectionCard, { paddingVertical: 10 }]}>
@@ -3234,7 +3244,7 @@ function StepReservas({ saveRef }: { saveRef: StepSaveRef }) {
           opts={CANCEL_OPTS}
           value={config.cancelPolicy}
           onChange={v => updateConfig({ cancelPolicy: v })}
-          color={GREEN}
+          color={activityColor(GREEN)}
         />
       )}
 
@@ -3253,8 +3263,9 @@ function StepPlano({
   currentSector: Sector | null;
   onOpenEditor:  () => void | Promise<void>;
 }) {
+  const {styles:c, color:activityColor, foreground:activityForeground} = useBusinessActivityPresentation(baseConfigStyles);
   const { t } = useLanguage();
-  const color = currentSector?.color ?? PURPLE;
+  const color = currentSector?.color ?? activityColor(PURPLE);
 
   return (
     <View style={{ paddingTop: 4 }}>
@@ -3263,8 +3274,8 @@ function StepPlano({
         onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); return onOpenEditor(); }}
         style={[c.bigBtn, { backgroundColor: color }]}
       >
-        <Feather name="map" size={20} color="#fff" />
-        <Text style={c.bigBtnTxt}>{t("biz_layout_btn")}</Text>
+        <Feather name="map" size={20} color={activityForeground} />
+        <Text style={[c.bigBtnTxt,{color:activityForeground}]}>{t("biz_layout_btn")}</Text>
       </GoPressable>
 
     </View>
@@ -3284,6 +3295,7 @@ function StepPublicar({
   onGoToStep?:         (step: number) => void;
   onGoToActivity?:     () => void;
 }) {
+  const {styles:c, color:activityColor, foreground:activityForeground} = useBusinessActivityPresentation(baseConfigStyles);
   const { config, demo } = useBusinessConfig();
   const { t, lang } = useLanguage();
   const [copied, setCopied] = useState(false);
@@ -3475,18 +3487,18 @@ function StepPublicar({
             onPress={() => handleSummaryTap(item.step)}
             style={[
               c.summaryRow,
-              { borderColor: item.ok ? GREEN + "30" : RED + "25", backgroundColor: item.ok ? GREEN + "04" : RED + "04" },
+              { borderColor: item.ok ? activityColor(BLUE) + "55" : RED + "25", backgroundColor: item.ok ? activityColor(BLUE) + "04" : RED + "04" },
             ]}
           >
-            <View style={[c.policyIcon, { backgroundColor: (item.ok ? GREEN : RED) + "14", width: 36, height: 36, borderRadius: 10 }]}>
-              <Feather name={item.icon} size={15} color={item.ok ? GREEN : RED} />
+            <View style={[c.policyIcon, { backgroundColor: (item.ok ? activityColor(BLUE) : RED) + "14", width: 36, height: 36, borderRadius: 10 }]}>
+              <Feather name={item.icon} size={15} color={item.ok ? activityColor(BLUE) : RED} />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={[c.sectionLabel, { color: GRAY, marginBottom: 1 }]}>{item.label}</Text>
               <Text style={[c.policyLabel, { fontSize: 13 }]} numberOfLines={1}>{item.value}</Text>
             </View>
             {item.step !== null
-              ? <Feather name="chevron-right" size={16} color={item.ok ? GREEN + "99" : RED + "99"} />
+              ? <Feather name="chevron-right" size={16} color={item.ok ? activityColor(BLUE) + "99" : RED + "99"} />
               : <Feather name={item.ok ? "check-circle" : "alert-circle"} size={18} color={item.ok ? GREEN : RED} />
             }
           </TouchableOpacity>
@@ -3501,9 +3513,9 @@ function StepPublicar({
         <Text style={c.qrLink}>{commercialQr.url ?? (lang === "en" ? "Public booking link unavailable" : "Enlace público de reservas no disponible")}</Text>
       </View>
 
-      <TouchableOpacity activeOpacity={0.85} disabled={!commercialQr.url} onPress={handleShare} style={[c.bigBtn, { backgroundColor: GOLD, opacity: commercialQr.url ? 1 : 0.5 }]}>
-        <Feather name="share-2" size={18} color="#fff" />
-        <Text style={c.bigBtnTxt}>{t("biz_share_whatsapp")}</Text>
+      <TouchableOpacity activeOpacity={0.85} disabled={!commercialQr.url} onPress={handleShare} style={[c.bigBtn, { backgroundColor: activityColor(GOLD), opacity: commercialQr.url ? 1 : 0.5 }]}>
+        <Feather name="share-2" size={18} color={activityForeground} />
+        <Text style={[c.bigBtnTxt,{color:activityForeground}]}>{t("biz_share_whatsapp")}</Text>
       </TouchableOpacity>
 
       <TouchableOpacity
@@ -3512,8 +3524,8 @@ function StepPublicar({
         onPress={handleCopy}
         style={[c.bigBtn, { backgroundColor: copied ? GREEN : CARD, borderWidth: 1, borderColor: copied ? GREEN : BORDER, opacity: commercialQr.url ? 1 : 0.5 }]}
       >
-        <Feather name={copied ? "check" : "copy"} size={18} color={copied ? "#fff" : BLUE} />
-        <Text style={[c.bigBtnTxt, { color: copied ? "#fff" : BLUE }]}>
+        <Feather name={copied ? "check" : "copy"} size={18} color={copied ? "#fff" : activityColor(BLUE)} />
+        <Text style={[c.bigBtnTxt, { color: copied ? "#fff" : activityColor(BLUE) }]}>
           {copied ? t("biz_link_copied") : t("biz_copy_link")}
         </Text>
       </TouchableOpacity>
@@ -3521,8 +3533,8 @@ function StepPublicar({
       <TouchableOpacity accessibilityRole="button" activeOpacity={0.85} disabled={!commercialQr.url}
         onPress={() => { void handlePoster(); }}
         style={[c.bigBtn, { backgroundColor: CARD, borderWidth: 1, borderColor: BORDER, opacity: commercialQr.url ? 1 : 0.5 }]}>
-        <Feather name="file-text" size={18} color={BLUE} />
-        <Text style={[c.bigBtnTxt, { color: BLUE }]}>{lang === "en" ? "Share A6 poster PDF" : "Compartir cartel PDF A6"}</Text>
+        <Feather name="file-text" size={18} color={activityColor(BLUE)} />
+        <Text style={[c.bigBtnTxt, { color: activityColor(BLUE) }]}>{lang === "en" ? "Share A6 poster PDF" : "Compartir cartel PDF A6"}</Text>
       </TouchableOpacity>
 
       {!demo && isCloudId(config.businessId) && <View style={c.sectionCard}>
@@ -3532,8 +3544,8 @@ function StepPublicar({
           value={physicalReference} onChangeText={value => { setPhysicalReference(value); setPhysicalPreview(null); }}
           placeholder="GO-00000001" autoCapitalize="characters" editable={!physicalBusy}
           style={{ borderWidth: 1, borderColor: BORDER, borderRadius: 10, minHeight: 44, paddingHorizontal: 12, color: TEXT }} />
-        <TouchableOpacity accessibilityRole="button" disabled={physicalBusy || !physicalReference.trim()} onPress={() => { void previewPhysical(); }} style={[c.bigBtn, { backgroundColor: BLUE, marginTop: 10, opacity: physicalBusy || !physicalReference.trim() ? 0.5 : 1 }]}>
-          <Text style={c.bigBtnTxt}>{lang === "en" ? "Check code" : "Comprobar código"}</Text>
+        <TouchableOpacity accessibilityRole="button" disabled={physicalBusy || !physicalReference.trim()} onPress={() => { void previewPhysical(); }} style={[c.bigBtn, { backgroundColor: activityColor(BLUE), marginTop: 10, opacity: physicalBusy || !physicalReference.trim() ? 0.5 : 1 }]}>
+          <Text style={[c.bigBtnTxt,{color:activityForeground}]}>{lang === "en" ? "Check code" : "Comprobar código"}</Text>
         </TouchableOpacity>
         {physicalPreview && <Text style={{ color: GRAY, marginTop: 8 }}>{physicalPreview.inventoryId} · {physicalPreview.assignedHere ? (lang === "en" ? "Assigned to this company" : "Asignado a esta empresa") : physicalPreview.canAssign ? (lang === "en" ? "Ready to assign" : "Listo para asignar") : (lang === "en" ? "Not authorized for this company" : "No autorizado para esta empresa")}</Text>}
         {physicalPreview?.canAssign && <TouchableOpacity accessibilityRole="button" disabled={physicalBusy} onPress={confirmPhysical} style={[c.bigBtn, { backgroundColor: GREEN, marginTop: 10 }]}><Text style={c.bigBtnTxt}>{lang === "en" ? "Confirm assignment" : "Confirmar asignación"}</Text></TouchableOpacity>}
@@ -3542,8 +3554,8 @@ function StepPublicar({
       {!demo && supplierUrl && <TouchableOpacity accessibilityRole="link" accessibilityLabel={lang === "en" ? "Open A6 support supplier" : "Abrir proveedor de soporte A6"}
         onPress={() => { void Linking.openURL(supplierUrl).catch(() => Alert.alert(lang === "en" ? "Supplier unavailable" : "Proveedor no disponible")); }}
         style={[c.bigBtn, { backgroundColor: CARD, borderWidth: 1, borderColor: BORDER }]}>
-        <Feather name="external-link" size={18} color={BLUE} />
-        <Text style={[c.bigBtnTxt, { color: BLUE }]}>{lang === "en" ? "Buy A6 support externally" : "Comprar soporte A6 en proveedor externo"}</Text>
+        <Feather name="external-link" size={18} color={activityColor(BLUE)} />
+        <Text style={[c.bigBtnTxt, { color: activityColor(BLUE) }]}>{lang === "en" ? "Buy A6 support externally" : "Comprar soporte A6 en proveedor externo"}</Text>
       </TouchableOpacity>}
 
       {!demo && onOpenVerificacion && (
@@ -3577,6 +3589,7 @@ function PolicySection({
   onChange: (i: number) => void;
   color:  string;
 }) {
+  const {styles:c, color:activityColor, foreground:activityForeground} = useBusinessActivityPresentation(baseConfigStyles);
   return (
     <View style={c.sectionCard}>
       <Text style={c.sectionLabel}>{title}</Text>
@@ -3610,7 +3623,7 @@ function PolicySection({
 
 const { width: SW } = Dimensions.get("window");
 
-const c = StyleSheet.create({
+const baseConfigStyles = StyleSheet.create({
   root:         { flex: 1, backgroundColor: BG },
   companyNavigation: { backgroundColor: CARD },
   companyButton: { minHeight: 44, maxWidth: "100%", paddingHorizontal: 6, paddingVertical: 6, justifyContent: "center" },
@@ -3645,7 +3658,7 @@ const c = StyleSheet.create({
     flexDirection: "row", alignItems: "center", gap: 12,
     marginHorizontal: 16, marginTop: 12, marginBottom: 4,
     padding: 14,
-    backgroundColor: CARD, borderRadius: 16, borderWidth: 1, borderColor: BORDER, borderLeftWidth: 4,
+    backgroundColor: CARD, borderRadius: 16, borderWidth: 1, borderColor: BLUE + "55", borderLeftWidth: 4,
     shadowColor: "#000", shadowOpacity: 0.04, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2,
   },
   stepIconCircle:{ width: 48, height: 48, borderRadius: 14, alignItems: "center", justifyContent: "center" },
@@ -3657,7 +3670,7 @@ const c = StyleSheet.create({
   content:      { paddingHorizontal: 16, paddingTop: 12 },
 
   sectionCard:  {
-    backgroundColor: CARD, borderRadius: 16, borderWidth: 1, borderColor: BORDER,
+    backgroundColor: CARD, borderRadius: 16, borderWidth: 1, borderColor: BLUE + "55",
     padding: 14, marginBottom: 12,
     shadowColor: "#000", shadowOpacity: 0.04, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2,
   },
@@ -3688,10 +3701,10 @@ const c = StyleSheet.create({
   gpsBtn:       {
     flexDirection: "row", alignItems: "center", gap: 8,
     paddingVertical: 11, paddingHorizontal: 16, borderRadius: 12,
-    borderWidth: 1, borderColor: GREEN + "40",
-    backgroundColor: GREEN + "0A", marginBottom: 12,
+    borderWidth: 1, borderColor: BLUE + "40",
+    backgroundColor: BLUE + "0A", marginBottom: 12,
   },
-  gpsBtnTxt:    { fontSize: 14, fontWeight: "600", color: GREEN },
+  gpsBtnTxt:    { fontSize: 14, fontWeight: "600", color: BLUE },
 
   // Day picker pills (Horario)
   dayPill2:     {
@@ -3701,7 +3714,7 @@ const c = StyleSheet.create({
   },
   dayPillTxt2:  { color: GRAY, fontSize: 13, fontWeight: "500" },
   dayDot:       { width: 6, height: 6, borderRadius: 3 },
-  dayDotOn:     { backgroundColor: "#22C55E" },
+  dayDotOn:     { backgroundColor: BLUE },
   dayDotOff:    { backgroundColor: "#D1D5DB" },
 
   // Copy schedule button
@@ -3869,7 +3882,7 @@ const c = StyleSheet.create({
     backgroundColor: CARD,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: BORDER,
+    borderColor: BLUE + "55",
     paddingHorizontal: 14,
     paddingTop: 16,
     paddingBottom: 14,

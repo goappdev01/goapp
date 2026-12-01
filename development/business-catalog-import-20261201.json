@@ -1,0 +1,104 @@
+{
+  "mission": "GO Empresa common catalogue import, private galleries and existing booking integration",
+  "date": "2026-12-01",
+  "baseMain": "523982dd3f4f7e15cb1dbbf535a50727509c5d55",
+  "cards": [
+    "https://trello.com/c/ncz2ALUv",
+    "https://trello.com/c/cZExZwgb",
+    "https://trello.com/c/oLC1ajcv",
+    "https://trello.com/c/legB2FIl",
+    "https://trello.com/c/R8PPJ72Y"
+  ],
+  "reused": [
+    "StepServicios and GoOcrImportSheet",
+    "Tesseract/Poppler conventional OCR in existing API Docker image",
+    "Existing central OpenAI provider and atomic cumulative ledger",
+    "Private go-catalog-photos bucket and signed URL route",
+    "Existing owner documents, CAS transport, product/association repository and booking repository"
+  ],
+  "gapsFixed": [
+    "Owner company wizard no longer blocks catalogue import solely because its existing store is historically named DEMO",
+    "Direct camera/gallery actions and PDF/GO IA asynchronous feedback",
+    "Editable review and explicit existing-item update; duplicate default skip",
+    "Stable service IDs and retained photography/capacity/timing on owner updates",
+    "Multiple ordered photos with compression and stable references, shared service/product photo control",
+    "Private OWNER document photo paths with live membership and per-company RLS",
+    "Published gallery reads require active visible service and published verified business",
+    "Manual product editor and optional associated-product controls reuse existing repository across sectors"
+  ],
+  "migration": {
+    "version": "20261201200435",
+    "name": "go_catalog_owner_photos_reviewed_updates",
+    "project": "xiyxziyjpgnqfecbhmqn",
+    "applied": true,
+    "bucket": "existing private go-catalog-photos",
+    "newTables": 0
+  },
+  "tests": {
+    "backend": 11,
+    "mobileRegressionAndCentral": 21,
+    "photoControlsAndLibrary": 7,
+    "wizardButtonsAndSave": 4,
+    "types": "PASS mobile and API",
+    "realSupabase": "Two separately committed RPC writes/read, stable catalogue ID, photo order, stale CAS refusal, foreign visibility=0, specific temporary row removed and remaining=0. SQL authenticated role/controlled claims, not a mobile login.",
+    "ocr": "Existing OCR parsing and mixed-PDF CLI adapter simulated in regression tests. No physical camera/PDF QA claimed.",
+    "paidInferenceCalls": 0,
+    "bookingsCreated": 0
+  },
+  "budget": {
+    "limitMicroUsd": 4000000,
+    "observedChargedMicroUsd": 17643,
+    "authorizedAccounts": 1,
+    "authorizedBookingEstablishments": 0,
+    "settingsChanged": false
+  },
+  "limitations": [
+    "First physical camera/gallery/PDF read and private upload recovery on iPhone/tablet remain owner QA.",
+    "No paid inference was performed; GO IA catalogue interpretation uses existing authorized account/project and same ledger, not general business enablement.",
+    "Documents use conventional OCR on GO server; only recognized rows/text reach OpenAI. Unreadable sources fail explicitly, without invented values.",
+    "No new automatic booking capability: existing real booking engine and explicit confirmation remain; central GO IA booking execution remains disabled until an authorized establishment is configured.",
+    "Photo removal detaches references; private unreferenced objects are retained instead of destructive shared cleanup.",
+    "Detected complement information must be reviewed/associated through the existing optional-products editor; no automatic relationships are invented."
+  ],
+  "preserved": [
+    "PC1",
+    "Metro 8089",
+    "Tailscale",
+    "pilot data",
+    "other agents worktrees",
+    "corporate activity theme",
+    "central 4 USD budget and booking activation controls"
+  ],
+  "factory": "not activated",
+  "modifiedFiles": [
+    "artifacts/api-server/src/routes/admin.ts",
+    "artifacts/api-server/src/routes/adminBusinessDocuments.ts",
+    "artifacts/api-server/src/routes/management.ts",
+    "artifacts/api-server/src/routes/supabase.ts",
+    "artifacts/api-server/tests/catalog-import.test.mjs",
+    "artifacts/api-server/tests/catalog-photo-routes.test.mjs",
+    "artifacts/go-app-mobile/components/booking/CatalogPhotoView.tsx",
+    "artifacts/go-app-mobile/components/empresa/CatalogPhotoButton.tsx",
+    "artifacts/go-app-mobile/components/empresa/ConsumoScreen.tsx",
+    "artifacts/go-app-mobile/components/empresa/EmpresaConfigScreen.tsx",
+    "artifacts/go-app-mobile/components/empresa/GoOcrImportSheet.tsx",
+    "artifacts/go-app-mobile/components/empresa/ServiceComplementManager.tsx",
+    "artifacts/go-app-mobile/contexts/GoBusinessConfigContext.tsx",
+    "artifacts/go-app-mobile/data/booking.ts",
+    "artifacts/go-app-mobile/data/businessDemoStore.ts",
+    "artifacts/go-app-mobile/data/catalogImport.ts",
+    "artifacts/go-app-mobile/data/demoBookingRepository.ts",
+    "artifacts/go-app-mobile/docs/catalog-photos-production-pending.md",
+    "artifacts/go-app-mobile/tests/business-demo.test.mjs",
+    "artifacts/go-app-mobile/tests/catalog-photos-demo.test.mjs",
+    "artifacts/go-app-mobile/tests/central-business-storage.test.mjs",
+    "artifacts/api-server/src/lib/catalogAi.ts",
+    "artifacts/api-server/src/lib/catalogPipeline.ts",
+    "artifacts/api-server/src/routes/ownerCatalog.ts",
+    "artifacts/api-server/supabase/migrations/20261201200435_go_catalog_owner_photos_reviewed_updates.sql",
+    "artifacts/api-server/tests/catalog-transversal.test.mjs",
+    "artifacts/go-app-mobile/data/catalogReview.ts",
+    "artifacts/go-app-mobile/tests/catalog-photo-controls.test.mjs",
+    "development/business-catalog-import-20261201.json"
+  ]
+}

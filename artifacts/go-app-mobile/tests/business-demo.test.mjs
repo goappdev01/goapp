@@ -208,7 +208,7 @@ test("DEMO catalogue photos survive reopen and reset without touching real stora
 });
 
 // Execute the real providers and screen callbacks with deterministic native APIs.
-function uiFixture(data, { authorized = true, businessPreview = authorized, adminView = false, adminAllowed = authorized, ownerIdentity = authorized, realCompanyManager = false, reactCompiler = false, bookingToday, realActivity = false, width = 390, height = 844, fontScale = 1, insets = { top: 44, bottom: 34, left: 0, right: 0 }, isPad = false, liveMode = false, unlinkedDraft = false, liveEntries = [], liveReservations = [], gpsAdapter, timezoneAdapter = async (_source,zone) => zone, timezoneResolver = async () => { throw Object.assign(Error("Unlinked"),{code:"BOOKING_CALENDAR_BUSINESS_NOT_LINKED"}); } } = {}) {
+function uiFixture(data, { authorized = true, businessPreview = authorized, adminView = false, adminAllowed = authorized, ownerIdentity = authorized, realCompanyManager = false, reactCompiler = false, bookingToday, realActivity = false, width = 390, height = 844, fontScale = 1, insets = { top: 44, bottom: 34, left: 0, right: 0 }, isPad = false, liveMode = false, unlinkedDraft = false, liveEntries = [], liveReservations = [], gpsAdapter, catalogAdapter, imagePickerAdapter, documentPickerAdapter, fileSystemAdapter, timezoneAdapter = async (_source,zone) => zone, timezoneResolver = async () => { throw Object.assign(Error("Unlinked"),{code:"BOOKING_CALENDAR_BUSINESS_NOT_LINKED"}); } } = {}) {
   const cache = new Map(), hooks = new Map(), alerts = [], calls = { liveAgenda: 0, liveFloor: 0, external: 0, liveReservationReads: [] };
   let current, cursor = 0, effects = [], lang = "es", keyboardVisible = false, focusedInput = null, keyboardDismisses = 0;
   const searchTimers = new Map(), floorTimers = new Map(); let timerSequence = 0;
@@ -300,10 +300,11 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
     "expo-web-browser": { openBrowserAsync: external },
     "expo-linking": { openURL: external },
     "expo-sharing": { shareAsync: external, isAvailableAsync: external },
-    "expo-file-system/legacy": new Proxy({}, { get: () => external }),
-    "@/data/catalogImport": { confirmCatalogImport: external, catalogImportCapabilities: external },
-    "expo-image-picker": new Proxy({}, { get: () => external }),
-    "expo-document-picker": new Proxy({}, { get: () => external }),
+    "expo-file-system/legacy": fileSystemAdapter ?? new Proxy({}, { get: () => external }),
+    "@/data/catalogImport": catalogAdapter ?? { confirmCatalogImport: external, catalogImportCapabilities: external },
+    "expo-image-picker": imagePickerAdapter ?? new Proxy({}, { get: () => external }),
+    "expo-image-manipulator": { SaveFormat: { JPEG: "jpeg" }, manipulateAsync: async () => ({ base64: "/9j/normalized-fixture" }) },
+    "expo-document-picker": documentPickerAdapter ?? new Proxy({}, { get: () => external }),
     "expo-clipboard": new Proxy({}, { get: () => external }),
     "react-native-qrcode-svg": { default: "QRCode" },
   };
@@ -318,13 +319,14 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
         if (key === "@/hooks/useConfigPanelPreference") return load("hooks/useConfigPanelPreference.ts");
         if (key === "@/lib/deviceLocation") return require("./tests/helpers/device-location.cjs")(native);
         if (key in imports) return imports[key];
+        if (key === "@/theme/businessActivityTheme") return load("theme/businessActivityTheme.ts");
         if (key === "@/theme/goAssistantColors") return load("theme/goAssistantColors.ts");
         if (key === "./CatalogAssociationManager") return { CatalogAssociationManager: () => null };
         if (key === "./CatalogPhotoButton") return { CatalogPhotoButton: () => null };
         if (key === "./PhysicalElementIcon" || key === "@/components/booking/PhysicalElementIcon") return load("components/booking/PhysicalElementIcon.tsx");
         if (key === "./BusinessSpaceGroup") return load("components/empresa/BusinessSpaceGroup.tsx");
         if (key === "./BookingDepositSplitRow") return load("components/empresa/BookingDepositSplitRow.tsx");
-        if (key === "./ServiceComplementManager") return { ServiceAssociatedProducts: () => null,
+        if (key === "./ServiceComplementManager") return { CatalogProductsEditor:()=>null, ServiceAssociatedProducts: () => null,
           useServiceComplementCatalog: () => ({ items: [], relations: [], error: "", loading: false, busy: false }) };
         if (key === "./ProfessionalGapPolicy") return load("components/empresa/ProfessionalGapPolicy.tsx");
         // The remote-only date editor has its own real component and SQL integration tests.
@@ -350,6 +352,7 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
         if (key === "@/lib/time") return { ...load("lib/time.ts"), ...(bookingToday ? { getToday: () => new Date(bookingToday) } : {}) };
         if (key === "@/lib/businessIcons") return { getBusinessIcon: () => ({}) };
         if (key.includes("components/") || key.startsWith("./Plano") || key.startsWith("../Draggable") || (key.startsWith("./") && key.endsWith("Screen"))) return componentMocks;
+        if(key === "@/data/catalogReview")return loadPure("data/catalogReview.ts");
         throw new Error("Unexpected UI import " + key);
       },
     }, { filename: name });
@@ -728,7 +731,7 @@ test("accidentally routing DEMO to the live bookings component is denied before 
   assert.throws(()=>ui.render(Screen,{onClose(){}}),/adaptador aislado/); assert.equal(ui.calls.liveAgenda,0);
 });
 
-test("denied device GPS, OCR and public sharing cannot call external services in DEMO", async () => {
+test("denied device GPS and public sharing cannot call external services in DEMO", async () => {
   const f=dataFixture(); await f.store.updateConfig({ businessName:"GO Prueba",address:"Dirección de prueba",sectorId:"belleza",subId:"peluqueria",phone:"912345678",services:[{name:"Corte",duration:30,price:0}],plantillaItems:[{id:"pro",label:"Puesto",count:1,staffNames:["Profesional"]}] });
   await f.store.saveFloorPlan(floor(f.store));
   const ui=uiFixture(f),Screen=ui.load("components/empresa/EmpresaConfigScreen.tsx").EmpresaConfigScreen;
@@ -740,13 +743,6 @@ test("denied device GPS, OCR and public sharing cannot call external services in
       const child=component(tree,"StepUbicacion"),page=ui.render(child.type,child.props);
       await button(page,"biz_use_current_location").props.onPress();
     }
-    if(step===3){
-      const child=component(tree,"StepServicios"),page=ui.render(child.type,child.props);
-      const imports=nodes(page).filter(node=>node.type==="TouchableOpacity" && text(node).includes("biz_import_"));
-      assert.equal(imports.length,3);
-      for(const control of imports)await control.props.onPress();
-      assert.equal(component(page,"GoOcrImportSheet"),undefined);
-    }
     if(step===7){
       const child=component(tree,"StepPublicar"),page=ui.render(child.type,child.props);
       await button(page,"biz_share_whatsapp").props.onPress(); await button(page,"biz_copy_link").props.onPress();
@@ -755,7 +751,7 @@ test("denied device GPS, OCR and public sharing cannot call external services in
     }
     button(tree,step===7?"biz_finish_config":"biz_next").props.onPress(); await turn();
   }
-  assert.equal(ui.calls.external,0); assert.ok(ui.alerts.length >= 4);
+  assert.equal(ui.calls.external,0); assert.ok(ui.alerts.length >= 3);
 });
 test("repeated confirmation taps produce only one persisted DEMO reservation", async () => {
   const f=dataFixture(); await f.store.updateConfig({ activeDays:[0,1,2,3,4,5,6],openFrom:"09:00",openTo:"20:00",services:[{name:"Corte DEMO",duration:30,price:0}] }); await f.store.saveFloorPlan(floor(f.store));
@@ -1367,7 +1363,7 @@ test('Name and Location keep the scrollable form and tappable Next outside it wi
  for(const [index,name] of [[0,'StepNombre'],[1,'StepUbicacion']]){
   const f=dataFixture();await configuredSalon(f);const ui=configurationUI(f,index);ui.props.keyboardManagedByParent=true;ui.enterStep(name);let tree=ui.render();
   const scroll=nodes(tree).find(n=>n.type==='ScrollView'&&n.props.ref);scroll.props.onScroll({nativeEvent:{contentOffset:{y:100}}});ui.emitKeyboard('keyboardWillShow');tree=ui.render();
-  assert.equal(tree.type,'KeyboardAvoidingView');assert.equal(tree.props.enabled,false,'The outer enterprise modal already adjusts the keyboard');
+  const keyboardFrame=nodes(tree).find(n=>n.type==='KeyboardAvoidingView');assert.ok(keyboardFrame);assert.equal(keyboardFrame.props.enabled,false,'The outer enterprise modal already adjusts the keyboard');
   assert.equal(scroll.props.keyboardShouldPersistTaps,'handled');const next=button(tree,'biz_next');assert.equal(typeof next.props.onPress,'function');
   assert.equal(nodes(scroll).includes(next),false,'Next stays in the footer outside the scrollable form');ui.emitKeyboard('keyboardWillHide');assert.ok(button(ui.render(),'biz_next'));
  }
@@ -1383,10 +1379,10 @@ test('all eight business steps share one compact safe-area footer and keep navig
   const style=Object.assign({},...(Array.isArray(footer.props.style)?footer.props.style:[footer.props.style]));
   assert.equal(style.height,106,`step ${step+1} reserves the floating CTA and safe area`);assert.equal(style.position,"absolute");assert.equal(style.backgroundColor,undefined);
   assert.equal(style.paddingBottom,42);
-  const action=nodes(footer).find(n=>n.type==='TouchableOpacity');
+  const action=nodes(footer).find(n=>n.type==='TouchableOpacity'||n.type?.name==='GoPressable');
   assert.ok(action,`step ${step+1} action`);
   assert.equal(Object.assign({},...action.props.style).minHeight,56);
-  assert.equal(nodes(tree).find(n=>n.type==='ScrollView'&&n.props.ref).props.contentContainerStyle.paddingBottom,118);
+  assert.equal(nodes(tree).find(n=>n.type==='ScrollView'&&n.props.ref).props.contentContainerStyle.paddingBottom,[2,4,7].includes(step)?262:118);
   assert.ok(text(action).includes(step===7?'biz_finish_config':'biz_next'));
  }
  const panel=uiFixture(f),Panel=panel.load('components/empresa/EmpresaPanel.tsx').EmpresaPanel;
@@ -2199,7 +2195,7 @@ test('floor persistence: disk JSON and a fresh module runtime recover the acknow
  const disk=await import('node:fs/promises'),os=await import('node:os'),paths=await import('node:path');const folder=await disk.mkdtemp(paths.join(os.tmpdir(),'go-floor-persistence-'));const key=storeModule.businessDemoStorageKey(owner),filename=paths.join(folder,'owner-business.json');
  const seed=await existingRestaurantOrganizeFixture();await disk.writeFile(filename,JSON.stringify(seed.store.getSnapshot()));const storage={async getItem(k){assert.equal(k,key);return disk.readFile(filename,'utf8');},async setItem(k,value){assert.equal(k,key);await disk.writeFile(filename,value);}};
  const cold=()=>loadPure('data/businessDemoStore.ts').createBusinessDemoStore({ownerUserId:owner,storage,initialConfig:initial,canUse:()=>true});let store=cold();await store.load();
- const show=async()=>{const ui=uiFixture({...seed,store,storage}),Floor=ui.load('components/booking/PlanoEmpresaScreen.tsx').PlanoEmpresaScreen;let exits=0;const props={businessId:store.businessId,onBack(){},onClose:()=>exits++,showBackButton:true};const ready=new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error('Disk hydration timeout')),3000);const stop=store.subscribe(()=>{stop();clearTimeout(timeout);setImmediate(resolve);});});ui.render(Floor,props);await ready;await turn();return {ui,Floor,props,render:()=>ui.render(Floor,props),exits:()=>exits};};
+ const show=async()=>{const ui=uiFixture({...seed,store,storage}),Floor=ui.load('components/booking/PlanoEmpresaScreen.tsx').PlanoEmpresaScreen;let exits=0;const props={businessId:store.businessId,onBack(){},onClose:()=>exits++,showBackButton:true};ui.render(Floor,props);const deadline=Date.now()+3000;let hydrated=false;while(Date.now()<deadline){await turn();if(component(ui.render(Floor,props),'FloorElementView')){hydrated=true;break;}await new Promise(resolve=>setTimeout(resolve,10));}assert.ok(hydrated,'Disk hydration renders the saved elements without requiring a redundant write notification');return {ui,Floor,props,render:()=>ui.render(Floor,props),exits:()=>exits};};
  let view=await show(),tree=view.render();floorOrganizeButton(tree).props.onPress();view.ui.alerts.at(-1)[2][1].onPress();tree=view.render();await nodes(tree).find(n=>n.props.testID==='floor-navigation-close').props.onPress();assert.equal(view.exits(),1);view.ui.unmount(view.Floor);let committed=JSON.parse(await disk.readFile(filename,'utf8')).plan;assert.equal(committed.layout.mode,'automatic');assert.ok(committed.persistenceRevision>0);store=cold();await store.load();assert.deepEqual(plain(store.getSnapshot().plan),committed);
  await store.updateConfig({plantillaItems:store.getSnapshot().config.plantillaItems.map(i=>i.id==='tables'?{...i,count:7}:i)});committed=JSON.parse(await disk.readFile(filename,'utf8')).plan;assert.equal(committed.elements.filter(e=>e.type==='mesa'&&!e.demoArchived).length,7);assert.equal(committed.layout.mode,'automatic');store=cold();await store.load();assert.deepEqual(plain(store.getSnapshot().plan),committed);
  view=await show();tree=view.render();const card=component(tree,'FloorElementView'),e=card.props.el;card.props.onDragEnd(e.id,800,600);tree=view.render();component(tree,'FloorElementView').props.onResizeEnd(e.id,e.width+22,e.height+14);tree=view.render();await nodes(tree).find(n=>n.props.testID==='floor-navigation-close').props.onPress();view.ui.unmount(view.Floor);committed=JSON.parse(await disk.readFile(filename,'utf8')).plan;assert.equal(committed.layout.mode,'manual');assert.equal(committed.elements.find(x=>x.id===e.id).width,e.width+22);assert.equal(committed.elements.find(x=>x.id===e.id).x,800);store=cold();await store.load();assert.deepEqual(plain(store.getSnapshot().plan),committed);assert.deepEqual(plain(store.getSnapshot().reservations),plain(seed.store.getSnapshot().reservations));await disk.unlink(filename);await disk.rmdir(folder);
@@ -2327,4 +2323,50 @@ test('spaces visual: the same shared group uses existing activity colors, with n
  // Travel already has this corporate color in GO; the shared frame accepts it
  // without creating a travel configuration flow or altering the sector catalogue.
  const travel=source('app/index.tsx').match(/viaje:\s*["'](#[0-9a-f]{6})["']/i)?.[1];assert.equal(travel,'#0d9488');const f=dataFixture(),ui=uiFixture(f),Group=ui.load('components/empresa/BusinessSpaceGroup.tsx').BusinessSpaceGroup;assert.equal(flat(ui.render(Group,{color:travel,children:'Viajes'}).props.style).borderColor,travel);
+});
+
+test('activity theme: all eight actual wizard steps keep one corporate header and themed actions without changing configuration',async()=>{
+ const flat=style=>Object.assign({},...(Array.isArray(style)?style.flat(Infinity):[style]).filter(Boolean));
+ for(const [sectorId,subId,color]of [['restauracion','restaurante','#f97316'],['belleza','peluqueria','#eab308']]){
+  const f=dataFixture();await configuredSalon(f);await f.store.updateConfig({sectorId,subId,countryCode:'ES',timezone:'Europe/Madrid'});const ui=configurationUI(f,0);ui.props.startAtSteps=true;const children=['StepNombre','StepUbicacion','StepHorario','StepServicios','StepEspacios','StepReservas','StepPlano','StepPublicar'];
+  for(let i=0;i<8;i++){let tree=ui.render();if(i)await nodes(tree).find(n=>n.props.testID==='config-step-'+['nombre','ubicacion','horario','servicios','espacios','reservas','plano','publicar'][i]).props.onPress();tree=ui.render();const heading=nodes(tree).find(n=>n.props.testID==='config-step-heading');assert.ok(heading);const header=nodes(tree).find(n=>n.children?.includes(heading));assert.ok(header);const strip=nodes(tree).find(n=>n.props.style&&flat(n.props.style).borderLeftColor===color);assert.ok(strip,'Corporate header on '+children[i]);const step=component(tree,children[i]);assert.ok(step);const page=ui.renderComponent(step.type,step.props);const old=f.writes.length;if(i===0)assert.ok(nodes(page).some(n=>flat(n.props.style).borderColor===color+'55'),'Name module border follows activity');
+   if(i<7){const next=nodes(tree).find(n=>n.props.testID==='business-wizard-next');assert.equal(flat(next.props.style).backgroundColor,color);}
+   for(const node of nodes(page)){if(typeof node.props.color==='string'&&['#4A80BD','#7C69BE','#8B5CF6'].includes(node.props.color))assert.fail('Unscoped decorative icon on '+children[i]+': '+node.props.color);}
+   assert.equal(f.writes.length,old);ui.unmount(step.type);
+  }
+ }
+});
+
+test('activity theme: floor editor actions follow the wizard while a standalone floor keeps its existing palette',async()=>{
+ const flat=style=>Object.assign({},...(Array.isArray(style)?style.flat(Infinity):[style]).filter(Boolean));const f=dataFixture();await configuredSalon(f);await f.store.updateConfig({sectorId:'restauracion',subId:'restaurante'});const ui=configurationUI(f,6);ui.props.startAtSteps=true;let tree=ui.render();await component(tree,'StepPlano').props.onOpenEditor();tree=ui.render();const floor=component(tree,'PlanoEmpresaScreen');assert.ok(floor);const Floor=ui.load('components/booking/PlanoEmpresaScreen.tsx').PlanoEmpresaScreen;ui.renderComponent(Floor,floor.props);await turn();tree=ui.renderComponent(Floor,floor.props);const organize=nodes(tree).find(n=>n.props.testID==='floor-auto-organize');assert.ok(organize);assert.equal(flat(organize.props.style).borderColor,'#f9731644');const next=button(tree,'biz_next');assert.ok(next);assert.equal(flat(next.props.style).backgroundColor,'#f97316');
+ const outside=uiFixture(f),Other=outside.load('components/booking/PlanoEmpresaScreen.tsx').PlanoEmpresaScreen;outside.render(Other,{businessId:f.store.businessId,onClose(){}});await turn();const normal=outside.render(Other,{businessId:f.store.businessId,onClose(){}});assert.equal(flat(nodes(normal).find(n=>n.props.testID==='floor-auto-organize').props.style).borderColor,'#4A80BD44');
+});
+
+
+test('corporate navigation: fresh and existing companies keep activity circles and white numbers/checks without changing completion',async()=>{
+ const flat=style=>Object.assign({},...(Array.isArray(style)?style.flat(Infinity):[style]).filter(Boolean));
+ for(const completed of [false,true])for(const [sectorId,subId,color]of [['restauracion','restaurante','#f97316'],['belleza','peluqueria','#eab308']]){
+  const f=dataFixture();await configuredSalon(f);await f.store.updateConfig({sectorId,subId,completedSteps:completed?[0,1,2,3,4,5,6,7]:[]});const before=JSON.stringify(f.store.getSnapshot()),ui=configurationUI(f,0);ui.props.startAtSteps=true;const tree=ui.render(),pills=nodes(tree).filter(n=>n.type?.name==='GoPressable'&&n.props.testID?.startsWith('config-step-'));assert.equal(pills.length,8);
+  for(const pill of pills){const dot=pill.children.find(n=>n.type==='View');assert.equal(flat(dot.props.style).backgroundColor,color);for(const n of nodes(dot)){if(n.type==='Text')assert.equal(flat(n.props.style).color,'#ffffff');if(n.type==='Feather')assert.equal(n.props.color,'#ffffff');}const label=pill.children.find(n=>n.type==='Text');assert.equal(flat(label.props.style).color,color);}
+  const next=nodes(tree).find(n=>n.props.testID==='business-wizard-next');assert.equal(flat(next.props.style).backgroundColor,color);assert.equal(flat(nodes(next).find(n=>n.type==='Text').props.style).color,'#ffffff');assert.equal(nodes(next).find(n=>n.type==='Feather').props.color,'#ffffff');assert.equal(JSON.stringify(f.store.getSnapshot()),before);
+ }
+});
+test('corporate navigation: orange plan/day actions use white labels while final confirmation stays green',async()=>{
+ const flat=style=>Object.assign({},...(Array.isArray(style)?style.flat(Infinity):[style]).filter(Boolean));const f=dataFixture();await configuredSalon(f);await f.store.updateConfig({sectorId:'restauracion',subId:'restaurante',timezone:'Europe/Madrid',countryCode:'ES'});
+ for(const [index,name]of [[2,'StepHorario'],[6,'StepPlano'],[7,'StepPublicar']]){const ui=configurationUI(f,index);ui.props.startAtSteps=true;const tree=ui.render(),step=component(tree,name),page=ui.renderComponent(step.type,step.props);if(index===2){const active=nodes(page).filter(n=>n.type==='TouchableOpacity'&&flat(n.props.style).backgroundColor==='#f97316');assert.ok(active.length>0);for(const n of active)for(const label of n.children.filter(c=>c.type==='Text'))assert.equal(flat(label.props.style).color,'#ffffff');}if(index===6){const plan=button(page,'biz_layout_btn');assert.ok(plan);assert.equal(flat(nodes(plan).find(n=>n.type==='Text').props.style).color,'#ffffff');assert.equal(nodes(plan).find(n=>n.type==='Feather').props.color,'#ffffff');}if(index===7){const next=nodes(tree).find(n=>n.props.testID==='business-wizard-next');assert.equal(flat(next.props.style).backgroundColor,'#3D9A84');assert.equal(flat(nodes(next).find(n=>n.type==='Text').props.style).color,'#ffffff');await next.props.onPress();const methods=ui.render(),forward=nodes(methods).find(n=>n.props.testID==='payment-preview-next');assert.ok(forward);assert.equal(flat(forward.props.style).backgroundColor,'#f97316');assert.equal(flat(nodes(forward).find(n=>n.type==='Text').props.style).color,'#ffffff');}}
+});
+test('corporate navigation: schedule and summary retain measured floating clearance and safe footer on either hand and tablet',async()=>{
+ const f=dataFixture();await configuredSalon(f);for(const width of [320,390,768,1024])for(const index of [2,7]){const ui=configurationUI(f,index,{width});ui.props.startAtSteps=true;for(const companyAlignment of ['left','right']){ui.props.companyAlignment=companyAlignment;ui.props.floatingNavigationRef={current:{measureInWindow:fn=>fn(companyAlignment==='left'?0:width-80,400,80,170)}};let tree=ui.render(),scroll=nodes(tree).find(n=>n.type==='ScrollView'&&n.props.ref);scroll.props.onLayout();tree=ui.render();scroll=nodes(tree).find(n=>n.type==='ScrollView'&&n.props.ref);assert.equal(scroll.props.contentContainerStyle.paddingBottom,84+34+170+8);const footer=nodes(tree).find(n=>n.props.testID==='business-wizard-footer');assert.equal(footer.props.style.position,'absolute');assert.equal(footer.props.style.height,106);ui.emitKeyboard('keyboardWillShow');tree=ui.render();assert.equal(nodes(tree).find(n=>n.type==='ScrollView'&&n.props.ref).props.contentContainerStyle.paddingBottom,84);ui.emitKeyboard('keyboardWillHide');}}
+});
+
+
+test('central company service screen opens camera, gallery, PDF and GO AI, reviews before import and persists without duplicate services',async()=>{
+ const f=dataFixture();await configuredSalon(f);let camera=0,gallery=0,pdf=0,capabilities=0,granted=true;
+ const ui=configurationUI(f,3,{catalogAdapter:{catalogImportCapabilities:async(id,scope)=>{capabilities++;assert.equal(id,f.store.businessId);assert.equal(scope.ownerUserId,owner);assert.equal(scope.document,'legacy');return {image:true,pdf:true,goAi:true,url:true};}},imagePickerAdapter:{requestCameraPermissionsAsync:async()=>({granted}),launchCameraAsync:async()=>{camera++;return{assets:[{uri:'file:camera.heic',width:4032,height:3024}]};},launchImageLibraryAsync:async()=>{gallery++;return{assets:[{uri:'file:gallery.png',width:1800,height:2600}]};}},documentPickerAdapter:{getDocumentAsync:async()=>{pdf++;return{assets:[{uri:'file:chosen.pdf',size:120}]};}},fileSystemAdapter:{EncodingType:{Base64:'base64'},readAsStringAsync:async()=>'%PDF-selected'}}),{page}=ui.enterStep('StepServicios');
+ const control=id=>nodes(page()).find(n=>n.props?.testID===id),sheet=()=>component(page(),'GoOcrImportSheet');
+ assert.ok(sheet());assert.equal(sheet().props.visible,false);await control('service-import-camera').props.onPress();assert.equal(camera,1);assert.equal(sheet().props.sourceFile.mime,'image/jpeg');assert.equal(sheet().props.visible,true);assert.equal(f.store.getSnapshot().config.services.length,2);sheet().props.onClose();
+ await control('service-import-gallery').props.onPress();assert.equal(gallery,1);assert.equal(sheet().props.sourceFile.mime,'image/jpeg');const selected=sheet().props.sourceFile;await sheet().props.onTryAi();assert.equal(sheet().props.sourceFile,selected);assert.equal(sheet().props.isAi,true);sheet().props.onClose();await control('service-import-pdf').props.onPress();assert.equal(pdf,1);assert.equal(sheet().props.sourceFile.content_base64,'%PDF-selected');sheet().props.onClose();
+ await control('service-import-go-ai').props.onPress();assert.equal(sheet().props.isAi,true);assert.equal(sheet().props.aiAvailable,true);assert.equal(f.store.getSnapshot().config.services.length,2);sheet().props.onClose();
+ granted=false;await control('service-import-camera').props.onPress();assert.equal(camera,1);assert.ok(ui.alerts.some(args=>JSON.stringify(args).includes('ajustes')));
+ await sheet().props.onImport([{name:'Tratamiento importado',price:12.5,duration:20,capacity:1,description:'Revisado',kind:'service'}]);assert.equal(f.store.getSnapshot().config.services.length,3);await sheet().props.onImport([{name:'Tratamiento importado',price:12.5,duration:20,capacity:1,description:'Revisado',kind:'service'}]);assert.equal(f.store.getSnapshot().config.services.length,3);assert.equal((await f.make().load()).config.services.at(-1).name,'Tratamiento importado');assert.ok(capabilities>=4);assert.equal(ui.calls.external,0);
 });

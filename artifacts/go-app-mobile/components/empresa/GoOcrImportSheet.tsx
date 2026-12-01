@@ -36,6 +36,12 @@ import * as Haptics from "expo-haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { extractCatalogFile, extractPublicCatalog, interpretCatalogWithGoAi, type CatalogImportCandidate, type CatalogImportService } from "@/data/catalogImport";
+import type { CatalogOwnerScope } from "@/data/catalogImport";
+import type { SavedService } from "@/contexts/GoBusinessConfigContext";
+import { catalogServiceId } from "@/data/catalogReview";
+import { GoPressable } from "@/components/ui/GoPressable";
+import { catalogImportErrorMessage } from "@/data/catalogImportError";
+import { useBusinessActivityPresentation } from "@/theme/businessActivityTheme";
 
 // ── Tokens ────────────────────────────────────────────────────────────────────
 
@@ -68,6 +74,8 @@ type ExtractedSvc = {
   variant: string;
   kind: "service" | "product";
   needsReview: boolean;
+  updateId?: string;
+  updateName?: string;
 };
 
 export type GoOcrImportSheetProps = {
@@ -76,13 +84,16 @@ export type GoOcrImportSheetProps = {
   isUrl?:    boolean;
   isAi?: boolean;
   aiAvailable?: boolean;
+  onTryAi?: () => Promise<void>;
   onChooseAiImage?: () => void;
   onChooseAiPdf?: () => void;
   onRemoveAiFile?: () => void;
   defaultKind?: "service" | "product";
   businessId: string;
+  ownerScope?: CatalogOwnerScope;
+  existingServices?: SavedService[];
   onClose:   () => void;
-  onImport:  (services: CatalogImportService[]) => Promise<void>;
+  onImport:  (services: (CatalogImportService & {updateId?:string})[]) => Promise<void>;
 };
 
 // ── Hint texts ────────────────────────────────────────────────────────────────
@@ -110,14 +121,18 @@ export function GoOcrImportSheet({
   isUrl = false,
   isAi = false,
   aiAvailable = false,
+  onTryAi,
   onChooseAiImage,
   onChooseAiPdf,
   onRemoveAiFile,
   defaultKind = "service",
   businessId,
+  ownerScope,
+  existingServices = [],
   onClose,
   onImport,
 }: GoOcrImportSheetProps) {
+  const {styles:s,color:activityColor}=useBusinessActivityPresentation(baseStyles);
   const insets              = useSafeAreaInsets();
   const { height: SCREEN_H } = Dimensions.get("window");
   const { lang } = useLanguage();
@@ -132,6 +147,8 @@ export function GoOcrImportSheet({
   const [aiConsent, setAiConsent] = useState(false);
   const [saving, setSaving] = useState(false);
   const extractionGeneration = useRef(0);
+  const aiRequestId=useRef<string | undefined>(undefined);
+  const confirmPending=useRef(false);
 
   // Keep latest values for async callbacks
   const isPdfRef  = useRef(sourceFile?.source === "pdf");
@@ -151,6 +168,7 @@ export function GoOcrImportSheet({
   useEffect(() => {
     extractionGeneration.current++;
     if (visible) {
+      aiRequestId.current=undefined;
       if (isAi) {
         setPhase("ai_input");
         setAiText("");
@@ -172,7 +190,7 @@ export function GoOcrImportSheet({
         useNativeDriver: true, easing: Easing.in(Easing.cubic),
       }).start();
     }
-  }, [visible, businessId]);
+  }, [visible, businessId, isAi]);
 
   // ── Scan animation ────────────────────────────────────────────────────────
 
@@ -226,13 +244,13 @@ export function GoOcrImportSheet({
 
     try {
       if (!extractUrl && !file) throw new Error("Selecciona una fuente de catálogo.");
-      const candidates = extractUrl ? await extractPublicCatalog(businessId, extractUrl)
-        : await extractCatalogFile(businessId, file!.source, file!.mime, file!.content_base64);
+      const candidates = extractUrl ? await extractPublicCatalog(businessId, extractUrl,ownerScope)
+        : await extractCatalogFile(businessId, file!.source, file!.mime, file!.content_base64,ownerScope);
       if (generation !== extractionGeneration.current) return;
       showCandidates(candidates, file);
     } catch (err: any) {
       if (generation !== extractionGeneration.current) return;
-      setErrorMsg(err?.message || "No se pudo leer el catálogo. No se importó nada.");
+      setErrorMsg(catalogImportErrorMessage(err));
       setPhase("error");
     }
   };
@@ -242,14 +260,17 @@ export function GoOcrImportSheet({
     const generation = ++extractionGeneration.current;
     setPhase("processing"); setErrorMsg("");
     try {
-      const candidates = await interpretCatalogWithGoAi(businessId, aiText, sourceFile ?? null, aiConsent);
+      aiRequestId.current??="xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,c=>{const n=Math.floor(Math.random()*16);return(c==="x"?n:n&3|8).toString(16);});
+      const candidates = await interpretCatalogWithGoAi(businessId, aiText, sourceFile ?? null, aiConsent,ownerScope,aiRequestId.current);
       if (generation === extractionGeneration.current) showCandidates(candidates, sourceFile ?? undefined);
     } catch (error) {
       if (generation !== extractionGeneration.current) return;
-      setErrorMsg(error instanceof Error ? error.message : "GO IA no ha podido interpretar el catálogo. No se guardó nada.");
+      setErrorMsg(catalogImportErrorMessage(error));
       setPhase("error");
     }
   };
+
+  useEffect(()=>{aiRequestId.current=undefined;},[sourceFile]);
 
   // ── URL handlers ──────────────────────────────────────────────────────────
 
@@ -298,7 +319,7 @@ export function GoOcrImportSheet({
   };
 
   const handleConfirm = async () => {
-    if (saving) return;
+    if (confirmPending.current) return;
     const selected = svcs.filter(s => s.selected);
     if (!selected.length || selected.some(s => s.name.trim().length < 2
       || !/^\d{1,6}(?:[,.]\d{1,2})?$/.test(s.priceInput.trim())
@@ -311,21 +332,22 @@ export function GoOcrImportSheet({
       return;
     }
     setSaving(true);
+    confirmPending.current=true;
     try {
       await onImport(selected.map(s => ({ name: s.name.trim(), description: s.description,
         duration: s.kind === "product" ? 0 : Number(s.durationInput), price: Number(s.priceInput.replace(",", ".")), capacity: 1,
-        kind: s.kind, category: s.category.trim(), variant: s.variant.trim() })));
+        kind: s.kind, category: s.category.trim(), variant: s.variant.trim(), ...(s.updateId?{updateId:s.updateId}:{}), ...(s.updateName?{updateName:s.updateName}:{}) })));
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     } catch (error) {
       Alert.alert(lang === "en" ? "Import not saved" : "Importación no guardada",
         error instanceof Error ? error.message : "No se pudo confirmar la importación.");
-    } finally { setSaving(false); }
+    } finally { setSaving(false);confirmPending.current=false; }
   };
 
   // ── Header metadata ───────────────────────────────────────────────────────
 
   const sourceIcon: any  = isAi ? "message-circle" : isUrl ? "globe" : isPdf ? "file-text" : "camera";
-  const sourceColor      = isAi ? "#A17721" : isUrl ? TEAL : isPdf ? PURPLE : BLUE;
+  const sourceColor = activityColor(BLUE);
   const sourceLabelShort = isAi ? "GO IA" : isUrl
     ? (lang === "en" ? "Web link"   : "Enlace web")
     : isPdf
@@ -378,13 +400,12 @@ export function GoOcrImportSheet({
           autoFocus={false}
         />
         {url.length > 0 && (
-          <TouchableOpacity
+          <GoPressable
             onPress={() => { setUrl(""); urlRef.current = ""; }}
             hitSlop={10}
-            activeOpacity={0.7}
           >
             <Feather name="x" size={15} color={DIM} />
-          </TouchableOpacity>
+          </GoPressable>
         )}
       </View>
 
@@ -392,28 +413,26 @@ export function GoOcrImportSheet({
       <Text style={s.urlExamplesLabel}>{lang === "en" ? "Examples" : "Ejemplos"}</Text>
       <View style={s.urlExamplesRow}>
         {URL_EXAMPLES.map(ex => (
-          <TouchableOpacity
+          <GoPressable
             key={ex}
             onPress={() => { const v = `https://${ex}`; setUrl(v); urlRef.current = v; }}
             style={s.urlExampleChip}
-            activeOpacity={0.7}
           >
             <Feather name="corner-right-down" size={10} color={TEAL} />
             <Text style={s.urlExampleTxt}>{ex}</Text>
-          </TouchableOpacity>
+          </GoPressable>
         ))}
       </View>
 
       {/* Analyze button */}
-      <TouchableOpacity
+      <GoPressable
         onPress={handleAnalyzeUrl}
         disabled={!url.trim()}
-        activeOpacity={0.85}
         style={[s.analyzeBtn, !url.trim() && s.analyzeBtnDisabled]}
       >
         <Feather name="search" size={15} color="#fff" />
         <Text style={s.analyzeBtnTxt}>{lang === "en" ? "Analyse link" : "Analizar enlace"}</Text>
-      </TouchableOpacity>
+      </GoPressable>
 
       {/* Disclaimer */}
       <View style={s.urlDisclaimer}>
@@ -435,39 +454,39 @@ export function GoOcrImportSheet({
         ? "Write or dictate with the keyboard microphone. You can also attach a photo or PDF. Nothing is sent when you open this screen."
         : "Escribe o dicta con el micrófono del teclado. También puedes adjuntar una foto o PDF. Al abrir esta pantalla no se envía nada."}</Text>
       <TextInput testID="catalog-ai-text" style={[s.svcNameInput, { minHeight: 116, textAlignVertical: "top", marginBottom: 12 }]}
-        multiline maxLength={4000} value={aiText} onChangeText={setAiText}
+        multiline maxLength={4000} value={aiText} onChangeText={value=>{aiRequestId.current=undefined;setAiText(value);}}
         placeholder={lang === "en" ? "e.g. Haircut 25 €, 30 min; colour 45 €, 90 min" : "Ej.: Corte 25 €, 30 min; tinte 45 €, 90 min"}
         placeholderTextColor={DIM} accessibilityLabel={lang === "en" ? "Catalogue text" : "Texto del catálogo"} />
       <View style={{ flexDirection: "row", gap: 10, marginBottom: 12 }}>
-        <TouchableOpacity testID="catalog-ai-photo" accessibilityRole="button" onPress={onChooseAiImage}
+        <GoPressable testID="catalog-ai-photo" accessibilityRole="button" onPress={onChooseAiImage}
           style={[s.retryBtn, { flex: 1 }]}><Feather name="camera" size={15} color={BLUE} />
-          <Text style={s.retryBtnTxt}>{lang === "en" ? "Photo" : "Fotografía"}</Text></TouchableOpacity>
-        <TouchableOpacity testID="catalog-ai-pdf" accessibilityRole="button" onPress={onChooseAiPdf}
+          <Text style={s.retryBtnTxt}>{lang === "en" ? "Photo" : "Fotografía"}</Text></GoPressable>
+        <GoPressable testID="catalog-ai-pdf" accessibilityRole="button" onPress={onChooseAiPdf}
           style={[s.retryBtn, { flex: 1 }]}><Feather name="file-text" size={15} color={PURPLE} />
-          <Text style={s.retryBtnTxt}>PDF</Text></TouchableOpacity>
+          <Text style={s.retryBtnTxt}>PDF</Text></GoPressable>
       </View>
       {!!sourceFile && <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 12 }}>
         <Text style={{ color: TEXT, flex: 1 }}>{sourceFile.source === "pdf" ? "PDF" : (lang === "en" ? "Photo" : "Fotografía")} {lang === "en" ? "attached locally" : "adjunto localmente"}</Text>
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel={lang === "en" ? "Remove attachment" : "Quitar adjunto"}
-          onPress={() => onRemoveAiFile?.()}><Feather name="x" size={18} color={GRAY} /></TouchableOpacity>
+        <GoPressable accessibilityRole="button" accessibilityLabel={lang === "en" ? "Remove attachment" : "Quitar adjunto"}
+          onPress={() => onRemoveAiFile?.()}><Feather name="x" size={18} color={GRAY} /></GoPressable>
       </View>}
-      <TouchableOpacity testID="catalog-ai-consent" accessibilityRole="checkbox" accessibilityState={{ checked: aiConsent }}
+      <GoPressable testID="catalog-ai-consent" accessibilityRole="checkbox" accessibilityState={{ checked: aiConsent }}
         onPress={() => setAiConsent(value => !value)} style={{ flexDirection: "row", alignItems: "flex-start", gap: 10, marginBottom: 14 }}>
         <Feather name={aiConsent ? "check-square" : "square"} size={19} color={aiConsent ? TEAL : GRAY} />
         <Text style={{ color: TEXT, flex: 1, fontSize: 13, lineHeight: 19 }}>{lang === "en"
-          ? "I authorise sending only this text and attachment to OpenAI through GO AI to interpret my catalogue. I will review the result before saving."
-          : "Autorizo enviar solo este texto y adjunto a OpenAI mediante GO IA para interpretar mi catálogo. Revisaré el resultado antes de guardar."}</Text>
-      </TouchableOpacity>
+          ? "I authorise sending this text and the selected photo (or locally recognized PDF rows) to OpenAI through GO AI. I have checked that the selected page contains only the catalogue. This uses the existing GO AI budget. I will review prices, currency and allergens before saving."
+          : "Autorizo enviar este texto y la fotografía seleccionada (o las filas del PDF leídas en GO) a OpenAI mediante GO IA. He comprobado que la página contiene solo el catálogo. Se utiliza el presupuesto existente de GO IA. Revisaré precios, moneda y alérgenos antes de guardar."}</Text>
+      </GoPressable>
       {!aiAvailable && <Text accessibilityRole="alert" style={{ color: GRAY, fontSize: 13, marginBottom: 14 }}>
         {lang === "en" ? "GO AI catalogue interpretation is not active. Nothing has been sent or saved. Use photo, PDF or web import instead."
           : "La interpretación de catálogos con GO IA no está activa. No se ha enviado ni guardado nada. Puedes usar fotografía, PDF o web."}
       </Text>}
-      <TouchableOpacity testID="catalog-ai-interpret" accessibilityRole="button" onPress={() => { void handleAiInterpret(); }}
+      <GoPressable testID="catalog-ai-interpret" accessibilityRole="button" onPress={handleAiInterpret}
         disabled={!aiAvailable || !aiConsent || (!aiText.trim() && !sourceFile)}
         style={[s.analyzeBtn, (!aiAvailable || !aiConsent || (!aiText.trim() && !sourceFile)) && s.analyzeBtnDisabled]}>
         <Feather name="message-circle" size={15} color="#fff" />
         <Text style={s.analyzeBtnTxt}>{lang === "en" ? "Interpret with GO AI" : "Interpretar con GO IA"}</Text>
-      </TouchableOpacity>
+      </GoPressable>
     </ScrollView>
   );
 
@@ -517,11 +536,19 @@ export function GoOcrImportSheet({
               : `${svcs.length} entrada${svcs.length !== 1 ? "s" : ""} detectada${svcs.length !== 1 ? "s" : ""}`}
           </Text>
         </View>
-        <TouchableOpacity onPress={toggleAll} hitSlop={8}>
+        <GoPressable onPress={toggleAll} hitSlop={8}>
           <Text style={s.toggleAllTxt}>{allSelected ? (lang === "en" ? "Deselect all" : "Deseleccionar todo") : (lang === "en" ? "Select all" : "Seleccionar todo")}</Text>
-        </TouchableOpacity>
+        </GoPressable>
       </View>
 
+      <Text style={s.reviewHint} testID="catalog-review-warning">
+        {lang === "en" ? "Check every name, price and currency. Unclear allergens require manual review; nothing has been saved."
+          : "Comprueba cada nombre, precio y moneda. Los alérgenos dudosos requieren revisión manual; todavía no se ha guardado nada."}
+      </Text>
+      {!!sourceFile && sourceFile.source==="image" && !isAi && onTryAi && <GoPressable
+        testID="catalog-review-try-ai" onPress={onTryAi}>
+        <Text style={s.toggleAllTxt}>{lang === "en" ? "Review this photograph with GO AI" : "Revisar esta fotografía con GO IA"}</Text>
+      </GoPressable>}
       <ScrollView
         style={s.reviewScroll}
         contentContainerStyle={s.reviewScrollContent}
@@ -530,19 +557,20 @@ export function GoOcrImportSheet({
       >
         {svcs.map(svc => (
           <View key={svc.id} style={[s.svcCard, !svc.selected && s.svcCardDimmed]}>
-            <TouchableOpacity onPress={() => toggleSvc(svc.id)} hitSlop={8} activeOpacity={0.7} style={s.checkboxWrap}>
+            <GoPressable onPress={() => toggleSvc(svc.id)} hitSlop={8} style={s.checkboxWrap}>
               <View style={[s.checkbox, svc.selected && s.checkboxActive]}>
                 {svc.selected && <Feather name="check" size={11} color="#fff" />}
               </View>
-            </TouchableOpacity>
+            </GoPressable>
 
             <View style={s.svcFields}>
+              {existingServices.some(value=>(value.duration===0)===(svc.kind==="product")&&value.name.trim().toLocaleLowerCase()===svc.name.trim().toLocaleLowerCase()) && <GoPressable testID={'catalog-duplicate-'+svc.id} onPress={()=>{const match=existingServices.find(value=>(value.duration===0)===(svc.kind==="product")&&value.name.trim().toLocaleLowerCase()===svc.name.trim().toLocaleLowerCase());patchSvc(svc.id,{updateId:ownerScope&&!svc.updateId&&match?catalogServiceId(businessId,match):undefined,updateName:!ownerScope&&!svc.updateName?match?.name:undefined});}}><Text style={s.reviewHint}>{svc.updateId||svc.updateName?'Actualizar existente · conservar identidad y reservas':'Ya existe · se omitirá. Pulsar para actualizar.'}</Text></GoPressable>}
               {svc.needsReview && <Text style={s.reviewHint}>
                 {lang === "en" ? "Check OCR values before saving" : "Revisa los datos reconocidos antes de guardar"}
               </Text>}
-              <TouchableOpacity accessibilityRole="button" onPress={() => patchSvc(svc.id, { kind: svc.kind === "product" ? "service" : "product" })}>
+              <GoPressable accessibilityRole="button" onPress={() => patchSvc(svc.id, { kind: svc.kind === "product" ? "service" : "product" })}>
                 <Text style={s.toggleAllTxt}>{svc.kind === "product" ? "Producto · cambiar a servicio" : "Servicio · cambiar a producto"}</Text>
-              </TouchableOpacity>
+              </GoPressable>
               <TextInput
                 style={[s.svcNameInput, !svc.selected && { color: DIM }]}
                 value={svc.name}
@@ -595,9 +623,9 @@ export function GoOcrImportSheet({
               </View>
             </View>
 
-            <TouchableOpacity onPress={() => removeSvc(svc.id)} hitSlop={10} activeOpacity={0.7} style={s.svcDeleteBtn}>
+            <GoPressable onPress={() => removeSvc(svc.id)} hitSlop={10} style={s.svcDeleteBtn}>
               <Feather name="x" size={15} color={DIM} />
-            </TouchableOpacity>
+            </GoPressable>
           </View>
         ))}
 
@@ -611,13 +639,12 @@ export function GoOcrImportSheet({
       </ScrollView>
 
       <View style={[s.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-        <TouchableOpacity onPress={onClose} style={s.cancelBtn} activeOpacity={0.7}>
+        <GoPressable onPress={onClose} style={s.cancelBtn}>
           <Text style={s.cancelBtnTxt}>{lang === "en" ? "Cancel" : "Cancelar"}</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
+        </GoPressable>
+        <GoPressable
           onPress={handleConfirm}
           disabled={selectedCount === 0 || saving}
-          activeOpacity={0.85}
           style={[s.confirmBtn, (selectedCount === 0 || saving) && s.confirmBtnDisabled]}
         >
           <Feather name="download" size={14} color="#fff" />
@@ -626,7 +653,7 @@ export function GoOcrImportSheet({
               ? `Add ${selectedCount} item${selectedCount !== 1 ? "s" : ""}`
               : `Añadir ${selectedCount} entrada${selectedCount !== 1 ? "s" : ""}`}
           </Text>
-        </TouchableOpacity>
+        </GoPressable>
       </View>
     </Animated.View>
   );
@@ -640,34 +667,37 @@ export function GoOcrImportSheet({
       </View>
       <Text style={s.errorTitle}>{lang === "en" ? "Could not read the source" : "No se pudo leer la fuente"}</Text>
       <Text style={s.errorMsg}>{errorMsg}</Text>
+      {!!sourceFile && sourceFile.source==="image" && !isAi && onTryAi && <GoPressable
+        testID="catalog-ocr-try-ai" onPress={onTryAi} style={s.retryBtn}>
+        <Feather name="zap" size={14} color={BLUE}/>
+        <Text style={s.retryBtnTxt}>{lang==="en"?"Interpret with GO AI":"Interpretar con GO IA"}</Text>
+      </GoPressable>}
       {isUrl && (
-        <TouchableOpacity
+        <GoPressable
           onPress={() => setPhase("url_input")}
           style={[s.retryBtn, { marginBottom: 8 }]}
-          activeOpacity={0.8}
         >
           <Feather name="edit-2" size={14} color={TEAL} />
           <Text style={[s.retryBtnTxt, { color: TEAL }]}>{lang === "en" ? "Change link" : "Cambiar enlace"}</Text>
-        </TouchableOpacity>
+        </GoPressable>
       )}
-      {isUrl && <TouchableOpacity
+      {isUrl && <GoPressable
         onPress={() => doExtract(urlRef.current)}
         style={s.retryBtn}
-        activeOpacity={0.8}
       >
         <Feather name="refresh-cw" size={14} color={BLUE} />
         <Text style={s.retryBtnTxt}>{lang === "en" ? "Try again" : "Intentar de nuevo"}</Text>
-      </TouchableOpacity>}
-      {isAi && <TouchableOpacity onPress={() => setPhase("ai_input")} style={s.retryBtn} activeOpacity={0.8}>
+      </GoPressable>}
+      {isAi && <GoPressable onPress={() => setPhase("ai_input")} style={s.retryBtn}>
         <Feather name="edit-2" size={14} color={BLUE} />
         <Text style={s.retryBtnTxt}>{lang === "en" ? "Review request" : "Revisar solicitud"}</Text>
-      </TouchableOpacity>}
-      {!!sourceFile && <TouchableOpacity onPress={() => doExtract(undefined, sourceFile)} style={s.retryBtn} activeOpacity={0.8}>
+      </GoPressable>}
+      {!!sourceFile && !isAi && <GoPressable onPress={() => doExtract(undefined, sourceFile)} style={s.retryBtn}>
         <Feather name="refresh-cw" size={14} color={BLUE} />
         <Text style={s.retryBtnTxt}>{lang === "en" ? "Try again" : "Intentar de nuevo"}</Text>
-      </TouchableOpacity>}
-      {!!sourceFile && /No se encontraron/.test(errorMsg) &&
-        <Text style={s.errorMsg}>{lang === "en" ? "GO AI document interpretation is not available yet." : "La interpretación de documentos con GO IA aún no está disponible."}</Text>}
+      </GoPressable>}
+      {!!sourceFile && !isAi && /No se encontraron/.test(errorMsg) &&
+        <Text style={s.errorMsg}>{lang === "en" ? "You can review the document or enter the missing data manually." : "Puedes revisar el documento o introducir los datos que faltan manualmente."}</Text>}
     </View>
   );
 
@@ -678,7 +708,7 @@ export function GoOcrImportSheet({
       visible={visible}
       transparent
       animationType="none"
-      onRequestClose={onClose}
+      onRequestClose={()=>{if(!saving)onClose();}}
       statusBarTranslucent
     >
       <View style={s.overlay}>
@@ -699,9 +729,9 @@ export function GoOcrImportSheet({
                 <Text style={s.headerSub}>{sourceLabelShort}</Text>
               </View>
             </View>
-            <TouchableOpacity onPress={onClose} hitSlop={10} style={s.closeBtn} activeOpacity={0.7}>
+            <GoPressable disabled={saving} onPress={onClose} hitSlop={10} style={s.closeBtn}>
               <Feather name="x" size={22} color={GRAY} />
-            </TouchableOpacity>
+            </GoPressable>
           </View>
 
           <View style={s.divider} />
@@ -722,7 +752,7 @@ export function GoOcrImportSheet({
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
-const s = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.45)",

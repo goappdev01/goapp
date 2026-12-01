@@ -50,6 +50,19 @@ function fixture({ role = 'empresa', expired = true, reply, secureRead } = {}) {
   return {api:scope.exports, auth, secure, memory, calls};
 }
 
+test('catalog failures retain server error code and safe request reference through the authenticated transport', async () => {
+  const requestId = '77777777-7777-4777-8777-777777777777';
+  const f = fixture({expired:false,reply:async()=>Response.json({error:'El lector agotó su tiempo.',code:'CATALOG_ENGINE_TIMEOUT',requestId},{status:422})});
+  await assert.rejects(() => f.api.supabaseApiRequest('/supabase/admin/business-documents/legacy/catalog-import/extract',
+    {method:'POST',body:'{}'},true,user), error => {
+    assert.equal(error.code,'CATALOG_ENGINE_TIMEOUT'); assert.equal(error.requestId,requestId);
+    assert.equal(error.message,'El lector agotó su tiempo.'); return true;
+  });
+  const bad = fixture({expired:false,reply:async()=>Response.json({error:'Error',requestId:'private/document/path'},{status:422})});
+  await assert.rejects(() => bad.api.supabaseApiRequest('/supabase/admin/business-documents/legacy/catalog-import/extract',{},true,user),
+    error => { assert.equal(error.requestId,undefined); return true; });
+});
+
 test('registered catalogue does not hide or copy a local DEMO company', async () => {
   const demo={id:'demo_business_1',name:'DEMO peluquería',bookingActive:true};
   const f=fixture({expired:false,reply:async()=>Response.json([{id:own,name:'Registrada',booking_enabled:true}])});

@@ -6,6 +6,7 @@ import { TECHNICAL_PERMISSIONS } from "../lib/adminPermissions";
 import { bearerHeader, supabaseRequest, supabaseStorageRequest } from "../lib/supabase";
 import { serverModulePublication } from "../lib/modulePublication";
 import { GO_MODULE_STAGE_LABELS, GO_RESERVATION_SECTORS } from "@workspace/api-zod";
+import { catalogAiAvailable } from "../lib/catalogAi";
 
 const router: IRouter = Router();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -32,7 +33,8 @@ router.get("/catalog-import/usage", requireAdminPermission("admin.access"), asyn
   if (!response.ok) { res.status(502).json({ error: "No se pudo consultar el uso de importaciones." }); return; }
   const rows = await response.json();
   if (!Array.isArray(rows)) { res.status(502).json({ error: "Métricas de importación no disponibles." }); return; }
-  res.json({ days: rows, aiAvailable: false, aiCalls: 0, inputTokens: 0, outputTokens: 0, estimatedCostEur: null });
+  res.json({ days: rows, aiAvailable: await catalogAiAvailable(req.header("authorization")), aiCalls: null, inputTokens: null, outputTokens: null, estimatedCostEur: null,
+    accounting: "shared-go-ia" });
 });
 
 router.get("/trial/applications", requireAdminPermission("ownership.manage"), async (req, res) => {

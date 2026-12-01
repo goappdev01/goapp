@@ -47,7 +47,7 @@ test('catalogue photo preference and private signed URL require the caller and m
     const result = await request('/catalog-photo-url?' + new URLSearchParams({ ref: reference }));
     assert.equal(result.status, 200);
     assert.match((await result.json()).url, /^https:\/\/test\.invalid\/storage\/v1\/object\/sign\/go-catalog-photos\//);
-    assert.equal(calls.find(call => call.path.endsWith('/services'))?.search.get('ui_metadata->>photoUri'), `eq.${reference}`);
+    assert.ok(calls.find(call => call.path.endsWith('/services'))?.search.get('or').includes('ui_metadata->photoUris.cs.'));
     photo = 'none'; assert.equal((await request('/catalog-photo-url?' + new URLSearchParams({ ref: reference }))).status, 404);
     photo = reference; published = false;
     assert.equal((await request('/catalog-photo-url?' + new URLSearchParams({ ref: reference }))).status, 404);

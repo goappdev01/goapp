@@ -102,3 +102,11 @@ test('wizard speed: an edit arriving during a flush must also be acknowledged; c
 test('wizard speed: a remote no-op refresh publishes the current document without issuing another write',async()=>{
  const server=service(),a=instance(server).make(),b=instance(server).make();await a.updateConfig({businessName:'Old'});await b.updateConfig({businessName:'Remote latest'});let notified=0;a.subscribe(()=>notified++);const write=server.transport.write;let writes=0;server.transport.write=async(...args)=>{writes++;return write(...args)};await a.updateConfig({businessName:'Remote latest'});assert.equal(notified,1);assert.equal(writes,0);assert.equal(a.getSnapshot().config.businessName,'Remote latest');
 });
+
+test('reviewed catalogue import preserves service identities, photos and bookings through two cold devices',async()=>{
+ const server=service(),first=instance(server),a=first.make();await a.updateConfig({services:[{name:'Corte',price:20,duration:30,capacity:2,photoUri:'demo-catalog:corte-caballero',photoUris:['demo-catalog:corte-caballero']}]});
+ const review=load('data/catalogReview.ts'),before=clone(a.getSnapshot()),id=review.catalogServiceId(a.businessId,before.config.services[0]);
+ await a.transformConfig(config=>review.mergeReviewedBusinessCatalog(config,[{name:'Corte',price:25,duration:30,capacity:1,kind:'service',description:'Revisado',updateId:id},{name:'Croquetas',price:8.5,duration:0,capacity:1,kind:'product',category:'Tapas',description:''},{name:'Corte',price:100,duration:30,capacity:1,description:'Duplicado omitido'}],a.businessId));
+ const b=instance(server).make();await b.load();const saved=b.getSnapshot();assert.equal(saved.config.services.length,1);assert.equal(saved.config.services[0].catalogId,id);assert.equal(saved.config.services[0].price,25);assert.equal(saved.config.services[0].capacity,2);assert.deepEqual(clone(saved.config.services[0].photoUris),['demo-catalog:corte-caballero']);assert.equal(saved.config.catalogProducts.length,1);assert.equal(saved.config.catalogProducts[0].durationMinutes,0);assert.deepEqual(clone(saved.bookings),before.bookings);
+ await assert.rejects(a.transformConfig(config=>review.mergeReviewedBusinessCatalog(config,[{name:'Otro',price:1,duration:20,capacity:1,description:'',updateId:'foreign'}],a.businessId)),/catálogo ha cambiado/);
+});

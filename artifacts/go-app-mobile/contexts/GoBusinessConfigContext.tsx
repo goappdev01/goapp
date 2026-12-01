@@ -70,10 +70,12 @@ const LEGACY_PLANTILLA_KEY  = "go_plantilla_items_v1";
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export type SavedService = {
+  catalogId?: string;
   description?: string;
   category?: string;
   /** Bundled example reference for any business; private data URI only in DEMO. */
   photoUri?: string;
+  photoUris?: string[];
   name:      string;
   duration:  number;
   price:     number;
@@ -394,7 +396,7 @@ async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string)
   const configuredServices = cfg.services.filter(service => service.name.trim());
   const services = serializeServiceConfiguration(cfg.services, { resources: bookingResources ?? [] })
     .map((service, index) => ({ ...service, category: configuredServices[index]?.category,
-      photoUri: configuredServices[index]?.photoUri }));
+      photoUri: configuredServices[index]?.photoUri, photoUris:configuredServices[index]?.photoUris, catalogId:configuredServices[index]?.catalogId }));
   // Validate before any remote write; an earlier closing time explicitly means next day.
   for (const day of cfg.activeDays) {
     const schedule = migrateDayScheduleEntry(cfg.daySchedules?.[String(day)] ?? { from: cfg.openFrom, to: cfg.openTo });
@@ -452,6 +454,7 @@ async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string)
   // Nunca restaura ítems borrados por el usuario.
   {
     const existingItems  = await getBookableItems(resolvedId);
+    const desiredIds = new Set(services.map(s=>s.catalogId).filter(Boolean));
     const desiredTitles  = new Set(
       services.map((s) => s.name.toLowerCase().trim()).filter(Boolean)
     );
@@ -459,7 +462,7 @@ async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string)
     // Delete items whose title is no longer in config.services — sequential to
     // avoid the read-modify-write race condition on go_bookable_items_v1.
     const toDeleteItems = existingItems.filter(
-      (i) => i.catalogKind !== "product" && !desiredTitles.has(i.title.toLowerCase().trim())
+      (i) => i.catalogKind !== "product" && !desiredIds.has(i.id) && !desiredTitles.has(i.title.toLowerCase().trim())
     );
     for (const item of toDeleteItems) {
       await deleteBookableItem(item.id, resolvedId);
@@ -467,7 +470,7 @@ async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string)
 
     // Re-fetch after deletions to build an accurate title→item map
     const remainingItems = existingItems.filter(
-      (i) => i.catalogKind !== "product" && desiredTitles.has(i.title.toLowerCase().trim())
+      (i) => i.catalogKind !== "product" && (desiredIds.has(i.id) || desiredTitles.has(i.title.toLowerCase().trim()))
     );
     const titleToItem = new Map(
       remainingItems.map((i) => [i.title.toLowerCase().trim(), i])
@@ -478,7 +481,7 @@ async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string)
     // same stale snapshot and the last write wipes earlier creates.
     for (const svc of services) {
       const key      = svc.name.toLowerCase().trim();
-      const existing = titleToItem.get(key);
+      const existing = remainingItems.find(item=>item.id===svc.catalogId) ?? titleToItem.get(key);
       const pendingTiming = isServiceTimingPending(svc.timing);
       // Full times are persisted in business_settings. A pending plan never
       // reaches the booking compiler and the catalogue entry remains inactive.
@@ -491,6 +494,8 @@ async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string)
         ? {catalogMetadata: catalogueMetadata} : {};
       if (existing) {
         const changed =
+          existing.title !== svc.name ||
+          JSON.stringify(existing.photoUris) !== JSON.stringify(svc.photoUris) ||
           existing.active !== !pendingTiming ||
           Boolean(existing.catalogMetadata?.timingConfigurationPending) !== pendingTiming ||
           existing.durationMinutes  !== svc.duration          ||
@@ -501,7 +506,7 @@ async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string)
           JSON.stringify(existing.timing) !== JSON.stringify(catalogueTiming) || existing.description !== svc.description;
         if (changed) {
           await saveBookableItem({
-            ...existing,
+            ...existing, title:svc.name, photoUris:svc.photoUris,
             active: !pendingTiming,
             ...metadataPatch,
             durationMinutes:  svc.duration,
@@ -527,7 +532,7 @@ async function ensureBookingRecord(cfg: BusinessConfig, onResolved: (id: string)
           visible:          true,
           timing:           catalogueTiming,
           description:      svc.description,
-          photoUri:         svc.photoUri,
+          photoUri:         svc.photoUri, photoUris:svc.photoUris,
         });
       }
     }

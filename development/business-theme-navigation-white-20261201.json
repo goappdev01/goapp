@@ -1,0 +1,36 @@
+{
+  "mission": "Correct corporate wizard foreground and navigation states",
+  "date": "2026-12-01",
+  "baseMain": "94da6328deda1052c4391318856483eb6d8dbf3c",
+  "changes": [
+    "Shared foreground token is white for filled activity controls; removed automatic black foreground calculation.",
+    "All eight navigation circles and their labels use the activity color independently of saved completion flags; numbers and checks use the shared white token.",
+    "Completion state and final confirmation green remain unchanged.",
+    "Existing measured floating-control scroll clearance also applies to hours and summary; hidden keyboard navigation does not add unnecessary tail padding.",
+    "Floating positions and the absolute safe footer are unchanged."
+  ],
+  "tests": {
+    "directedPassed": 11,
+    "typescript": "PASS",
+    "gitDiffCheck": "PASS",
+    "scenarios": [
+      "New/existing completion flags, Restaurant and Beauty palette",
+      "Next, Forward, company floor and selected weekdays",
+      "Final confirmation retains green",
+      "Measured navigation height on both hands and 320/390/768/1024 widths",
+      "Keyboard open/closed, shared styles and context isolation"
+    ],
+    "physicalIphoneTablet": "Pending owner validation"
+  },
+  "systems": {
+    "businessLogic": "Unchanged",
+    "reservations": "Unchanged",
+    "persistence": "Unchanged",
+    "backendSource": "Unchanged",
+    "migrations": "None required",
+    "PC1": "Untouched",
+    "metro8089": "Untouched",
+    "factory": "Not activated"
+  },
+  "metroDependency": "Prior exclusive restart was rejected by automatic approval review with blocked by policy. No repeated restart attempt; owner manual restart requested to complete full bundle verification."
+}

@@ -51,6 +51,7 @@ export type BookableItem = {
   description?: string;
   /** DEMO-only image reference; live images require a protected server contract. */
   photoUri?: string;
+  photoUris?: string[];
   catalogMetadata?: Record<string, unknown>;
   catalogKind?: "service" | "product";
   id: string;
@@ -232,12 +233,14 @@ type StoredSupabaseSession = AuthSession;
 export class BookingApiError extends Error {
   readonly status: number;
   readonly code?: string;
+  readonly requestId?: string;
 
-  constructor(message: string, status: number, code?: string) {
+  constructor(message: string, status: number, code?: string, requestId?: string) {
     super(message);
     this.name = "BookingApiError";
     this.status = status;
     this.code = code;
+    this.requestId = requestId;
   }
 }
 
@@ -329,12 +332,13 @@ async function performSupabaseRequest<T>(
   }
   if (!response.ok) {
     const errorBody = payload && typeof payload === "object"
-      ? payload as { error?: unknown; message?: unknown; code?: unknown }
+      ? payload as { error?: unknown; message?: unknown; code?: unknown; requestId?: unknown }
       : {};
     throw new BookingApiError(
       String(errorBody.message ?? errorBody.error ?? "No se pudo completar la operación de reservas."),
       response.status,
       errorBody.code ? String(errorBody.code) : undefined,
+      typeof errorBody.requestId === "string" && /^[0-9a-f-]{36}$/i.test(errorBody.requestId) ? errorBody.requestId : undefined,
     );
   }
   return payload as T;
@@ -426,7 +430,7 @@ function isCatalogReferenceSyntax(value: unknown): boolean {
   return typeof value === "string" && /^demo-catalog:[a-z0-9-]{1,64}$/.test(value);
 }
 export function isCatalogStorageReference(value: unknown): value is string {
-  return typeof value === "string" && /^go-storage:[0-9a-f-]{36}\/[0-9a-f-]{36}\.(?:jpg|png)$/i.test(value);
+  return typeof value === "string" && /^go-storage:(?:[0-9a-f-]{36}|owner\/[0-9a-f-]{36}\/(?:legacy|[0-9a-f-]{36}))\/[0-9a-f-]{36}\.(?:jpg|png)$/i.test(value);
 }
 function mapRemoteService(row: RemoteService): BookableItem {
   return {
@@ -449,6 +453,7 @@ function mapRemoteService(row: RemoteService): BookableItem {
     timing: row.ui_metadata?.timing,
     photoUri: isCatalogReferenceSyntax(row.ui_metadata?.photoUri) || isCatalogStorageReference(row.ui_metadata?.photoUri) || row.ui_metadata?.photoUri === "none"
       ? row.ui_metadata?.photoUri : undefined,
+    photoUris: Array.isArray(row.ui_metadata?.photoUris) ? row.ui_metadata.photoUris.filter(value=>isCatalogReferenceSyntax(value)||isCatalogStorageReference(value)).slice(0,12) : undefined,
   };
 }
 
@@ -622,18 +627,22 @@ export async function saveCatalogPhotoPreference(value: boolean, expectedUserId:
     { method: "PUT", body: JSON.stringify({ showPhotos: value }) }, true, expectedUserId);
   if (result?.showPhotos !== value) throw new BookingApiError("No se confirmó la preferencia de fotos.", 502);
 }
-export async function uploadCatalogPhoto(businessId: string, mimeType: "image/jpeg" | "image/png", contentBase64: string): Promise<string> {
-  if (!isCloudId(businessId)) throw new BookingApiError("Selecciona una empresa real válida.", 400);
-  const result = await supabaseApiRequest<{ photoUri: string }>(`${management}/businesses/${businessId}/catalog-photos`,
-    { method: "POST", body: JSON.stringify({ mime_type: mimeType, content_base64: contentBase64 }) }, true);
+export async function uploadCatalogPhoto(businessId: string, mimeType: "image/jpeg" | "image/png", contentBase64: string, ownerScope?: {document:string;ownerUserId:string}): Promise<string> {
+  if (!ownerScope && !isCloudId(businessId) || ownerScope && ownerScope.document!=="legacy"&&!isCloudId(ownerScope.document)) throw new BookingApiError("Selecciona una empresa central válida.", 400);
+  const route=ownerScope?`/supabase/admin/business-documents/${ownerScope.document}/catalog-photos`:`${management}/businesses/${businessId}/catalog-photos`;
+  const result = await supabaseApiRequest<{ photoUri: string }>(route,
+    { method: "POST", body: JSON.stringify({ mime_type: mimeType, content_base64: contentBase64 }) }, true,ownerScope?.ownerUserId);
   const photoUri: unknown = result?.photoUri;
-  if (!isCatalogStorageReference(photoUri) || !photoUri.startsWith(`go-storage:${businessId}/`))
+  if (!isCatalogStorageReference(photoUri) || !photoUri.startsWith(ownerScope?`go-storage:owner/${ownerScope.ownerUserId}/${ownerScope.document}/`:`go-storage:${businessId}/`))
     throw new BookingApiError("No se confirmó la fotografía de esta empresa.", 502);
   return photoUri;
 }
 export async function getCatalogPhotoUrl(photoUri: string, expectedUserId: string): Promise<string> {
   if (!isCatalogStorageReference(photoUri)) throw new BookingApiError("Fotografía inválida.", 400);
-  const result = await supabaseApiRequest<{ url: string }>(`/supabase/catalog-photo-url?${new URLSearchParams({ ref: photoUri })}`, {}, true, expectedUserId);
+  const owner=/^go-storage:owner\/([^/]+)\/([^/]+)\//.exec(photoUri);
+  if(owner&&owner[1]!==expectedUserId) throw new BookingApiError("Fotografía privada de otra cuenta.",403);
+  const route=owner?`/supabase/admin/business-documents/${owner[2]}/catalog-photos/url`:"/supabase/catalog-photo-url";
+  const result = await supabaseApiRequest<{ url: string }>(`${route}?${new URLSearchParams({ ref: photoUri })}`, {}, true, expectedUserId);
   if (typeof result?.url !== "string" || !result.url.startsWith("https://") || !result.url.includes("/storage/v1/object/sign/go-catalog-photos/"))
     throw new BookingApiError("No se pudo verificar la fotografía.", 502);
   return result.url;
@@ -646,7 +655,7 @@ function serviceBody(item: Omit<BookableItem, "id">) {
     || Object.values(item.timing?.professionalTimings ?? {}).some(timing => timing.configurationStatus === "pending");
   return { name: item.title, duration_minutes: item.durationMinutes, price: item.price, currency: "EUR", active: pending ? false : item.active,
     ui_metadata: { ...item.catalogMetadata, description: item.description, type: item.type, catalogKind: item.catalogKind ?? "service", customerCapacity: item.customerCapacity, unitQuantity: item.unitQuantity, paymentRequired: item.paymentRequired, visible: item.visible, timingConfigurationPending: pending ? true : undefined, timing: pending ? undefined : item.timing,
-      ...(item.photoUri !== undefined ? { photoUri: item.photoUri } : {}) } };
+      ...(item.photoUri !== undefined ? { photoUri: item.photoUri } : {}), ...(item.photoUris!==undefined?{photoUris:item.photoUris}:{}) } };
 }
 type RemoteStaff = { id: string; business_id: string; display_name: string; active: boolean; ui_metadata?: Partial<Staff> & { archived?: boolean } };
 const mapStaff = (r: RemoteStaff): Staff => ({ id: r.id, businessId: r.business_id, name: r.display_name, active: r.active, emoji: r.ui_metadata?.emoji, serviceIds: r.ui_metadata?.serviceIds, bookingBlocks: r.ui_metadata?.bookingBlocks, gapPolicy: r.ui_metadata?.gapPolicy });
