@@ -240,7 +240,7 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
       addListener: (event, fn) => { const listeners = keyboardListeners.get(event) ?? new Set(); listeners.add(fn); keyboardListeners.set(event, listeners); return { remove: () => listeners.delete(fn) }; },
       dismiss() { keyboardDismisses++; focusedInput?.blur(); focusedInput = null; keyboardVisible = false; for (const event of ["keyboardWillHide", "keyboardDidHide"]) for (const fn of keyboardListeners.get(event) ?? []) fn(); },
     },
-    StyleSheet: { create: v => v, absoluteFill: {}, absoluteFillObject: {} }, Dimensions: { get: () => ({ width, height, fontScale }) }, useWindowDimensions: () => ({ width, height, fontScale }),
+    StyleSheet: { create: v => v, hairlineWidth: 0.5, absoluteFill: {}, absoluteFillObject: {} }, Dimensions: { get: () => ({ width, height, fontScale }) }, useWindowDimensions: () => ({ width, height, fontScale }),
     Platform: { OS: "ios", isPad, select: options => options.ios ?? options.default },
     Animated: { Value, View: "Animated.View", timing: () => animation, spring: () => animation, add: () => 0, sequence: () => animation, loop: () => animation },
     Easing: { in: () => 0, inOut: () => 0, quad: 0 },
@@ -2301,4 +2301,19 @@ test('wizard speed: revisiting a completed step performs no I/O and Next gives i
 });
 test('wizard speed: a failed central field save prevents Next; retry advances only after actual acknowledgement',async()=>{
  const f=dataFixture();await configuredSalon(f);const ui=configurationUI(f,0);ui.props.startAtSteps=true;f.failWrites(true);await assert.rejects(f.store.updateConfig({businessName:'Pending name'}));await button(ui.render(),'biz_next').props.onPress();assert.ok(component(ui.render(),'StepNombre'));assert.match(ui.alerts.at(-1)[1],/guardar|storage failure/);f.failWrites(false);await button(ui.render(),'biz_next').props.onPress();assert.ok(component(ui.render(),'StepUbicacion'));assert.equal((await f.make().load()).config.businessName,'Pending name');
+});
+
+
+test('spaces visual: centered Area labels and thin black separators follow whole groups on iPhone and tablet without changing data',async()=>{
+ const flat=style=>Object.assign({},...(Array.isArray(style)?style.flat(Infinity):[style]).filter(Boolean));
+ for(const [width,fontScale] of [[320,1],[390,1],[768,1],[1024,1.5]]){
+  const f=dataFixture();await f.store.updateConfig({sectorId:'restauracion',subId:'restaurante',plantillaItems:[{id:'bar',label:'Barra',count:2,capacity:4,zone:'Interior'},{id:'tables',label:'Mesas',count:7,elementType:'mesa',capacity:4,zone:'Sala'},{id:'terrace',label:'Terraza',count:2,capacity:6,zone:'Exterior'},{id:'custom',label:'Reservado',count:1,capacity:8,zone:'Privado'}]});
+  const before=JSON.stringify(f.store.getSnapshot()),ui=configurationUI(f,4,{width,fontScale}),{page}=ui.enterStep('StepEspacios');const blocks=nodes(page()).filter(n=>n.props.testID?.startsWith('space-group-block-'));assert.equal(blocks.length,4);
+  for(const [i,block] of blocks.entries()){
+   const style=flat(block.props.style),id=block.props.testID.replace('space-group-block-','');assert.ok(nodes(block).some(n=>n.props.testID==='space-group-'+id));assert.ok(nodes(block).some(n=>n.props.testID==='space-zone-'+id));
+   if(i<blocks.length-1){assert.equal(style.borderBottomColor,'#000000');assert.ok(style.borderBottomWidth>0&&style.borderBottomWidth<=1);assert.equal(style.marginBottom+style.borderBottomWidth,6);}else{assert.ok(!style.borderBottomWidth);assert.equal(style.marginBottom,6);}
+   const label=nodes(block).find(n=>n.type==='Text'&&text(n)==='Zona');assert.equal(flat(label.props.style).textAlign,'center');assert.equal(flat(label.props.style).color,'#000000');const column=nodes(block).find(n=>n.children?.includes(label));assert.ok(column.children.some(n=>n.props?.testID==='space-zone-'+id));
+  }
+  const scroll=nodes(ui.render()).find(n=>n.type==='ScrollView'&&n.props.contentContainerStyle);assert.equal(scroll.props.style.flex,1);assert.ok(scroll.props.contentContainerStyle.paddingBottom>=84+136);button(page(),'Añadir').props.onPress();const addingPage=page(),newField=nodes(addingPage).find(n=>n.props.testID==='new-space-zone'),newColumn=nodes(addingPage).find(n=>n.children?.includes(newField)),label=newColumn.children.find(n=>n.type==='Text'&&text(n)==='Zona');assert.equal(flat(label.props.style).textAlign,'center');assert.equal(JSON.stringify(f.store.getSnapshot()),before);
+ }
 });

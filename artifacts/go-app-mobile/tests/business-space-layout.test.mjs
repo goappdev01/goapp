@@ -31,3 +31,11 @@ test('actual wizard reveal uses measured custom bounds, ignores stale focus and 
  let delayed;input.measureInWindow=fn=>delayed=fn;target.exports.reveal(input);input.focused=false;delayed(20,250,320,38);assert.equal(scrolls.length,1);
  input.focused=true;input.y=120;input.measureInWindow=fn=>fn(20,input.y,320,38);target.scrollOffset.current=0;target.floatingNavigationRef.current.measureInWindow=fn=>fn(310,100,64,136);target.exports.reveal(input);assert.ok(tops[0]>0);assert.equal(scrolls.length,1);
 });
+
+test('last-group fields and Add can scroll clear of either floating column on iPhone/tablet without moving saved positions',()=>{
+ for(const [width,height]of [[320,340],[390,500],[768,700],[1024,850]])for(const left of [true,false])for(const fraction of [0,.5,1]){
+  const viewport={x:0,y:100,width,height},floating={x:left?0:width-64,y:100+(height-136)*fraction,width:64,height:136},saved=JSON.stringify(floating);
+  for(const controlHeight of [38,44]){const control={x:16,y:floating.y+48,width:width-32,height:controlHeight},delta=businessControlScrollDelta(viewport,control,floating),after=control.y-delta;assert.ok(after>=viewport.y+12);assert.ok(after+controlHeight<=viewport.y+height-12);assert.ok(after+controlHeight<=floating.y-12||after>=floating.y+floating.height+12);}
+  assert.equal(JSON.stringify(floating),saved);
+ }
+});

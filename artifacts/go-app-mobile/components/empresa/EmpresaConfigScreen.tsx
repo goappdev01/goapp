@@ -2268,8 +2268,12 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional, onRevealFi
           </View>
         )}
 
-        {items.map(item => (
-          <View key={item.id} style={restaurantResources ? { width: "100%", maxWidth: resourceLayout.maxWidth, alignSelf: "center", marginBottom: 6 } : undefined}>
+        {items.map((item, index) => (
+          <View key={item.id} testID={"space-group-block-" + item.id} style={[
+            restaurantResources && { width: "100%", maxWidth: resourceLayout.maxWidth, alignSelf: "center", marginBottom: 6 },
+            !isPeople && index < items.length - 1 && { borderBottomColor: "#000000", borderBottomWidth: StyleSheet.hairlineWidth,
+              ...(restaurantResources ? { marginBottom: 6 - StyleSheet.hairlineWidth } : {}) },
+          ]}>
             {/* ── Item header row ── */}
             <View testID={"space-group-" + item.id} onLayout={event => { if (!isPeople) { const width = Math.max(0, event.nativeEvent.layout.width - 26); setSpaceRowWidth(previous => Math.abs(previous - width) > 1 ? width : previous); } }} style={[c.itemRow, { borderColor: color + "25", backgroundColor: color + "04" }, !isPeople && { columnGap: 8, rowGap: 8, flexWrap: rowLayout.stacked ? "wrap" : "nowrap" }, restaurantResources && { paddingVertical: 6, marginBottom: 2 }]}>
               <View style={isPeople ? { flexDirection: "row", alignItems: "center", flex: 1, gap: 10 } : { flexDirection: "row", alignItems: "center", gap: 6, flexGrow: 1, flexShrink: 1, flexBasis: rowLayout.stacked ? "100%" : 0 }}>
@@ -2326,7 +2330,7 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional, onRevealFi
                   style={[c.itemInput, resourceInput, { textAlign: "center" }]} />
               </View>
               <View style={{ minWidth: 124, flexGrow: 1, flexShrink: 1, flexBasis: 0 }}>
-                <Text style={resourceTitle}>{lang === "en" ? "Area" : "Zona"}</Text>
+                <Text style={[resourceTitle, { textAlign: "center" }]}>{lang === "en" ? "Area" : "Zona"}</Text>
                 <TextInput testID={"space-zone-" + item.id} accessibilityLabel={(lang === "en" ? "Area of " : "Zona de ") + item.label}
                   ref={input => { const key = "space-zone:" + item.id; if (input) professionalInputs.current.set(key,input); else professionalInputs.current.delete(key); }}
                   onFocus={() => revealResource("space-zone:" + item.id)} hitSlop={{top:3,bottom:3,left:0,right:0}}
@@ -2620,7 +2624,7 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional, onRevealFi
                     hitSlop={{top:3,bottom:3,left:0,right:0}} value={newCapacity} editable={!spaceBusy} onChangeText={setNewCapacity} keyboardType="number-pad" style={[c.itemInput, resourceInput, { textAlign: "center" }]} />
                 </View>
                 <View style={{ minWidth: 124, flexGrow: 1, flexShrink: 1, flexBasis: 0 }}>
-                  <Text style={resourceTitle}>{lang === "en" ? "Area" : "Zona"}</Text>
+                  <Text style={[resourceTitle, { textAlign: "center" }]}>{lang === "en" ? "Area" : "Zona"}</Text>
                   <TextInput testID="new-space-zone" accessibilityLabel={lang === "en" ? "Area" : "Zona"} editable={!spaceBusy} value={newZone} onChangeText={setNewZone} maxLength={160}
                     accessibilityHint={lang === "en" ? "Defaults to the group name." : "Si no indicas otra, se usa el nombre del grupo."}
                     ref={input => { if (input) professionalInputs.current.set("new-space-zone",input); else professionalInputs.current.delete("new-space-zone"); }} onFocus={() => revealResource("new-space-zone")}
