@@ -383,7 +383,8 @@ export default function SpaceScene({ incidents, provisionalAnchor, focusRequest,
       onPointerUp={() => move(direction, false)} onPointerCancel={() => move(direction, false)}
       onPointerLeave={() => move(direction, false)} style={styles.move}>{symbol}</button>;
 
-  return <div style={styles.root}>
+  return <div className="go-space-viewer" style={styles.root}>
+    <style>{'.go-space-viewer button:active { filter: brightness(1.35); }'}</style>
     <div ref={rootRef} style={styles.canvas} aria-label="Vivienda tridimensional interactiva" />
     {error && <div role="alert" style={styles.error}>{error}</div>}
     <div style={styles.top}>

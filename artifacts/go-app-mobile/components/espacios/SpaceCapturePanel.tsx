@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { GoPressable as Pressable } from "@/components/ui/GoPressable";
 import * as ImagePicker from "expo-image-picker";
 import * as Sharing from "expo-sharing";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -476,9 +477,9 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
               dom={{ useExpoDOMWebView: false, scrollEnabled: false, bounces: false,
                 onMessage: onSplatMessage, style: { width: "100%", height: immersive ? immersiveViewportHeight : modelViewportHeight },
                 containerStyle: { width: "100%", height: immersive ? immersiveViewportHeight : modelViewportHeight } }} />}
-          <Pressable accessibilityRole="button" disabled={splatState === "checking" || splatState === "preparing"}
+          <Pressable accessibilityRole="button" showActivity={false} disabled={splatState === "checking" || splatState === "preparing"}
             accessibilityLabel={visualMode === "mesh" ? "Abrir vista realista" : "Volver a malla e incidencias"}
-            onPress={() => { if (visualMode === "mesh") void openSplat();
+            onPress={() => { if (visualMode === "mesh") return openSplat();
               else { setVisualMode("mesh"); setModelState("loading"); setSlowModel(false);
                 setModelLoadingLabel("Cargando malla privada…"); } }}
             style={[styles.viewSwitch, { top: immersive ? 64 : 12 }]}>
@@ -531,7 +532,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
             onClose={() => setDatePicker(null)} optional />
           <View style={styles.row}><Pressable accessibilityRole="button" onPress={cancelPoint} style={styles.button}>
             <Text style={styles.buttonText}>Cancelar punto</Text></Pressable>
-            <Pressable accessibilityRole="button" disabled={busy || !pointTitle.trim()} onPress={() => { void savePoint(); }}
+            <Pressable accessibilityRole="button" disabled={busy || !pointTitle.trim()} onPress={() => savePoint()}
               style={styles.button}><Text style={styles.buttonText}>Guardar incidencia</Text></Pressable></View>
         </View>}
         {modelIncidents.filter(row => row.record?.spatialAnchor?.versionId === review.versionId)
@@ -547,7 +548,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
         {jobsLoading && <ActivityIndicator color="#087def" accessibilityLabel="Buscando espacios realistas" />}
         {!jobsLoading && jobs.filter(job => job.state === "review" && !!job.result_media_id)
           .map(job => <Pressable key={job.id} accessibilityRole="button" disabled={busy}
-            onPress={() => { void openModel(job); }} style={styles.file}>
+            onPress={() => openModel(job)} style={styles.file}>
             <Text style={styles.fileText}>Ver modelo real · privado</Text>
           </Pressable>)}
         {!jobsLoading && !jobs.some(job => job.state === "review" && !!job.result_media_id)
@@ -557,7 +558,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
         <Text style={styles.heading}>{selected.name} · privado</Text>
         <Text style={styles.note}>Graba en horizontal, a 1080p o menos, una habitación por recorrido corto, o sube varios vídeos. GO prepara MOV de iPhone antes de reconstruir. Límite: 40 MB y 3 minutos por archivo. Conserva zonas de unión entre estancias.</Text>
         {pending.length > 0 && <Pressable accessibilityRole="button" disabled={busy}
-          onPress={() => { void retry(); }} style={styles.button}><Text style={styles.buttonText}>
+          onPress={() => retry()} style={styles.button}><Text style={styles.buttonText}>
             Reintentar carga · {pending.length}</Text></Pressable>}
         {[...remote.map(item => ({ item, uploaded: true })), ...pending.map(item => ({ item, uploaded: false }))]
           .map(({ item, uploaded }) => <View key={item.id} style={styles.file}>
@@ -570,7 +571,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
                 disabled={busy} onPress={() => reconstruct(item)} style={styles.small}>
                 <Text style={styles.buttonText}>Procesar</Text></Pressable>}
             <Pressable accessibilityRole="button" accessibilityLabel={`Abrir ${item.name}`} disabled={busy}
-              onPress={() => { void open(item); }} style={styles.small}><Text style={styles.buttonText}>Ver</Text></Pressable>
+              onPress={() => open(item)} style={styles.small}><Text style={styles.buttonText}>Ver</Text></Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel={`Eliminar ${item.name}`} disabled={busy}
               onPress={() => Alert.alert("Eliminar captura", `¿Eliminar ${item.name}?`, [
                 { text: "Cancelar", style: "cancel" }, { text: "Eliminar", style: "destructive",
@@ -589,29 +590,29 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
               : job.state === "review" ? "Modelo privado guardado; requiere revisión antes de publicarlo."
                 : job.state === "provider_ready" ? "El resultado está listo para conservarse en GO."
                   : "El espacio sigue privado."}</Text></View>
-          {job.state === "provider_ready" && <Pressable accessibilityRole="button" disabled={busy}
+          {job.state === "provider_ready" && <Pressable accessibilityRole="button" showActivity={false} disabled={busy}
             accessibilityState={{ busy: materializingJobId === job.id, disabled: busy }}
-            onPress={() => { void materialize(job); }} style={styles.small}>
+            onPress={() => materialize(job)} style={styles.small}>
             {materializingJobId === job.id && <ActivityIndicator color="#fff" size="small" />}
             <Text style={styles.buttonText}>{materializingJobId === job.id
               ? "Guardando modelo…" : "Guardar modelo"}</Text></Pressable>}
-          {job.state === "review" && <Pressable accessibilityRole="button" disabled={busy}
-            onPress={() => { void openModel(job); }} style={styles.small}>
+          {job.state === "review" && <Pressable accessibilityRole="button" showActivity={false} disabled={busy}
+            onPress={() => openModel(job)} style={styles.small}>
             {openingJobId === job.id && <ActivityIndicator size="small" color="#fff" />}
             <Text style={styles.buttonText}>{openingJobId === job.id ? "Abriendo modelo…" : "Ver modelo"}</Text></Pressable>}
         </View>)}
         <Text style={styles.note}>La publicación y la precisión métrica exigen revisión del modelo. Un vídeo o una captura no equivalen a una reconstrucción validada.</Text>
         <View style={styles.captureActions}>
           <View style={styles.row}>
-            <Pressable accessibilityRole="button" disabled={busy || loading} onPress={() => { void pick(true); }} style={styles.button}>
+            <Pressable accessibilityRole="button" disabled={busy || loading} onPress={() => pick(true)} style={styles.button}>
               <Text style={styles.buttonText}>Grabar vídeo</Text></Pressable>
-            <Pressable accessibilityRole="button" disabled={busy || loading} onPress={() => { void pick(false); }} style={styles.button}>
+            <Pressable accessibilityRole="button" disabled={busy || loading} onPress={() => pick(false)} style={styles.button}>
               <Text style={styles.buttonText}>Subir vídeos</Text></Pressable>
           </View>
           <View style={styles.row}><TextInput value={name} onChangeText={setName} maxLength={160}
               accessibilityLabel="Nombre del nuevo espacio" placeholder="Nombre del espacio" placeholderTextColor="#9CACBF"
               style={[styles.input, { flex: 1 }]} />
-            <Pressable accessibilityRole="button" disabled={busy || !name.trim()} onPress={() => { void create(); }}
+            <Pressable accessibilityRole="button" disabled={busy || !name.trim()} onPress={() => create()}
               style={styles.button}><Text style={styles.buttonText}>Crear</Text></Pressable></View>
         </View>
       </ScrollView> : <View style={{ flex: 1, justifyContent: "center" }}><Text style={styles.note}>
@@ -621,7 +622,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
         <View style={styles.row}><TextInput value={name} onChangeText={setName} maxLength={160}
             accessibilityLabel="Nombre del nuevo espacio" placeholder="Nombre del espacio" placeholderTextColor="#9CACBF"
             style={[styles.input, { flex: 1 }]} />
-          <Pressable accessibilityRole="button" disabled={busy || !name.trim()} onPress={() => { void create(); }}
+          <Pressable accessibilityRole="button" disabled={busy || !name.trim()} onPress={() => create()}
             style={styles.button}><Text style={styles.buttonText}>Crear</Text></Pressable></View>
       </View>}
       <SpaceFloatingNavigation screenKey={purpose === "visit" ? "realistic" : "capture"}

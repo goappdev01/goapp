@@ -251,7 +251,8 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
 
   // React must never reconcile the element that owns the imperatively mounted WebGL canvas.
   // In particular, hiding the loading message after ready must not remove that canvas.
-  return <div style={{ position: 'fixed', inset: 0, width: '100vw', height: '100vh', overflow: 'hidden', touchAction: 'none' }}>
+  return <div className="go-space-viewer" style={{ position: 'fixed', inset: 0, width: '100vw', height: '100vh', overflow: 'hidden', touchAction: 'none' }}>
+    <style>{'.go-space-viewer button:active { filter: brightness(1.35); }'}</style>
     <div ref={rootRef} style={{ position: 'absolute', inset: 0, overflow: 'hidden', touchAction: 'none' }} />
     <button type="button" onClick={() => navigationRef.current?.(navigationMode === 'general' ? 'interior' : 'general')}
       style={{ position: 'absolute', top: 8, right: 8, zIndex: 3, minHeight: 44, padding: '7px 12px',
