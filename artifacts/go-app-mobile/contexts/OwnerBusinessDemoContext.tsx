@@ -3,9 +3,11 @@ import { Alert, AppState } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { BusinessConfig } from "./GoBusinessConfigContext";
 import { useAdminAccess } from "./GoAdminAccessContext";
-import { type BusinessDemoStore } from "@/data/businessDemoStore";
+import { createBusinessDemoStore, type BusinessDemoStore } from "@/data/businessDemoStore";
 
 import { createBusinessDemoCatalog, type BusinessDemoCatalog } from "@/data/businessDemoCatalog";
+import { createCentralBusinessStorage } from "@/data/centralBusinessStorage";
+import { businessDocumentApi } from "@/data/businessDocumentApi";
 
 type Coordinates = NonNullable<BusinessConfig["coordinates"]>;
 type LocationReturn = { token: number; userId: string; module: "empresa_config"; phase: "steps"; step: 1 };
@@ -43,10 +45,14 @@ export function OwnerBusinessDemoProvider({ children, initialConfig }: {
   const catalog = useMemo(() => {
     if (!admin.userId) return undefined;
     const userId = admin.userId;
-    return createBusinessDemoCatalog({ ownerUserId: userId, storage: AsyncStorage, initialConfig, serverBookings: false,
-      canUse: () => mounted.current && permission.current.allowed && permission.current.userId === userId
-        && AppState.currentState === "active",
+    const canUse = () => mounted.current && permission.current.allowed && permission.current.userId === userId
+      && AppState.currentState === "active";
+    const storage = createCentralBusinessStorage({ ownerUserId: userId, local: AsyncStorage,
+      remote: businessDocumentApi(userId), canUse, onRecoveryNotice: message => Alert.alert("Recuperación de empresas", message),
+      normalizeLocal: (id,raw) => createBusinessDemoStore({ ownerUserId: userId, companyId: id === "legacy" ? undefined : id,
+        canUse, initialConfig, storage: { getItem: async () => raw, setItem: async () => { throw new Error("El original local es de solo lectura."); } } }).load(),
     });
+    return createBusinessDemoCatalog({ ownerUserId: userId, storage, initialConfig, serverBookings: false, canUse });
   }, [admin.userId, initialConfig]);
   const store = catalog?.getSelectedStore();
   const [catalogReady, setCatalogReady] = useState<BusinessDemoCatalog>();
@@ -135,8 +141,17 @@ export function OwnerBusinessDemoProvider({ children, initialConfig }: {
     let active = true;
     if (!catalog || !permission.current.allowed) { setCatalogReady(undefined); return; }
     const unsubscribe = catalog.subscribe(() => { if (active) render(value => value + 1); });
-    void catalog.load().then(() => { if (active && permission.current.allowed) setCatalogReady(catalog); }).catch(error => { if (active && permission.current.allowed) Alert.alert("Empresa", String(error)); });
-    return () => { active = false; unsubscribe(); };
+    let loading = false;
+    const reload = async () => {
+      if (loading || !active || AppState.currentState !== "active") return;
+      loading = true;
+      try { await catalog.load(); if (active && permission.current.allowed) setCatalogReady(catalog); }
+      catch (error) { if (active && permission.current.allowed) Alert.alert("Empresa", String(error)); }
+      finally { loading = false; }
+    };
+    void reload();
+    const foreground = AppState.addEventListener("change", state => { if (state === "active") void reload(); });
+    return () => { active = false; unsubscribe(); foreground.remove(); };
   }, [catalog, admin.isOwner, admin.checking]);
   useEffect(() => {
     let active = true;

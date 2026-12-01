@@ -32,11 +32,14 @@ function fixture(dev=true,{realCatalog=false,memory=new Map()}={}) {
     require:name=>{if(name in imports)return imports[name];throw Error("Unexpected import: "+name);}});return exports;};
   const storage={getItem:async key=>memory.get(key)??null,setItem:async(key,value)=>memory.set(key,value)};
   const storeModule=realCatalog?load("data/businessDemoStore.ts",{}):undefined;
-  const catalogModule=realCatalog?load("data/businessDemoCatalog.ts",{"./businessDemoStore":storeModule}):undefined;
+  const catalogModule=realCatalog?load("data/businessDemoCatalog.ts",{"./businessDemoStore":storeModule,"./goSectorData":{}}):undefined;
   const provider=load("contexts/OwnerBusinessDemoContext.tsx",{
     react:{default:React,...React},"react-native":{AppState,Alert:{alert:(...args)=>alerts.push(args)}},
     "@react-native-async-storage/async-storage":{default:storage},
     "./GoAdminAccessContext":{useAdminAccess:()=>admin},
+    "@/data/businessDemoStore":storeModule??{},
+    "@/data/centralBusinessStorage":{createCentralBusinessStorage:options=>options.local},
+    "@/data/businessDocumentApi":{businessDocumentApi:()=>({})},
     "@/data/businessDemoCatalog":{createBusinessDemoCatalog:options=>{
       if(realCatalog)return catalogModule.createBusinessDemoCatalog(options);
       const config={businessName:"GO Prueba",completedSteps:[]},listeners=new Set();

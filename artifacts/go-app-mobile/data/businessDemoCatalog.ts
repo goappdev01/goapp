@@ -13,7 +13,7 @@ export function adjacentDemoCompanyId(companies: Array<DemoCompany & { placehold
   const index = active.findIndex(company => company.id === selected);
   return index < 0 ? undefined : active[index + direction]?.id;
 }
-/** Directory for the existing isolated DEMO documents. Never opens a live repository. */
+/** Directory for existing isolated owner documents, through the supplied persistence adapter. */
 export function createBusinessDemoCatalog(options: { ownerUserId: string; storage: Storage; canUse: () => boolean; initialConfig: BusinessConfig; serverBookings?: boolean }) {
   const key = businessDemoStorageKey(options.ownerUserId) + ":catalog";
   let document: Document = { version: 1, ownerUserId: options.ownerUserId, selected: "legacy", companies: [{ id: "legacy", name: "", archived: false, createdAt: 0 }] };
@@ -89,7 +89,7 @@ export function createBusinessDemoCatalog(options: { ownerUserId: string; storag
     getSelectedId: () => document.selected,
     getSelectedStore: () => getStore(document.selected),
     getStores: () => { allowed(); return document.companies.filter(company => !company.archived).map(company => getStore(company.id)); },
-    load: () => enqueue(async () => { await refresh(); await Promise.all(document.companies.filter(company => !company.archived).map(company => getStore(company.id).load())); allowed(); return clone(document); }),
+    load: () => enqueue(async () => { await refresh(); await Promise.all(document.companies.filter(company => !company.archived).map(company => getStore(company.id).load())); allowed(); emit(); return clone(document); }),
     select: (id: string) => enqueue(async () => { await refresh(); const next = { ...clone(document), selected: id }; validate(next); await getStore(id).load(); await persist(next); }),
     create: (name: string) => enqueue(() => createCompany(name)),
     createForActivity: (sectorId: string, subId: string) => enqueue(() => createCompany("", { sectorId, subId })),

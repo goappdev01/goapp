@@ -1,0 +1,65 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import vm from 'node:vm';
+const require=createRequire(import.meta.url),ts=require('typescript');
+const load=(file,imports={})=>{const exports={};vm.runInNewContext(ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,{exports,console,require:key=>{if(key in imports)return imports[key];throw Error('Unexpected '+key)}});return exports};
+const owner='11111111-1111-4111-8111-111111111111',company='22222222-2222-4222-8222-222222222222',prefix='go_owner_business_demo_v1:'+owner;
+const clone=v=>JSON.parse(JSON.stringify(v));
+const initial={businessName:'',address:'',cartaUrl:'',sectorId:null,subId:null,plantillaItems:[],activeDays:[0,1,2,3,4],openFrom:'09:00',openTo:'20:00',daySchedules:{},services:[],paymentPolicy:0,approvalPolicy:0,cancelPolicy:0,bookingEnabled:false,completedSteps:[],paymentMethod:null,isBusinessActive:false,staffSchedules:{}};
+const local=(map=new Map())=>({map,getItem:async k=>map.get(k)??null,setItem:async(k,v)=>{map.set(k,v)}});
+function service(){const documents=new Map();let online=true,failDirectory=false;return{documents,setOnline:v=>online=v,setDirectoryFailure:v=>failDirectory=v,transport:{
+ read:async id=>{if(!online)throw Error('Sin conexión');return clone(documents.get(id)??{revision:0,payload:null})},
+ write:async(id,payload,expected)=>{if(!online)throw Error('Sin conexión');if(id==='catalog'&&failDirectory)throw Error('Directory unavailable');const current=documents.get(id)??{revision:0,payload:null};if(current.revision!==expected){if(current.revision===expected+1&&JSON.stringify(current.payload)===JSON.stringify(payload))return clone(current);throw Object.assign(Error('Changed'),{status:409})}const next={revision:expected+1,payload:clone(payload)};documents.set(id,next);return clone(next)}
+}}}
+function instance(server,device=local()){
+ const core=load('data/businessDemoStore.ts'),central=load('data/centralBusinessStorage.ts'),warnings=[];let authorized=true;
+ const canUse=()=>authorized,storage=central.createCentralBusinessStorage({ownerUserId:owner,local:device,remote:server.transport,canUse,onRecoveryNotice:m=>warnings.push(m)});
+ const make=()=>core.createBusinessDemoStore({ownerUserId:owner,companyId:company,storage,initialConfig:initial,keepBackup:true,canUse});
+ const catalog=load('data/businessDemoCatalog.ts',{'./businessDemoStore':core,'./goSectorData':{}}).createBusinessDemoCatalog({ownerUserId:owner,storage,initialConfig:initial,canUse,serverBookings:false});
+ return{core,storage,make,catalog,device,warnings,revoke:()=>authorized=false};
+}
+async function seedDevice(device){const core=load('data/businessDemoStore.ts'),store=core.createBusinessDemoStore({ownerUserId:owner,companyId:company,storage:device,initialConfig:initial,canUse:()=>true});
+ await store.updateConfig({businessName:'Restaurante preservado',sectorId:'restauracion',subId:'restaurante',completedSteps:[0,1,2,3,4,5,6,7]});
+ await store.saveFloorPlan({id:store.planId,businessId:store.businessId,canvasWidth:480,canvasHeight:360,layout:{mode:'automatic',version:2,aspect:1.3},elements:[{id:'unchanged-table',type:'mesa',label:'Mesa',capacity:4,x:150,y:90,width:90,height:70,status:'disponible'}]});
+ await device.setItem(prefix+':catalog',JSON.stringify({version:1,ownerUserId:owner,selected:company,companies:[{id:company,name:'Restaurante preservado',createdAt:1,archived:false}]}));return clone(store.getSnapshot());}
+
+test('two cold independent clients recover eight steps, exact floor geometry, mode and IDs through the shared authority',async()=>{
+ const server=service(),device=local(),original=await seedDevice(device),raw=new Map(device.map),a=instance(server,device);
+ await a.storage.prepare();const b=instance(server),restored=await b.make().load();assert.deepEqual(clone(restored),original);
+ assert.deepEqual(clone(restored.config.completedSteps),[0,1,2,3,4,5,6,7]);assert.equal(restored.plan.layout.mode,'automatic');assert.equal(restored.plan.elements[0].id,'unchanged-table');
+ for(const [key,value]of raw)assert.equal(device.map.get(key),value,'Legacy records and backups remain byte-identical');
+ const storeA=a.make();await storeA.load();await storeA.updateConfig({address:'Updated remotely'});assert.equal((await b.make().load()).config.address,'Updated remotely');
+ const editor=b.make();const plan=(await editor.load()).plan;plan.layout.mode='manual';plan.canvasWidth=620;plan.elements[0].x=240;await editor.saveFloorPlan(plan);
+ const cold=await instance(server).make().load();assert.equal(cold.plan.layout.mode,'manual');assert.equal(cold.plan.canvasWidth,620);assert.equal(cold.plan.elements[0].x,240);
+});
+test('a fresh tablet never seeds or replaces an empty central company and outage never looks like empty success',async()=>{
+ const server=service(),f=instance(server);assert.equal(await f.storage.getItem(prefix+':catalog'),null);assert.equal(server.documents.size,0);
+ server.setOnline(false);await assert.rejects(f.storage.getItem(prefix),/conexión/);await assert.rejects(f.storage.setItem(prefix,'{}'),/conexión/);assert.equal(server.documents.size,0);
+});
+test('the actual shared company catalog survives a second device, selection, creation and cold reopen without duplicate IDs',async()=>{
+ const server=service(),device=local();await seedDevice(device);const a=instance(server,device),b=instance(server);
+ await a.catalog.load();await b.catalog.load();assert.equal(b.catalog.getSelectedId(),company);assert.equal(b.catalog.getSelectedStore().getSnapshot().config.businessName,'Restaurante preservado');
+ const id=await b.catalog.create('Another activity');assert.notEqual(id,company);await a.catalog.load();assert.equal(a.catalog.getSelectedId(),id);
+ await a.catalog.select(company);await a.catalog.getSelectedStore().updateConfig({businessName:'Renamed remotely'});
+ const cold=instance(server);await cold.catalog.load();assert.equal(cold.catalog.getSelectedId(),company);assert.equal(cold.catalog.getSelectedStore().getSnapshot().config.businessName,'Renamed remotely');assert.equal(cold.catalog.getCompanies().length,2);assert.equal(new Set(cold.catalog.getCompanies().map(c=>c.id)).size,2);
+ assert.deepEqual(clone(cold.catalog.getSelectedStore().getSnapshot().config.completedSteps),[0,1,2,3,4,5,6,7]);
+});
+test('CAS rejects stale writes and different local historical versions are preserved, not reimported over central data',async()=>{
+ const server=service(),device=local();await seedDevice(device);const a=instance(server,device);await a.storage.prepare();
+ const b=instance(server),key=prefix+':'+company;const old=JSON.parse(await b.storage.getItem(key));
+ const latest=JSON.parse(await a.storage.getItem(key));latest.config.businessName='Latest';await a.storage.setItem(key,JSON.stringify(latest));
+ old.config.businessName='Stale';await assert.rejects(b.storage.setItem(key,JSON.stringify(old)),e=>e.status===409);assert.equal(server.documents.get(company).payload.config.businessName,'Latest');
+ const historical=local(new Map([...device.map].filter(([key])=>!key.endsWith(':central-adopted')))),cold=instance(server,historical);
+ await cold.storage.prepare();assert.equal(cold.warnings.length,1);assert.equal(JSON.parse(historical.map.get(key)).config.businessName,'Restaurante preservado');assert.equal(JSON.parse(await cold.storage.getItem(key)).config.businessName,'Latest');
+});
+test('directory failure recovers after retry without orphaning an adopted company or duplicating IDs',async()=>{
+ const server=service(),device=local();await seedDevice(device);const a=instance(server,device);server.setDirectoryFailure(true);
+ await assert.rejects(a.storage.prepare(),/Directory/);assert.equal(device.map.has(prefix+':'+company+':central-adopted'),false);
+ server.setDirectoryFailure(false);await a.storage.prepare();assert.deepEqual(server.documents.get('catalog').payload.companies.map(c=>c.id),[company]);
+});
+test('identity change and foreign namespaces deny access; provider uses central transport and keeps booking activation disabled',async()=>{
+ const f=instance(service());await assert.rejects(f.storage.getItem('go_owner_business_demo_v1:other:backup'),/otra/);f.revoke();await assert.rejects(f.storage.getItem(prefix),/sesión/);
+ const provider=readFileSync('contexts/OwnerBusinessDemoContext.tsx','utf8');assert.match(provider,/storage = createCentralBusinessStorage/);assert.match(provider,/remote: businessDocumentApi\(userId\)/);assert.match(provider,/serverBookings: false/);assert.doesNotMatch(provider,/storage: AsyncStorage, initialConfig/);
+});
