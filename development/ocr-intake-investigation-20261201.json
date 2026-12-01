@@ -1,34 +1,239 @@
 {
   "date": "2026-12-01",
   "baseMain": "2c16430a508a8e3074db00e1f95c313c6092b2bd",
-  "status": "checkpoint-awaiting-original-image-and-runtime-logs",
+  "checkpoint": "28f931c22659cf67405257a3d50409b2ab16953b",
+  "status": "technical-repair-ready-for-publication; blind-iPhone-acceptance-open",
   "confirmedDefects": [
-    "The nested Base64 validation RegExp throws RangeError on valid phone-size input before OCR; reproduced with Node 24, including 3.4 MB and 4 MB decoded payloads.",
-    "Owner document extraction uses a 5 MiB JSON parser although a permitted 5 MiB file needs about 6.99 MB after Base64. Production responded HTTP 502 to the bounded unauthenticated intake probe before the authentication gate. No document was extracted or saved."
+    "Nested repeated Base64 regex throws RangeError before OCR on valid 3.4-5MiB phone input; replaced with bounded linear canonical decoder.",
+    "Owner routes had 5MiB JSON limit for a permitted 5MiB decoded file (~6.99MB Base64); actual production unauthenticated intake probe returned502 before auth. Specific7MiB JSON transport limit now matches existing business routes; decoded5MiB limit unchanged.",
+    "Old text reconstruction merged words across unrelated columns; real multicolumn native output reproduced wrong/empty associations. Spatial word/price lanes now shared by image OCR and PDF extraction.",
+    "Language-only Tesseract distribution without configs/tsv returned plain text instead of TSV. Built-in tessedit_create_tsv=1 avoids renderer-config dependency; output header is validated.",
+    "Existing AI catalogue branch only received OCR-recognized rows, so it could not help when OCR found none. Explicit image consent now sends one metadata-stripped bounded image to existing central Responses/ledger, no automatic fallback."
   ],
-  "changes": [
-    "Linear bounded canonical Base64 validation; unchanged 5 MiB decoded file limit.",
-    "Specific 7 MiB parser for existing owner image/PDF/AI import endpoints, matching verified-business routes; explicit 413 for transport overflow.",
-    "Distinct engine failure diagnostics, sanitized runtime metadata and request reference shown by the existing review screen. No document content, URI, token or account in diagnostic logs."
-  ],
-  "verified": {
-    "apiCatalogImportRegression": "7 passed; existing CLI test uses injected output and is not OCR acceptance",
-    "apiCatalogTransversalRegression": "3 passed; isolated synthetic provider/auth/database fixtures",
-    "apiIntakeRegression": "3 passed: real PNG and PDF bytes at phone sizes, actual Express intake/auth boundary, native fault injection",
-    "mobileTransportAndErrorRegression": "13 passed; isolated fixtures",
-    "existingServiceImportScreen": "1 passed; simulated selectors, not physical camera/gallery validation",
-    "typeScript": "API and mobile passed using the already installed TypeScript compiler",
-    "apiBuild": "passed",
-    "productionHealth": "HTTP 200",
-    "metro8088Manifest": "HTTP 200; Expo SDK 58; existing 100.88.150.79:8088 launch asset",
-    "diffCheck": "passed"
+  "runtimeLogs": {
+    "access": "Existing authorized GitHub/Railway browser session restored; no credential/MFA/account changes",
+    "deployment": "87f4ffb2-3490-4aa0-9fe4-cb0511b8b96d",
+    "sha": "2c16430a508a8e3074db00e1f95c313c6092b2bd",
+    "observed": "2026-12-01 21:33:48 CET owner catalog-import/extract HTTP422,1737ms; old build omitted root-cause diagnostic; this does NOT prove which reproduced defect affected the undisclosed owner photo",
+    "connector": "get_logs unavailable; official UI logs inspected; console connected but command input could not be completed; no further command attempts"
   },
-  "notVerified": [
-    "The original Principe de Gales photograph is not attached to the request or available among this chat's received attachments. The 28 products, descriptions, categories and allergens have not been extracted or counted.",
-    "Railway get_logs connector returns Unknown tool. The official Chrome Railway page has no authenticated session; the owner has been asked to sign in. Deployment metadata can be read but is not runtime-log evidence.",
-    "Metro debugger reports zero devices. No real iPhone session, selected document or authenticated extraction response is available.",
-    "The reproduced byte/transport defects are not yet proven to be the exact cause of the owner's failed photo. No paid AI inference or vision fallback was attempted."
+  "nativeEngines": {
+    "location": "exclusive temporary PC2 environment; not Metro/global PATH",
+    "tesseract": "5.3.0 spa+eng",
+    "poppler": "22.12.0",
+    "ffmpeg": "5.1.2",
+    "testCommand": "node scripts/check-catalog-native.mjs --prepare-vision <selected independent files>",
+    "noPreloadedResults": true,
+    "corpus": [
+      {
+        "url": "https://www.elyaterestaurante.es/wp-content/uploads/2022/03/Carta-para-exponer.pdf",
+        "kind": "rasterized and cropped published PDF; NOT a camera photograph",
+        "assessment": "22 review candidates; OCR spelling errors remain",
+        "file": "elyate-column.png",
+        "sha256": "7aaa286621a48223b212e34ce1e496acb9d0d31f27736c712a386801e308d465",
+        "bytes": 387546,
+        "elapsedMs": 1110,
+        "method": "ocr",
+        "reviewRows": 22,
+        "visionPreparation": {
+          "bytes": 178233,
+          "exif": false,
+          "providerCalls": 0
+        }
+      },
+      {
+        "url": "https://www.elyaterestaurante.es/wp-content/uploads/2022/03/Carta-para-exponer.pdf",
+        "kind": "same PDF crop, JPEG quality82",
+        "assessment": "21 review candidates; one observed price misread requires correction; not perfect acceptance",
+        "file": "elyate-column.jpg",
+        "sha256": "8b708631e5fbe8b1f204f9e4953a19c07baa5a8122b6f9e306f26bb54d375b6f",
+        "bytes": 162457,
+        "elapsedMs": 1075,
+        "method": "ocr",
+        "reviewRows": 21,
+        "visionPreparation": {
+          "bytes": 158164,
+          "exif": false,
+          "providerCalls": 0
+        }
+      },
+      {
+        "url": "https://www.elyaterestaurante.es/wp-content/uploads/2022/03/Carta-para-exponer.pdf",
+        "kind": "original public four-column PDF",
+        "assessment": "41 sentinel rows; existing API intentionally rejects >40 and requests splitting; no silent truncated import",
+        "file": "elyate.pdf",
+        "sha256": "e08fb57c1fd9099a3e34445253f878c05fec007aa7aa22f7bf8cffc149a65b42",
+        "bytes": 187544,
+        "elapsedMs": 228,
+        "method": "direct",
+        "reviewRows": 41
+      },
+      {
+        "url": "https://www.elyaterestaurante.es/wp-content/uploads/2022/03/Carta-para-exponer.pdf",
+        "kind": "raster-only PDF wrapper around unchanged JPEG crop",
+        "assessment": "21 review candidates through real Poppler rasterization and Tesseract; spelling errors require review",
+        "file": "scanned-column.pdf",
+        "sha256": "8f09a58a63e7b6c273f1f2e632800b3423cf7c7d2636283e9420f2d89444fcbf",
+        "bytes": 163404,
+        "elapsedMs": 2254,
+        "method": "mixed",
+        "reviewRows": 21
+      },
+      {
+        "url": "https://commons.wikimedia.org/wiki/File:Museo_de_Jamon,_Madrid_-_menu_(6394608035).jpg",
+        "license": "RoyLuck, CC BY2.0",
+        "kind": "actual photographed menu, illustrated, multiple price variants",
+        "assessment": "0 reliable associated rows; native OCR acceptance NOT passed; explicit vision/manual review needed",
+        "file": "madrid.jpg",
+        "sha256": "cdc26a3af53300296f7ebf84a18580fabc875bafcdfb0dfd4eb00b67af8563b1",
+        "bytes": 4658937,
+        "elapsedMs": 6262,
+        "method": "ocr",
+        "reviewRows": 0,
+        "visionPreparation": {
+          "bytes": 713152,
+          "exif": false,
+          "providerCalls": 0
+        }
+      },
+      {
+        "url": "https://commons.wikimedia.org/wiki/File:Carta_cevicheria_chiclayo.jpg",
+        "license": "Francesc Genove, CC BY2.0",
+        "kind": "actual cropped photographed menu, integer prices/soles",
+        "assessment": "0 reliable priced rows; native acceptance NOT passed",
+        "file": "chiclayo.jpg",
+        "sha256": "3d131cda0db3660857a9bbef653661c1fc07438e136e33ed0ffa8915b2a82f4f",
+        "bytes": 502560,
+        "elapsedMs": 1180,
+        "method": "ocr",
+        "reviewRows": 0,
+        "visionPreparation": {
+          "bytes": 331422,
+          "exif": false,
+          "providerCalls": 0
+        }
+      },
+      {
+        "url": "https://commons.wikimedia.org/wiki/File:Tapas!_(5956817933).jpg",
+        "license": "Glen Scarborough, CC BY-SA2.0",
+        "kind": "actual handwritten chalkboard photograph, lower resolution",
+        "assessment": "0 reliable priced rows; native acceptance NOT passed",
+        "file": "tapas-960.jpg",
+        "sha256": "e72e26f3c924dcb9fef7ae2bef872a734316abbf70eeae32f991849641ee50ca",
+        "bytes": 364333,
+        "elapsedMs": 1959,
+        "method": "ocr",
+        "reviewRows": 0,
+        "visionPreparation": {
+          "bytes": 308855,
+          "exif": false,
+          "providerCalls": 0
+        }
+      },
+      {
+        "url": "https://commons.wikimedia.org/wiki/File:Carta_kioskos_de_Luquillo.jpg",
+        "license": "Xemenendura, CC BY-SA3.0",
+        "kind": "actual photographed bilingual menu WITHOUT prices",
+        "assessment": "0 rows, correctly did not invent prices",
+        "file": "luquillo.jpg",
+        "sha256": "5667ca4375bf34ceca8a4e170eaba1d3bbbfc0ddc05487636691ee06b057e8ec",
+        "bytes": 3366403,
+        "elapsedMs": 2515,
+        "method": "ocr",
+        "reviewRows": 0,
+        "visionPreparation": {
+          "bytes": 757741,
+          "exif": false,
+          "providerCalls": 0
+        }
+      },
+      {
+        "url": "https://commons.wikimedia.org/wiki/File:Menuo_en_la_kafejo_La_Poesía_(Bonaero)_01.jpg",
+        "license": "RG72, CC BY-SA4.0",
+        "kind": "actual photograph of a menu COVER, no products/prices",
+        "assessment": "0 rows, correct negative case",
+        "file": "poesia.jpg",
+        "sha256": "7966cf3e53fa446ecfe5371d4312b41bd67bcf31beeafe12e658c9b55a669736",
+        "bytes": 817479,
+        "elapsedMs": 1072,
+        "method": "ocr",
+        "reviewRows": 0,
+        "visionPreparation": {
+          "bytes": 611762,
+          "exif": false,
+          "providerCalls": 0
+        }
+      },
+      {
+        "url": "https://commons.wikimedia.org/wiki/File:Tacos_jacky.jpg",
+        "license": "Joss Mart GDL, CC BY-SA4.0",
+        "kind": "published multicolumn menu graphic, peso prices/superscripts; NOT a photograph",
+        "assessment": "0 reliable priced rows; native acceptance NOT passed",
+        "file": "tacos.jpg",
+        "sha256": "b0cecdc363b4160e37b5671a73c978de2655e3baee3e3db19b732b3f555aa63e",
+        "bytes": 468786,
+        "elapsedMs": 1168,
+        "method": "ocr",
+        "reviewRows": 0,
+        "visionPreparation": {
+          "bytes": 409758,
+          "exif": false,
+          "providerCalls": 0
+        }
+      },
+      {
+        "url": "https://commons.wikimedia.org/wiki/File:Bolivian_cuisine_menu.jpg",
+        "license": "Husky, CC0",
+        "kind": "actual chalkboard photograph, Bs integer prices",
+        "assessment": "0 reliable priced rows; native acceptance NOT passed",
+        "file": "bolivia.jpg",
+        "sha256": "a93ae42b3bef2de7ed56c5ee65655f978780efb8babcff161e0cb2dcd9ff61c0",
+        "bytes": 1691299,
+        "elapsedMs": 1311,
+        "method": "ocr",
+        "reviewRows": 0,
+        "visionPreparation": {
+          "bytes": 295451,
+          "exif": false,
+          "providerCalls": 0
+        }
+      }
+    ]
+  },
+  "changes": [
+    "Native Expo image preparation reused installed expo-image-manipulator~58.0.16, JPEG max2600px,5MiB; both camera/gallery use same path including native HEIC decode where available. Physical iOS decode remains unverified.",
+    "Existing review preserved, names/prices/categories/descriptions editable; currency/allergen warning. No catalogue writes without explicit confirmation.",
+    "Safe native error code and request reference shown in mobile; sanitized source/type/code runtime logs without document text,paths,JWT or account.",
+    "Image GO IA requires fresh explicit consent, uses store:false, no tools, no retries/model fallback. Reservation activation unchanged."
   ],
-  "publication": "Changes retained in the isolated mission branch. MAIN, Railway and Metro have not been updated with this checkpoint pending original-photo acceptance.",
-  "protected": "No catalogue writes, account creation, reservation changes, migrations, production settings, keys, PC1, 8089, Tailscale, V2 or factory activation. Existing AI budget and disabled reservation tools preserved."
+  "ai": {
+    "actualPaidCalls": 0,
+    "actualSpendUsd": 0,
+    "cumulativeBudgetUsd": 4,
+    "unchanged": true,
+    "model": "gpt-5.4-mini",
+    "imagePreparation": "9 native image preparations tested; no EXIF marker in re-encoded pixels",
+    "providerValidation": "contract fixture ONLY; real vision interpretation not claimed",
+    "bound": "<=24000 textual bytes +<=3000 high-detail image tokens +2048 overhead +4800 output; conservative <=0.05USD call reservation, existing0.20USD turn reservation; central ledger unchanged",
+    "sources": [
+      "https://developers.openai.com/api/docs/guides/images-vision",
+      "https://developers.openai.com/api/docs/models/gpt-5.4-mini"
+    ]
+  },
+  "verification": {
+    "api": "17 regression tests passed (isolated auth/provider/database fixtures explicitly not production acceptance)",
+    "mobile": "14 transport/image/error regression tests +1 actual service-screen fixture +1 review-consent UI fixture passed",
+    "types": "API and mobile TypeScript passed",
+    "build": "API passed",
+    "diff": "git diff --check passed"
+  },
+  "limitations": [
+    "No promise of universal perfect OCR: several independent real photos remain unreadable by the conventional path. GO IA image interpretation is an explicit additional choice and has not been tested with a paid real inference in this run.",
+    "Original owner image intentionally unavailable. No claim to its28 products or final blind iPhone acceptance.",
+    "Camera permission, HEIC decode, picker interaction and review on actual iPhone remain owner QA. No authenticated production extraction/confirmation performed.",
+    "Existing40-entry review limit retained; larger menus require sections. PDF AI still uses locally recognized rows; image-page selection is required for unreadable scanned PDF."
+  ],
+  "publication": "Pending final commit/push/deployment/served bundle verification; publication evidence will be delivered separately.",
+  "protected": "No production catalogue/reservation writes, accounts, migrations, secrets, provider/budget changes, PC1,8089 content/process, Tailscale,V2 or factory activation.",
+  "expoSource": "https://docs.expo.dev/versions/v58.0.0/sdk/imagemanipulator/"
 }

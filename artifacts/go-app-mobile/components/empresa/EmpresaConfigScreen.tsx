@@ -59,6 +59,7 @@ import * as Haptics from "expo-haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import QRCode from "react-native-qrcode-svg";
 import { GoOcrImportSheet } from "@/components/empresa/GoOcrImportSheet";
+import { prepareCatalogImage } from "@/data/catalogImage";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import * as FileSystem from "expo-file-system/legacy";
@@ -2916,13 +2917,10 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
         if (!capability.image) throw new Error("La lectura de fotografías no está disponible en este momento.");
       }
       if (camera && !(await ImagePicker.requestCameraPermissionsAsync()).granted) throw new Error("Permite la cámara en los ajustes del dispositivo, o utiliza Galería.");
-      const picked = await (camera ? ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.75, base64: true })
-        : ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.75, base64: true }));
+      const picked = await (camera ? ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 1 })
+        : ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 1 }));
       if (picked.canceled || !picked.assets?.[0]) return;
-      const asset = picked.assets[0];
-      const mime = asset.base64?.startsWith("iVBOR") ? "image/png" : asset.base64?.startsWith("/9j/") ? "image/jpeg" : "";
-      if (!mime || !asset.base64 || asset.base64.length > 7_000_000) throw new Error("Elige una imagen JPG o PNG de hasta 5 MB.");
-      setOcrFile({ source: "image", mime, content_base64: asset.base64 });
+      setOcrFile(await prepareCatalogImage(picked.assets[0]));
       if (!forAi) { setOcrIsAi(false); setOcrIsUrl(false); setOcrVisible(true); }
     } catch (error) { Alert.alert("Fotografía", error instanceof Error ? error.message : "No se pudo abrir la fotografía."); }
   };
@@ -2961,9 +2959,9 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
     setOcrVisible(true);
   };
 
-  const handleGoAiImport = async () => {
+  const handleGoAiImport = async (keepSelectedFile = false) => {
     const generation = ++aiCapabilityGeneration.current;
-    setOcrFile(null);
+    if(!keepSelectedFile) setOcrFile(null);
     setGoAiAvailable(false);
     setOcrIsUrl(false);
     setOcrIsAi(true);
@@ -3152,7 +3150,7 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
         </GoPressable>
 
         <GoPressable testID="service-import-go-ai" accessibilityRole="button"
-          onPress={handleGoAiImport}
+          onPress={()=>handleGoAiImport()}
           style={[c.importUrlBtn, { marginTop: 10, backgroundColor: GOLD + "08" }]}>
           <View style={[c.importBtnIconWrap, { backgroundColor: activityColor(GOLD) + "16", width: 36, height: 36, borderRadius: 10 }]}>
             <Feather name="message-circle" size={17} color={activityColor(GOLD)} />
@@ -3171,6 +3169,7 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
         isUrl={ocrIsUrl}
         isAi={ocrIsAi}
         aiAvailable={goAiAvailable}
+        onTryAi={()=>handleGoAiImport(true)}
         onChooseAiImage={() => Alert.alert(lang === "en" ? "Photo" : "Fotografía", lang === "en" ? "Choose a source" : "Selecciona una fuente", [
           { text: lang === "en" ? "Gallery" : "Galería", onPress: () => { void openImage(false, true); } },
           { text: lang === "en" ? "Camera" : "Cámara", onPress: () => { void openImage(true, true); } },

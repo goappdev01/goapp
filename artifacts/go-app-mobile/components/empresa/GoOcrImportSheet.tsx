@@ -84,6 +84,7 @@ export type GoOcrImportSheetProps = {
   isUrl?:    boolean;
   isAi?: boolean;
   aiAvailable?: boolean;
+  onTryAi?: () => Promise<void>;
   onChooseAiImage?: () => void;
   onChooseAiPdf?: () => void;
   onRemoveAiFile?: () => void;
@@ -120,6 +121,7 @@ export function GoOcrImportSheet({
   isUrl = false,
   isAi = false,
   aiAvailable = false,
+  onTryAi,
   onChooseAiImage,
   onChooseAiPdf,
   onRemoveAiFile,
@@ -188,7 +190,7 @@ export function GoOcrImportSheet({
         useNativeDriver: true, easing: Easing.in(Easing.cubic),
       }).start();
     }
-  }, [visible, businessId]);
+  }, [visible, businessId, isAi]);
 
   // ── Scan animation ────────────────────────────────────────────────────────
 
@@ -472,8 +474,8 @@ export function GoOcrImportSheet({
         onPress={() => setAiConsent(value => !value)} style={{ flexDirection: "row", alignItems: "flex-start", gap: 10, marginBottom: 14 }}>
         <Feather name={aiConsent ? "check-square" : "square"} size={19} color={aiConsent ? TEAL : GRAY} />
         <Text style={{ color: TEXT, flex: 1, fontSize: 13, lineHeight: 19 }}>{lang === "en"
-          ? "I authorise sending this text and recognized catalogue rows to OpenAI through GO AI to interpret my catalogue. I will review the result before saving."
-          : "Autorizo enviar este texto y las filas reconocidas del catálogo a OpenAI mediante GO IA para interpretar mi catálogo. Revisaré el resultado antes de guardar."}</Text>
+          ? "I authorise sending this text and the selected photo (or locally recognized PDF rows) to OpenAI through GO AI. I have checked that the selected page contains only the catalogue. This uses the existing GO AI budget. I will review prices, currency and allergens before saving."
+          : "Autorizo enviar este texto y la fotografía seleccionada (o las filas del PDF leídas en GO) a OpenAI mediante GO IA. He comprobado que la página contiene solo el catálogo. Se utiliza el presupuesto existente de GO IA. Revisaré precios, moneda y alérgenos antes de guardar."}</Text>
       </GoPressable>
       {!aiAvailable && <Text accessibilityRole="alert" style={{ color: GRAY, fontSize: 13, marginBottom: 14 }}>
         {lang === "en" ? "GO AI catalogue interpretation is not active. Nothing has been sent or saved. Use photo, PDF or web import instead."
@@ -539,6 +541,14 @@ export function GoOcrImportSheet({
         </GoPressable>
       </View>
 
+      <Text style={s.reviewHint} testID="catalog-review-warning">
+        {lang === "en" ? "Check every name, price and currency. Unclear allergens require manual review; nothing has been saved."
+          : "Comprueba cada nombre, precio y moneda. Los alérgenos dudosos requieren revisión manual; todavía no se ha guardado nada."}
+      </Text>
+      {!!sourceFile && sourceFile.source==="image" && !isAi && onTryAi && <GoPressable
+        testID="catalog-review-try-ai" onPress={onTryAi}>
+        <Text style={s.toggleAllTxt}>{lang === "en" ? "Review this photograph with GO AI" : "Revisar esta fotografía con GO IA"}</Text>
+      </GoPressable>}
       <ScrollView
         style={s.reviewScroll}
         contentContainerStyle={s.reviewScrollContent}
@@ -657,6 +667,11 @@ export function GoOcrImportSheet({
       </View>
       <Text style={s.errorTitle}>{lang === "en" ? "Could not read the source" : "No se pudo leer la fuente"}</Text>
       <Text style={s.errorMsg}>{errorMsg}</Text>
+      {!!sourceFile && sourceFile.source==="image" && !isAi && onTryAi && <GoPressable
+        testID="catalog-ocr-try-ai" onPress={onTryAi} style={s.retryBtn}>
+        <Feather name="zap" size={14} color={BLUE}/>
+        <Text style={s.retryBtnTxt}>{lang==="en"?"Interpret with GO AI":"Interpretar con GO IA"}</Text>
+      </GoPressable>}
       {isUrl && (
         <GoPressable
           onPress={() => setPhase("url_input")}

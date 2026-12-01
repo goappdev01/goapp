@@ -1,10 +1,11 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { CatalogImportError, extractCatalogText, type ImportedService } from "./catalogImport";
 import { decodeCatalogBase64 } from "./catalogFileEncoding";
+import { catalogPdfWords, catalogTsvWords, extractCatalogLayout } from "./catalogLayout";
 
 const runFile = promisify(execFile);
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -85,28 +86,53 @@ export async function catalogDocumentCapabilities(): Promise<{ image: boolean; p
   return { image, pdf };
 }
 
-async function readPages(path: string, directory: string): Promise<{ text: string; ocrPages: number }> {
+/** Explicit vision consent only. Render pixels to remove EXIF/GPS before the existing provider sees the selected page. */
+export async function catalogVisionImage(mime: string, encoded: string): Promise<string> {
+  const bytes=catalogDocumentBytes("image",mime,encoded);
+  if(active>=2) throw new CatalogImportError("CATALOG_BUSY","Hay otra lectura en curso. Inténtalo en un momento.");
+  active++;let directory:string|undefined;
+  try {
+    directory=await mkdtemp(join(tmpdir(),"go-catalog-"));
+    const source=join(directory,mime==="image/png"?"source.png":"source.jpg"),output=join(directory,"selected.jpg");
+    await writeFile(source,bytes,{mode:0o600});
+    await run("ffmpeg",["-hide_banner","-loglevel","error","-nostdin","-i",source,"-vf","scale=w='min(2600,iw)':h='min(2600,ih)':force_original_aspect_ratio=decrease","-map_metadata","-1","-frames:v","1","-q:v","3",output],12000);
+    const image=await readFile(output);
+    if(image.length>MAX_BYTES) throw new CatalogImportError("CATALOG_FILE_INVALID","Divide la fotografía en páginas más pequeñas.");
+    return `data:image/jpeg;base64,${image.toString("base64")}`;
+  } finally { try { if(directory) await rm(directory,{recursive:true,force:true}); } finally { active--; } }
+}
+
+async function imageServices(path: string, timeout = 20000): Promise<ImportedService[]> {
+  // Built-in output flag also works when a deployment has language data without renderer config files.
+  const {stdout}=await run("tesseract",[path,"stdout","-l","spa+eng","--psm","11","-c","tessedit_create_tsv=1"],timeout);
+  if(!/^level\tpage_num\t/m.test(stdout)) throw new CatalogImportError("CATALOG_ENGINE_FORMAT","El lector no devolvió el formato esperado. No se guardó nada.");
+  return extractCatalogLayout(catalogTsvWords(stdout));
+}
+
+async function readPages(path: string, directory: string): Promise<{ services: ImportedService[]; ocrPages: number }> {
   const deadline = Date.now() + 90_000;
   const { stdout } = await run("pdfinfo", [path]);
   const count = Number(stdout.match(/^Pages:\s*(\d+)/mi)?.[1] ?? 0);
   if (!Number.isInteger(count) || count < 1 || count > MAX_PAGES)
     throw new CatalogImportError("CATALOG_PAGES_INVALID", `El PDF debe tener entre 1 y ${MAX_PAGES} páginas.`);
-  const pages: string[] = [];
+  const services: ImportedService[] = [];
   let ocrPages = 0;
   for (let page = 1; page <= count; page++) {
     if (Date.now() >= deadline) throw new CatalogImportError("CATALOG_TIMEOUT", "La lectura del documento tardó demasiado.");
-    const extracted = await run("pdftotext", ["-f", String(page), "-l", String(page), "-layout", "-enc", "UTF-8", path, "-"], Math.min(12000, deadline - Date.now()));
-    let text = extracted.stdout;
+    const extracted = await run("pdftotext", ["-f", String(page), "-l", String(page), "-bbox", "-enc", "UTF-8", path, "-"], Math.min(12000, deadline - Date.now()));
+    const words=catalogPdfWords(extracted.stdout);
+    let rows = words.length ? extractCatalogLayout(words) : extractCatalogText(extracted.stdout);
     // OCR only the pages without enough reliable priced rows, including mixed PDFs.
-    if (extractCatalogText(text).length === 0) {
+    if (rows.length === 0) {
       const prefix = join(directory, `page-${page}`);
       await run("pdftoppm", ["-f", String(page), "-l", String(page), "-singlefile", "-scale-to", "2200", "-png", path, prefix], Math.min(20000, deadline - Date.now()));
-      text = catalogTsvText((await run("tesseract", [`${prefix}.png`, "stdout", "-l", "spa+eng", "--psm", "1", "tsv"], Math.min(20000, deadline - Date.now()))).stdout);
+      rows = await imageServices(`${prefix}.png`, Math.min(20000, deadline - Date.now()));
       ocrPages++;
     }
-    pages.push(text);
+    services.push(...rows);
+    if(services.length>40) break;
   }
-  return { text: pages.join("\n"), ocrPages };
+  return { services, ocrPages };
 }
 
 /** Untrusted documents stay in a private temporary directory and are never logged or retained. */
@@ -121,21 +147,22 @@ export async function extractCatalogDocument(source: "image" | "pdf", mime: stri
     directory = await mkdtemp(join(tmpdir(), "go-catalog-"));
     const path = join(directory, source === "pdf" ? "source.pdf" : mime === "image/png" ? "source.png" : "source.jpg");
     await writeFile(path, bytes, { mode: 0o600 });
-    let text: string, method: "ocr" | "direct" | "mixed";
+    let services: ImportedService[], method: "ocr" | "direct" | "mixed";
     if (source === "image") {
-      text = catalogTsvText((await run("tesseract", [path, "stdout", "-l", "spa+eng", "--psm", "1", "tsv"], 20000)).stdout);
+      services = await imageServices(path);
       method = "ocr";
     } else {
       const pages = await readPages(path, directory);
-      text = pages.text;
+      services = pages.services;
       method = pages.ocrPages === 0 ? "direct" : "mixed";
     }
-    return { services: extractCatalogText(text), method };
+    const seen=new Set<string>();
+    return { services:services.filter(row=>{const key=JSON.stringify([row.category,row.name,row.variant,row.price]).toLocaleLowerCase("es");if(seen.has(key))return false;seen.add(key);return true;}), method };
   } catch (error) {
     if (error instanceof CatalogImportError) throw error;
     throw new CatalogImportError("CATALOG_DOCUMENT_FAILED", "No se pudo leer el documento. Comprueba que no esté protegido y vuelve a intentarlo.");
   } finally {
-    if (directory) await rm(directory, { recursive: true, force: true });
-    active--;
+    try { if (directory) await rm(directory, { recursive: true, force: true }); }
+    finally { active--; }
   }
 }
