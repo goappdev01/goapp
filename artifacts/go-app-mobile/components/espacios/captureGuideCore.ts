@@ -4,6 +4,14 @@ export type CaptureFrame = { width: number; height: number; data: Uint8Array };
 export type FrameChecks = { light: number; clipped: number; detail: number; valid: boolean;
   reason: "dark" | "bright" | "blur" | null; signature: number[] };
 export type GuideCell = "pending" | "insufficient" | "validated";
+export type MotionGuidance = "stable" | "moving" | "unavailable";
+export type VideoSampleReview = {
+  sampleCount: number;
+  validFrames: number;
+  visualChanges: number;
+  invalidReasons: Record<"dark" | "bright" | "blur", number>;
+  needsAttention: boolean;
+};
 export const GUIDE_SECTORS = 12;
 export const GUIDE_BANDS = 3;
 
@@ -40,6 +48,33 @@ export function imageChange(a: number[], b: number[]): number {
   return a.reduce((sum, value, index) => sum + Math.abs(value - b[index]), 0) / (a.length * 255);
 }
 
+/** Uses the same conservative sensor limits as the still-image guide. This describes motion only. */
+export function assessMotion(rotationRate: { alpha: number; beta: number; gamma: number } | null | undefined,
+  acceleration: { x: number; y: number; z: number } | null | undefined): MotionGuidance {
+  if (!rotationRate || ![rotationRate.alpha, rotationRate.beta, rotationRate.gamma].every(Number.isFinite))
+    return "unavailable";
+  const speed = Math.hypot(rotationRate.alpha, rotationRate.beta, rotationRate.gamma);
+  const movement = acceleration && [acceleration.x, acceleration.y, acceleration.z].every(Number.isFinite)
+    ? Math.hypot(acceleration.x, acceleration.y, acceleration.z) : 0;
+  return speed > 24 || movement > 2.5 ? "moving" : "stable";
+}
+
+/** Summarizes sampled video frames; it deliberately never claims room-surface coverage. */
+export function summarizeVideoFrames(frames: FrameChecks[]): VideoSampleReview {
+  const invalidReasons: VideoSampleReview["invalidReasons"] = { dark: 0, bright: 0, blur: 0 };
+  for (const frame of frames) if (frame.reason) invalidReasons[frame.reason]++;
+  const visualChanges = frames.slice(1).filter((frame, index) =>
+    imageChange(frames[index].signature, frame.signature) > 0.015).length;
+  const validFrames = frames.filter(frame => frame.valid).length;
+  return {
+    sampleCount: frames.length,
+    validFrames,
+    visualChanges,
+    invalidReasons,
+    needsAttention: frames.length < 2 || validFrames !== frames.length || visualChanges === 0,
+  };
+}
+
 export function angularCell(yawRadians: number, pitchRadians: number,
   originYaw: number, originPitch: number): number {
   const relativeYaw = ((yawRadians - originYaw) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
@@ -52,7 +87,7 @@ export function angularCell(yawRadians: number, pitchRadians: number,
 
 export function nextGuideHint(cells: GuideCell[]): string {
   const missing = cells.filter(cell => cell !== "validated").length;
-  if (!missing) return "Las vistas comprobadas cubren las direcciones previstas. Revisa antes de grabar el vídeo.";
+  if (!missing) return "Las vistas de referencia pasaron las comprobaciones. Aún no se ha verificado la cobertura de superficies.";
   const centerMissing = cells.slice(GUIDE_SECTORS, GUIDE_SECTORS * 2)
     .some(cell => cell !== "validated");
   return centerMissing ? "Gira despacio y camina lateralmente para mostrar otra perspectiva."

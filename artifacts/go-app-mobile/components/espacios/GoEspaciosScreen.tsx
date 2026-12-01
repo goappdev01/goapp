@@ -698,7 +698,9 @@ export function GoEspaciosScreen() {
     }} onExit={exitModule} />
     {access.userId && <SpaceCapturePanel visible={captureOpen} userId={access.userId} purpose={capturePurpose}
       onClose={() => { setCaptureOpen(false); setViewMode(capturePurpose === "visit" ? "plans" : "landing"); }}
-      onExit={() => { setCaptureOpen(false); exitModule(); }} />}
+      onExit={() => { setCaptureOpen(false); exitModule(); }}
+      onGoAi={() => router.push({ pathname: "/", params: {
+        openSpaceAi: "espacios", spaceAiToken: String(Date.now()) } })} />}
 
     <Modal visible={!!anchor} transparent animationType="fade"
       onRequestClose={() => { cancel(); if (!saving && !mediaBusy) setViewMode("landing"); }}>
