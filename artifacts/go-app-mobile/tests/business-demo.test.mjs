@@ -322,6 +322,7 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
         if (key === "./CatalogAssociationManager") return { CatalogAssociationManager: () => null };
         if (key === "./CatalogPhotoButton") return { CatalogPhotoButton: () => null };
         if (key === "./PhysicalElementIcon" || key === "@/components/booking/PhysicalElementIcon") return load("components/booking/PhysicalElementIcon.tsx");
+        if (key === "./BusinessSpaceGroup") return load("components/empresa/BusinessSpaceGroup.tsx");
         if (key === "./BookingDepositSplitRow") return load("components/empresa/BookingDepositSplitRow.tsx");
         if (key === "./ServiceComplementManager") return { ServiceAssociatedProducts: () => null,
           useServiceComplementCatalog: () => ({ items: [], relations: [], error: "", loading: false, busy: false }) };
@@ -2304,16 +2305,26 @@ test('wizard speed: a failed central field save prevents Next; retry advances on
 });
 
 
-test('spaces visual: centered Area labels and thin black separators follow whole groups on iPhone and tablet without changing data',async()=>{
+
+test('spaces visual: a compact corporate card contains each complete group and centered Area on iPhone/tablet without data writes',async()=>{
  const flat=style=>Object.assign({},...(Array.isArray(style)?style.flat(Infinity):[style]).filter(Boolean));
  for(const [width,fontScale] of [[320,1],[390,1],[768,1],[1024,1.5]]){
   const f=dataFixture();await f.store.updateConfig({sectorId:'restauracion',subId:'restaurante',plantillaItems:[{id:'bar',label:'Barra',count:2,capacity:4,zone:'Interior'},{id:'tables',label:'Mesas',count:7,elementType:'mesa',capacity:4,zone:'Sala'},{id:'terrace',label:'Terraza',count:2,capacity:6,zone:'Exterior'},{id:'custom',label:'Reservado',count:1,capacity:8,zone:'Privado'}]});
-  const before=JSON.stringify(f.store.getSnapshot()),ui=configurationUI(f,4,{width,fontScale}),{page}=ui.enterStep('StepEspacios');const blocks=nodes(page()).filter(n=>n.props.testID?.startsWith('space-group-block-'));assert.equal(blocks.length,4);
-  for(const [i,block] of blocks.entries()){
-   const style=flat(block.props.style),id=block.props.testID.replace('space-group-block-','');assert.ok(nodes(block).some(n=>n.props.testID==='space-group-'+id));assert.ok(nodes(block).some(n=>n.props.testID==='space-zone-'+id));
-   if(i<blocks.length-1){assert.equal(style.borderBottomColor,'#000000');assert.ok(style.borderBottomWidth>0&&style.borderBottomWidth<=1);assert.equal(style.marginBottom+style.borderBottomWidth,6);}else{assert.ok(!style.borderBottomWidth);assert.equal(style.marginBottom,6);}
-   const label=nodes(block).find(n=>n.type==='Text'&&text(n)==='Zona');assert.equal(flat(label.props.style).textAlign,'center');assert.equal(flat(label.props.style).color,'#000000');const column=nodes(block).find(n=>n.children?.includes(label));assert.ok(column.children.some(n=>n.props?.testID==='space-zone-'+id));
+  const before=JSON.stringify(f.store.getSnapshot()),ui=configurationUI(f,4,{width,fontScale}),{page}=ui.enterStep('StepEspacios'),blocks=nodes(page()).filter(n=>n.props.testID?.startsWith('space-group-block-'));assert.equal(blocks.length,4);
+  for(const block of blocks){
+   assert.equal(block.type.name,'BusinessSpaceGroup');const card=ui.renderComponent(block.type,{...block.props,children:block.children}),style=flat(card.props.style),id=block.props.testID.replace('space-group-block-','');assert.equal(card.type,'View');assert.equal(style.borderColor,'#f97316');assert.equal(style.borderWidth,2);assert.ok(style.borderRadius>=12);assert.ok(style.marginBottom<=8);assert.ok(style.paddingVertical<=4);assert.equal(style.borderBottomWidth,undefined);assert.equal(style.maxWidth,640);
+   for(const prefix of ['space-group-','space-counter-','space-remove-','space-capacity-','space-zone-'])assert.ok(nodes(card).some(n=>n.props.testID===prefix+id),prefix+' remains inside the same group');
+   const header=nodes(card).find(n=>n.props.testID==='space-group-'+id);assert.equal(flat(header.props.style).borderWidth,0);assert.ok(nodes(header).some(n=>n.type==='TextInput'));assert.ok(nodes(header).some(n=>n.type==='Feather'||n.type?.name==='PhysicalElementIcon'||n.type==='Text'));
+   const label=nodes(card).find(n=>n.type==='Text'&&text(n)==='Zona');assert.equal(flat(label.props.style).textAlign,'center');assert.equal(flat(label.props.style).color,'#000000');const column=nodes(card).find(n=>n.children?.includes(label));assert.ok(column.children.some(n=>n.props?.testID==='space-zone-'+id));
   }
-  const scroll=nodes(ui.render()).find(n=>n.type==='ScrollView'&&n.props.contentContainerStyle);assert.equal(scroll.props.style.flex,1);assert.ok(scroll.props.contentContainerStyle.paddingBottom>=84+136);button(page(),'Añadir').props.onPress();const addingPage=page(),newField=nodes(addingPage).find(n=>n.props.testID==='new-space-zone'),newColumn=nodes(addingPage).find(n=>n.children?.includes(newField)),label=newColumn.children.find(n=>n.type==='Text'&&text(n)==='Zona');assert.equal(flat(label.props.style).textAlign,'center');assert.equal(JSON.stringify(f.store.getSnapshot()),before);
+  const scroll=nodes(ui.render()).find(n=>n.type==='ScrollView'&&n.props.contentContainerStyle);assert.equal(scroll.props.style.flex,1);assert.ok(scroll.props.contentContainerStyle.paddingBottom>=84+136);button(page(),'Añadir').props.onPress();const addingPage=page(),newCard=nodes(addingPage).find(n=>n.props.testID==='new-space-group');assert.equal(newCard.type.name,'BusinessSpaceGroup');assert.equal(newCard.props.color,'#f97316');const newField=nodes(addingPage).find(n=>n.props.testID==='new-space-zone'),newColumn=nodes(addingPage).find(n=>n.children?.includes(newField)),label=newColumn.children.find(n=>n.type==='Text'&&text(n)==='Zona');assert.equal(flat(label.props.style).textAlign,'center');assert.equal(JSON.stringify(f.store.getSnapshot()),before);
  }
+});
+test('spaces visual: the same shared group uses existing activity colors, with no sector-specific card implementation',async()=>{
+ const flat=style=>Object.assign({},...(Array.isArray(style)?style.flat(Infinity):[style]).filter(Boolean));
+ const sectors=loadPure('data/goSectorData.ts',{react:{},'@react-native-async-storage/async-storage':{},'@/data/goSectorTranslations':loadPure('data/goSectorTranslations.ts'),'@/data/hairSalonBaseCatalog':loadPure('data/hairSalonBaseCatalog.ts')}).SECTORS;
+ for(const sector of sectors){const f=dataFixture();await f.store.updateConfig({sectorId:sector.id,subId:sector.subs[0].id,plantillaItems:[{id:'shared',label:'Grupo',count:1}]});const before=JSON.stringify(f.store.getSnapshot()),ui=configurationUI(f,4),{page}=ui.enterStep('StepEspacios'),block=nodes(page()).find(n=>n.props.testID==='space-group-block-shared');assert.equal(block.type.name,'BusinessSpaceGroup');assert.equal(block.props.color,sector.color);const card=ui.renderComponent(block.type,{...block.props,children:block.children});assert.equal(flat(card.props.style).borderColor,sector.color);assert.equal(flat(card.props.style).borderWidth,2);assert.equal(JSON.stringify(f.store.getSnapshot()),before);}
+ // Travel already has this corporate color in GO; the shared frame accepts it
+ // without creating a travel configuration flow or altering the sector catalogue.
+ const travel=source('app/index.tsx').match(/viaje:\s*["'](#[0-9a-f]{6})["']/i)?.[1];assert.equal(travel,'#0d9488');const f=dataFixture(),ui=uiFixture(f),Group=ui.load('components/empresa/BusinessSpaceGroup.tsx').BusinessSpaceGroup;assert.equal(flat(ui.render(Group,{color:travel,children:'Viajes'}).props.style).borderColor,travel);
 });

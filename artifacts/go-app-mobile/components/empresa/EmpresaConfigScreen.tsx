@@ -98,6 +98,7 @@ import {
 } from "@/contexts/GoBusinessConfigContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { BookingDepositSplitRow } from "./BookingDepositSplitRow";
+import { BusinessSpaceGroup } from "./BusinessSpaceGroup";
 import { parsePartialBookingPercent } from "@/data/bookingServices";
 import { ServiceAssociatedProducts, useServiceComplementCatalog } from "./ServiceComplementManager";
 import { CatalogPhotoButton } from "./CatalogPhotoButton";
@@ -2268,14 +2269,10 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional, onRevealFi
           </View>
         )}
 
-        {items.map((item, index) => (
-          <View key={item.id} testID={"space-group-block-" + item.id} style={[
-            restaurantResources && { width: "100%", maxWidth: resourceLayout.maxWidth, alignSelf: "center", marginBottom: 6 },
-            !isPeople && index < items.length - 1 && { borderBottomColor: "#000000", borderBottomWidth: StyleSheet.hairlineWidth,
-              ...(restaurantResources ? { marginBottom: 6 - StyleSheet.hairlineWidth } : {}) },
-          ]}>
+        {items.map(item => (
+          <BusinessSpaceGroup key={item.id} testID={"space-group-block-" + item.id} color={color}>
             {/* ── Item header row ── */}
-            <View testID={"space-group-" + item.id} onLayout={event => { if (!isPeople) { const width = Math.max(0, event.nativeEvent.layout.width - 26); setSpaceRowWidth(previous => Math.abs(previous - width) > 1 ? width : previous); } }} style={[c.itemRow, { borderColor: color + "25", backgroundColor: color + "04" }, !isPeople && { columnGap: 8, rowGap: 8, flexWrap: rowLayout.stacked ? "wrap" : "nowrap" }, restaurantResources && { paddingVertical: 6, marginBottom: 2 }]}>
+            <View testID={"space-group-" + item.id} onLayout={event => { if (!isPeople) { const width = Math.max(0, event.nativeEvent.layout.width - 12); setSpaceRowWidth(previous => Math.abs(previous - width) > 1 ? width : previous); } }} style={[c.itemRow, { borderWidth: 0, backgroundColor: "transparent", paddingHorizontal: 6, paddingVertical: 2, marginBottom: 2 }, !isPeople && { columnGap: 8, rowGap: 8, flexWrap: rowLayout.stacked ? "wrap" : "nowrap" }]}>
               <View style={isPeople ? { flexDirection: "row", alignItems: "center", flex: 1, gap: 10 } : { flexDirection: "row", alignItems: "center", gap: 6, flexGrow: 1, flexShrink: 1, flexBasis: rowLayout.stacked ? "100%" : 0 }}>
               <TouchableOpacity onPress={() => cycleEmoji(item.id)} disabled={!isPeople && ["mesa", "silla", "butaca"].includes(getItemType(item))} hitSlop={8} activeOpacity={0.6}>
                 {!isPeople && ["mesa", "silla", "butaca"].includes(getItemType(item)) ? <PhysicalElementIcon type={getItemType(item) as PhysicalSeatType} size={24} color={color} /> : <Text style={{ fontSize: 20, minWidth: 28, textAlign: "center" }}>{item.emoji}</Text>}
@@ -2545,7 +2542,7 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional, onRevealFi
                 </View>
               );
             })}
-          </View>
+          </BusinessSpaceGroup>
         ))}
 
         {isPeople && !addingNew && (
@@ -2560,7 +2557,7 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional, onRevealFi
 
         {/* Para sectores de espacios: formulario para añadir un nuevo tipo de espacio */}
         {!isPeople && (addingNew ? (
-          <View style={[c.itemRow, { flexDirection: "column", alignItems: "stretch", borderColor: BLUE + "40", backgroundColor: BLUE + "04", gap: 10 }, restaurantResources && { width: "100%", maxWidth: resourceLayout.maxWidth, alignSelf: "center", gap: 6, paddingVertical: 6, marginBottom: 4 }]}>
+          <BusinessSpaceGroup testID="new-space-group" color={color} style={{ gap: restaurantResources ? 6 : 10, paddingHorizontal: 8, paddingVertical: 6 }}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               <View style={{ flexDirection: "row", gap: 6 }}>
                 {(["mesa", "silla", "butaca"] as const).map(type => <TouchableOpacity key={type} testID={"space-type-" + type}
@@ -2648,7 +2645,7 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional, onRevealFi
                 <Text style={{ fontSize: 13, color: DIM, fontWeight: "600" }}>{t("biz_cancel")}</Text>
               </TouchableOpacity>
             </View>
-          </View>
+          </BusinessSpaceGroup>
         ) : (
           <TouchableOpacity
             activeOpacity={0.8}
