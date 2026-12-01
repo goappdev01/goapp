@@ -54,7 +54,7 @@ import type { BusinessConfig } from "@/contexts/GoBusinessConfigContext";
 import { PhysicalElementIcon } from "./PhysicalElementIcon";
 import { type PlantillaItem } from "@/data/goSectorData";
 import { getBusinessIcon } from "@/lib/businessIcons";
-import { visibleBusinessDemoElements, businessDemoElementRequiresReview, businessDemoSpaceType, layoutNewFloorElements, newFloorElementSize, floorElementTextMetrics, floorViewportTransform } from "@/data/businessDemoStore";
+import { visibleBusinessDemoElements, businessDemoElementRequiresReview, businessDemoSpaceType, layoutNewFloorElements, newFloorElementSize, floorElementTextMetrics, floorViewportTransform, arrangeAutomaticFloorPlan, floorLayoutAspect } from "@/data/businessDemoStore";
 
 // ── Native-only gesture helper ─────────────────────────────────────────────────
 // blocksExternalGestureHandlers() is unavailable on web — guard it safely.
@@ -525,6 +525,7 @@ function buildElementsFromPlantilla(
 
       elements.push({
         id: makeElementId(),
+        layoutGroup: item.id,
         type: item.elementType ? itemType : elType,
         label,
         capacity: (item.elementType ? itemDefs.capacity : defs.capacity) ?? 1,
@@ -1904,7 +1905,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
       if (plantillaItems && plantillaItems.length > 0) {
         const autoElements = buildElementsFromPlantilla(plantillaItems, sectorId);
         if (autoElements.length > 0) {
-          setPlan(p => ({ ...p, elements: autoElements }));
+          setPlan(p => arrangeAutomaticFloorPlan({ ...p, elements: autoElements }));
           setTimeout(() => fitToElements(autoElements), 350);
           return;
         }
@@ -1919,7 +1920,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
             ...e,
             id: makeElementId(),
           }));
-          setPlan(p => ({ ...p, elements: autoElements }));
+          setPlan(p => ({ ...p, layout: { mode: "manual" }, elements: autoElements }));
           setTimeout(() => fitToElements(autoElements), 350);
           return;
         }
@@ -1958,9 +1959,12 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
     setPlan(p => {
       const next = updater({ ...p, updatedAt: Date.now() });
       setHasChanges(true);
-      return next;
+      return next.layout?.mode === "automatic" ? arrangeAutomaticFloorPlan(next, next.layout.aspect) : next;
     });
-  }, []);
+  }, [demo]);
+
+  const geometrySignature = JSON.stringify(plan.elements.map(e => [e.id,e.x,e.y,e.width,e.height]));
+  useEffect(() => { if (plan.layout?.mode === "automatic") fitToElements(plan.elements); }, [geometrySignature, plan.layout?.mode, fitToElements]);
 
   // ── Actions ──────────────────────────────────────────────────────────────────
 
@@ -1988,15 +1992,11 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
         // A balanced footprint prevents a tall phone viewport becoming a single column.
         const width = canvasAreaWidth.value || viewportWidth;
         const height = canvasAreaHeight.value || SH * 0.70;
-        const aspect = Math.max(1, Math.min(1.6, width / Math.max(1, height)));
-        const packed = layoutNewFloorElements(snapshot.plan.elements, [], aspect);
-        // Hidden archived resources keep their saved geometry and remain restorable.
-        const archived = demo?.getSnapshot().plan?.elements.filter(element => element.demoArchived) ?? [];
-        const offset = archived.length ? Math.max(0, ...archived.map(element => element.x + element.width)) + 24 : 0;
-        const elements = offset ? packed.map(element => ({ ...element, x: element.x + offset })) : packed;
-        updatePlan(p => ({ ...p, elements }));
+        const aspect = floorLayoutAspect(width,height);
+        const arranged = arrangeAutomaticFloorPlan(snapshot.plan, aspect);
+        updatePlan(() => arranged);
         setSelectedId(null);
-        fitToElements(elements);
+        fitToElements(arranged.elements);
       } },
     ]);
   };
@@ -2020,7 +2020,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
       mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.8,
     });
     if (!result.canceled && result.assets[0]) {
-      updatePlan(p => ({ ...p, backgroundImage: result.assets[0].uri }));
+      updatePlan(p => ({ ...p, layout: { mode: "manual" }, backgroundImage: result.assets[0].uri }));
     }
   };
 
@@ -2060,14 +2060,14 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
 
   const handleDragEnd = useCallback((id: string, x: number, y: number) => {
     updatePlan(p => ({
-      ...p,
+      ...p, layout: { mode: "manual" },
       elements: p.elements.map(e => e.id === id ? { ...e, x, y } : e),
     }));
   }, [updatePlan]);
 
   const handleResizeEnd = useCallback((id: string, width: number, height: number) => {
     updatePlan(p => ({
-      ...p,
+      ...p, layout: { mode: "manual" },
       elements: p.elements.map(e => e.id === id ? { ...e, width, height } : e),
     }));
     Haptics.selectionAsync().catch(() => {});
@@ -2090,7 +2090,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
 
   const handleSaveElement = useCallback((updated: FloorElement) => {
     updatePlan(p => ({
-      ...p,
+      ...p, layout: p.elements.some(e => e.id === updated.id && (e.x !== updated.x || e.y !== updated.y || e.width !== updated.width || e.height !== updated.height)) ? { mode: "manual" } : p.layout,
       elements: p.elements.map(e => e.id === updated.id ? updated : e),
     }));
     setSelectedId(null);
@@ -2162,7 +2162,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
         ...e,
         id: makeElementId(),
       }));
-      updatePlan(p => ({ ...p, elements: newElements }));
+      updatePlan(p => ({ ...p, layout: { mode: "manual" }, elements: newElements }));
       setSelectedId(null);
       setShowTemplates(false);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -2240,7 +2240,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
             { overflow: "hidden", backgroundColor: BG },
             mode === "split" ? { flex: Math.round(splitRatio * 10) } : { flex: 1 },
           ]}
-          onLayout={(e) => { const { width, height } = e.nativeEvent.layout; const changed = Math.abs(canvasAreaWidth.value - width) > 1 || Math.abs(canvasAreaHeight.value - height) > 1; canvasAreaWidth.value = width; canvasAreaHeight.value = height; if (changed && width > 0 && height > 0) fitToElements(mode === "cliente" ? plan.elements.filter(element => element.reservable && ["disponible", "reservado"].includes(element.status)) : plan.elements); }}
+          onLayout={(e) => { const { width, height } = e.nativeEvent.layout; const changed = Math.abs(canvasAreaWidth.value - width) > 1 || Math.abs(canvasAreaHeight.value - height) > 1; canvasAreaWidth.value = width; canvasAreaHeight.value = height; if (changed && width > 0 && height > 0) { const aspect=floorLayoutAspect(width,height); if(plan.layout?.mode === "automatic" && plan.layout.aspect !== aspect) updatePlan(p=>({...p,layout:{...p.layout!,aspect}})); fitToElements(mode === "cliente" ? plan.elements.filter(element => element.reservable && ["disponible", "reservado"].includes(element.status)) : plan.elements); } }}
         >
           {/* Canvas surface — sized to the element bounding-box + padding */}
           <Animated.View

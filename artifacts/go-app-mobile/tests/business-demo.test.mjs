@@ -2036,8 +2036,8 @@ test("shared automatic floor packing balances new mixed resources, is determinis
  const fixed=[{id:"custom",x:200,y:40,width:170,height:90},{id:"custom2",x:200,y:170,width:110,height:80}],before=plain(fixed),added=storeModule.layoutNewFloorElements([{id:"added",x:0,y:0,width:88,height:88}],fixed);assert.deepEqual(plain(fixed),before);noFloorOverlaps([...fixed,...added]);
 });
 
-test("incremental restaurant quantity fills horizontal gaps without moving saved tables; reload, capacities and types remain stable",async()=>{
- const f=dataFixture();await f.store.updateConfig({sectorId:"restauracion",subId:"restaurante",plantillaItems:[{id:"table-group",label:"Mesas interiores",emoji:"🍽️",elementType:"mesa",count:1}]});await f.store.reconcileProfessionalPlan();
+test("manual restaurant quantity fills horizontal gaps without moving saved tables; reload, capacities and types remain stable",async()=>{
+ const f=dataFixture();await f.store.updateConfig({sectorId:"restauracion",subId:"restaurante",plantillaItems:[{id:"table-group",label:"Mesas interiores",emoji:"🍽️",elementType:"mesa",count:1}]});await f.store.reconcileProfessionalPlan();await f.store.saveFloorPlan({...f.store.getSnapshot().plan,layout:{mode:"manual"}});
  for(let count=2;count<=12;count++){const old=plain(f.store.getSnapshot().plan.elements);await f.store.updateConfig({plantillaItems:f.store.getSnapshot().config.plantillaItems.map(i=>({...i,count}))});const current=f.store.getSnapshot().plan.elements;for(const element of old)assert.deepEqual(plain(current.find(e=>e.id===element.id)),element);noFloorOverlaps(current);}
  const saved=plain(f.store.getSnapshot().plan);assert.equal(saved.elements.length,12);assert.ok(new Set(saved.elements.map(e=>e.x)).size>=2);assert.ok(saved.elements.every(e=>e.type==="mesa"&&e.capacity===4));
  const again=f.make();await again.load();assert.deepEqual(plain(again.getSnapshot().plan),saved);
@@ -2054,7 +2054,7 @@ test("floor viewport fit includes complete bounds at real portrait, landscape an
 
 
 test("recovering a reduced group keeps its saved coordinates and never overlaps later additions",async()=>{
- const f=await resourceGroupsFixture(),original=plain(f.store.getSnapshot().plan.elements);await f.store.updateConfig({plantillaItems:f.store.getSnapshot().config.plantillaItems.map(i=>i.id==="tables"?{...i,count:1}:i)});
+ const f=await resourceGroupsFixture();await f.store.saveFloorPlan({...f.store.getSnapshot().plan,layout:{mode:'manual'}});const original=plain(f.store.getSnapshot().plan.elements);await f.store.updateConfig({plantillaItems:f.store.getSnapshot().config.plantillaItems.map(i=>i.id==="tables"?{...i,count:1}:i)});
  await f.store.updateConfig({plantillaItems:[...f.store.getSnapshot().config.plantillaItems,{id:"extra-group",label:"Zona añadida",elementType:"mesa",emoji:"🍽️",count:2}]});
  await f.store.updateConfig({plantillaItems:f.store.getSnapshot().config.plantillaItems.map(i=>i.id==="tables"?{...i,count:2}:i)});const visible=f.store.getSnapshot().plan.elements.filter(e=>!e.demoArchived);noFloorOverlaps(visible);
  for(const el of original){const actual=visible.find(e=>e.id===el.id);assert.ok(actual);for(const field of ["x","y","width","height","capacity","type"])assert.equal(actual[field],el[field]);}
@@ -2092,7 +2092,7 @@ test('floor navigation: company panel forwards existing handedness, preference k
 
 async function existingRestaurantOrganizeFixture(){
  const f=dataFixture();await f.store.load();await f.store.updateConfig({businessName:'Go restaurante pruebas',sectorId:'restauracion',subId:'restaurante',plantillaItems:[{id:'bars',label:'Barra',emoji:'🍺',elementType:'zona',count:2},{id:'tables',label:'Mesa',emoji:'🍽️',elementType:'mesa',count:8},{id:'terraces',label:'Terraza',emoji:'🌿',elementType:'zona',count:2}]});
- const plan=plain(await f.store.reconcileProfessionalPlan());plan.elements=plan.elements.map((element,index)=>({...element,x:20,y:index*220+20}));plan.backgroundImage='file://existing-local-background.jpg';await f.store.saveFloorPlan(plan);
+ const plan=plain(await f.store.reconcileProfessionalPlan());plan.elements=plan.elements.map((element,index)=>({...element,x:20,y:index*220+20}));plan.backgroundImage='file://existing-local-background.jpg';plan.layout={mode:'manual'};await f.store.saveFloorPlan(plan);
  const table=plan.elements.find(e=>e.type==='mesa');await f.store.saveReservations(f.store.planId,[{...reservation(f.store),elementId:table.id}]);
  f.store=f.make();await f.store.load();return f;
 }
@@ -2127,4 +2127,29 @@ test('existing restaurant auto-organize: failed save keeps the draft for retry a
  const f=await existingRestaurantOrganizeFixture(),before=plain(f.store.getSnapshot()),ui=uiFixture(f),Floor=ui.load('components/booking/PlanoEmpresaScreen.tsx').PlanoEmpresaScreen,props={businessId:f.store.businessId,onClose(){},hideFAB:true};ui.render(Floor,props);await turn();let tree=ui.render(Floor,props);floorOrganizeButton(tree).props.onPress();ui.alerts.at(-1)[2][1].onPress();tree=ui.render(Floor,props);const arranged=floorCards(tree);
  f.failWrites(true);assert.equal(await button(tree,'Guardar').props.onPress(),false);tree=ui.render(Floor,props);assert.equal(ui.alerts.at(-1)[0],localized.es.floor_plan_write_error);assert.deepEqual(floorCards(tree),arranged);assert.deepEqual(plain(f.store.getSnapshot().plan),before.plan);assert.deepEqual(plain(f.store.getSnapshot().reservations),before.reservations);assert.equal(button(tree,'Guardar').props.disabled,false);
  f.failWrites(false);assert.equal(await button(tree,'Guardar').props.onPress(),true);assert.deepEqual(plain(f.store.getSnapshot().plan.elements),arranged);
+});
+
+const engineRows=elements=>[...new Set(elements.map(e=>e.y))].sort((a,b)=>a-b).map(y=>elements.filter(e=>e.y===y));
+test('floor engine: 2 bars, 7 tables, 2 terraces occupy grouped balanced rows at phone widths with unchanged resources',()=>{
+ const input=[...Array.from({length:2},(_,i)=>({id:'b'+i,type:'zona',label:'Barra '+(i+1),x:20,y:i*180,width:150,height:110,capacity:20,status:'disponible',reservable:true})),...Array.from({length:7},(_,i)=>({id:'m'+i,type:'mesa',label:'Mesa '+(i+1),x:20,y:400+i*160,width:88,height:88,capacity:4,status:i===0?'reservado':'disponible',reservable:true})),...Array.from({length:2},(_,i)=>({id:'t'+i,type:'zona',label:'Terraza '+(i+1),x:20,y:1600+i*180,width:150,height:110,capacity:20,status:'disponible',reservable:true}))];
+ const original=plain(input);for(const width of [320,390,430]){const plan=storeModule.arrangeAutomaticFloorPlan({id:'existing',businessId:'test',elements:input,updatedAt:1},storeModule.floorLayoutAspect(width,560)),els=plan.elements;
+ noFloorOverlaps(els);assert.deepEqual(plain(input),original);assert.equal(els[0].y,els[1].y);assert.equal(els[9].y,els[10].y);assert.deepEqual(engineRows(els.filter(e=>e.type==='mesa')).map(row=>row.length),[4,3]);
+ for(let i=0;i<els.length;i++){const {x,y,...rest}=els[i],{x:oldX,y:oldY,...oldRest}=original[i];assert.deepEqual(plain(rest),oldRest);}
+ const view=storeModule.floorViewportTransform(els,width,560);const span=(Math.max(...els.map(e=>e.x+e.width))-Math.min(...els.map(e=>e.x)))*view.scale;assert.ok(span>=width*.93);assert.ok(88*view.scale>=60);
+ }
+});
+test('floor engine: generated restaurant reflows 8 to 7 to 9 tables, survives reload and preserves archived identities and reservations',async()=>{
+ const f=await existingRestaurantOrganizeFixture();let p=plain(f.store.getSnapshot().plan);delete p.backgroundImage;await f.store.saveFloorPlan(storeModule.arrangeAutomaticFloorPlan(p));const reserved=plain(f.store.getSnapshot().reservations),identities=new Map(f.store.getSnapshot().plan.elements.map(e=>[e.id,{capacity:e.capacity,type:e.type}]));
+ for(const count of [7,9,8]){await f.store.updateConfig({plantillaItems:f.store.getSnapshot().config.plantillaItems.map(i=>i.id==='tables'?{...i,count}:i)});const plan=f.store.getSnapshot().plan,visible=storeModule.visibleBusinessDemoElements(plan);assert.equal(plan.layout.mode,'automatic');assert.equal(visible.length,count+4);noFloorOverlaps(visible);assert.equal(new Set(visible.filter(e=>e.label.startsWith('Barra')).map(e=>e.y)).size,1);assert.equal(new Set(visible.filter(e=>e.label.startsWith('Terraza')).map(e=>e.y)).size,1);assert.ok(new Set(visible.filter(e=>e.type==='mesa').map(e=>e.y)).size<=2);for(const el of visible)if(identities.has(el.id))assert.deepEqual({capacity:el.capacity,type:el.type},identities.get(el.id));assert.deepEqual(plain(f.store.getSnapshot().reservations),reserved);
+ const restored=f.make();await restored.load();assert.deepEqual(plain(restored.getSnapshot().plan),plain(plan));}
+});
+test('floor engine: actual editor reflows added/removed resources, manual drag locks geometry until existing confirmation restores automatic mode',async()=>{
+ const f=await existingRestaurantOrganizeFixture();await f.store.saveFloorPlan(storeModule.arrangeAutomaticFloorPlan({...f.store.getSnapshot().plan,backgroundImage:undefined}));
+ const ui=uiFixture(f),Floor=ui.load('components/booking/PlanoEmpresaScreen.tsx').PlanoEmpresaScreen,props={businessId:f.store.businessId,onClose(){},hideFAB:true};ui.render(Floor,props);await turn();let tree=ui.render(Floor,props);const original=floorCards(tree);component(tree,'ElementTypeSelector').props.onSelect('mesa');tree=ui.render(Floor,props);const added=floorCards(tree).find(e=>!original.some(old=>old.id===e.id));assert.ok(added);noFloorOverlaps(floorCards(tree));component(tree,'ElementEditor').props.onDelete(added.id);tree=ui.render(Floor,props);assert.deepEqual(floorCards(tree),original);
+ const resource=component(tree,'FloorElementView');resource.props.onDragEnd(resource.props.el.id,900,730);tree=ui.render(Floor,props);const moved=floorCards(tree);component(tree,'ElementTypeSelector').props.onSelect('mesa');tree=ui.render(Floor,props);for(const el of moved)assert.deepEqual(floorCards(tree).find(e=>e.id===el.id),el);await button(tree,'Guardar').props.onPress();await turn();assert.equal(f.store.getSnapshot().plan.layout.mode,'manual');
+ tree=ui.render(Floor,props);floorOrganizeButton(tree).props.onPress();ui.alerts.at(-1)[2][1].onPress();tree=ui.render(Floor,props);await button(tree,'Guardar').props.onPress();await turn();assert.equal(f.store.getSnapshot().plan.layout.mode,'automatic');noFloorOverlaps(f.store.getSnapshot().plan.elements);
+});
+test('floor engine: fresh auto plans cover salons and event seating; legacy and manual plans never repack on configuration changes',async()=>{
+ for(const [sectorId,subId,elementType]of [['belleza','peluqueria','silla'],['actividades','teatro','butaca']]){const f=dataFixture();await f.store.load();await f.store.updateConfig({sectorId,subId,services:[{name:'Servicio',duration:30,price:0}],plantillaItems:[{id:'resources',label:'Puestos',elementType,count:12,...(sectorId==='belleza'?{staffNames:Array.from({length:12},(_,i)=>'Profesional '+(i+1))}:{})}]});await f.store.reconcileProfessionalPlan();assert.equal(f.store.getSnapshot().plan.layout.mode,'automatic');noFloorOverlaps(f.store.getSnapshot().plan.elements);assert.ok(new Set(f.store.getSnapshot().plan.elements.map(e=>e.x)).size>1);}
+ for(const layout of [undefined,{mode:'manual'}]){const f=await existingRestaurantOrganizeFixture(),plan=plain(f.store.getSnapshot().plan);if(layout)plan.layout=layout;else delete plan.layout;await f.store.saveFloorPlan(plan);const fixed=plain(f.store.getSnapshot().plan.elements);await f.store.updateConfig({plantillaItems:f.store.getSnapshot().config.plantillaItems.map(i=>i.id==='tables'?{...i,count:9}:i)});for(const el of fixed)assert.deepEqual(plain(f.store.getSnapshot().plan.elements.find(e=>e.id===el.id)),el);}
 });

@@ -1,0 +1,75 @@
+{
+  "mission": "PC2 - Automatic floor distribution engine V2",
+  "date": "2026-12-01",
+  "baseMain": "f552c26e6012f14681dda8cb13244e2454382be9",
+  "rootCauses": [
+    "Saved plans had no automatic/manual provenance; removals only refitted the old coordinates.",
+    "The former score estimated shelf packing but actual placement used another greedy obstacle search; there was no balanced row contract for related resources."
+  ],
+  "changes": [
+    "One shared engine: grouped rows, balanced count per row, deterministic candidate widths, objective based on fitted extent rather than minimum area alone. Preserve resource properties and proportions.",
+    "2 bars -> one row; 7 tables -> 4+3; 2 terraces -> one row. Other physical types, professionals and seats share the same engine.",
+    "Optional layout mode/version/aspect in the existing plan JSON. Newly generated plans are automatic. Automatic plans reflow on additions, removals and configured quantity reconciliation, including reopening.",
+    "Actual viewport sets bounded target aspect; scale uses 94 percent of useful viewport and follows geometry changes. Canvas bounds continue to derive from resource extents.",
+    "Drag, resize, geometric field edits, selected background image and explicit fixed template activate manual mode. Legacy unmarked plans remain untouched. Existing confirmed organization switches the current plan to automatic mode; no new button.",
+    "Archived resources retain identifiers/history/geometry while hidden. They do not leave permanent holes in the active matrix; restoration into automatic mode repacks all active resources.",
+    "Back/Close block unchanged byte-for-byte; no shared navigation, GO Espacios or PC1 edit."
+  ],
+  "verification": {
+    "directedUniqueTests": 26,
+    "floorComponentCases": 16,
+    "engineAndPersistenceCases": 10,
+    "typeScript": "PASS",
+    "diffCheck": "PASS",
+    "visual": {
+      "file": "development/floor-engine-layout-20261201.svg",
+      "render": "System.Drawing PNG inspected from actual engine output; geometry preview, not a native iPhone screenshot.",
+      "cases": [
+        "2 bars + 7 tables + 2 terraces",
+        "add to 8 tables",
+        "remove to 6 tables"
+      ],
+      "phoneWidths": [
+        320,
+        390,
+        430
+      ],
+      "sevenTableRows": [
+        4,
+        3
+      ],
+      "at390": {
+        "scale": 0.9375959079283886,
+        "labelFontMinimum": 12.188746803069053
+      },
+      "result": "Balanced rows, no overlap, complete labels; 6-table view enlarges as footprint shrinks."
+    },
+    "persistence": "Count 8 -> 7 -> 9 -> 8, reload, stable identities/capacities/booking links; manual and unknown plans preserved; explicit confirmation, stale confirmation and failed-save recovery; actual editor add/remove and manual drag tested with isolated data.",
+    "physicalIPhone": "PENDING owner validation",
+    "realDeviceRecord": "Not extracted. Previous inspector connection rejected HTTP401; no bypass or real-data modification performed.",
+    "iosCompile": {
+      "status": "PASS",
+      "modules": 1309,
+      "bytes": 6523657,
+      "sharedEnginePresent": true
+    }
+  },
+  "scope": {
+    "newButtons": false,
+    "newDependencies": false,
+    "migrations": false,
+    "backendChange": false,
+    "productionDataWrittenByAgent": false,
+    "pc1Touched": false,
+    "goEspaciosTouched": false,
+    "port8089Touched": false,
+    "factoryActivated": false,
+    "card02Started": false
+  },
+  "ownerRoute": [
+    "Reload GO at PC2 8088. Open existing Go restaurante pruebas -> Configuracion -> Plano -> Empresa.",
+    "Because its older saved plan has no provenance marker, use the existing Organizar plano automaticamente confirmation once, then Guardar. This does not infer that other legacy plans are automatic.",
+    "Check two bars together, tables in balanced rows, two terraces together. Change table quantities, save/reopen, then verify automatic reflow and preserved reservations.",
+    "Moving/resizing a resource intentionally makes the plan manual. Further changes preserve chosen positions until the existing reorganization is confirmed again."
+  ]
+}

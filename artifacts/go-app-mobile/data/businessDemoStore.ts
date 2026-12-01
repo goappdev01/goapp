@@ -70,6 +70,55 @@ export function ensureBusinessDemoStaffIds(items: BusinessConfig["plantillaItems
 
 export const businessDemoElementRequiresReview = (element: FloorElement) => !element.demoKind && !element.demoStaffId && element.type === "silla" && element.height === 52;
 export const visibleBusinessDemoElements = (plan: FloorPlan): FloorElement[] => plan.elements.filter(element => !element.demoArchived);
+/** Use the real viewport, but never turn a tall phone into a single endless column. */
+export const floorLayoutAspect = (width: number, height: number) => Math.max(0.9, Math.min(1.6, width / Math.max(1, height)));
+
+/** Balanced rows keep configuration groups together; every item retains its proportions. */
+function balancedFloorRows<T extends Pick<FloorElement, "x" | "y" | "width" | "height">>(items: T[], aspect: number): T[] {
+  const gap = Math.max(10, Math.min(20, Math.round(Math.min(...items.map(e => Math.min(e.width,e.height))) * 0.15)));
+  const groups = new Map<string,T[]>();
+  for (const item of items) {
+    const e = item as T & Partial<FloorElement>;
+    const key = e.demoKind === "professional" || e.demoStaffId ? "professionals"
+      : e.type && !["zona","custom"].includes(e.type) ? e.type
+      : e.layoutGroup ?? e.demoSpaceId?.replace(/_\d+$/, "") ?? (e.type ?? "items") + ":" + (e.label ?? "").replace(/\s+\d+$/, "");
+    const group = groups.get(key) ?? []; group.push(item); groups.set(key,group);
+  }
+  const candidates = new Set<number>();
+  for (const group of groups.values()) {
+    const maxW = Math.max(...group.map(e=>e.width));
+    for (let cols=1;cols<=group.length;cols++) candidates.add(cols*maxW+(cols-1)*gap);
+  }
+  type Row = { items:T[]; width:number; height:number; y:number };
+  let best:Row[] = [], bestW=0, bestScore=Infinity;
+  for (const target of candidates) {
+    const rows:Row[]=[];let y=10,used=0;
+    for (const group of groups.values()) {
+      const maxW=Math.max(...group.map(e=>e.width));
+      if (target<maxW) { y=Infinity;break; }
+      const columns=Math.max(1,Math.floor((target+gap)/(maxW+gap)));
+      let left=group.length,index=0,rowCount=Math.ceil(left/columns);
+      while(left){const count=Math.ceil(left/rowCount),part=group.slice(index,index+count);
+        const width=part.reduce((sum,e)=>sum+e.width,0)+(count-1)*gap,height=Math.max(...part.map(e=>e.height));
+        rows.push({items:part,width,height,y});used=Math.max(used,width);y+=height+gap;index+=count;left-=count;rowCount--;}
+      y+=gap/2;
+    }
+    const height=y-10-gap*1.5,score=Math.max(used/aspect,height)**2+used*height*0.03;
+    if(score<bestScore){bestScore=score;best=rows;bestW=used;}
+  }
+  const positions=new Map<T,{x:number;y:number}>();
+  for(const row of best){let x=10+(bestW-row.width)/2;for(const item of row.items){positions.set(item,{x,y:row.y});x+=item.width+gap;}}
+  return items.map(item=>({...item,...positions.get(item)!}));
+}
+
+/** Explicitly automatic plans reflow on additions/removals; unknown/manual plans never do. */
+export function arrangeAutomaticFloorPlan(plan: FloorPlan, aspect=plan.layout?.aspect ?? 1): FloorPlan {
+  const ratio=floorLayoutAspect(aspect,1),visible=visibleBusinessDemoElements(plan);
+  // Archived resources are hidden, retain their data, and rejoin the pack only on restoration.
+  const placed=layoutNewFloorElements(visible,[],ratio);
+  const byId=new Map(placed.map(e=>[e.id,e]));
+  return {...plan,layout:{mode:"automatic",version:2,aspect:ratio},elements:plan.elements.map(e=>byId.get(e.id)??e)};
+}
 export function businessDemoProfessionalElement(data: BusinessDemoData, professional: { id: string }): FloorElement | undefined {
   return data.plan?.elements.find(element => !element.demoArchived && element.demoStaffId === professional.id);
 }
@@ -77,6 +126,7 @@ export function businessDemoProfessionalElement(data: BusinessDemoData, professi
 /** Common placement for NEW floor resources. Occupied rectangles are read-only. */
 export function layoutNewFloorElements<T extends Pick<FloorElement, "x" | "y" | "width" | "height">>(additions: T[], occupied: Pick<FloorElement, "x" | "y" | "width" | "height">[] = [], aspect = 1.25): T[] {
   if (!additions.length) return [];
+  if (!occupied.length) return balancedFloorRows(additions, Number.isFinite(aspect) && aspect>0 ? aspect : 1.25);
   const all = [...occupied, ...additions], ratio = Number.isFinite(aspect) && aspect > 0 ? aspect : 1.25;
   const gap = Math.max(10, Math.min(24, Math.round(Math.min(...all.map(item => Math.min(item.width, item.height))) * 0.17)));
   const largest = Math.max(...all.map(item => item.width));
@@ -119,7 +169,7 @@ export function floorViewportTransform(elements: Pick<FloorElement, "x" | "y" | 
   const maxX = elements.length ? Math.max(...elements.map(item => item.x + item.width)) : 320;
   const maxY = elements.length ? Math.max(...elements.map(item => item.y + item.height)) : 320;
   const contentWidth = Math.max(60, maxX - minX), contentHeight = Math.max(60, maxY - minY);
-  const scale = Math.min(maxScale, Math.min(width / contentWidth, height / contentHeight) * (elements.length ? 0.88 : 0.8));
+  const scale = Math.min(maxScale, Math.min(width / contentWidth, height / contentHeight) * (elements.length ? 0.94 : 0.8));
   return { scale, panX: width / 2 - (minX + maxX) / 2 * scale, panY: height / 2 - (minY + maxY) / 2 * scale };
 }
 
@@ -296,6 +346,7 @@ export function reconcileBusinessDemoProfessionalPlan(data: BusinessDemoData, cr
 
   data.plan = { ...data.plan, elements };
   reconcileBusinessDemoPhysicalPlan(data, createMissing);
+  if (data.plan?.layout?.mode === "automatic") data.plan = arrangeAutomaticFloorPlan(data.plan);
 }
 
 /** Shared company/professional rules used by both DEMO entry paths. */
@@ -482,7 +533,7 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
       reconcileBusinessDemoProfessionalPlan(data, true); syncEntries(data); return data;
     }),
     reconcileProfessionalPlan: () => change(data => {
-      data.plan ??= { id: planId, businessId, elements: [], updatedAt: Date.now() };
+      data.plan ??= { id: planId, businessId, layout: { mode: "automatic", version: 2, aspect: 1 }, elements: [], updatedAt: Date.now() };
       reconcileBusinessDemoProfessionalPlan(data, true); syncEntries(data); return { data, result: clone(data.plan) };
     }),
     classifyLegacyElement: (elementId: string, kind: "professional" | "physical") => simpleChange(data => {

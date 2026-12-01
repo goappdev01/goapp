@@ -41,11 +41,15 @@ export type FloorElement = {
   demoSpaceReservable?: boolean;
   demoKind?: "professional" | "physical";
   demoArchived?: boolean;
+  /** Configuration group for layout only; never changes resource identity. */
+  layoutGroup?: string;
 };
 
 export type FloorPlan = {
   id: string;
   businessId: string;
+  /** Absent on legacy plans: preserve them until their owner confirms arrangement. */
+  layout?: { mode: "automatic" | "manual"; version?: number; aspect?: number };
   /** Optional legal/operational cap, never higher than the sum of free tables. */
   occupancyLimit?: number;
   backgroundImage?: string;
