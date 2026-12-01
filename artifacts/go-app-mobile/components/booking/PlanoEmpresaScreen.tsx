@@ -12,7 +12,7 @@ import {
   View,
 } from "react-native";
 import { GestureDetector, Gesture } from "react-native-gesture-handler";
-import { DraggableFAB } from "../DraggableFAB";
+import { GoNavigationFloating } from "@/components/ui/GoNavigationFloating";
 import { GoCloseButton } from "@/components/ui/GoCloseButton";
 import { OwnerContextModal as Modal } from "@/components/debug/OwnerContextIndicator";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -1548,11 +1548,16 @@ export interface PlanoEmpresaPanelProps {
   businessName?: string;
   templateId?: string;
   onClose: () => void;
+  /** Return to the immediate presenter; Close keeps the container's exit route. */
+  onBack?: () => void;
+  navigationScreenKey?: string;
+  navigationButtonKey?: string;
+  navigationHandedness?: "left" | "right";
   /** Wizard: avanza al paso siguiente (Paso 7 → Paso 8) desde dentro del plano */
   onNext?: () => void;
   /** Oculta el FAB flotante interno (usar cuando el padre ya tiene el suyo propio) */
   hideFAB?: boolean;
-  /** Full-screen wizard owns one explicit back control; embedded operation screens keep their parent control. */
+  /** Full-screen wizard needs its own pair even when the underlying panel owns navigation. */
   showBackButton?: boolean;
   /** The booking panel already supplies the title and its own view controls. */
   embeddedInBookingPanel?: boolean;
@@ -1604,8 +1609,9 @@ function SplitReservationsPanel({
   );
 }
 
-export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessName, templateId, onClose, onNext, hideFAB = false, showBackButton = false, embeddedInBookingPanel = false, onFooterHeightChange }: PlanoEmpresaPanelProps) {
+export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessName, templateId, onClose, onBack, navigationScreenKey = "plano", navigationButtonKey = "close", navigationHandedness, onNext, hideFAB = false, showBackButton = false, embeddedInBookingPanel = false, onFooterHeightChange }: PlanoEmpresaPanelProps) {
   const insets = useSafeAreaInsets();
+  const [navigationFooterHeight, setNavigationFooterHeight] = useState(0);
   const { t, lang } = useLanguage();
   const { config: bizConfig, demo, updateConfig, waitForConfigSave } = useBusinessConfig();
   const businessId = demo?.businessId ?? requestedBusinessId;
@@ -2169,8 +2175,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
     <View style={[s.root, { paddingTop: embeddedInBookingPanel || (hideFAB && !showBackButton) ? 0 : insets.top }]}>
 
       {/* ── Title strip (minimal, top) ── */}
-      {!embeddedInBookingPanel && <View style={[s.titleStrip, showBackButton && { minHeight: 54 }]} pointerEvents="box-none">
-        {showBackButton && <View style={{ position: "absolute", left: 14, top: 4 }}><GoCloseButton level="panel" onPress={onClose} accessibilityLabel={t("floor_close")} /></View>}
+      {!embeddedInBookingPanel && <View style={s.titleStrip} pointerEvents="box-none">
         <Text style={s.titleTxt}>{t("view_mode_plano")}</Text>
         <Text style={s.subtitleTxt}>{businessName ?? t("floor_my_business")}</Text>
       </View>}
@@ -2283,18 +2288,11 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
       )}
       </View>
 
-      {/* Standalone navigation remains relative to the screen, outside the footer. */}
-      {!embeddedInBookingPanel && !hideFAB && !showBackButton && (
-        <DraggableFAB navigation screenKey="plano"
-          buttonKey="close"
-          initialRight={20}
-          initialBottom={insets.bottom + 165}
-          maxH={64} buttonWidth={64}>
-          <GoCloseButton level="panel" accessibilityLabel={t("floor_close")} style={s.goFab} onPress={onClose} activeOpacity={0.85} hitSlop={6}/>
-        </DraggableFAB>
-      )}
-
-      <View testID="floor-workspace-footer" onLayout={event => onFooterHeightChange?.(event.nativeEvent.layout.height)}>
+      <View testID="floor-workspace-footer" onLayout={event => {
+        const height = event.nativeEvent.layout.height;
+        setNavigationFooterHeight(current => current === height ? current : height);
+        onFooterHeightChange?.(height);
+      }}>
       {/* ── Status legend ── */}
       {!inlineLegend && <ScrollView horizontal={isCompactPhone} showsHorizontalScrollIndicator={false} style={s.toolbarViewport}
         contentContainerStyle={[s.legend, isCompactPhone && s.legendCompact]}>
@@ -2493,6 +2491,18 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
         )}
       </View>
       </View>
+
+      {/* Same drag preferences as the presenter; footer safety never writes a new position. */}
+      {!embeddedInBookingPanel && (showBackButton || !hideFAB) && (
+        <GoNavigationFloating screenKey={navigationScreenKey} buttonKey={navigationButtonKey}
+          handedness={navigationHandedness} width={64} height={136} vertical keyboardResponsive
+          initialRight={20} protectedBottom={Math.max(0, navigationFooterHeight - insets.bottom)}>
+          <GoCloseButton testID="floor-navigation-back" level="panel" appearance="light"
+            accessibilityLabel={t("floor_close")} onPress={onBack ?? onClose} />
+          <GoCloseButton testID="floor-navigation-close" level="container" appearance="light"
+            accessibilityLabel={t("biz_panel_close")} onPress={onClose} />
+        </GoNavigationFloating>
+      )}
 
       {/* ── Overlays ── */}
       <ElementTypeSelector

@@ -174,20 +174,34 @@ test('embedded iPad keeps the inner split option and the full-width add action',
 test('standalone iPhone floor keeps its title, Empresa and Cliente controls, and translated legend',async()=>{const {tree}=await setupFloor();const value=text(tree);for(const label of ['Plano','Empresa','Cliente','+ Elemento','Plantilla','Guardar','Libre','Reservado','Ocupado','Bloqueado'])assert.ok(value.includes(label),label);assert.equal(value.includes('Dividido'),false);assert.equal(noEnglish.test(value),false);});
 test('English remains available and switching language immediately updates the standalone floor',async()=>{const f=await setupFloor();f.ui.setLanguage('en');const value=text(f.ui.render(f.Plano,f.opts));for(const label of ['Layout','Business','Client','Element','Template','Save','Free','Reserved','Occupied','Blocked'])assert.ok(value.includes(label),label);assert.equal(value.includes('Split'),false);assert.equal(value.includes('Dividido'),false);});
 test('reading an existing floor preserves all four names and their x/y positions without reseeding',async()=>{const f=await setupFloor();const items=nodes(f.tree).filter(n=>n.type?.name==='FloorElementView').map(n=>n.props.el);assert.equal(items.length,4);for(let i=0;i<4;i++){assert.equal(items[i].id,'space'+i);assert.equal(items[i].label,names[i]);assert.equal(items[i].x,20+i*7);assert.equal(items[i].y,20+i*70);}assert.deepEqual(f.data.writes,[]);assert.equal(f.ui.calls.liveFloor,0);});
-test('embedded floor has no duplicate floating close; wizard owns one safe-area panel back control',async()=>{const embedded=await setupFloor();assert.equal(component(embedded.tree,'DraggableFAB'),undefined);assert.equal(component(embedded.tree,'GoCloseButton'),undefined);let back=0;const wizard=await setupFloor('es',{showBackButton:true,onClose:()=>back++});const close=component(wizard.tree,'GoCloseButton');assert.ok(close);assert.equal(close.props.level,'panel');close.props.onPress();assert.equal(back,1);assert.equal(nodes(wizard.tree).filter(n=>n.type?.name==='GoCloseButton').length,1);assert.equal(component(wizard.tree,'DraggableFAB'),undefined);});
+test('embedded floor delegates navigation; full-screen wizard has distinct floating Back and Close',async()=>{
+ const embedded=await setupFloor();assert.equal(component(embedded.tree,'GoNavigationFloating'),undefined);assert.equal(component(embedded.tree,'GoCloseButton'),undefined);
+ for(const hideFAB of [false,true]){
+  const calls=[],wizard=await setupFloor('es',{hideFAB,showBackButton:true,onBack:()=>calls.push('back'),onClose:()=>calls.push('close'),navigationScreenKey:'empresa',navigationButtonKey:'main',navigationHandedness:'left'});
+  const pair=component(wizard.tree,'GoNavigationFloating'),buttons=nodes(pair).filter(n=>n.type?.name==='GoCloseButton');
+  assert.ok(pair);assert.equal(pair.props.screenKey,'empresa');assert.equal(pair.props.buttonKey,'main');assert.equal(pair.props.handedness,'left');
+  assert.equal(pair.props.width,64);assert.equal(pair.props.height,136);assert.equal(pair.props.vertical,true);assert.equal(pair.props.keyboardResponsive,true);
+  assert.deepEqual(buttons.map(n=>n.props.level),['panel','container']);buttons[0].props.onPress();buttons[1].props.onPress();assert.deepEqual(calls,['back','close']);
+  assert.equal(nodes(wizard.tree).filter(n=>n.type?.name==='GoCloseButton').length,2);assert.equal(component(wizard.tree,'DraggableFAB'),undefined);
+ }
+});
+
 test('element editor statuses are translated without modifying their persisted identifiers',async()=>{const f=await setupFloor();const editor=component(f.tree,'ElementEditor');const opts={...editor.props,visible:true,el:f.data.store.getSnapshot().plan.elements[0]};f.ui.render(editor.type,opts);let page=f.ui.render(editor.type,opts);assert.ok(text(page).includes('Reservado'));assert.ok(button(page,'Guardar cambios'));const status=button(page,'Reservado');status.props.onPress();page=f.ui.render(editor.type,opts);for(const label of ['Libre','Reservado','Ocupado','Bloqueado','Mantenimiento','Pendiente'])assert.ok(text(page).includes(label),label);assert.equal(noEnglish.test(text(page)),false);assert.equal(f.data.store.getSnapshot().plan.elements[0].status,'reservado');});
 test('DEMO reserved space can request another date/time while a real reserved space stays blocked',async()=>{const f=await setupFloor();const sheet=component(f.tree,'ClientBookingSheet'),el=f.data.store.getSnapshot().plan.elements[0];const opts={...sheet.props,visible:true,el};let page=f.ui.render(sheet.type,opts);assert.ok(button(page,'CONFIRMAR RESERVA'));const real=uiFixture(f.data),mod=real.load('components/booking/PlanoEmpresaScreen.tsx');real.render(mod.PlanoEmpresaScreen,f.opts);await turn();const other=component(real.render(mod.PlanoEmpresaScreen,f.opts),'ClientBookingSheet');page=real.render(other.type,{...opts,demo:false});assert.equal(button(page,'CONFIRMAR RESERVA'),undefined);assert.ok(text(page).includes('Este espacio está reservado.'));});
 test('GO Reservas Spanish/English mobile tabs stay translated and one parent owns closure',async()=>{const data=dataFixture(),ui=uiFixture(data),Screen=ui.load('components/booking/GoReservasConfigScreen.tsx').GoReservasDemoScreen,opts={onClose(){},hideFAB:true};ui.render(Screen,opts);await turn();let tree=ui.render(Screen,opts);for(const label of ['Plano','Calendario'])assert.ok(text(tree).includes(label),label);assert.equal(text(tree).includes('Dividido'),false);assert.equal(noEnglish.test(text(tree)),false);assert.equal(component(tree,'DraggableFAB'),undefined);assert.ok(component(tree,'GoCloseButton').props.accessibilityLabel);for(const n of nodes(tree).filter(n=>n.type?.name==='PlanoEmpresaScreen')){assert.equal(n.props.hideFAB,true);assert.equal(n.props.embeddedInBookingPanel,true);}ui.setLanguage('en');tree=ui.render(Screen,opts);for(const label of ['Layout','Calendar'])assert.ok(text(tree).includes(label),label);assert.equal(text(tree).includes('Split'),false);});
 test('DEMO reservations list uses canonical dateISO even when date is a localized display label',async()=>{const data=dataFixture();data.store.getSnapshot().reservations=[{id:'r',planId:'demo_plan',elementId:'space1',customerName:'Cliente de prueba',date:'Mañana',dateISO:'2099-11-12',time:'12:00',status:'pendiente'}];const ui=uiFixture(data,{windowWidth:820,iosPad:true}),Screen=ui.load('components/booking/GoReservasConfigScreen.tsx').GoReservasDemoScreen,opts={onClose(){},hideFAB:true};ui.render(Screen,opts);await turn();const tree=ui.render(Screen,opts),list=component(tree,'ReservasList');let page=ui.render(list.type,{...list.props,compact:false});assert.ok(text(page).includes('Próximas reservas'.toUpperCase()));const row=component(page,'ReservaRow');assert.ok(row);page=ui.render(row.type,row.props);assert.ok(text(page).includes('Pendiente'));assert.ok(text(page).includes('11/12'));});
 test('new floor ES/EN keys are paired and neither language changes persisted business names',()=>{const keys=Object.keys(translations.es).filter(k=>k.startsWith('floor_'));assert.ok(keys.length>=80);for(const key of keys){assert.equal(typeof translations.en[key],'string',key);assert.ok(translations.es[key]);}assert.equal(noEnglish.test(['floor_status_disponible','floor_status_reservado','floor_status_ocupado','floor_status_bloqueado','floor_business','floor_client','floor_save','floor_template','floor_configuration'].map(k=>translations.es[k]).join(' ')),false);});
 
-test('wizard back suppresses the standalone FAB for both real-parent and DEMO contracts, while standalone retains its FAB',async()=>{
- for(const hideFAB of [false,true]){let back=0;const wizard=await setupFloor('es',{hideFAB,showBackButton:true,onClose:()=>back++});
-  const closes=nodes(wizard.tree).filter(n=>n.type?.name==='GoCloseButton');assert.equal(closes.length,1);assert.equal(closes[0].props.level,'panel');assert.equal(component(wizard.tree,'DraggableFAB'),undefined);closes[0].props.onPress();assert.equal(back,1);
+test('standalone floor measures its toolbar and Next before placing shared floating navigation, without changing the plan',async()=>{
+ for(const windowWidth of [320,390,430])for(const hand of ['left','right']){
+  const heights=[],f=await setupFloor('en',{hideFAB:false,navigationHandedness:hand,onNext(){},onFooterHeightChange:h=>heights.push(h)},{windowWidth});
+  const before=JSON.stringify(f.data.store.getSnapshot().plan),footer=nodes(f.tree).find(n=>n.props.testID==='floor-workspace-footer');
+  assert.ok(button(footer,'Next'));footer.props.onLayout({nativeEvent:{layout:{height:172}}});let tree=f.ui.render(f.Plano,f.opts);
+  const pair=component(tree,'GoNavigationFloating');assert.equal(pair.props.protectedBottom,172-34);assert.equal(pair.props.screenKey,'plano');assert.equal(pair.props.buttonKey,'close');assert.equal(pair.props.handedness,hand);
+  footer.props.onLayout({nativeEvent:{layout:{height:100}}});tree=f.ui.render(f.Plano,f.opts);assert.equal(component(tree,'GoNavigationFloating').props.protectedBottom,100-34);
+  assert.deepEqual(heights,[172,100]);assert.equal(JSON.stringify(f.data.store.getSnapshot().plan),before);
  }
- const standalone=await setupFloor('es',{hideFAB:false,showBackButton:false});assert.equal(component(standalone.tree,'GoCloseButton').props.level,'panel');assert.equal(nodes(standalone.tree).filter(n=>n.type?.name==='DraggableFAB').length,1);
 });
-
 
 test('manual floor duration is explicit only in DEMO and uses the selected language',async()=>{
   const f=await setupFloor();const sheet=component(f.tree,'ClientBookingSheet'),el=f.data.store.getSnapshot().plan.elements[1];
@@ -218,4 +232,12 @@ test('workspace tools share a scrollable strip at every phone width without shri
   button(tree,'Empresa').props.onPress();tree=f.ui.render(f.Plano,f.opts);assert.ok(button(tree,'Guardar'));
   assert.equal(JSON.stringify(data.store.getSnapshot().plan),before);assert.deepEqual(data.writes,[]);
  }
+});
+
+test('booking floor presenter keeps Back inside its flow and Close exits to its existing main route',()=>{
+ const file=source('components/booking/GoBookingScreen.tsx'),ast=ts.createSourceFile('screen.tsx',file,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);let floor;
+ const visit=n=>{if(ts.isJsxSelfClosingElement(n)&&n.tagName.getText(ast)==='PlanoEmpresaScreen')floor=n;ts.forEachChild(n,visit);};visit(ast);assert.ok(floor);
+ const calls=[],scope={setShowPlano:value=>calls.push(['floor',value]),onClose:()=>calls.push(['main'])};
+ for(const name of ['onBack','onClose']){const prop=floor.attributes.properties.find(p=>p.name?.getText(ast)===name);assert.ok(prop);vm.runInNewContext('('+prop.initializer.expression.getText(ast)+')()',scope);}
+ assert.deepEqual(calls,[['floor',false],['floor',false],['main']]);
 });

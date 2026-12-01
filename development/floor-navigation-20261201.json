@@ -1,0 +1,68 @@
+{
+  "mission": "PC2 - Common floating navigation in business wizard and floor editor",
+  "date": "2026-12-01",
+  "baseMain": "27ca8fa7affdc0e6c0f00ea0ea323c6262a58434",
+  "rootCause": "Full-screen wizard floor hid the presenting panel navigation and rendered a fixed upper-left Back only. Preview panel navigation was horizontal.",
+  "changes": [
+    "Reuse GoNavigationFloating and GoCloseButton; 64pt targets, vertical Back above Close, inherited handedness. No changes to the common drag engine or GO Espacios.",
+    "Keep existing empresa/main, empresa-demo/navigation and standalone plano/close preference keys. Forward presenter keys and handedness into the wizard floor Modal. Existing identity/hand storage scoping is retained.",
+    "Back dismisses the floor to its presenter. Wizard Close invokes the existing enterprise container exit; booking floor Close invokes its existing main route. Next/save handlers unchanged.",
+    "Measure the floor footer including Next and apply temporary navigation bounds above it. Navigation is an absolute box-none overlay; no navigation row or column is reserved. Footer/keyboard bounds do not save another position.",
+    "The company panel uses the same vertical shared host in ordinary and preview modes; every wizard step retains its registered previous-step callback."
+  ],
+  "verification": {
+    "directedUniqueTestsPassed": 28,
+    "floorAndBookingPresenter": 16,
+    "businessWizardAndPanel": 6,
+    "sharedDragRestoration": 5,
+    "goEspaciosNavigationRegression": 1,
+    "widths": [
+      320,
+      390,
+      430
+    ],
+    "hands": [
+      "left",
+      "right"
+    ],
+    "wizardSteps": 8,
+    "typeScript": "PASS",
+    "diffCheck": "PASS",
+    "iosCompile": {
+      "method": "expo export:embed, explicit EmpresaPanel + GoBookingScreen entry, ios dev=false minify=false max-workers=2",
+      "modules": 2005,
+      "bytes": 12594189,
+      "containsBothFloorButtons": true
+    },
+    "knownBaselineFailure": "Global every-migrated-navigation callback snapshot is stale for unrelated MAIN screens. Reproduced on clean base 27ca8fa in previous worktree; not repaired outside this mission. Its expected floor Back callback is updated for this explicit route change.",
+    "physicalIPhone": "PENDING"
+  },
+  "concurrency": {
+    "pc1DirectCoordination": "PC1 chat/host not exposed by available thread inventory. No PC1 process or worktree touched.",
+    "sharedComponentsChanged": false,
+    "goEspaciosFilesChanged": false,
+    "recheckMainBeforePublication": true
+  },
+  "runtime": {
+    "port8088": 8088,
+    "pid8088": 6512,
+    "status": "Read-only /status timeout. Earlier automatic approval rejected exclusive restart with blocked by policy; no alternate restart attempted. Publishing source is separate from verifying served JS.",
+    "port8089": "No change by this navigation mission"
+  },
+  "scope": {
+    "backendCode": false,
+    "migrations": false,
+    "productionData": false,
+    "pc1": false,
+    "tailscale": false,
+    "credentials": false,
+    "factory": false,
+    "nextCard": false
+  },
+  "ownerPhysicalRoute": [
+    "8088 must first resume and serve the published code; do not treat source checkout as proof of served JS.",
+    "EMPRESA -> Mis negocios -> select existing restaurant -> Configuracion -> Plano -> open floor editor. Back should be above Close on selected-hand side, above the actual toolbar/Next.",
+    "Long-press and drag navigation in the shared system; Back returns to Plano step. Reopen, exit and reopen session: chosen position remains, subject to temporary footer/safe-area bounds.",
+    "Close exits through the main company panel route. Repeat handedness and check Next/save, all wizard steps, Empresa/Cliente floor modes. No business or floor reset required."
+  ]
+}

@@ -260,6 +260,10 @@ function buildCancelOptsCfg(t: (k: any) => string) {
 interface EmpresaConfigScreenProps {
   onActivityCreated?: () => void;
   onBack:              () => void;
+  onExit?:             () => void;
+  navigationScreenKey?: string;
+  navigationButtonKey?: string;
+  navigationHandedness?: "left" | "right";
   onOpenVerificacion?: () => void;
   onManageCalendarConflicts?: (dateISO: string) => void;
   onFinalizarConfig?:  () => void;
@@ -340,7 +344,7 @@ function useStepSave(saveRef: StepSaveRef | undefined, flush: () => Promise<void
   }, [saveRef]);
 }
 
-export function EmpresaConfigScreen({ onBack, onOpenVerificacion, onManageCalendarConflicts, onFinalizarConfig, onFooterHeight, onCompanyNavigationHeight, companyAlignment = "right", fontScale = 1, initialStep = 0, goPrevRef, onOpenCompanies, contextNavigation, keyboardManagedByParent = false, startAtSteps = false, onActivityCreated }: EmpresaConfigScreenProps & { goPrevRef?: React.MutableRefObject<(() => void) | null> }) {
+export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "empresa", navigationButtonKey = "main", navigationHandedness, onOpenVerificacion, onManageCalendarConflicts, onFinalizarConfig, onFooterHeight, onCompanyNavigationHeight, companyAlignment = "right", fontScale = 1, initialStep = 0, goPrevRef, onOpenCompanies, contextNavigation, keyboardManagedByParent = false, startAtSteps = false, onActivityCreated }: EmpresaConfigScreenProps & { goPrevRef?: React.MutableRefObject<(() => void) | null> }) {
   const insets = useSafeAreaInsets();
   const { t, lang } = useLanguage();
   const STEPS = buildStepsCfg(t);
@@ -861,7 +865,11 @@ export function EmpresaConfigScreen({ onBack, onOpenVerificacion, onManageCalend
           showBackButton={true}
           businessName={config.businessName?.trim() || t("biz_my_business")}
           templateId={config.subId ?? undefined}
-          onClose={() => setPlanoEditorOpen(false)}
+          navigationScreenKey={navigationScreenKey}
+          navigationButtonKey={navigationButtonKey}
+          navigationHandedness={navigationHandedness}
+          onBack={() => setPlanoEditorOpen(false)}
+          onClose={() => { setPlanoEditorOpen(false); (onExit ?? onBack)(); }}
           onNext={() => { setPlanoEditorOpen(false); setTimeout(() => advanceStep(), 120); }}
         />
       </Modal>

@@ -1212,7 +1212,8 @@ export function GoBookingScreen({
           businessId={biz?.id ?? "default"}
           businessName={biz?.name || "Mi Negocio"}
           templateId={template?.id ?? undefined}
-          onClose={() => setShowPlano(false)}
+          onBack={() => setShowPlano(false)}
+          onClose={() => { setShowPlano(false); onClose(); }}
         />
       </Modal>
     </View>

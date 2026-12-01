@@ -23,6 +23,9 @@ test('every migrated navigation callback is unchanged, no duplicates were added 
   {file:'components/sports/SportsEventsDemo.tsx',handler:'back'},
   {file:'components/sports/SportsEventsDemo.tsx',handler:'onClose'},
  );
+ // Floor Back now returns to its presenter; Close keeps the original container callback.
+ const floorBack=expected.find(row=>row.file==='components/booking/PlanoEmpresaScreen.tsx'&&row.handler==='onClose');
+ assert.ok(floorBack);floorBack.handler='onBack ?? onClose';
  assert.deepEqual(keys(actual),keys(expected));
  for(const row of baseline.excluded)assert.ok(readFileSync(row.file,'utf8').includes(row.source),'non-navigation arrow remains exact');
 });
@@ -200,5 +203,23 @@ test('Compras circle safety temporarily clears an obstructed saved choice withou
    await f.render({avoidRects:circle.shoppingCircleObstacles({x:100,y:200,width:90,height:90})});const g=f.gesture();await f.settle(()=>{g._onStart({translationX:0,translationY:0});g._onUpdate({translationX:hand==='right'?2000:-2000,translationY:2000});g._onEnd();g._onFinalize();});assert.equal(f.style().top,472);assert.equal(f.style().left,preferred.l);
   }finally{await f.close();}
   f=await fixture({hand,stored,initialProps:{...initialProps,avoidRects:[]}});try{assert.equal(f.style().top,472);assert.equal(f.style().left,preferred.l);}finally{await f.close();}
+ }
+});
+
+test('floor navigation: shared vertical host restores the same saved position across wizard/editor, footer changes and sessions for both hands',async()=>{
+ for(const width of [320,390,430])for(const hand of ['left','right']){
+  const stored=new Map(),options={screenKey:'empresa',buttonKey:'main',width:64,height:136,vertical:true,keyboardResponsive:true,initialRight:20,protectedBottom:0};
+  let f=await fixture({width,height:844,hand,stored}),chosen,raw;
+  try{
+   await f.floating(options);let host=f.hosts.get('empresa-navigation-host');assert.equal(host.style.position,'absolute');assert.equal(host.pointerEvents,'box-none');
+   assert.equal(f.style().left,hand==='left'?20:width-84);assert.equal(f.style().top+136,844-47-34-8);
+   const g=f.gesture();await f.settle(()=>{g._onStart({translationX:0,translationY:0});g._onUpdate({translationX:hand==='left'?15:-15,translationY:-70});g._onEnd();g._onFinalize();});
+   chosen={left:f.style().left,top:f.style().top};raw=stored.get('fab_pos:empresa:main:'+hand);assert.ok(raw);
+   await f.floating({...options,protectedBottom:130});host=f.hosts.get('empresa-navigation-host');await f.settle(()=>host.onLayout({nativeEvent:{layout:{width,height:844-47-34-130}}}));
+   assert.ok(f.style().top+136<=844-47-34-130);assert.equal(stored.get('fab_pos:empresa:main:'+hand),raw,'Temporary footer safety must not persist');
+   await f.floating(options);host=f.hosts.get('empresa-navigation-host');await f.settle(()=>host.onLayout({nativeEvent:{layout:{width,height:844-47-34}}}));
+   assert.deepEqual({left:f.style().left,top:f.style().top},chosen);assert.equal(stored.get('fab_pos:empresa:main:'+hand),raw);
+  }finally{await f.close();}
+  f=await fixture({width,height:844,hand,stored});try{await f.floating(options);assert.deepEqual({left:f.style().left,top:f.style().top},chosen);}finally{await f.close();}
  }
 });

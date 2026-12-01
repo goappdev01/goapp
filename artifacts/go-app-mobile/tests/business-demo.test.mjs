@@ -534,13 +534,10 @@ test('workspace uses one safe-area header and keeps parent navigation outside it
   assert.equal(frame.props.style[1].paddingTop,0);assert.equal(text(tree).includes('biz_panel_booking_desc'),false);
   const operations=component(tree,liveMode?'GoReservasConfigScreen':'GoReservasDemoScreen');assert.ok(operations);
   operations.props.onFooterHeightChange(142);tree=ui.render(Panel,props);
-  if(liveMode){
-   const navigation=component(tree,'DraggableFAB');assert.ok(navigation.props.initialBottom>=150);
-   assert.equal(navigation.props.avoidRects[0].height,142);assert.equal(navigation.props.avoidRects[0].width,390);
-  }else{assert.equal(component(tree,'GoNavigationFloating').props.protectedBottom,142-34);}
+  const navigation=component(tree,'GoNavigationFloating');assert.equal(navigation.props.protectedBottom,142-34);
+  assert.equal(navigation.props.vertical,true);assert.equal(navigation.props.width,64);assert.equal(navigation.props.height,136);
   operations.props.onFooterHeightChange(0);tree=ui.render(Panel,props);
-  if(liveMode)assert.equal(component(tree,'DraggableFAB').props.avoidRects,undefined);
-  else assert.equal(component(tree,'GoNavigationFloating').props.protectedBottom,0);
+  assert.equal(component(tree,'GoNavigationFloating').props.protectedBottom,0);
  }
 });
 
@@ -1392,10 +1389,9 @@ test('all eight business steps share one compact safe-area footer and keep navig
  const panelProps={visible:true,initialModulo:'empresa_config',onClose(){}};
  panel.render(Panel,panelProps);
  const outer=panel.render(Panel,panelProps);
- const fab=component(outer,'DraggableFAB');
- assert.ok(fab?.props.avoidRects?.length);
- assert.equal(fab.props.avoidRects[0].y,844-(96+8));
- assert.ok(fab.props.initialBottom>=96+16);
+ const fab=component(outer,'GoNavigationFloating');
+ assert.ok(fab);assert.equal(fab.props.protectedBottom,96+8-34);
+ assert.equal(fab.props.vertical,true);assert.equal(fab.props.width,64);assert.equal(fab.props.height,136);
 });
 
 test('guided addition follows the last professional, scrolls/focuses its stable input and prevents rapid/unfinished duplicate cards',async()=>{
@@ -2062,4 +2058,34 @@ test("recovering a reduced group keeps its saved coordinates and never overlaps 
  await f.store.updateConfig({plantillaItems:[...f.store.getSnapshot().config.plantillaItems,{id:"extra-group",label:"Zona añadida",elementType:"mesa",emoji:"🍽️",count:2}]});
  await f.store.updateConfig({plantillaItems:f.store.getSnapshot().config.plantillaItems.map(i=>i.id==="tables"?{...i,count:2}:i)});const visible=f.store.getSnapshot().plan.elements.filter(e=>!e.demoArchived);noFloorOverlaps(visible);
  for(const el of original){const actual=visible.find(e=>e.id===el.id);assert.ok(actual);for(const field of ["x","y","width","height","capacity","type"])assert.equal(actual[field],el[field]);}
+});
+
+test('floor navigation: all wizard steps keep their previous route and full-screen editor returns or exits independently',async()=>{
+ const f=dataFixture();await configuredSalon(f);
+ for(let step=0;step<8;step++){
+  const ui=configurationUI(f,step);ui.props.startAtSteps=true;let tree=ui.render();const previous=text(nodes(tree).find(n=>n.props.testID==='config-step-heading'));
+  ui.props.goPrevRef.current();tree=ui.render();
+  if(step===0)assert.ok(component(tree,'Step0Actividad'));else assert.notEqual(text(nodes(tree).find(n=>n.props.testID==='config-step-heading')),previous);
+ }
+ const ui=configurationUI(f,6);let exits=0;Object.assign(ui.props,{startAtSteps:true,onExit:()=>exits++,navigationScreenKey:'empresa-demo',navigationButtonKey:'navigation',navigationHandedness:'left'});
+ const open=()=>{const step=component(ui.render(),'StepPlano');step.props.onOpenEditor();const tree=ui.render(),floor=component(tree,'PlanoEmpresaScreen');assert.equal(component(tree,'OwnerContextModal').props.visible,true);return floor;};
+ let editor=open();assert.equal(editor.props.navigationScreenKey,'empresa-demo');assert.equal(editor.props.navigationButtonKey,'navigation');assert.equal(editor.props.navigationHandedness,'left');assert.equal(editor.props.showBackButton,true);
+ editor.props.onBack();assert.equal(component(ui.render(),'OwnerContextModal').props.visible,false);assert.equal(exits,0);assert.ok(component(ui.render(),'StepPlano'));
+ editor=open();editor.props.onClose();assert.equal(component(ui.render(),'OwnerContextModal').props.visible,false);assert.equal(exits,1);
+ editor=open();editor.props.onNext();assert.equal(component(ui.render(),'OwnerContextModal').props.visible,false);assert.equal(exits,1);
+ assert.equal(ui.calls.external,0);assert.equal(ui.calls.liveAgenda,0);
+});
+
+test('floor navigation: company panel forwards existing handedness, preference keys and container exit into the editor',async()=>{
+ const f=dataFixture();await configuredSalon(f);
+ for(const width of [320,390,430])for(const hand of ['left','right'])for(const previewReadOnly of [false,true]){
+  const ui=uiFixture(f,{width}),Panel=ui.load('components/empresa/EmpresaPanel.tsx').EmpresaPanel;let exited=0,previous=0;
+  const props={visible:true,initialModulo:'empresa_config',previewReadOnly,handedness:hand,onClose:()=>exited++};ui.render(Panel,props);let tree=ui.render(Panel,props);
+  const pair=component(tree,'GoNavigationFloating'),screen=component(tree,'EmpresaConfigScreen');assert.ok(pair&&screen);
+  assert.equal(pair.props.handedness,hand);assert.equal(pair.props.vertical,true);assert.equal(pair.props.width,64);assert.equal(pair.props.height,136);
+  assert.equal(pair.props.screenKey,previewReadOnly?'empresa-demo':'empresa');assert.equal(pair.props.buttonKey,previewReadOnly?'navigation':'main');
+  assert.equal(screen.props.navigationScreenKey,pair.props.screenKey);assert.equal(screen.props.navigationButtonKey,pair.props.buttonKey);assert.equal(screen.props.navigationHandedness,hand);
+  screen.props.goPrevRef.current=()=>previous++;nodes(pair).find(n=>n.props.level==='panel').props.onPress();assert.equal(previous,1);assert.equal(exited,0);
+  screen.props.onExit();assert.equal(exited,1);
+ }
 });
