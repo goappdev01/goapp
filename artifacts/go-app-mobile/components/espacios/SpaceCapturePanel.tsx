@@ -46,10 +46,12 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
   const [review, setReview] = useState<{ jobId: string; modelUrl: string; splatUrl: string | null;
     versionId: string } | null>(null);
   const [visualMode, setVisualMode] = useState<"mesh" | "splat">("mesh");
-  const [splatState, setSplatState] = useState<"idle" | "preparing" | "error">("idle");
+  const [splatState, setSplatState] = useState<"idle" | "checking" | "preparing" | "error">("idle");
   const reviewScroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [immersive, setImmersive] = useState(false);
   const [modelState, setModelState] = useState<"loading" | "ready" | "error">("loading");
+  const [slowModel, setSlowModel] = useState(false);
+  const [modelLoadingLabel, setModelLoadingLabel] = useState("Cargando modelo privado…");
   const [modelIncidents, setModelIncidents] = useState<HostedModelIncident[]>([]);
   const [focusRequest, setFocusRequest] = useState<{ token: number; anchor: SpatialAnchorV2 } | null>(null);
   const [point, setPoint] = useState<SpatialAnchorV2 | null>(null);
@@ -63,10 +65,13 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
   const incidentRequest = useRef<{ id: string; requestId: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [materializingJobId, setMaterializingJobId] = useState<string | null>(null);
+  const [openingJobId, setOpeningJobId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const activeScope = useRef("");
   const materializeInFlight = useRef(false);
+  const modelOpenInFlight = useRef(false);
+  const splatOpenInFlight = useRef(false);
   const request = useRef<{ id: string; name: string } | null>(null);
   const selected = spaces.find(row => row.id === selectedId) ?? null;
   activeScope.current = `${userId}:${selectedId ?? ""}`;
@@ -78,7 +83,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
     request.current = null;
     setLoading(true); setError(""); setSpaces([]); setSelectedId(null); setRemote([]); setPending([]); setJobs([]);
     setReview(null); setImmersive(false); setPoint(null); setModelIncidents([]); setFocusRequest(null);
-    setVisualMode("mesh"); setSplatState("idle");
+    setVisualMode("mesh"); setSplatState("idle"); setSlowModel(false);
     incidentRequest.current = null;
     void loadPrivateCaptureSpaces(userId).then(async rows => {
       if (purpose === "manage") return rows;
@@ -134,17 +139,17 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
   }, [visible, userId, selectedId, jobs]);
 
   useEffect(() => {
-    if (!review || modelState !== "loading") return;
-    const timer = setTimeout(() => {
-      setModelState("error");
-      setError("El modelo tarda demasiado en abrirse. Puedes reintentar el visor sin repetir la reconstrucción.");
-    }, 60_000);
+    if (!review || modelState !== "loading") { setSlowModel(false); return; }
+    // A large private model can finish after a minute on iPhone. Only the DOM
+    // viewer's real load/error event decides the result; elapsed time is advice.
+    const timer = setTimeout(() => setSlowModel(true), 90_000);
     return () => clearTimeout(timer);
   }, [review, modelState]);
 
   const openModel = async (job: SpaceReconstructionJob) => {
-    if (!selected || busy) return;
-    setBusy(true); setError("");
+    if (!selected || busy || modelOpenInFlight.current) return;
+    modelOpenInFlight.current = true;
+    setBusy(true); setOpeningJobId(job.id); setError("");
     try {
       const [access, incidents] = await Promise.all([
         openSpaceReconstructionModel(userId, selected.id, job.id),
@@ -152,28 +157,34 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
       ]);
       setPoint(null); incidentRequest.current = null;
       setModelIncidents(incidents); setFocusRequest(null);
-      setModelState("loading");
+      setModelState("loading"); setSlowModel(false); setModelLoadingLabel("Cargando malla privada…");
       setImmersive(false);
       setVisualMode("mesh"); setSplatState("idle");
       setReview({ jobId: job.id, modelUrl: access.modelUrl, splatUrl: access.splatUrl,
         versionId: access.versionId });
     } catch (cause) { setError(errorText(cause)); }
-    finally { setBusy(false); }
+    finally { modelOpenInFlight.current = false; setOpeningJobId(null); setBusy(false); }
   };
 
   const openSplat = async () => {
-    if (!review || !selected || busy || splatState === "preparing") return;
+    if (!review || !selected || busy || splatOpenInFlight.current
+      || splatState === "checking" || splatState === "preparing") return;
+    splatOpenInFlight.current = true;
+    setSplatState("checking");
     setError("");
     try {
       const access = await openSpaceReconstructionModel(userId, selected.id, review.jobId);
       if (access.versionId !== review.versionId) throw Error("La versión del espacio ha cambiado.");
       if (access.splatUrl) {
         setReview({ ...review, modelUrl: access.modelUrl, splatUrl: access.splatUrl });
-        setVisualMode("splat"); setModelState("loading"); return;
+        setVisualMode("splat"); setModelState("loading"); setSlowModel(false);
+        setModelLoadingLabel("Cargando vista realista…");
+        setSplatState("idle"); return;
       }
       setSplatState("preparing");
       await prepareSpaceSplat(userId, selected.id, review.jobId, splatState === "error");
     } catch (cause) { setSplatState("error"); setError(errorText(cause)); }
+    finally { splatOpenInFlight.current = false; }
   };
 
   useEffect(() => {
@@ -191,7 +202,8 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
           if (access.versionId !== review.versionId || !access.splatUrl)
             throw Error("La vista realista no se pudo verificar.");
           setReview({ ...review, modelUrl: access.modelUrl, splatUrl: access.splatUrl });
-          setSplatState("idle"); setVisualMode("splat"); setModelState("loading");
+          setSplatState("idle"); setVisualMode("splat"); setModelState("loading"); setSlowModel(false);
+          setModelLoadingLabel("Cargando vista realista…");
         } else if (status === "failed" || status === "not_started") {
           setSplatState("error");
           setError("No se pudo preparar la vista realista. La malla privada sigue disponible.");
@@ -205,10 +217,18 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
   }, [splatState, review?.jobId, selected?.id, userId]);
 
   const onModelMessage = (event: { nativeEvent: { data: string } }) => {
-    if (!review || !selected) return;
+    if (!review || !selected || visualMode !== "mesh") return;
     try {
       const packet = JSON.parse(event.nativeEvent.data) as { type?: string; kind?: string; value?: unknown };
       if (packet.type !== "GO_SPACE_MODEL") return;
+      if (packet.kind === "progress" && packet.value && typeof packet.value === "object") {
+        const { loaded, total } = packet.value as { loaded?: unknown; total?: unknown };
+        if (typeof loaded === "number" && Number.isFinite(loaded) && loaded >= 0
+          && typeof total === "number" && Number.isFinite(total) && total >= loaded && total > 0)
+          setModelLoadingLabel(`Descargando malla: ${(loaded / 1_000_000).toFixed(1)} de ${(total / 1_000_000).toFixed(1)} MB`);
+        else setModelLoadingLabel("Descargando malla privada…");
+        return;
+      }
       if (packet.kind === "error") { setModelState("error"); setError("No se pudo mostrar el modelo privado."); return; }
       if (packet.kind === "ready") { setModelState("ready"); setError(""); return; }
       if (packet.kind !== "selection" || !packet.value || typeof packet.value !== "object") return;
@@ -224,6 +244,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
     } catch (cause) { setError(errorText(cause)); }
   };
   const onSplatMessage = (event: { nativeEvent: { data: string } }) => {
+    if (visualMode !== "splat") return;
     try {
       const packet = JSON.parse(event.nativeEvent.data) as { type?: string; kind?: string };
       if (packet.type !== "GO_SPACE_SPLAT") return;
@@ -437,7 +458,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
         {!immersive && <View style={styles.row}>
           <Pressable accessibilityRole="button" onPress={() => { cancelPoint(); setReview(null); }}
             style={styles.button}><Text style={styles.buttonText}>{purpose === "visit" ? "Volver a espacios" : "Volver a capturas"}</Text></Pressable>
-          <Text style={styles.heading}>Modelo privado · sin calibrar</Text>
+          <Text style={styles.heading}>{visualMode === "mesh" ? "Malla 3D" : "Vista realista"} · sin calibrar</Text>
           <Pressable accessibilityRole="button" onPress={() => setImmersive(true)}
             style={styles.button}><Text style={styles.buttonText}>Pantalla completa</Text></Pressable>
         </View>}
@@ -455,14 +476,16 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
               dom={{ useExpoDOMWebView: false, scrollEnabled: false, bounces: false,
                 onMessage: onSplatMessage, style: { width: "100%", height: immersive ? immersiveViewportHeight : modelViewportHeight },
                 containerStyle: { width: "100%", height: immersive ? immersiveViewportHeight : modelViewportHeight } }} />}
-          <Pressable accessibilityRole="button" disabled={splatState === "preparing"}
+          <Pressable accessibilityRole="button" disabled={splatState === "checking" || splatState === "preparing"}
             accessibilityLabel={visualMode === "mesh" ? "Abrir vista realista" : "Volver a malla e incidencias"}
             onPress={() => { if (visualMode === "mesh") void openSplat();
-              else { setVisualMode("mesh"); setModelState("loading"); } }}
+              else { setVisualMode("mesh"); setModelState("loading"); setSlowModel(false);
+                setModelLoadingLabel("Cargando malla privada…"); } }}
             style={[styles.viewSwitch, { top: immersive ? 64 : 12 }]}>
-            {splatState === "preparing" && <ActivityIndicator size="small" color="#fff" />}
+            {(splatState === "checking" || splatState === "preparing") && <ActivityIndicator size="small" color="#fff" />}
             <Text style={styles.buttonText}>{visualMode === "splat" ? "Malla e incidencias"
-              : splatState === "preparing" ? "Preparando vista…" : splatState === "error"
+              : splatState === "checking" ? "Comprobando vista…"
+                : splatState === "preparing" ? "Preparando vista…" : splatState === "error"
                 ? "Reintentar vista realista" : "Vista realista"}</Text>
           </Pressable>
           {visualMode === "splat" && <View pointerEvents="none" style={styles.visualOnlyNote}>
@@ -470,8 +493,11 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
           {immersive && <Pressable accessibilityRole="button" accessibilityLabel="Salir de pantalla completa"
             onPress={() => setImmersive(false)} style={styles.immersiveExit}>
             <Text style={styles.buttonText}>Salir de pantalla completa</Text></Pressable>}
-          {modelState === "loading" && <View pointerEvents="none" style={{ position: "absolute", alignSelf: "center", top: "45%" }}>
+          {modelState === "loading" && <View pointerEvents="none" style={{ position: "absolute", alignSelf: "center", top: "45%", alignItems: "center", gap: 8 }}>
             <ActivityIndicator color="#8DC5FF" accessibilityLabel="Abriendo modelo" />
+            <Text style={{ color: "#fff", fontSize: 13, textAlign: "center" }}>
+              {slowModel ? "El modelo sigue cargando en este dispositivo…" : modelLoadingLabel}
+            </Text>
           </View>}
           {modelState === "error" && <View style={styles.modelError}>
             <Text accessibilityRole="alert" style={styles.modelErrorText}>No se pudo abrir el modelo privado.</Text>
@@ -571,7 +597,8 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
               ? "Guardando modelo…" : "Guardar modelo"}</Text></Pressable>}
           {job.state === "review" && <Pressable accessibilityRole="button" disabled={busy}
             onPress={() => { void openModel(job); }} style={styles.small}>
-            <Text style={styles.buttonText}>Ver modelo</Text></Pressable>}
+            {openingJobId === job.id && <ActivityIndicator size="small" color="#fff" />}
+            <Text style={styles.buttonText}>{openingJobId === job.id ? "Abriendo modelo…" : "Ver modelo"}</Text></Pressable>}
         </View>)}
         <Text style={styles.note}>La publicación y la precisión métrica exigen revisión del modelo. Un vídeo o una captura no equivalen a una reconstrucción validada.</Text>
         <View style={styles.captureActions}>

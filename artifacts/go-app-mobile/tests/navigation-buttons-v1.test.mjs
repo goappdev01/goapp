@@ -57,6 +57,28 @@ test('Compras host forwards voluntary-position override without changing the def
  }finally{await f.close();}
 });
 
+test('GO Espacios Back and Close stay on the configured lower side across screens and drags',async()=>{
+ for(const width of [320,390,430])for(const hand of ['right','left']){
+  const f=await fixture({width,height:844,hand});
+  try{
+   const options={screenKey:'go-espacios-navigation-v5',buttonKey:'navigation',width:64,height:138,
+    vertical:true,initialRight:8,initialBottom:0,lockToHandedSide:true};
+   await f.floating(options);
+   const expected=hand==='right'?width-72:8;
+   assert.equal(f.style().left,expected);
+   assert.equal(f.style().top+138,844-47-34);
+   const g=f.gesture();
+   await f.settle(()=>{g._onStart({translationX:0,translationY:0});g._onUpdate({translationX:hand==='right'?-200:200,translationY:-40});g._onEnd();g._onFinalize();});
+   assert.equal(f.style().left,expected,'a drag cannot move navigation toward the centre');
+   await f.floating({...options,screenKey:'go-espacios-navigation-v5',avoidRects:[{x:expected,y:200,width:64,height:600}]});
+   assert.equal(f.style().left,expected,'an overlapping orbit cannot change the side');
+   await f.hand(hand==='right'?'left':'right');
+   await f.floating(options);
+   assert.equal(f.style().left,hand==='right'?8:width-72,'only handedness changes the side');
+  }finally{await f.close();}
+ }
+});
+
 test('an expanded Calendar panel uses a down arrow and restores the default back icon without changing keyboard, settings or exit semantics',async()=>{
  let icon,button,presses=0,stops=0;
  const native={...life.rn,TouchableOpacity:props=>{button=props;return React.createElement('div',null,props.children);},StyleSheet:{create:x=>x}};

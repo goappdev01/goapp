@@ -1,8 +1,7 @@
 import React from "react";
-import { View, useWindowDimensions } from "react-native";
+import { View } from "react-native";
 import { GoCloseButton } from "@/components/ui/GoCloseButton";
 import { GoNavigationFloating } from "@/components/ui/GoNavigationFloating";
-import { spaceLandingNavInset } from "./spaceOrbit";
 
 type Props = {
   screenKey: string;
@@ -17,20 +16,12 @@ type Props = {
 export function SpaceFloatingNavigation({ screenKey, onBack, onExit,
   backLabel = "Volver al inicio de GO Espacios", disabled = false,
   protectedBottom = 0 }: Props) {
-  const { width, height } = useWindowDimensions();
-  // The lower right of the landing is occupied by Visitas and Incidencias.
-  // Keep the shared saved position when it is clear. A position saved on
-  // another screen must settle outside the orbit before it can intercept it.
-  const landingObstacles = screenKey === "landing"
-    ? [{ x: Math.max(0, width - 130), y: Math.max(0, height * 0.48),
-      width: 130, height: height * 0.52 }]
-    : undefined;
-  // One GO preference key for the entire module: moving between screens must
-  // restore the same pair, including after the app is relaunched.
-  return <GoNavigationFloating screenKey="go-espacios-landing-floor-v4" buttonKey="navigation"
+  // A new shared key discards positions previously displaced by orbit avoidance.
+  // Vertical placement remains movable; the side follows only GO's handedness.
+  return <GoNavigationFloating screenKey="go-espacios-navigation-v5" buttonKey="navigation"
     width={64} height={138} vertical
-    protectedBottom={protectedBottom} initialRight={spaceLandingNavInset(width)}
-    initialBottom={0} keyboardResponsive avoidRects={landingObstacles}>
+    protectedBottom={protectedBottom} initialRight={8}
+    initialBottom={0} keyboardResponsive lockToHandedSide>
     <View style={{ flexDirection: "column", gap: 10 }}>
       <GoCloseButton testID={`space-${screenKey}-back`} level="panel" appearance="light"
         accessibilityLabel={backLabel} onPress={onBack} disabled={disabled} />
