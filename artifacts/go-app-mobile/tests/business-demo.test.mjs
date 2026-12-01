@@ -318,6 +318,7 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
         if (key === "@/hooks/useConfigPanelPreference") return load("hooks/useConfigPanelPreference.ts");
         if (key === "@/lib/deviceLocation") return require("./tests/helpers/device-location.cjs")(native);
         if (key in imports) return imports[key];
+        if (key === "@/theme/businessActivityTheme") return load("theme/businessActivityTheme.ts");
         if (key === "@/theme/goAssistantColors") return load("theme/goAssistantColors.ts");
         if (key === "./CatalogAssociationManager") return { CatalogAssociationManager: () => null };
         if (key === "./CatalogPhotoButton") return { CatalogPhotoButton: () => null };
@@ -1367,7 +1368,7 @@ test('Name and Location keep the scrollable form and tappable Next outside it wi
  for(const [index,name] of [[0,'StepNombre'],[1,'StepUbicacion']]){
   const f=dataFixture();await configuredSalon(f);const ui=configurationUI(f,index);ui.props.keyboardManagedByParent=true;ui.enterStep(name);let tree=ui.render();
   const scroll=nodes(tree).find(n=>n.type==='ScrollView'&&n.props.ref);scroll.props.onScroll({nativeEvent:{contentOffset:{y:100}}});ui.emitKeyboard('keyboardWillShow');tree=ui.render();
-  assert.equal(tree.type,'KeyboardAvoidingView');assert.equal(tree.props.enabled,false,'The outer enterprise modal already adjusts the keyboard');
+  const keyboardFrame=nodes(tree).find(n=>n.type==='KeyboardAvoidingView');assert.ok(keyboardFrame);assert.equal(keyboardFrame.props.enabled,false,'The outer enterprise modal already adjusts the keyboard');
   assert.equal(scroll.props.keyboardShouldPersistTaps,'handled');const next=button(tree,'biz_next');assert.equal(typeof next.props.onPress,'function');
   assert.equal(nodes(scroll).includes(next),false,'Next stays in the footer outside the scrollable form');ui.emitKeyboard('keyboardWillHide');assert.ok(button(ui.render(),'biz_next'));
  }
@@ -1383,10 +1384,10 @@ test('all eight business steps share one compact safe-area footer and keep navig
   const style=Object.assign({},...(Array.isArray(footer.props.style)?footer.props.style:[footer.props.style]));
   assert.equal(style.height,106,`step ${step+1} reserves the floating CTA and safe area`);assert.equal(style.position,"absolute");assert.equal(style.backgroundColor,undefined);
   assert.equal(style.paddingBottom,42);
-  const action=nodes(footer).find(n=>n.type==='TouchableOpacity');
+  const action=nodes(footer).find(n=>n.type==='TouchableOpacity'||n.type?.name==='GoPressable');
   assert.ok(action,`step ${step+1} action`);
   assert.equal(Object.assign({},...action.props.style).minHeight,56);
-  assert.equal(nodes(tree).find(n=>n.type==='ScrollView'&&n.props.ref).props.contentContainerStyle.paddingBottom,118);
+  assert.equal(nodes(tree).find(n=>n.type==='ScrollView'&&n.props.ref).props.contentContainerStyle.paddingBottom,step===4?262:118);
   assert.ok(text(action).includes(step===7?'biz_finish_config':'biz_next'));
  }
  const panel=uiFixture(f),Panel=panel.load('components/empresa/EmpresaPanel.tsx').EmpresaPanel;
@@ -2199,7 +2200,7 @@ test('floor persistence: disk JSON and a fresh module runtime recover the acknow
  const disk=await import('node:fs/promises'),os=await import('node:os'),paths=await import('node:path');const folder=await disk.mkdtemp(paths.join(os.tmpdir(),'go-floor-persistence-'));const key=storeModule.businessDemoStorageKey(owner),filename=paths.join(folder,'owner-business.json');
  const seed=await existingRestaurantOrganizeFixture();await disk.writeFile(filename,JSON.stringify(seed.store.getSnapshot()));const storage={async getItem(k){assert.equal(k,key);return disk.readFile(filename,'utf8');},async setItem(k,value){assert.equal(k,key);await disk.writeFile(filename,value);}};
  const cold=()=>loadPure('data/businessDemoStore.ts').createBusinessDemoStore({ownerUserId:owner,storage,initialConfig:initial,canUse:()=>true});let store=cold();await store.load();
- const show=async()=>{const ui=uiFixture({...seed,store,storage}),Floor=ui.load('components/booking/PlanoEmpresaScreen.tsx').PlanoEmpresaScreen;let exits=0;const props={businessId:store.businessId,onBack(){},onClose:()=>exits++,showBackButton:true};const ready=new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error('Disk hydration timeout')),3000);const stop=store.subscribe(()=>{stop();clearTimeout(timeout);setImmediate(resolve);});});ui.render(Floor,props);await ready;await turn();return {ui,Floor,props,render:()=>ui.render(Floor,props),exits:()=>exits};};
+ const show=async()=>{const ui=uiFixture({...seed,store,storage}),Floor=ui.load('components/booking/PlanoEmpresaScreen.tsx').PlanoEmpresaScreen;let exits=0;const props={businessId:store.businessId,onBack(){},onClose:()=>exits++,showBackButton:true};ui.render(Floor,props);const deadline=Date.now()+3000;let hydrated=false;while(Date.now()<deadline){await turn();if(component(ui.render(Floor,props),'FloorElementView')){hydrated=true;break;}await new Promise(resolve=>setTimeout(resolve,10));}assert.ok(hydrated,'Disk hydration renders the saved elements without requiring a redundant write notification');return {ui,Floor,props,render:()=>ui.render(Floor,props),exits:()=>exits};};
  let view=await show(),tree=view.render();floorOrganizeButton(tree).props.onPress();view.ui.alerts.at(-1)[2][1].onPress();tree=view.render();await nodes(tree).find(n=>n.props.testID==='floor-navigation-close').props.onPress();assert.equal(view.exits(),1);view.ui.unmount(view.Floor);let committed=JSON.parse(await disk.readFile(filename,'utf8')).plan;assert.equal(committed.layout.mode,'automatic');assert.ok(committed.persistenceRevision>0);store=cold();await store.load();assert.deepEqual(plain(store.getSnapshot().plan),committed);
  await store.updateConfig({plantillaItems:store.getSnapshot().config.plantillaItems.map(i=>i.id==='tables'?{...i,count:7}:i)});committed=JSON.parse(await disk.readFile(filename,'utf8')).plan;assert.equal(committed.elements.filter(e=>e.type==='mesa'&&!e.demoArchived).length,7);assert.equal(committed.layout.mode,'automatic');store=cold();await store.load();assert.deepEqual(plain(store.getSnapshot().plan),committed);
  view=await show();tree=view.render();const card=component(tree,'FloorElementView'),e=card.props.el;card.props.onDragEnd(e.id,800,600);tree=view.render();component(tree,'FloorElementView').props.onResizeEnd(e.id,e.width+22,e.height+14);tree=view.render();await nodes(tree).find(n=>n.props.testID==='floor-navigation-close').props.onPress();view.ui.unmount(view.Floor);committed=JSON.parse(await disk.readFile(filename,'utf8')).plan;assert.equal(committed.layout.mode,'manual');assert.equal(committed.elements.find(x=>x.id===e.id).width,e.width+22);assert.equal(committed.elements.find(x=>x.id===e.id).x,800);store=cold();await store.load();assert.deepEqual(plain(store.getSnapshot().plan),committed);assert.deepEqual(plain(store.getSnapshot().reservations),plain(seed.store.getSnapshot().reservations));await disk.unlink(filename);await disk.rmdir(folder);
@@ -2327,4 +2328,21 @@ test('spaces visual: the same shared group uses existing activity colors, with n
  // Travel already has this corporate color in GO; the shared frame accepts it
  // without creating a travel configuration flow or altering the sector catalogue.
  const travel=source('app/index.tsx').match(/viaje:\s*["'](#[0-9a-f]{6})["']/i)?.[1];assert.equal(travel,'#0d9488');const f=dataFixture(),ui=uiFixture(f),Group=ui.load('components/empresa/BusinessSpaceGroup.tsx').BusinessSpaceGroup;assert.equal(flat(ui.render(Group,{color:travel,children:'Viajes'}).props.style).borderColor,travel);
+});
+
+test('activity theme: all eight actual wizard steps keep one corporate header and themed actions without changing configuration',async()=>{
+ const flat=style=>Object.assign({},...(Array.isArray(style)?style.flat(Infinity):[style]).filter(Boolean));
+ for(const [sectorId,subId,color]of [['restauracion','restaurante','#f97316'],['belleza','peluqueria','#eab308']]){
+  const f=dataFixture();await configuredSalon(f);await f.store.updateConfig({sectorId,subId,countryCode:'ES',timezone:'Europe/Madrid'});const ui=configurationUI(f,0);ui.props.startAtSteps=true;const children=['StepNombre','StepUbicacion','StepHorario','StepServicios','StepEspacios','StepReservas','StepPlano','StepPublicar'];
+  for(let i=0;i<8;i++){let tree=ui.render();if(i)await nodes(tree).find(n=>n.props.testID==='config-step-'+['nombre','ubicacion','horario','servicios','espacios','reservas','plano','publicar'][i]).props.onPress();tree=ui.render();const heading=nodes(tree).find(n=>n.props.testID==='config-step-heading');assert.ok(heading);const header=nodes(tree).find(n=>n.children?.includes(heading));assert.ok(header);const strip=nodes(tree).find(n=>n.props.style&&flat(n.props.style).borderLeftColor===color);assert.ok(strip,'Corporate header on '+children[i]);const step=component(tree,children[i]);assert.ok(step);const page=ui.renderComponent(step.type,step.props);const old=f.writes.length;if(i===0)assert.ok(nodes(page).some(n=>flat(n.props.style).borderColor===color+'55'),'Name module border follows activity');
+   if(i<7){const next=nodes(tree).find(n=>n.props.testID==='business-wizard-next');assert.equal(flat(next.props.style).backgroundColor,color);}
+   for(const node of nodes(page)){if(typeof node.props.color==='string'&&['#4A80BD','#7C69BE','#8B5CF6'].includes(node.props.color))assert.fail('Unscoped decorative icon on '+children[i]+': '+node.props.color);}
+   assert.equal(f.writes.length,old);ui.unmount(step.type);
+  }
+ }
+});
+
+test('activity theme: floor editor actions follow the wizard while a standalone floor keeps its existing palette',async()=>{
+ const flat=style=>Object.assign({},...(Array.isArray(style)?style.flat(Infinity):[style]).filter(Boolean));const f=dataFixture();await configuredSalon(f);await f.store.updateConfig({sectorId:'restauracion',subId:'restaurante'});const ui=configurationUI(f,6);ui.props.startAtSteps=true;let tree=ui.render();await component(tree,'StepPlano').props.onOpenEditor();tree=ui.render();const floor=component(tree,'PlanoEmpresaScreen');assert.ok(floor);const Floor=ui.load('components/booking/PlanoEmpresaScreen.tsx').PlanoEmpresaScreen;ui.renderComponent(Floor,floor.props);await turn();tree=ui.renderComponent(Floor,floor.props);const organize=nodes(tree).find(n=>n.props.testID==='floor-auto-organize');assert.ok(organize);assert.equal(flat(organize.props.style).borderColor,'#f9731644');const next=button(tree,'biz_next');assert.ok(next);assert.equal(flat(next.props.style).backgroundColor,'#f97316');
+ const outside=uiFixture(f),Other=outside.load('components/booking/PlanoEmpresaScreen.tsx').PlanoEmpresaScreen;outside.render(Other,{businessId:f.store.businessId,onClose(){}});await turn();const normal=outside.render(Other,{businessId:f.store.businessId,onClose(){}});assert.equal(flat(nodes(normal).find(n=>n.props.testID==='floor-auto-organize').props.style).borderColor,'#4A80BD44');
 });

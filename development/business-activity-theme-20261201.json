@@ -1,0 +1,52 @@
+{
+  "mission": "Common activity identity across all eight business setup steps",
+  "date": "2026-12-01",
+  "baseMain": "8459f303d79cfd342c7fe6a919e2d1caa336bd1d",
+  "implementation": {
+    "sharedTheme": "artifacts/go-app-mobile/theme/businessActivityTheme.ts",
+    "scope": "Business wizard and its modal descendants only; null context preserves standalone shared widgets",
+    "palette": "Existing SECTORS colors; travel/viajes fallback uses the existing GO travel green #0d9488",
+    "components": [
+      "Eight step headers and navigation actions",
+      "Common cards and sections",
+      "Weekly and professional hours",
+      "Services, photo gallery and associated products",
+      "Professionals and space groups",
+      "Reservation policy selections",
+      "Floor editor toolbar, selectors and duplication modals",
+      "Summary and publication controls"
+    ],
+    "functionalColors": "Explicit confirmation greens, errors and warning colors retained",
+    "performance": "Styles and theme tokens cached by palette; no effects, requests or persistence added",
+    "floatingControls": "Positions and existing safe-area/footer reservation retained; no navigation-position writes"
+  },
+  "verification": {
+    "directedTests": 60,
+    "passed": 60,
+    "typescript": "PASS",
+    "gitDiffCheck": "PASS",
+    "coverage": [
+      "All eight actual steps with Restaurant orange and Beauty yellow",
+      "Configured colors, travel green and readable on-color text",
+      "Real React context isolation and dynamic color change",
+      "Floor editor inside/outside wizard",
+      "Keyboard, safe footer and custom floating bounds",
+      "Capacities, IDs, services and save acknowledgements",
+      "Automatic/manual floor persistence and conflict protection",
+      "Clean Next retains zero reads and zero writes"
+    ],
+    "physicalIphoneTablet": "Pending owner validation"
+  },
+  "testMaintenance": "An existing disk fixture also failed on the previous published commit because it waited for an unnecessary mutation notification. It now waits for saved floor elements to render; no production persistence change.",
+  "environment": {
+    "concurrentPC1Changes": "PR #60 preserved without code edits",
+    "dependencies": "Installed only four already-locked dependencies required by current MAIN with pnpm install --frozen-lockfile; transient rename error resolved on retry, no build permission changes",
+    "apiConfiguration": "Preserved",
+    "databaseMigrations": "None required",
+    "backendSource": "Unchanged",
+    "productionDataWrites": "None",
+    "PC1": "Untouched",
+    "metro8089": "Untouched",
+    "factory": "Not activated"
+  }
+}

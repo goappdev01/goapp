@@ -1,3 +1,4 @@
+import { useBusinessActivityPresentation } from "@/theme/businessActivityTheme";
 import React, { useState } from "react";
 import { Alert, FlatList, Modal, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
@@ -7,11 +8,14 @@ import { demoCatalogExampleReference, demoCatalogExampleSource, demoCatalogPhoto
 import { uploadCatalogPhoto } from "@/data/booking";
 import { useCatalogPhotoSource } from "@/components/booking/CatalogPhotoView";
 
+const activityStyleBase = {};
+
 type Props = { id: string; businessId: string; title: string; type: string; photoUri?: string; demo: boolean; onChange: (value: string) => void | Promise<unknown> };
 
 export function CatalogExampleGallery({ visible, onSelect, onClose, initialGroup = "Todas" }: {
   visible: boolean; onSelect: (reference: string) => void; onClose: () => void; initialGroup?: DemoCatalogPhotoGroup;
 }) {
+  const {color:activityColor} = useBusinessActivityPresentation(activityStyleBase);
   const [group, setGroup] = useState<DemoCatalogPhotoGroup>(initialGroup);
   const [category, setCategory] = useState("Todas");
   const [query, setQuery] = useState("");
@@ -23,7 +27,7 @@ export function CatalogExampleGallery({ visible, onSelect, onClose, initialGroup
         <View style={{ flexDirection: "row", gap: 6, marginBottom: 8 }}>
           {(["Todas", "Peluquerías", "Restaurantes"] as const).map(value => <TouchableOpacity key={value} accessibilityRole="button"
             accessibilityState={{ selected: group === value }} onPress={() => { setGroup(value); setCategory("Todas"); }}
-            style={{ flex: 1, minHeight: 42, borderRadius: 9, justifyContent: "center", backgroundColor: group === value ? "#CDE4FB" : "#EDF3FA" }}>
+            style={{ flex: 1, minHeight: 42, borderRadius: 9, justifyContent: "center", backgroundColor: group === value ? activityColor("#CDE4FB", "25") : activityColor("#EDF3FA", "08") }}>
             <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: "#172B4D", textAlign: "center", fontWeight: "700", fontSize: 12 }}>{value}</Text>
           </TouchableOpacity>)}
         </View>
@@ -33,7 +37,7 @@ export function CatalogExampleGallery({ visible, onSelect, onClose, initialGroup
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, marginBottom: 8 }}>
           {["Todas", ...demoCatalogPhotoCategories(group)].map(value => <TouchableOpacity key={value} accessibilityRole="button"
             accessibilityState={{ selected: category === value }} onPress={() => setCategory(value)}
-            style={{ minHeight: 40, justifyContent: "center", paddingHorizontal: 11, marginRight: 6, borderRadius: 9, backgroundColor: category === value ? "#D7EAFE" : "#F0F3F6" }}>
+            style={{ minHeight: 40, justifyContent: "center", paddingHorizontal: 11, marginRight: 6, borderRadius: 9, backgroundColor: category === value ? activityColor("#D7EAFE", "25") : "#F0F3F6" }}>
             <Text style={{ color: "#172B4D", fontWeight: "600" }}>{value}</Text>
           </TouchableOpacity>)}
         </ScrollView>
@@ -47,7 +51,7 @@ export function CatalogExampleGallery({ visible, onSelect, onClose, initialGroup
                   <Text numberOfLines={2} style={{ color: "#172B4D", fontSize: 12, textAlign: "center", marginTop: 4 }}>{example.title}</Text>
                 </TouchableOpacity>} />
         <TouchableOpacity testID="catalog-examples-close" accessibilityRole="button" onPress={onClose}
-          style={{ minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 9, backgroundColor: "#E7EEF7", marginTop: 8 }}>
+          style={{ minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 9, backgroundColor: activityColor("#E7EEF7", "10"), marginTop: 8 }}>
           <Text style={{ color: "#172B4D", fontWeight: "700" }}>Cerrar</Text>
         </TouchableOpacity>
       </View>
@@ -57,6 +61,7 @@ export function CatalogExampleGallery({ visible, onSelect, onClose, initialGroup
 
 /** Example references and private company files use the same catalogue field. */
 export function CatalogPhotoButton({ id, businessId, title, type, photoUri, demo, onChange }: Props) {
+  const {color:activityColor} = useBusinessActivityPresentation(activityStyleBase);
   const [examplesOpen, setExamplesOpen] = useState(false);
   const [preview, setPreview] = useState<{ ref: string; uri: string } | null>(null);
   const savedSource = useCatalogPhotoSource({ id, businessId, title, type, photoUri });
@@ -90,7 +95,7 @@ export function CatalogPhotoButton({ id, businessId, title, type, photoUri, demo
       ...(source ? [{ text: "Eliminar", style: "destructive" as const, onPress: () => { void applyPhoto("none"); } }] : []),
       { text: "Cancelar", style: "cancel" as const },
     ])}
-    style={{ width: 48, height: 48, borderRadius: 9, borderWidth: 1, borderColor: "#BCC8D8", backgroundColor: "#EDF3FA", overflow: "hidden", alignItems: "center", justifyContent: "center" }}>
+    style={{ width: 48, height: 48, borderRadius: 9, borderWidth: 1, borderColor: "#BCC8D8", backgroundColor: activityColor("#EDF3FA", "08"), overflow: "hidden", alignItems: "center", justifyContent: "center" }}>
     {source ? <Image source={source} style={{ width: 46, height: 46 }} contentFit="cover" /> : <View><Feather name="camera" size={21} color="#54789E" /></View>}
   </TouchableOpacity>{examplesOpen && <CatalogExampleGallery visible initialGroup={type.toLowerCase().includes("peluquer") ? "Peluquerías" : type.toLowerCase().includes("restaur") ? "Restaurantes" : "Todas"} onSelect={reference => { setExamplesOpen(false); void applyPhoto(reference); }} onClose={() => setExamplesOpen(false)} />}</View>;
 }

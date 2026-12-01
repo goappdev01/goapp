@@ -1,3 +1,4 @@
+import { useBusinessActivityPresentation } from "@/theme/businessActivityTheme";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Text, TextInput, TouchableOpacity, View } from "react-native";
 import { createBookableItem, getOwnedBookableItems, isCloudId, saveBookableItem, type BookableItem } from "@/data/booking";
@@ -7,6 +8,8 @@ import { useBusinessConfig } from "@/contexts/GoBusinessConfigContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { onSessionChanged } from "@/lib/sessionEvents";
 import { CatalogPhotoButton } from "./CatalogPhotoButton";
+
+const activityStyleBase = {};
 
 type Catalog = { items: BookableItem[]; relations: CatalogAssociation[] };
 const empty: Catalog = { items: [], relations: [] };
@@ -126,6 +129,8 @@ function ProductRow({ id, serviceName, initialName, initialPrice, initialPhotoUr
 export function ServiceAssociatedProducts({ serviceName, catalog, beforeSave }: {
   serviceName: string; catalog: CatalogController; beforeSave: () => Promise<void>;
 }) {
+  const {color:activityColor,foreground:activityForeground} = useBusinessActivityPresentation(activityStyleBase);
+
   const { lang } = useLanguage();
   const label = (es: string, en: string) => lang === "en" ? en : es;
   const [drafts, setDrafts] = useState<string[]>([]);
@@ -187,7 +192,7 @@ export function ServiceAssociatedProducts({ serviceName, catalog, beforeSave }: 
     <TouchableOpacity testID="add-associated-product" accessibilityRole="button" accessibilityLabel={label("Añadir producto asociado a ", "Add associated product to ") + serviceName}
       onPress={() => setDrafts(current => [...current, `draft_${Date.now()}_${Math.random().toString(36).slice(2)}`])}
       style={{ width: 44, height: 44, borderWidth: 1, borderColor: "#D1D5DB", borderRadius: 9, alignItems: "center", justifyContent: "center" }}>
-      <Text style={{ color: "#2563EB", fontSize: 25, lineHeight: 30 }}>+</Text>
+      <Text style={{ color: activityColor("#2563EB"), fontSize: 25, lineHeight: 30 }}>+</Text>
     </TouchableOpacity>
   </View>;
 }

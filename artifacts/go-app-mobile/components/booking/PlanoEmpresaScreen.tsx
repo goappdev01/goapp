@@ -1,3 +1,4 @@
+import { useBusinessActivityPresentation } from "@/theme/businessActivityTheme";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
@@ -106,6 +107,8 @@ const elementTypeItems: Array<{ type: FloorElementType; icon: string; label: str
 ];
 
 // ── Business templates ─────────────────────────────────────────────────────────
+
+const activityStyleBase = {};
 
 type TemplateKind = "resource" | "human" | "hybrid";
 
@@ -566,15 +569,17 @@ function countByType(elements: FloorElement[], type: FloorElementType) {
 // ── Grid background — adapts to the live canvas dimensions ────────────────────
 
 function GridBackground({ w, h }: { w: number; h: number }) {
+  const {color:activityColor,foreground:activityForeground} = useBusinessActivityPresentation(activityStyleBase);
+
   const cols = Math.ceil(w / 60);
   const rows = Math.ceil(h / 60);
   return (
     <View style={{ position: "absolute", width: w, height: h }} pointerEvents="none">
       {Array.from({ length: cols + 1 }).map((_, i) => (
-        <View key={`c${i}`} style={{ position: "absolute", left: i * 60, top: 0, width: 1, height: h, backgroundColor: GRID_COL }} />
+        <View key={`c${i}`} style={{ position: "absolute", left: i * 60, top: 0, width: 1, height: h, backgroundColor: activityColor(GRID_COL) }} />
       ))}
       {Array.from({ length: rows + 1 }).map((_, i) => (
-        <View key={`r${i}`} style={{ position: "absolute", top: i * 60, left: 0, height: 1, width: w, backgroundColor: GRID_COL }} />
+        <View key={`r${i}`} style={{ position: "absolute", top: i * 60, left: 0, height: 1, width: w, backgroundColor: activityColor(GRID_COL) }} />
       ))}
     </View>
   );
@@ -600,6 +605,8 @@ function FloorElementView({
   el, selected, isEditorMode, canvasScale, canvasMaxW, canvasMaxH,
   onSelect, onDoubleTap, onDragEnd, onResizeEnd, businessIcon,
 }: FloorElementViewProps) {
+  const {color:activityColor,foreground:activityForeground} = useBusinessActivityPresentation(activityStyleBase);
+
   const posX      = useSharedValue(el.x);
   const posY      = useSharedValue(el.y);
   const elW       = useSharedValue(el.width);
@@ -867,7 +874,7 @@ function FloorElementView({
               top:   -5, left:   -5, right:   -5, bottom:   -5,
               borderRadius: circle ? (el.width / 2) + 5 : pill ? pillRadius + 5 : 14,
               borderWidth:  2,
-              borderColor:  ACCENT,
+              borderColor:  activityColor(ACCENT),
               borderStyle:  "dashed",
             }}
             pointerEvents="none"
@@ -882,17 +889,17 @@ function FloorElementView({
               right:           -18, bottom:          -18,
               width:           44,  height:           44,
               borderRadius:    22,
-              backgroundColor: ACCENT,
+              backgroundColor: activityColor(ACCENT),
               borderWidth:     3,
               borderColor:     "#fff",
               alignItems:      "center",
               justifyContent:  "center",
               elevation:       12,
-              shadowColor:     ACCENT,
+              shadowColor:     activityColor(ACCENT),
               shadowOpacity:   0.5,
               shadowRadius:    8,
             }}>
-              <Feather name="maximize-2" size={18} color="#fff" />
+              <Feather name="maximize-2" size={18} color={activityForeground} />
             </View>
           </GestureDetector>
         )}
@@ -908,6 +915,8 @@ function ElementTypeSelector({ visible, onSelect, onClose }: {
   onSelect: (type: FloorElementType) => void;
   onClose: () => void;
 }) {
+  const {styles:sel,color:activityColor,foreground:activityForeground} = useBusinessActivityPresentation(base_sel);
+
   const { t } = useLanguage();
   if (!visible) return null;
   return (
@@ -921,18 +930,18 @@ function ElementTypeSelector({ visible, onSelect, onClose }: {
           {elementTypeItems.map(item => (
             <TouchableOpacity
               key={item.type}
-              style={[sel.typeCard, { borderColor: item.color + "55" }]}
+              style={[sel.typeCard, { borderColor: activityColor(item.color) + "55" }]}
               activeOpacity={0.8}
               onPress={() => { Haptics.selectionAsync().catch(() => {}); onSelect(item.type); }}
             >
-              <View style={[sel.typeIcon, { backgroundColor: item.color + "22" }]}>
+              <View style={[sel.typeIcon, { backgroundColor: activityColor(item.color) + "22" }]}>
                 {["mesa", "silla", "butaca"].includes(item.type) ? (
-                  <PhysicalElementIcon type={item.type as "mesa" | "silla" | "butaca"} size={22} color={item.color} />
+                  <PhysicalElementIcon type={item.type as "mesa" | "silla" | "butaca"} size={22} color={activityColor(item.color)} />
                 ) : (
-                  <Feather name={item.icon as any} size={22} color={item.color} />
+                  <Feather name={item.icon as any} size={22} color={activityColor(item.color)} />
                 )}
               </View>
-              <Text style={[sel.typeLabel, { color: item.color }, item.type === "habitacion" && { fontSize: 9.5 }]}>{t(floorElementKey(item.type))}</Text>
+              <Text style={[sel.typeLabel, { color: activityColor(item.color) }, item.type === "habitacion" && { fontSize: 9.5 }]}>{t(floorElementKey(item.type))}</Text>
             </TouchableOpacity>
           ))}
         </View>
@@ -956,6 +965,8 @@ function ElementEditor({ el, visible, onSave, onDelete, onDuplicate, onMassDupli
   onClose: () => void;
   showZone?: boolean;
 }) {
+  const {styles:ed,color:activityColor,foreground:activityForeground} = useBusinessActivityPresentation(base_ed);
+
   const { t, lang } = useLanguage();
   const insets = useSafeAreaInsets();
   const [draft, setDraft] = useState<FloorElement | null>(null);
@@ -1001,13 +1012,13 @@ function ElementEditor({ el, visible, onSave, onDelete, onDuplicate, onMassDupli
             contentContainerStyle={{ paddingBottom: 8 }}
           >
             <View style={ed.headerRow}>
-              <View style={[ed.typePill, { backgroundColor: ACCENT + "22" }]}>
+              <View style={[ed.typePill, { backgroundColor: activityColor(ACCENT) + "22" }]}>
                 {["mesa", "silla", "butaca"].includes(draft.type) ? (
-                  <PhysicalElementIcon type={draft.type as "mesa" | "silla" | "butaca"} size={13} color={ACCENT} />
+                  <PhysicalElementIcon type={draft.type as "mesa" | "silla" | "butaca"} size={13} color={activityColor(ACCENT)} />
                 ) : (
-                  <Feather name={(ELEMENT_ICONS[draft.type] ?? "star") as any} size={13} color={ACCENT} />
+                  <Feather name={(ELEMENT_ICONS[draft.type] ?? "star") as any} size={13} color={activityColor(ACCENT)} />
                 )}
-                <Text style={[ed.typePillTxt, { color: ACCENT }]}>{t(floorElementKey(draft.type))}</Text>
+                <Text style={[ed.typePillTxt, { color: activityColor(ACCENT) }]}>{t(floorElementKey(draft.type))}</Text>
               </View>
               <Text style={ed.editorHint}>{t("floor_quick_edit")}</Text>
             </View>
@@ -1035,11 +1046,11 @@ function ElementEditor({ el, visible, onSave, onDelete, onDuplicate, onMassDupli
               <Text style={ed.fieldLabel}>{t("floor_capacity")}</Text>
               <View style={ed.numRow}>
                 <TouchableOpacity style={ed.numBtn} onPress={() => setDraft(d => d ? { ...d, capacity: Math.max(1, (d.capacity ?? 1) - 1) } : d)}>
-                  <Feather name="minus" size={16} color={ACCENT} />
+                  <Feather name="minus" size={16} color={activityColor(ACCENT)} />
                 </TouchableOpacity>
                 <Text style={ed.numVal}>{draft.capacity ?? 1}</Text>
                 <TouchableOpacity style={ed.numBtn} onPress={() => setDraft(d => d ? { ...d, capacity: (d.capacity ?? 1) + 1 } : d)}>
-                  <Feather name="plus" size={16} color={ACCENT} />
+                  <Feather name="plus" size={16} color={activityColor(ACCENT)} />
                 </TouchableOpacity>
               </View>
             </View>
@@ -1074,17 +1085,17 @@ function ElementEditor({ el, visible, onSave, onDelete, onDuplicate, onMassDupli
             )}
 
             <View style={ed.actions}>
-              <TouchableOpacity style={[ed.actionBtn, { borderColor: "#F59E0B44", backgroundColor: "#F59E0B11" }]}
+              <TouchableOpacity style={[ed.actionBtn, { borderColor: activityColor("#F59E0B44"), backgroundColor: activityColor("#F59E0B11") }]}
                 onPress={() => { onDuplicate(draft.id); onClose(); }}
               >
-                <Feather name="copy" size={14} color="#F59E0B" />
-                <Text style={[ed.actionTxt, { color: "#F59E0B" }]}>{t("floor_duplicate")}</Text>
+                <Feather name="copy" size={14} color={activityColor("#F59E0B")} />
+                <Text style={[ed.actionTxt, { color: activityColor("#F59E0B") }]}>{t("floor_duplicate")}</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={[ed.actionBtn, { borderColor: "#8B5CF644", backgroundColor: "#8B5CF611" }]}
+              <TouchableOpacity style={[ed.actionBtn, { borderColor: activityColor("#8B5CF644"), backgroundColor: activityColor("#8B5CF611") }]}
                 onPress={() => { onMassDuplicate(draft.id); onClose(); }}
               >
-                <Feather name="layers" size={14} color="#8B5CF6" />
-                <Text style={[ed.actionTxt, { color: "#8B5CF6" }]}>{t("floor_duplicate_many")}</Text>
+                <Feather name="layers" size={14} color={activityColor("#8B5CF6")} />
+                <Text style={[ed.actionTxt, { color: activityColor("#8B5CF6") }]}>{t("floor_duplicate_many")}</Text>
               </TouchableOpacity>
               <TouchableOpacity style={[ed.actionBtn, { borderColor: DANGER + "44", backgroundColor: DANGER + "11" }]}
                 onPress={() => { onDelete(draft.id); onClose(); }}
@@ -1098,7 +1109,7 @@ function ElementEditor({ el, visible, onSave, onDelete, onDuplicate, onMassDupli
               if (showZone && !(draft.zone ?? draft.label).trim()) { Alert.alert(lang === "en" ? "Area" : "Zona", lang === "en" ? "Enter the resource area." : "Indica la zona del puesto."); return; }
               onSave(showZone ? { ...draft, zone: (draft.zone ?? draft.label).trim() } : draft); onClose();
             }}>
-              <Feather name="check" size={16} color="#fff" />
+              <Feather name="check" size={16} color={activityForeground} />
               <Text style={ed.saveTxt}>{t("floor_save_changes")}</Text>
             </GoPressable>
           </ScrollView>
@@ -1116,6 +1127,8 @@ function MassDuplicateModal({ el, visible, onConfirm, onClose }: {
   onConfirm: (id: string, count: number) => void;
   onClose: () => void;
 }) {
+  const {styles:md,color:activityColor,foreground:activityForeground} = useBusinessActivityPresentation(base_md);
+
   const { t } = useLanguage();
   const [countStr, setCountStr] = useState("10");
 
@@ -1134,7 +1147,7 @@ function MassDuplicateModal({ el, visible, onConfirm, onClose }: {
 
         <View style={md.titleRow}>
           <View style={md.titleIcon}>
-            <Feather name="layers" size={18} color="#8B5CF6" />
+            <Feather name="layers" size={18} color={activityColor("#8B5CF6")} />
           </View>
           <View>
             <Text style={md.title}>{t("floor_mass_duplicate")}</Text>
@@ -1149,7 +1162,7 @@ function MassDuplicateModal({ el, visible, onConfirm, onClose }: {
             onPress={() => setCountStr(String(Math.max(1, count - 1)))}
             activeOpacity={0.7}
           >
-            <Feather name="minus" size={20} color="#8B5CF6" />
+            <Feather name="minus" size={20} color={activityColor("#8B5CF6")} />
           </TouchableOpacity>
           <TextInput
             style={md.countInput}
@@ -1164,7 +1177,7 @@ function MassDuplicateModal({ el, visible, onConfirm, onClose }: {
             onPress={() => setCountStr(String(Math.min(200, count + 1)))}
             activeOpacity={0.7}
           >
-            <Feather name="plus" size={20} color="#8B5CF6" />
+            <Feather name="plus" size={20} color={activityColor("#8B5CF6")} />
           </TouchableOpacity>
         </View>
 
@@ -1184,7 +1197,7 @@ function MassDuplicateModal({ el, visible, onConfirm, onClose }: {
           onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); onConfirm(el.id, count); onClose(); }}
           activeOpacity={0.85}
         >
-          <Feather name="copy" size={16} color="#fff" />
+          <Feather name="copy" size={16} color={activityForeground} />
           <Text style={md.confirmTxt}>{t("floor_create_copies").replace("__COUNT__", String(count))}</Text>
         </TouchableOpacity>
 
@@ -1205,6 +1218,8 @@ function SelectedElementBar({ el, mode, onEdit, onBook, onDeselect }: {
   onBook: () => void;
   onDeselect: () => void;
 }) {
+  const {styles:seb,color:activityColor,foreground:activityForeground} = useBusinessActivityPresentation(base_seb);
+
   const { t } = useLanguage();
   const { demo } = useBusinessConfig();
   if (!el) return null;
@@ -1235,7 +1250,7 @@ function SelectedElementBar({ el, mode, onEdit, onBook, onDeselect }: {
         )}
         {mode === "editor" && (
           <TouchableOpacity style={seb.editBtn} onPress={onEdit} activeOpacity={0.85}>
-            <Feather name="edit-2" size={13} color={ACCENT} />
+            <Feather name="edit-2" size={13} color={activityColor(ACCENT)} />
           </TouchableOpacity>
         )}
         <TouchableOpacity style={seb.closeBtn} onPress={onDeselect} activeOpacity={0.8}>
@@ -1276,6 +1291,8 @@ function ClientBookingSheet({ el, planId, visible, onClose, onBooked, demo = fal
   onBooked: (r: FloorReservation & { dateISO?: string }) => void | Promise<void>;
   demo?: boolean;
 }) {
+  const {styles:cb,color:activityColor,foreground:activityForeground} = useBusinessActivityPresentation(base_cb);
+
   const { t, lang, locale } = useLanguage();
   const [name, setName]   = useState("");
   const [time, setTime]   = useState("");
@@ -1497,6 +1514,8 @@ function TemplatesSheet({ visible, onApply, onClose }: {
   onApply: (tpl: BusinessTemplate) => void;
   onClose: () => void;
 }) {
+  const {color:activityColor,foreground:activityForeground} = useBusinessActivityPresentation(activityStyleBase);
+
   const { t } = useLanguage();
   if (!visible) return null;
 
@@ -1528,7 +1547,7 @@ function TemplatesSheet({ visible, onApply, onClose }: {
                     backgroundColor: "#FAFBFF",
                     borderRadius: 18,
                     borderWidth: 1.5,
-                    borderColor: tpl.color + "44",
+                    borderColor: activityColor(tpl.color) + "44",
                     paddingVertical: 20,
                     paddingHorizontal: 12,
                     gap: 10,
@@ -1541,9 +1560,9 @@ function TemplatesSheet({ visible, onApply, onClose }: {
                     width: 52,
                     height: 52,
                     borderRadius: 26,
-                    backgroundColor: tpl.color + "18",
+                    backgroundColor: activityColor(tpl.color) + "18",
                     borderWidth: 1,
-                    borderColor: tpl.color + "40",
+                    borderColor: activityColor(tpl.color) + "40",
                     alignItems: "center",
                     justifyContent: "center",
                   }}>
@@ -1596,6 +1615,8 @@ const RESERVATION_STATUS_COLORS: Record<"pendiente" | "confirmada" | "cancelada"
 function SplitReservationsPanel({
   reservations, elements, flex,
 }: { reservations: FloorReservation[]; elements: FloorElement[]; flex: number }) {
+  const {styles:sp,color:activityColor,foreground:activityForeground} = useBusinessActivityPresentation(base_sp);
+
   const { t } = useLanguage();
   const elementLabel = (id: string) =>
     elements.find(e => e.id === id)?.label ?? t("floor_space");
@@ -1603,7 +1624,7 @@ function SplitReservationsPanel({
   return (
     <View style={[sp.root, { flex }]}>
       <View style={sp.header}>
-        <Feather name="calendar" size={14} color={ACCENT} />
+        <Feather name="calendar" size={14} color={activityColor(ACCENT)} />
         <Text style={sp.headerTxt}>{t("floor_active_bookings")}</Text>
         <Text style={sp.count}>{reservations.length}</Text>
       </View>
@@ -1630,6 +1651,8 @@ function SplitReservationsPanel({
 }
 
 export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessName, templateId, onClose: closeDestination, onBack: backDestination, navigationScreenKey = "plano", navigationButtonKey = "close", navigationHandedness, onNext, hideFAB = false, showBackButton = false, embeddedInBookingPanel = false, onFooterHeightChange }: PlanoEmpresaPanelProps) {
+  const {styles:s,color:activityColor,foreground:activityForeground} = useBusinessActivityPresentation(base_s);
+
   const insets = useSafeAreaInsets();
   const [navigationFooterHeight, setNavigationFooterHeight] = useState(0);
   const { t, lang } = useLanguage();
@@ -2316,7 +2339,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
           onPress={handleAutoOrganize} busy={saving} disabled={saving || plan.elements.length < 2}
           accessibilityRole="button" accessibilityLabel={t("floor_auto_organize")}
           accessibilityState={{ disabled: saving || plan.elements.length < 2 }}>
-          <Feather name="grid" size={16} color={ACCENT} />
+          <Feather name="grid" size={16} color={activityColor(ACCENT)} />
           <Text style={s.organizeTxt}>{t("floor_auto_organize")}</Text>
         </GoPressable>
       </View>}
@@ -2333,7 +2356,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
 
       {legacyCandidates.length > 0 && <TouchableOpacity onPress={reviewLegacy} accessibilityRole="button"
         style={{ paddingHorizontal: 14, paddingVertical: 8 }}>
-        <Text style={{ color: ACCENT, fontSize: 13 }}>{lang === "en" ? "Review old elements" : "Revisar elementos antiguos"}: {legacyCandidates.length}</Text>
+        <Text style={{ color: activityColor(ACCENT), fontSize: 13 }}>{lang === "en" ? "Review old elements" : "Revisar elementos antiguos"}: {legacyCandidates.length}</Text>
       </TouchableOpacity>}
       {/* ── Canvas area (+ inline reservations panel en modo dividido) ── */}
       <View style={{ flex: 1 }}>
@@ -2483,7 +2506,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
                 <Feather
                   name={m === "editor" ? "briefcase" : m === "cliente" ? "eye" : "columns"}
                   size={13}
-                  color={mode === m ? "#fff" : GRAY}
+                  color={mode === m ? activityForeground : GRAY}
                 />
                 <Text numberOfLines={isCompactPhone ? 1 : undefined} style={[s.modeTxt, mode === m && s.modeTxtActive]}>
                   {m === "editor" ? t("floor_business") : m === "cliente" ? t("floor_client") : t("view_mode_dividido")}
@@ -2496,7 +2519,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
           {mode === "cliente" && (
             <TouchableOpacity style={[s.resListBtn, isCompactPhone && s.resListBtnCompact]} onPress={() => setShowResList(true)}
               accessibilityRole="button" accessibilityLabel={t("floor_active_bookings")}>
-              <Feather name="list" size={14} color={ACCENT} />
+              <Feather name="list" size={14} color={activityColor(ACCENT)} />
               <Text style={s.resListTxt}>{reservations.length}</Text>
             </TouchableOpacity>
           )}
@@ -2511,7 +2534,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
             accessibilityRole="button"
             accessibilityLabel={t("floor_add_element")}
           >
-            <Feather name="plus" size={18} color="#fff" />
+            <Feather name="plus" size={18} color={activityForeground} />
             <Text style={s.addTxtFull}>{t("floor_add_button")}</Text>
           </TouchableOpacity>
         )}
@@ -2522,7 +2545,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
             {/* Image background */}
             <TouchableOpacity style={[s.toolBtn, isCompactPhone && s.toolBtnCompact]} onPress={handlePickImage} activeOpacity={0.8}
               accessibilityRole="button" accessibilityLabel={lang === "en" ? "Choose background image" : "Elegir imagen de fondo"}>
-              <Feather name="image" size={15} color={ACCENT} />
+              <Feather name="image" size={15} color={activityColor(ACCENT)} />
             </TouchableOpacity>
             {plan.backgroundImage && (
               <TouchableOpacity style={[s.toolBtn, isCompactPhone && s.toolBtnCompact]} onPress={handleClearBackground} activeOpacity={0.8}
@@ -2576,7 +2599,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
                   accessibilityRole="button"
                   accessibilityLabel={t("floor_templates")}
                 >
-                  <Feather name="layers" size={14} color="#7C69BE" />
+                  <Feather name="layers" size={14} color={activityColor("#7C69BE")} />
                   <Text style={s.tplTxt} numberOfLines={1}>{t("floor_templates")}</Text>
                 </TouchableOpacity>
               );
@@ -2605,7 +2628,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
         {/* The client hint also stays in the scrolling strip on phones. */}
         {mode === "cliente" && plan.elements.some(e => e.status === "disponible" || (Boolean(demo) && e.status === "reservado")) && (
           <View style={[s.clientHint, isCompactPhone && s.clientHintCompact]}>
-            <Feather name="map-pin" size={12} color={ACCENT} />
+            <Feather name="map-pin" size={12} color={activityColor(ACCENT)} />
             <Text style={s.clientHintTxt}>{t("floor_client_hint")}</Text>
           </View>
         )}
@@ -2627,7 +2650,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
             busy={saving}
           >
             <Text style={s.nextStepTxt}>{t("biz_next")}</Text>
-            <Feather name="arrow-right" size={17} color="#fff" />
+            <Feather name="arrow-right" size={17} color={activityForeground} />
           </GoPressable>
         )}
       </View>
@@ -2700,7 +2723,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
 
 // ── Styles ─────────────────────────────────────────────────────────────────────
 
-const s = StyleSheet.create({
+const base_s = StyleSheet.create({
   root:        { flex: 1, backgroundColor: BG },
 
   // Title strip
@@ -2779,7 +2802,7 @@ const s = StyleSheet.create({
 });
 
 // Element type selector styles
-const sel = StyleSheet.create({
+const base_sel = StyleSheet.create({
   overlay:   { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, zIndex: 200 },
   backdrop:  { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.38)" },
   sheet:     { position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "#fff", borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingHorizontal: 16, paddingBottom: 28 },
@@ -2795,7 +2818,7 @@ const sel = StyleSheet.create({
 });
 
 // Element editor styles
-const ed = StyleSheet.create({
+const base_ed = StyleSheet.create({
   overlay:     { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, zIndex: 200 },
   backdrop:    { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.25)" },
   sheet:       { position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "#fff", borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingHorizontal: 16, paddingBottom: 28 },
@@ -2824,7 +2847,7 @@ const ed = StyleSheet.create({
 });
 
 // Selected element bar styles
-const seb = StyleSheet.create({
+const base_seb = StyleSheet.create({
   bar:     { flexDirection: "row", alignItems: "center", backgroundColor: CARD, borderTopWidth: 1, borderTopColor: BORDER, paddingHorizontal: 16, paddingVertical: 10, gap: 10 },
   name:    { fontSize: 14, fontWeight: "800", color: TEXT },
   dot:     { width: 8, height: 8, borderRadius: 4 },
@@ -2837,7 +2860,7 @@ const seb = StyleSheet.create({
 });
 
 // Mass duplicate modal styles
-const md = StyleSheet.create({
+const base_md = StyleSheet.create({
   overlay:      { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, zIndex: 300 },
   backdrop:     { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.40)" },
   sheet:        { position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "#fff", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 20, paddingBottom: 32 },
@@ -2861,7 +2884,7 @@ const md = StyleSheet.create({
 });
 
 // Split reservations panel styles
-const sp = StyleSheet.create({
+const base_sp = StyleSheet.create({
   root:      { backgroundColor: CARD, borderTopWidth: 1, borderTopColor: BORDER },
   header:    { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: BORDER },
   headerTxt: { flex: 1, fontSize: 11, fontWeight: "900", color: TEXT, letterSpacing: 1.2 },
@@ -2875,7 +2898,7 @@ const sp = StyleSheet.create({
 });
 
 // Client booking sheet styles
-const cb = StyleSheet.create({
+const base_cb = StyleSheet.create({
   overlay:    { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, zIndex: 200 },
   backdrop:   { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.38)" },
   sheet:      { position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "#fff", borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingHorizontal: 16, paddingBottom: 32 },
