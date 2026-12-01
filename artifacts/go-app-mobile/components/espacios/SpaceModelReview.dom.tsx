@@ -25,7 +25,7 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
   focusRequestRef.current = focusRequest;
   savedAnchorsRef.current = savedAnchors;
   const [message, setMessage] = useState('Cargando malla privada…');
-  const send = (kind: 'ready' | 'error' | 'selection', value: unknown) => {
+  const send = (kind: 'ready' | 'error' | 'progress' | 'selection', value: unknown) => {
     try {
       (window as Window & { ReactNativeWebView?: { postMessage: (message: string) => void } })
         .ReactNativeWebView?.postMessage(JSON.stringify({ type: 'GO_SPACE_MODEL', kind, value }));
@@ -208,7 +208,12 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
       renderer.render(scene, camera);
       frame = requestAnimationFrame(animate); };
     frame = requestAnimationFrame(animate);
-    void new GLTFLoader().loadAsync(sourceUrl).then(gltf => {
+    let lastProgressAt = 0;
+    void new GLTFLoader().loadAsync(sourceUrl, event => {
+      if (!live || performance.now() - lastProgressAt < 500) return;
+      lastProgressAt = performance.now();
+      send('progress', { loaded: event.loaded, total: event.total });
+    }).then(gltf => {
       if (!live) return;
       selected = gltf.scene; scene.add(gltf.scene);
       let index = 0;
