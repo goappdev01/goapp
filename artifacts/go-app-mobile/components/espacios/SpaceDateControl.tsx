@@ -1,5 +1,6 @@
 import React from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
+import { GoPressable as Pressable } from "@/components/ui/GoPressable";
 import { Feather } from "@expo/vector-icons";
 import { GoNoteDatePicker, noteDateLabel } from "@/components/notes/GoNoteDatePicker";
 

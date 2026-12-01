@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Modal, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { GoPressable as Pressable } from "@/components/ui/GoPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { contractable, demoMoney, parseDemoMoney,
   snapshotTerms, theoreticalMargin, validatePlan,

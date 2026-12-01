@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Animated, Easing, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet,
+import { Alert, Animated, Easing, Image, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet,
   Text, TextInput, View } from "react-native";
+import { GoPressable as Pressable } from "@/components/ui/GoPressable";
 import { Feather } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
@@ -646,9 +647,9 @@ export function GoEspaciosScreen() {
             <Text style={styles.primaryText}>+ Importar plano</Text></Pressable>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7 }}>
             {planReferences.map(item => <View key={item.attachment.id} style={styles.referenceEntry}>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Abrir ${item.attachment.name}`} onPress={() => { void openReference(item); }}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Abrir ${item.attachment.name}`} onPress={() => openReference(item)}>
                 <Text numberOfLines={1} style={styles.meta}>{item.attachment.name}</Text></Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${item.attachment.name}`} onPress={() => { void removeReference(item); }}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${item.attachment.name}`} onPress={() => removeReference(item)}>
                 <Feather name="x" size={16} color="#173a68" /></Pressable>
             </View>)}
           </ScrollView>
@@ -668,11 +669,11 @@ export function GoEspaciosScreen() {
           {photoReferences.map(item => <View key={item.attachment.id} style={styles.referenceEntry}>
             <Pressable accessibilityRole="button" onPress={() => setSelectedReferenceId(item.attachment.id)}>
               <Text numberOfLines={1} style={styles.meta}>{item.attachment.name}</Text></Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${item.attachment.name}`} onPress={() => { void removeReference(item); }}>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${item.attachment.name}`} onPress={() => removeReference(item)}>
               <Feather name="x" size={16} color="#173a68" /></Pressable>
           </View>)}
         </ScrollView>
-        <Pressable accessibilityRole="button" disabled={referenceBusy} onPress={() => { void importReference("photo", "image"); }} style={styles.referenceButton}>
+        <Pressable accessibilityRole="button" disabled={referenceBusy} onPress={() => importReference("photo", "image")} style={styles.referenceButton}>
           <Text style={styles.primaryText}>+ Añadir imagen del espacio</Text></Pressable>
         {hostedSpaceId && <Pressable accessibilityRole="button" onPress={() => openCapture("manage")} style={styles.referenceButton}>
           <Text style={styles.primaryText}>Capturar otro espacio privado</Text></Pressable>}
@@ -713,7 +714,7 @@ export function GoEspaciosScreen() {
               <Pressable accessibilityRole="button" disabled={mediaBusy || attachments.length >= 12} onPress={() => offerPhoto("before")} style={styles.chip}>
                 <Text style={styles.chipText}>+ Foto</Text></Pressable>
               <Pressable accessibilityRole="button" disabled={mediaBusy || attachments.length >= 12}
-                onPress={() => { void attachFromDevice("video", "before"); }} style={styles.chip}>
+                onPress={() => attachFromDevice("video", "before")} style={styles.chip}>
                 <Text style={styles.chipText}>+ Vídeo</Text></Pressable>
             </View>
             {mediaBusy && <Text style={styles.meta}>Preparando archivo…</Text>}
@@ -722,7 +723,7 @@ export function GoEspaciosScreen() {
                 ? <Image source={{ uri: spaceMediaUri(access.userId, item)! }} style={styles.attachmentImage}
                     onError={() => setMissingMediaIds(previous => [...new Set([...previous, item.id])])} />
                 : <Feather name={item.kind === "video" ? "film" : "file-text"} size={22} color="#316b9a" />}
-              <Pressable accessibilityRole="button" accessibilityLabel={`Abrir ${item.name}`} onPress={() => { void openAttachment(item); }} style={{ flex: 1 }}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Abrir ${item.name}`} onPress={() => openAttachment(item)} style={{ flex: 1 }}>
                 <Text numberOfLines={1} style={styles.detail}>{item.name}</Text>
                 <Text style={styles.meta}>{missingMediaIds.includes(item.id) ? "Archivo no disponible en este dispositivo" :
                   `${item.phase === "before" ? "Antes" : item.phase === "after" ? "Después" : "Documento"} · ${Math.round(item.bytes / 1024)} KB`}</Text>
@@ -750,7 +751,7 @@ export function GoEspaciosScreen() {
               <Pressable accessibilityRole="button" disabled={mediaBusy || attachments.length >= 12} onPress={() => offerPhoto("after")} style={styles.chip}>
                 <Text style={styles.chipText}>+ Foto después</Text></Pressable>
               <Pressable accessibilityRole="button" disabled={mediaBusy || attachments.length >= 12}
-                onPress={() => { void attachFromDevice("document", null); }} style={styles.chip}>
+                onPress={() => attachFromDevice("document", null)} style={styles.chip}>
                 <Text style={styles.chipText}>+ PDF</Text></Pressable>
             </View>
             <Text style={styles.fieldLabel}>Comentarios</Text>
@@ -818,7 +819,7 @@ export function GoEspaciosScreen() {
             </>}
             <View style={styles.actions}>
               <Pressable accessibilityRole="button" disabled={saving || mediaBusy} onPress={cancel} style={styles.secondary}><Text style={styles.primaryText}>Cancelar</Text></Pressable>
-              <Pressable accessibilityRole="button" disabled={saving || mediaBusy || !(title.trim() || description.trim())} onPress={() => { void save(); }} style={styles.primary}><Text style={styles.primaryText}>{saving ? "Guardando…" : "Guardar"}</Text></Pressable>
+              <Pressable accessibilityRole="button" disabled={saving || mediaBusy || !(title.trim() || description.trim())} onPress={() => save()} style={styles.primary}><Text style={styles.primaryText}>{saving ? "Guardando…" : "Guardar"}</Text></Pressable>
             </View>
           </View>
         </ScrollView>
@@ -878,11 +879,11 @@ export function GoEspaciosScreen() {
                 <Text style={styles.primaryText}>Consultar GO IA</Text></Pressable>
               {item.status !== "resuelta" ? <>
                 {item.status !== "en_proceso" && (!item.templateDefinition || item.templateDefinition.allowedStatuses.includes("en_proceso"))
-                  && <Pressable accessibilityRole="button" disabled={saving} onPress={() => { void transition(item, "en_proceso"); }} style={styles.secondary}><Text style={styles.primaryText}>En proceso</Text></Pressable>}
+                  && <Pressable accessibilityRole="button" disabled={saving} onPress={() => transition(item, "en_proceso")} style={styles.secondary}><Text style={styles.primaryText}>En proceso</Text></Pressable>}
                 {(!item.templateDefinition || item.templateDefinition.allowedStatuses.includes("resuelta"))
-                  && <Pressable accessibilityRole="button" disabled={saving} onPress={() => { void transition(item, "resuelta"); }} style={styles.primary}><Text style={styles.primaryText}>Resolver</Text></Pressable>}
+                  && <Pressable accessibilityRole="button" disabled={saving} onPress={() => transition(item, "resuelta")} style={styles.primary}><Text style={styles.primaryText}>Resolver</Text></Pressable>}
               </> : (!item.templateDefinition || item.templateDefinition.allowedStatuses.includes("reabierta"))
-                && <Pressable accessibilityRole="button" disabled={saving} onPress={() => { void transition(item, "reabierta"); }} style={styles.secondary}><Text style={styles.primaryText}>Reabrir</Text></Pressable>}
+                && <Pressable accessibilityRole="button" disabled={saving} onPress={() => transition(item, "reabierta")} style={styles.secondary}><Text style={styles.primaryText}>Reabrir</Text></Pressable>}
             </View>
           </View>)}
         </ScrollView>
@@ -901,10 +902,10 @@ export function GoEspaciosScreen() {
           <Text style={styles.fieldLabel}>Planos</Text>
           {planReferences.map(item => <View key={item.attachment.id} style={styles.attachmentRow}>
             <Feather name="map" size={20} color="#316b9a" />
-            <Pressable accessibilityRole="button" onPress={() => { void openReference(item); }} style={{ flex: 1 }}>
+            <Pressable accessibilityRole="button" onPress={() => openReference(item)} style={{ flex: 1 }}>
               <Text numberOfLines={1} style={styles.detail}>{item.attachment.name}</Text></Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${item.attachment.name}`}
-              onPress={() => { void removeReference(item); }} style={styles.attachmentRemove}>
+              onPress={() => removeReference(item)} style={styles.attachmentRemove}>
               <Feather name="x" size={18} color="#a32932" /></Pressable>
           </View>)}
           {Object.entries(documentLabels).map(([kind, label]) => <View key={kind} style={{ gap: 8 }}>
@@ -912,10 +913,10 @@ export function GoEspaciosScreen() {
             {documentReferences.filter(item => item.documentType === kind).map(item =>
               <View key={item.attachment.id} style={styles.attachmentRow}>
                 <Feather name="file-text" size={20} color="#316b9a" />
-                <Pressable accessibilityRole="button" onPress={() => { void openReference(item); }} style={{ flex: 1 }}>
+                <Pressable accessibilityRole="button" onPress={() => openReference(item)} style={{ flex: 1 }}>
                   <Text numberOfLines={1} style={styles.detail}>{item.attachment.name}</Text></Pressable>
                 <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${item.attachment.name}`}
-                  onPress={() => { void removeReference(item); }} style={styles.attachmentRemove}>
+                  onPress={() => removeReference(item)} style={styles.attachmentRemove}>
                   <Feather name="x" size={18} color="#a32932" /></Pressable>
               </View>)}
           </View>)}
@@ -925,14 +926,14 @@ export function GoEspaciosScreen() {
             .map(file => ({ incident: item, file }))).map(({ incident, file }) =>
             <Pressable key={`${incident.id}:${file.id}`} accessibilityRole="button"
               accessibilityLabel={`Abrir ${file.name} de la incidencia ${incident.number}`}
-              onPress={() => { void openAttachment(file); }} style={styles.attachmentRow}>
+              onPress={() => openAttachment(file)} style={styles.attachmentRow}>
               <Feather name="file-text" size={20} color="#316b9a" />
               <Text numberOfLines={1} style={[styles.detail, { flex: 1 }]}>#{incident.number} · {file.name}</Text>
             </Pressable>)}
         </ScrollView>
         <View style={[styles.actions, { paddingHorizontal: 16, paddingBottom: 8 }]}>
           <Pressable accessibilityRole="button" disabled={referenceBusy}
-            onPress={() => { void importReference("document", "pdf", documentType); }} style={styles.primary}>
+            onPress={() => importReference("document", "pdf", documentType)} style={styles.primary}>
             <Text style={styles.primaryText}>+ Añadir PDF</Text></Pressable>
           <Pressable accessibilityRole="button" disabled={referenceBusy} onPress={offerPlanImport} style={styles.secondary}>
             <Text style={styles.primaryText}>+ Añadir plano</Text></Pressable>

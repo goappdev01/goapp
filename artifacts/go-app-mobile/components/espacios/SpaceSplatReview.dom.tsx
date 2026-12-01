@@ -51,8 +51,9 @@ export default function SpaceSplatReview({ sourceUrl }: Props) {
     if (viewer?.state.loaded) viewer.setMoveInput(x, z);
   };
 
-  return <div style={{ position: 'fixed', inset: 0, width: '100vw', height: '100vh',
+  return <div className="go-space-viewer" style={{ position: 'fixed', inset: 0, width: '100vw', height: '100vh',
     overflow: 'hidden', touchAction: 'none', background: '#132139' }}>
+    <style>{'.go-space-viewer button:active { filter: brightness(1.35); }'}</style>
     <div ref={rootRef} style={{ position: 'absolute', inset: 0, touchAction: 'none' }} />
     <button type="button" onClick={changeMode} style={{ position: 'absolute', right: 8, top: 8,
       zIndex: 3, minHeight: 44, padding: '7px 12px', borderRadius: 9,
