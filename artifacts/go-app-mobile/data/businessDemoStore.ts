@@ -425,12 +425,18 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
   const freshConfig = (): BusinessConfig => ({ ...clone(options.initialConfig), businessId, isBusinessActive: false });
   const fresh = (): BusinessDemoData => ({ version: 1, ownerUserId, config: freshConfig(), plan: null, reservations: [], bookings: [], entries: [], preferences: {}, demoClients: clone(demoClientSeeds) });
   let snapshot = fresh(), loaded = false, observedRevision = -1;
+  type ConfigBatch = { patch: Partial<BusinessConfig>; applied?: Partial<BusinessConfig>; promise: Promise<void>; tail?: Promise<unknown> };
+  let configBatch: ConfigBatch | undefined, failedConfigPatch: Partial<BusinessConfig> | undefined;
+  let configFailure: unknown;
+  let configSave: Promise<void> = Promise.resolve();
   const listeners = new Set<() => void>();
   const assertAllowed = () => { if (!canUse()) throw new Error("El contexto DEMO ya no está autorizado. Vuelve a seleccionar EMPRESA o USUARIO."); };
   const assertBusiness = (id: string) => { if (id !== businessId) throw new Error("La prueba DEMO no puede acceder a una empresa real."); };
   const assertPlan = (id: string) => { if (id !== planId) throw new Error("La prueba DEMO no puede acceder a un plano ajeno."); };
   const publish = (next: BusinessDemoData) => { snapshot = next; observedRevision = (revisions.get(key) ?? 0) + 1; revisions.set(key, observedRevision); for (const listener of listeners) listener(); };
   const enqueue = <T,>(operation: () => Promise<T>): Promise<T> => {
+    // A read/transform/floor operation is an ordering barrier for text edits.
+    configBatch = undefined;
     const next = (queues.get(key) ?? Promise.resolve()).catch(() => {}).then(async () => { assertAllowed(); return operation(); });
     queues.set(key, next.then(() => undefined, () => undefined)); return next;
   };
@@ -531,7 +537,14 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
   };
   const change = <T,>(update: (data: BusinessDemoData) => { data: BusinessDemoData; result: T }) => enqueue(async () => {
     // Refresh inside the per-owner queue: another mounted adapter cannot overwrite a newer committed document.
+    const previous = snapshot;
     await ensureLoaded(true); const { data: next, result } = update(clone(snapshot)); assertAllowed();
+    // Reconciliation and revisiting a completed step often produce no change.
+    // Keep the fresh server snapshot, without another backup, PUT or notification.
+    if (JSON.stringify(next) === JSON.stringify(snapshot)) {
+      if (JSON.stringify(previous) !== JSON.stringify(next)) publish(next);
+      return result;
+    }
     const floorChanged = next.plan && floorPlanPersistenceSignature(next.plan) !== floorPlanPersistenceSignature(snapshot.plan);
     if (next.plan && floorChanged) {
       next.plan.persistenceRevision = (snapshot.plan?.persistenceRevision ?? 0) + 1;
@@ -550,6 +563,28 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
   });
   const simpleChange = (update: (data: BusinessDemoData) => BusinessDemoData) => change(data => ({ data: update(data), result: undefined }));
   const syncEntries = (data: BusinessDemoData) => { data.entries = data.reservations.map(reservation => entryFor(reservation, data)); refreshPlanStatuses(data); };
+  const copyPatch = (patch: Partial<BusinessConfig>): Partial<BusinessConfig> => Object.fromEntries(
+    Object.entries(patch).map(([field, value]) => [field, value === undefined ? undefined : clone(value)]),
+  );
+  const updateConfig = (patch: Partial<BusinessConfig>): Promise<void> => {
+    if (configBatch && queues.get(key) === configBatch.tail) { Object.assign(configBatch.patch, copyPatch(patch)); return configBatch.promise; }
+    const batch: ConfigBatch = { patch: copyPatch(patch), promise: Promise.resolve() };
+    const saving = simpleChange(data => {
+      if (configBatch === batch) configBatch = undefined;
+      batch.applied = { ...failedConfigPatch, ...batch.patch };
+      data.config = cleanConfig({ ...data.config, ...batch.applied });
+      reconcileBusinessDemoProfessionalPlan(data, true); syncEntries(data); return data;
+    });
+    batch.tail = queues.get(key);
+    batch.promise = saving.then(() => { failedConfigPatch = undefined; configFailure = undefined; }, error => {
+      // Retain failed edits for an explicit retry; never turn a failed save into
+      // a successful navigation merely because the serialization queue drained.
+      failedConfigPatch = { ...failedConfigPatch, ...(batch.applied ?? batch.patch) };
+      configFailure = error;
+      throw error;
+    });
+    configBatch = batch; configSave = batch.promise; return batch.promise;
+  };
   const api = {
     ownerUserId, businessId, planId, reservationBookingId, serverBookings: options.serverBookings === true,
     getSnapshot: () => snapshot,
@@ -557,7 +592,22 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
     validateSnapshot: (raw: string) => { assertAllowed(); return clone(decode(raw)); },
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     load: () => enqueue(async () => { await ensureLoaded(true); assertAllowed(); return clone(snapshot); }),
-    updateConfig: (patch: Partial<BusinessConfig>) => simpleChange(data => { data.config = cleanConfig({ ...data.config, ...patch }); reconcileBusinessDemoProfessionalPlan(data, true); syncEntries(data); return data; }),
+    updateConfig,
+    flushConfig: async () => {
+      for (;;) {
+        const saving = configSave;
+        configBatch = undefined;
+        try { await saving; } catch { /* Retry the retained configuration patch below. */ }
+        if (saving !== configSave) continue; // An edit arrived while awaiting its predecessor.
+        if (failedConfigPatch) {
+          // A conflict needs review, not an automatic overwrite of another device.
+          if ((configFailure as { status?: number } | undefined)?.status === 409) throw configFailure;
+          await updateConfig({});
+          continue;
+        }
+        assertAllowed(); return;
+      }
+    },
     transformConfig: (update: (config: BusinessConfig) => BusinessConfig) => simpleChange(data => { data.config = cleanConfig(update(data.config)); reconcileBusinessDemoProfessionalPlan(data, true); syncEntries(data); return data; }),
     reset: () => simpleChange(() => fresh()),
     importSnapshot: (value: BusinessDemoData) => simpleChange(() => { const next = decode(JSON.stringify(value)); syncEntries(next); return next; }),

@@ -769,13 +769,14 @@ test("repeated confirmation taps produce only one persisted DEMO reservation", a
   await Promise.all([confirm(),confirm()]);
   assert.equal(f.store.getSnapshot().reservations.length,1); assert.equal(closed,1);
 });
-test("NEXT in the DEMO floor waits for persistence even when the floor has no unsaved edits", async () => {
+test("NEXT in the DEMO floor skips redundant writes but waits for a changed floor to persist", async () => {
   const f=dataFixture(); await f.store.saveFloorPlan(floor(f.store));
   const ui=uiFixture(f),Plano=ui.load("components/booking/PlanoEmpresaScreen.tsx").PlanoEmpresaScreen;
   let advanced=0; const props={businessId:"my_business",onClose(){},onNext:()=>advanced++,hideFAB:true};
   ui.render(Plano,props); await turn(); let tree=ui.render(Plano,props);
-  f.failWrites(true); await button(tree,"biz_next").props.onPress(); assert.equal(advanced,0);
-  f.failWrites(false); tree=ui.render(Plano,props); await button(tree,"biz_next").props.onPress(); assert.equal(advanced,1);
+  const writes=f.writes.length;f.failWrites(true);await button(tree,"biz_next").props.onPress();assert.equal(advanced,1);assert.equal(f.writes.length,writes);
+  tree=ui.render(Plano,props);const card=component(tree,"FloorElementView");card.props.onDragEnd(card.props.el.id,160,120);tree=ui.render(Plano,props);await button(tree,"biz_next").props.onPress();assert.equal(advanced,1);
+  f.failWrites(false);tree=ui.render(Plano,props);await button(tree,"biz_next").props.onPress();assert.equal(advanced,2);
 });
 test("DEMO calendar controls persist locally without altering public calendar preferences", async () => {
   const f=dataFixture(),ui=uiFixture(f),Screen=ui.load("components/booking/GoReservasConfigScreen.tsx").GoReservasDemoScreen;
@@ -1056,7 +1057,7 @@ test('Next from Name blurs the input before Location opens, preserves edits and 
   input=nodes(tree).find(n=>n.type==='TextInput'&&n.props.placeholder==='biz_address_placeholder');const addressNode=ui.focusInput(input),after=ui.keyboardDismissCount();
   await input.props.onChangeText('Dirección conservada al volver');await turn();page('StepUbicacion');
   assert.equal(ui.isKeyboardVisible(),true);assert.equal(ui.keyboardDismissCount(),after);
-  button(ui.render(),'biz_cfg_step_name').props.onPress();tree=page('StepNombre');
+  await button(ui.render(),'biz_cfg_step_name').props.onPress();tree=page('StepNombre');
   assert.equal(ui.isKeyboardVisible(),false);assert.equal(addressNode.isFocused(),false);
   assert.equal(nodes(tree).find(n=>n.props.placeholder==='biz_name_placeholder').props.value,'Nombre conservado al avanzar');
   const saved=await f.make().load();assert.equal(saved.config.address,'Dirección conservada al volver');
@@ -2292,4 +2293,12 @@ test('restaurant compact layout: black full labels, centered narrow numbers and 
   for(const label of ['Comensales por elemento','Zona']){const node=nodes(row).find(n=>n.type==='Text'&&text(n)===label);assert.ok(node);assert.equal(flat(node.props.style).color,'#000000');}
   button(page(),'Añadir').props.onPress();const newField=nodes(page()).find(n=>n.props.testID==='new-space-capacity');assert.equal(flat(newField.props.style).textAlign,'center');assert.equal(newField.props.accessibilityLabel,'Comensales por elemento');assert.equal(JSON.stringify(f.store.getSnapshot()),before);
  }
+});
+
+test('wizard speed: revisiting a completed step performs no I/O and Next gives immediate feedback while a dirty field is saving',async()=>{
+ const f=dataFixture();await configuredSalon(f);const ui=configurationUI(f,0);ui.props.startAtSteps=true;let tree=ui.render();await turn();let reads=f.reads.length,writes=f.writes.length,start=performance.now();await button(tree,'biz_next').props.onPress();console.log(JSON.stringify({scenario:'Actual compiled wizard clean Next',ms:performance.now()-start,reads:f.reads.length-reads,writes:f.writes.length-writes}));assert.equal(f.reads.length,reads);assert.equal(f.writes.length,writes);assert.ok(component(ui.render(),'StepUbicacion'));
+ await button(ui.render(),'biz_cfg_step_name').props.onPress();tree=ui.render();let release;f.blockRead(new Promise(r=>release=r));const edit=f.store.updateConfig({businessName:'Latest acknowledged name'}),next=button(tree,'biz_next').props.onPress;const first=next(),duplicate=next();tree=ui.render();assert.equal(nodes(tree).find(n=>n.props.testID==='business-wizard-next').props.busy,true);assert.ok(component(tree,'StepNombre'));release();await Promise.all([edit,first,duplicate]);f.blockRead(null);assert.ok(component(ui.render(),'StepUbicacion'));assert.equal((await f.make().load()).config.businessName,'Latest acknowledged name');
+});
+test('wizard speed: a failed central field save prevents Next; retry advances only after actual acknowledgement',async()=>{
+ const f=dataFixture();await configuredSalon(f);const ui=configurationUI(f,0);ui.props.startAtSteps=true;f.failWrites(true);await assert.rejects(f.store.updateConfig({businessName:'Pending name'}));await button(ui.render(),'biz_next').props.onPress();assert.ok(component(ui.render(),'StepNombre'));assert.match(ui.alerts.at(-1)[1],/guardar|storage failure/);f.failWrites(false);await button(ui.render(),'biz_next').props.onPress();assert.ok(component(ui.render(),'StepUbicacion'));assert.equal((await f.make().load()).config.businessName,'Pending name');
 });

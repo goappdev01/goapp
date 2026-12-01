@@ -227,7 +227,10 @@ export function GoBusinessPreviewProvider({ children }: { children: React.ReactN
   const admin = useAdminAccess();
   const { demo, loaded, config } = useOwnerBusinessDemo();
   const calendarWorkHours = useCalendarWorkHoursPreference(demo?.businessId, demo?.preferences ?? AsyncStorage, BUSINESS_WORK_HOURS_PREFERENCE);
+  const reportedSaves = useRef(new WeakSet<Promise<void>>());
   const report = useCallback((operation: Promise<void>) => {
+    if (reportedSaves.current.has(operation)) return;
+    reportedSaves.current.add(operation);
     void operation.catch(error => Alert.alert("Empresa", String(error)));
   }, []);
   const updateConfig = useCallback((patch: Partial<BusinessConfig>) => { if (demo) report(demo.updateConfig(patch)); }, [demo, report]);
@@ -784,6 +787,7 @@ export function GoBusinessConfigProvider({ children }: { children: React.ReactNo
   useEffect(() => {
     const version = ++generation.current;
     dirty.current = false;
+    lastSyncSigRef.current = "";
     setLoaded(false);
     setLoadError("");
     if (!enterprise.allowed) {
@@ -820,74 +824,80 @@ export function GoBusinessConfigProvider({ children }: { children: React.ReactNo
     return () => { if (generation.current === version) generation.current++; };
   }, [sessionVersion, enterprise.allowed, selectedBusinessId, selectedScope, loadAttempt]);
 
-  // Debounce edits and serialize synchronizations. Never upload an old draft on login.
+  // One serialized save path for debounced editing AND explicit navigation.
+  // An explicit flush starts now, rather than waiting for the debounce/poll timer.
+  const synchronizeConfig = useCallback(() => {
+    const version = generation.current;
+    const saving = syncQueue.current.then(async () => {
+      if (!permission.current || version !== generation.current) throw new Error("La cuenta ha cambiado.");
+      if (!dirty.current) return;
+      const snapshot = configRef.current, snapshotRevision = revision.current;
+      const userId = await getAuthenticatedUserId();
+      if (!userId || userId !== enterprise.snapshot?.userId) throw new Error("La cuenta ha cambiado. Inicia sesión para guardar.");
+      // Completion markers and layout do not change the booking catalogue.
+      // Reuse only a synchronization acknowledged in this exact session/scope.
+      const signature = JSON.stringify({ ...snapshot, completedSteps: undefined, floorPlan: undefined });
+      let resolvedId: string | null | undefined = snapshot.businessId;
+      if (lastSyncSigRef.current !== signature) {
+        resolvedId = await ensureBookingRecord(snapshot, async id => {
+          if (version !== generation.current) throw new Error("La cuenta ha cambiado.");
+          configRef.current = { ...configRef.current, businessId: id };
+        }, userId, selectedBusinessId!);
+        if (!permission.current || version !== generation.current || !resolvedId) throw new Error("La empresa seleccionada ha cambiado.");
+      }
+      if (!permission.current || version !== generation.current || !resolvedId) throw new Error("La empresa seleccionada ha cambiado.");
+      const updated = { ...snapshot, businessId: resolvedId };
+      await saveCloudConfiguration(resolvedId, updated);
+      if (!permission.current || version !== generation.current) throw new Error("La cuenta ha cambiado.");
+      lastSyncSigRef.current = signature;
+      configRef.current = { ...configRef.current, businessId: resolvedId };
+      setConfig(configRef.current);
+      await AsyncStorage.setItem(storageKey.current, JSON.stringify(configRef.current));
+      if (!permission.current || version !== generation.current) throw new Error("La cuenta ha cambiado.");
+      if (revision.current === snapshotRevision) dirty.current = false;
+    });
+    // Keep the queue usable after an error, but return the actual failing promise.
+    syncQueue.current = saving.catch(() => {});
+    return saving;
+  }, [selectedBusinessId, enterprise.snapshot?.userId]);
+
   useEffect(() => {
     if (!permission.current || !ready || !dirty.current || !config.businessName?.trim()) return;
-    // Keep an unfinished new business draft local until its timezone is chosen
-    // in Horarios; don't issue repeated failing writes while entering its name.
     if (!config.businessId && !config.timezone?.trim()) return;
     const version = generation.current;
     const timer = setTimeout(() => {
-      syncQueue.current = syncQueue.current.then(async () => {
-        if (!permission.current || version !== generation.current || !dirty.current) return;
-        const snapshot = configRef.current;
-        const snapshotRevision = revision.current;
-        const userId = await getAuthenticatedUserId();
-        if (!userId) throw new Error("Inicia sesión para guardar la configuración de reservas.");
-        const resolvedId = await ensureBookingRecord(snapshot, async id => {
-          if (version !== generation.current) throw new Error("La cuenta ha cambiado.");
-          configRef.current = { ...configRef.current, businessId: id };
-          setConfig(prev => ({ ...prev, businessId: id }));
-          await AsyncStorage.setItem(storageKey.current, JSON.stringify(configRef.current));
-        }, userId, selectedBusinessId!);
-        if (version !== generation.current || !resolvedId) return;
-        const updated = { ...snapshot, businessId: resolvedId };
-        await saveCloudConfiguration(resolvedId, updated);
-        if (version !== generation.current) return;
-        setConfig(prev => ({ ...prev, businessId: resolvedId }));
-        configRef.current = { ...configRef.current, businessId: resolvedId };
-        await AsyncStorage.setItem(storageKey.current, JSON.stringify(configRef.current));
-        if (revision.current === snapshotRevision) dirty.current = false;
-      }).catch(error => {
+      void synchronizeConfig().catch(error => {
         if (version === generation.current) Alert.alert("No se guardaron todos los cambios", error instanceof Error ? error.message : "Comprueba tu conexión y vuelve a intentarlo.", [{ text: "Cerrar" }, { text: "Reintentar", onPress: () => setConfig(prev => ({ ...prev })) }]);
       });
     }, 800);
     return () => clearTimeout(timer);
-  }, [config, ready]);
-
-  // ── updateConfig ─────────────────────────────────────────────────────────────
-  //
-  // Punto único de escritura de go_business_config_v1.
-  // La sincronización con go_businesses_v1 la gestiona el useEffect de arriba,
-  // que se activa automáticamente cuando el estado cambia.
+  }, [config, ready, synchronizeConfig]);
 
   const updateConfig = useCallback((patch: Partial<BusinessConfig>, expectedBusinessId?: string) => {
     if (expectedBusinessId !== undefined && (configRef.current.businessId ?? "") !== expectedBusinessId) throw new Error("La empresa seleccionada ha cambiado.");
     if (!permission.current) { if (expectedBusinessId !== undefined) throw new Error("No tienes permiso para guardar esta configuración."); return; }
-    const key = storageKey.current, version = generation.current;
-    dirty.current = true;
-    revision.current++;
-    setConfig(prev => {
-      if (version !== generation.current || !permission.current) return prev;
-      const next = { ...prev, ...patch };
-      AsyncStorage.setItem(key, JSON.stringify(next)).catch(() => {});
-      return next;
-    });
+    if (Object.entries(patch).every(([key, value]) => JSON.stringify(configRef.current[key as keyof BusinessConfig]) === JSON.stringify(value))) return;
+    const key = storageKey.current;
+    dirty.current = true; revision.current++;
+    const next = { ...configRef.current, ...patch };
+    // Visible immediately and available to a flush in the same press handler.
+    configRef.current = next; setConfig(next);
+    AsyncStorage.setItem(key, JSON.stringify(next)).catch(() => {});
   }, []);
 
-  // An import must never race the normal debounced configuration writer.
   const waitForConfigSave = useCallback(async (businessId: string) => {
-    const expectedRevision = revision.current;
-    for (let attempt = 0; attempt < 80; attempt++) {
-      await new Promise(resolve => setTimeout(resolve, 250));
-      await syncQueue.current;
-      if (selectedBusinessId !== businessId || configRef.current.businessId !== businessId)
-        throw new Error("La empresa seleccionada cambió durante la importación.");
-      if (revision.current !== expectedRevision) throw new Error("La configuración cambió durante la importación. Revísala y vuelve a intentar.");
-      if (!dirty.current) return;
-    }
-    throw new Error("La configuración todavía no se ha guardado en Supabase. Reintenta cuando termine el guardado.");
-  }, [selectedBusinessId]);
+    const expectedRevision = revision.current, version = generation.current;
+    const check = () => {
+      if (!permission.current || version !== generation.current || selectedBusinessId !== businessId || configRef.current.businessId !== businessId)
+        throw new Error("La empresa seleccionada cambió durante el guardado.");
+      if (revision.current !== expectedRevision) throw new Error("La configuración cambió durante el guardado. Revísala y vuelve a intentar.");
+    };
+    check();
+    if (!dirty.current) return;
+    await synchronizeConfig();
+    check();
+    if (dirty.current) throw new Error("La configuración todavía no se ha guardado en Supabase. Reintenta cuando termine el guardado.");
+  }, [selectedBusinessId, synchronizeConfig]);
 
   // ── resetToSubActivity ───────────────────────────────────────────────────────
 

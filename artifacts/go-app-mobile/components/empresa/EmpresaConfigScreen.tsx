@@ -90,6 +90,7 @@ import {
 import { trSector } from "@/data/goSectorTranslations";
 import {
   useBusinessConfig,
+  type BusinessConfig,
   type SavedService,
   type DayShift,
   type DaySchedule,
@@ -524,18 +525,18 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
   const [navigating, setNavigating] = useState(false);
   const commitBeforeNavigation = async () => {
     await stepSaveRef.current?.();
-    if (demo) await demo.reconcileProfessionalPlan();
+    if (demo) await demo.flushConfig();
     else if (config.businessId) await waitForConfigSave?.(config.businessId);
   };
   const navigateToStep = async (next: number) => {
-    if (navigationBusy.current) return;
+    if (navigationBusy.current || advanceBusy.current) return;
     navigationBusy.current=true;setNavigating(true);
     try { await commitBeforeNavigation();animateToStep(next); }
     catch (error) { Alert.alert(t("view_mode_plano"),error instanceof Error ? error.message : String(error)); }
     finally { navigationBusy.current=false;setNavigating(false); }
   };
   const openFloorEditor = async () => {
-    if (navigationBusy.current) return;
+    if (navigationBusy.current || advanceBusy.current) return;
     navigationBusy.current=true;setNavigating(true);
     try { await commitBeforeNavigation();setPlanoEditorOpen(true); }
     catch (error) { Alert.alert(t("view_mode_plano"),error instanceof Error ? error.message : String(error)); }
@@ -551,10 +552,11 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
   const advanceBusy = useRef(false);
   const [isAdvancing, setIsAdvancing] = useState(false);
   const advanceStep = async (allowUnnamed = false) => {
-    if (advanceBusy.current) return;
+    if (advanceBusy.current || navigationBusy.current) return;
     advanceBusy.current = true; setIsAdvancing(true);
     try {
       await stepSaveRef.current?.();
+      if (demo) await demo.flushConfig();
       const savedConfig = demo?.getSnapshot().config ?? config;
       if (isLast && savedConfig.subId === "peluqueria" && savedConfig.hairCatalogReviewRequired)
         throw new Error(lang === "en" ? "Review and confirm the hair salon catalogue before publishing."
@@ -583,7 +585,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
       }
       if (demo) {
         // Serialized after pending field edits: never announce completion before the data reaches disk.
-        await demo.transformConfig(current => {
+        const complete = (current: BusinessConfig) => {
           const done = new Set(Array.isArray(current.completedSteps) ? current.completedSteps : []);
           done.add(currentStep);
           const next = { ...current, completedSteps: [...done] };
@@ -593,10 +595,13 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
             throw new Error(businessSetupValidationMessage(progress.missingFields[missing], lang));
           }
           return next;
-        });
+        };
+        if (savedConfig.completedSteps?.includes(currentStep)) complete(savedConfig);
+        else await demo.transformConfig(complete);
       } else {
         const alreadyDone = Array.isArray(config.completedSteps) ? config.completedSteps : [];
         if (!alreadyDone.includes(currentStep)) updateConfig({ completedSteps: [...alreadyDone, currentStep] });
+        if (config.businessId) await waitForConfigSave?.(config.businessId);
       }
       if (isLast) { setPaymentPreview("methods"); } else { animateToStep(currentStep + 1); }
     } catch (error) {
@@ -605,7 +610,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
     } finally { advanceBusy.current = false; setIsAdvancing(false); }
   };
 
-  const goNext = () => { void advanceStep(); };
+  const goNext = () => advanceStep();
 
   // ── goPrev unificado — gestiona todos los niveles de la ruta real ─────────
   // Activity / sector vista       → onBack() (suite home)
@@ -831,7 +836,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
                 <GoPressable
                   key={s.key}
                   testID={"config-step-" + s.key}
-                  busy={navigating}
+                  busy={navigating || isAdvancing}
                   onPress={() => navigateToStep(i)}
                   style={[c.stepPill, { width: (s.key === "espacios" ? 138 : 92) * Math.max(1, fontScale) }]}
                 >
@@ -885,10 +890,11 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
       {/* ── Footer navigation — solo avance; retroceso via FAB flotante ── */}
       <View testID="business-wizard-footer" onLayout={event => { setWizardActionHeight(event.nativeEvent.layout.height); onFooterHeight?.(event.nativeEvent.layout.height); }}
         pointerEvents="box-none" style={{position:"absolute",left:0,right:0,bottom:0,height:72+(keyboardVisible?0:insets.bottom),paddingBottom:8+(keyboardVisible?0:insets.bottom),paddingHorizontal:20,flexDirection:"row",alignItems:"flex-end",justifyContent:companyAlignment==="left"?"flex-start":"flex-end"}}>
-        <TouchableOpacity
-          activeOpacity={canProceed ? 0.88 : 1}
-          onPress={canProceed && !isAdvancing ? goNext : undefined}
-          disabled={isAdvancing}
+        <GoPressable
+          testID="business-wizard-next"
+          onPress={canProceed ? goNext : undefined}
+          busy={isAdvancing || navigating}
+          disabled={!canProceed}
           style={[c.nextBtn, { minHeight:56,paddingVertical:14,paddingHorizontal:28,
             backgroundColor: canProceed ? GREEN : "rgba(0,0,0,0.10)",
             borderWidth: canProceed ? 0 : 1,
@@ -903,7 +909,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
             size={17}
             color={canProceed ? "#fff" : "rgba(0,0,0,0.25)"}
           />
-        </TouchableOpacity>
+        </GoPressable>
       </View>
 
       {/* ── PlanoEmpresaScreen — modal overlay for step 7 ── */}

@@ -1,0 +1,77 @@
+{
+  "mission": "Business wizard navigation and save speed",
+  "date": "2026-12-01",
+  "baseMain": "1cb3fe588f1bb66bb92879bf820e857aa390a917",
+  "causes": [
+    "Every scalar input event queued a full read/modify/write of the central business document.",
+    "Next rewrote completed steps even when already acknowledged.",
+    "Step navigation always reconciled and wrote the floor document.",
+    "Registered-company explicit waits included a 250 ms polling delay and could wait for an 800 ms debounce.",
+    "Registered-company completed-step saves repeated booking catalogue synchronization."
+  ],
+  "changes": [
+    "Coalesce adjacent config patches until they are applied; operations and other store instances act as ordering barriers.",
+    "Refresh before real mutations, retain server revision CAS, durable floor read-back, owner guards and foreground synchronization.",
+    "Skip unchanged writes/backups; publish fresh remote data when a no-op refresh discovers a change.",
+    "Await all pending scalar edits, including edits arriving during a flush; retain failed patches for explicit connectivity retry; a CAS conflict is not silently retried by navigation.",
+    "Completed, validated steps advance from the acknowledged snapshot without I/O. First completion and dirty steps await acknowledgement.",
+    "One registered-company save path supports immediate explicit flush and normal debounce; no timer/polling on clean navigation. Reuse acknowledged booking synchronization only when booking inputs are unchanged in the same scope.",
+    "Next uses common GoPressable feedback, spinner and duplicate/navigation guards; repeated reports for one coalesced save are deduplicated."
+  ],
+  "measurements": {
+    "method": "Controlled Node tests executing current store/adaptor and compiled wizard, isolated synthetic data, injected 20 ms latency per storage operation. Not authenticated production timing or physical iPhone QA.",
+    "baseline": {
+      "alreadyCompletedTransform": {
+        "ms": 57.91,
+        "reads": 1,
+        "writes": 1
+      },
+      "twentyQueuedScalarEdits": {
+        "ms": 1304.32,
+        "reads": 20,
+        "writes": 20
+      }
+    },
+    "after": {
+      "actualCompiledCleanNext": {
+        "ms": 0.255,
+        "reads": 0,
+        "writes": 0
+      },
+      "twentyQueuedScalarEdits": {
+        "ms": 55.6,
+        "reads": 1,
+        "writes": 1
+      },
+      "twentyOneCentralQueuedEdits": {
+        "ms": 59.69,
+        "reads": 1,
+        "writes": 1
+      }
+    }
+  },
+  "verification": {
+    "directedTestsPassed": 44,
+    "typescript": "PASS",
+    "gitDiffCheck": "PASS",
+    "coverage": [
+      "real compiled wizard Next and duplicate press feedback",
+      "eight-step navigation, name and keyboard edits",
+      "acknowledgement failure and retry",
+      "edits during saves and ordering barriers",
+      "two independent central clients and cold recovery",
+      "CAS stale-write rejection",
+      "revoked permission, changed account/company",
+      "preserved restaurant IDs, manual floor geometry, capacities and linked bookings"
+    ],
+    "physicalIphone": "Pending owner validation"
+  },
+  "systems": {
+    "databaseMigrations": "None required",
+    "backendSource": "Unchanged",
+    "productionBusinessOrBookingWrites": "None performed",
+    "PC1": "Untouched",
+    "metro8089": "Untouched",
+    "factory": "Not activated"
+  }
+}

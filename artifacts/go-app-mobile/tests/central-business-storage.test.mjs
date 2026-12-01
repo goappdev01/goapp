@@ -81,3 +81,24 @@ test('restaurant group capacity and area persist through the existing central ad
  document.config.plantillaItems=[{id:'tables',label:'Sala',elementType:'mesa',count:5,capacity:4,zone:'Sala principal'}];document.plan.elements[0].zone='Sala principal';
  await a.storage.setItem(key,JSON.stringify(document));const b=instance(server),restored=await b.make().load();assert.equal(restored.config.plantillaItems[0].count,5);assert.equal(restored.config.plantillaItems[0].capacity,4);assert.equal(restored.config.plantillaItems[0].zone,'Sala principal');assert.equal(restored.plan.elements[0].zone,'Sala principal');
 });
+
+test('wizard speed: queued text edits coalesce, preserve all patch fields, respect interleaved stores and confirm central writes',async()=>{
+ const server=service(),device=local();await seedDevice(device);const a=instance(server,device);await a.storage.prepare();const store=a.make();await store.load();const b=a.make();await b.load();
+ let reads=0,writes=0;const read=server.transport.read,write=server.transport.write;server.transport.read=async(...args)=>{reads++;await new Promise(r=>setTimeout(r,20));return read(...args)};server.transport.write=async(...args)=>{writes++;await new Promise(r=>setTimeout(r,20));return write(...args)};
+ const start=performance.now(),pending=[];for(let i=1;i<=20;i++)pending.push(store.updateConfig({businessName:'Restaurant '+i}));pending.push(store.updateConfig({address:'Local address'}));await Promise.all(pending);await store.flushConfig();
+ console.log(JSON.stringify({scenario:'21 queued central edits',ms:performance.now()-start,reads,writes}));assert.equal(writes,1);assert.equal(reads,1);assert.equal(store.getSnapshot().config.businessName,'Restaurant 20');assert.equal(store.getSnapshot().config.address,'Local address');
+ const first=store.updateConfig({businessName:'Before barrier'}),middle=b.updateConfig({businessName:'Other instance'}),last=store.updateConfig({businessName:'After barrier'});await Promise.all([first,middle,last]);assert.equal((await b.load()).config.businessName,'After barrier');
+ const count=writes;await store.updateConfig({businessName:'After barrier'});assert.equal(writes,count,'No-op patches do not PUT or create backups');
+});
+test('wizard speed: navigation flush retains failed edits, retries connectivity safely and never silently retries a CAS conflict',async()=>{
+ const server=service(),a=instance(server),store=a.make();await store.updateConfig({businessName:'Acknowledged'});server.setOnline(false);await assert.rejects(store.updateConfig({businessName:'Pending',address:'Pending address'}));await assert.rejects(store.flushConfig(),/conexión/);assert.equal(store.getSnapshot().config.businessName,'Acknowledged');server.setOnline(true);await store.flushConfig();assert.equal((await instance(server).make().load()).config.businessName,'Pending');
+ const original=server.transport.write;server.transport.write=async()=>{throw Object.assign(Error('Changed elsewhere'),{status:409})};await assert.rejects(store.updateConfig({businessName:'Conflicting edit'}));server.transport.write=original;await assert.rejects(store.flushConfig(),e=>e.status===409);assert.equal((await instance(server).make().load()).config.businessName,'Pending');
+});
+
+test('wizard speed: an edit arriving during a flush must also be acknowledged; clearing an optional field keeps its semantics',async()=>{
+ const server=service(),store=instance(server).make();await store.updateConfig({businessName:'Initial',whatsapp:'123'});const read=server.transport.read;let release;const gate=new Promise(r=>release=r);server.transport.read=async(...args)=>{await gate;return read(...args)};
+ const first=store.updateConfig({businessName:'First'});let flushed=false;const flush=store.flushConfig().then(()=>flushed=true);await new Promise(r=>setImmediate(r));const last=store.updateConfig({businessName:'Latest',whatsapp:undefined});assert.equal(flushed,false);release();await Promise.all([first,last,flush]);assert.equal(store.getSnapshot().config.businessName,'Latest');assert.notEqual(store.getSnapshot().config.whatsapp,'123');const cold=await instance(server).make().load();assert.equal(cold.config.businessName,'Latest');assert.notEqual(cold.config.whatsapp,'123');
+});
+test('wizard speed: a remote no-op refresh publishes the current document without issuing another write',async()=>{
+ const server=service(),a=instance(server).make(),b=instance(server).make();await a.updateConfig({businessName:'Old'});await b.updateConfig({businessName:'Remote latest'});let notified=0;a.subscribe(()=>notified++);const write=server.transport.write;let writes=0;server.transport.write=async(...args)=>{writes++;return write(...args)};await a.updateConfig({businessName:'Remote latest'});assert.equal(notified,1);assert.equal(writes,0);assert.equal(a.getSnapshot().config.businessName,'Remote latest');
+});
