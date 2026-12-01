@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import { CatalogImportError, extractCatalogHtml, fetchPublicCatalog } from "./catalogImport";
 import { catalogDocumentCapabilities, extractCatalogDocument } from "./catalogDocument";
 import { catalogAiAvailable, interpretCatalog } from "./catalogAi";
+import { randomUUID } from "node:crypto";
 
 const reads = new Map<string, number>();
 /** Shared transport for verified businesses and private owner documents. Caller authorization is checked before entry. */
@@ -10,6 +11,8 @@ export async function catalogCapabilities(authorization?: string) {
 }
 export async function catalogExtraction(req: Request, res: Response, userId: string, ai = false) {
   res.setHeader("Cache-Control", "no-store");
+  const requestId = randomUUID();
+  res.setHeader("X-Go-Catalog-Request", requestId);
   const now = Date.now();
   for (const [id, at] of reads) if (now-at > 60_000) reads.delete(id);
   if (now-(reads.get(userId) ?? 0)<3000) { res.status(429).json({error:"Espera unos segundos antes de otra lectura."}); return; }
@@ -31,8 +34,14 @@ export async function catalogExtraction(req: Request, res: Response, userId: str
     if (services.length>40) throw new CatalogImportError("CATALOG_TOO_MANY_ROWS", "Divide el catálogo en secciones de hasta 40 entradas para revisarlo completo.");
     res.json({ok:true,services,method});
   } catch(error) {
-    const known=error as {code?:string;message?:string;status?:number};
-    res.status(known.status ?? (/INVALID|PRIVATE/.test(known.code??"")?400:known.code==="CATALOG_BUSY"?429:422))
-      .json({code:known.code??"CATALOG_SOURCE_UNAVAILABLE",error:known.code?known.message:"No se pudo interpretar esta fuente. No se guardó nada."});
+    const known = error as { code?: string; message?: string; status?: number };
+    const expected = error instanceof CatalogImportError || !!(known.status && known.code);
+    const code = expected ? known.code : "CATALOG_UNEXPECTED_ERROR";
+    const source = ["image", "pdf", "url"].includes(req.body?.source) ? req.body.source : ai ? "ai" : "unknown";
+    console.warn("[catalog-import]", { requestId, source, code,
+      errorType: error instanceof Error ? error.name : "Unknown" });
+    res.status(known.status ?? (!expected ? 500 : /INVALID|PRIVATE/.test(code ?? "") ? 400 : code === "CATALOG_BUSY" ? 429 : 422))
+      .json({ code, requestId, error: expected ? known.message
+        : "El servidor no pudo completar la lectura. Conserva el código del error para revisar el registro; no se guardó nada." });
   }
 }

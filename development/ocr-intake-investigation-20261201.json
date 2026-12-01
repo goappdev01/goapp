@@ -1,0 +1,34 @@
+{
+  "date": "2026-12-01",
+  "baseMain": "2c16430a508a8e3074db00e1f95c313c6092b2bd",
+  "status": "checkpoint-awaiting-original-image-and-runtime-logs",
+  "confirmedDefects": [
+    "The nested Base64 validation RegExp throws RangeError on valid phone-size input before OCR; reproduced with Node 24, including 3.4 MB and 4 MB decoded payloads.",
+    "Owner document extraction uses a 5 MiB JSON parser although a permitted 5 MiB file needs about 6.99 MB after Base64. Production responded HTTP 502 to the bounded unauthenticated intake probe before the authentication gate. No document was extracted or saved."
+  ],
+  "changes": [
+    "Linear bounded canonical Base64 validation; unchanged 5 MiB decoded file limit.",
+    "Specific 7 MiB parser for existing owner image/PDF/AI import endpoints, matching verified-business routes; explicit 413 for transport overflow.",
+    "Distinct engine failure diagnostics, sanitized runtime metadata and request reference shown by the existing review screen. No document content, URI, token or account in diagnostic logs."
+  ],
+  "verified": {
+    "apiCatalogImportRegression": "7 passed; existing CLI test uses injected output and is not OCR acceptance",
+    "apiCatalogTransversalRegression": "3 passed; isolated synthetic provider/auth/database fixtures",
+    "apiIntakeRegression": "3 passed: real PNG and PDF bytes at phone sizes, actual Express intake/auth boundary, native fault injection",
+    "mobileTransportAndErrorRegression": "13 passed; isolated fixtures",
+    "existingServiceImportScreen": "1 passed; simulated selectors, not physical camera/gallery validation",
+    "typeScript": "API and mobile passed using the already installed TypeScript compiler",
+    "apiBuild": "passed",
+    "productionHealth": "HTTP 200",
+    "metro8088Manifest": "HTTP 200; Expo SDK 58; existing 100.88.150.79:8088 launch asset",
+    "diffCheck": "passed"
+  },
+  "notVerified": [
+    "The original Principe de Gales photograph is not attached to the request or available among this chat's received attachments. The 28 products, descriptions, categories and allergens have not been extracted or counted.",
+    "Railway get_logs connector returns Unknown tool. The official Chrome Railway page has no authenticated session; the owner has been asked to sign in. Deployment metadata can be read but is not runtime-log evidence.",
+    "Metro debugger reports zero devices. No real iPhone session, selected document or authenticated extraction response is available.",
+    "The reproduced byte/transport defects are not yet proven to be the exact cause of the owner's failed photo. No paid AI inference or vision fallback was attempted."
+  ],
+  "publication": "Changes retained in the isolated mission branch. MAIN, Railway and Metro have not been updated with this checkpoint pending original-photo acceptance.",
+  "protected": "No catalogue writes, account creation, reservation changes, migrations, production settings, keys, PC1, 8089, Tailscale, V2 or factory activation. Existing AI budget and disabled reservation tools preserved."
+}

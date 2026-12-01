@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { CatalogImportError, extractCatalogText, type ImportedService } from "./catalogImport";
+import { decodeCatalogBase64 } from "./catalogFileEncoding";
 
 const runFile = promisify(execFile);
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -42,15 +43,25 @@ function imageDimensions(bytes: Buffer, mime: string): { width: number; height: 
   return null;
 }
 
-function run(command: string, args: string[], timeout = 12000): Promise<{ stdout: string }> {
-  return runFile(command, args, { timeout, maxBuffer: 2 * 1024 * 1024, windowsHide: true, encoding: "utf8" });
+async function run(command: string, args: string[], timeout = 12000): Promise<{ stdout: string }> {
+  try { return await runFile(command, args, { timeout, maxBuffer: 2 * 1024 * 1024, windowsHide: true, encoding: "utf8" }); }
+  catch(error) {
+    const native=error as {code?:string|number;signal?:string;killed?:boolean;stderr?:string};
+    const missing=native.code==="ENOENT", timed=native.killed===true||native.signal==="SIGTERM";
+    const code=missing?"CATALOG_ENGINE_MISSING":timed?"CATALOG_ENGINE_TIMEOUT":native.code==="ERR_CHILD_PROCESS_STDIO_MAXBUFFER"?"CATALOG_ENGINE_OUTPUT_LIMIT":"CATALOG_ENGINE_FAILED";
+    // Keep diagnostics, never the command arguments, private path, document text or stdout/stderr.
+    console.warn("[catalog-engine]",{engine:command,code,nativeCode:native.code,signal:native.signal,
+      languageError:/Failed loading language|Could not initialize tesseract/i.test(native.stderr??"")});
+    throw new CatalogImportError(code,missing?"El lector de documentos no está instalado en el servidor."
+      :timed?"El lector de documentos agotó su tiempo. Prueba una imagen más pequeña."
+      :`El lector ${command} no pudo procesar el archivo. Revisa el formato o prueba otra captura.`);
+  }
 }
 
 export function catalogDocumentBytes(source: "image" | "pdf", mime: string, encoded: string): Buffer {
-  if (typeof encoded !== "string" || encoded.length > Math.ceil(MAX_BYTES * 4 / 3) + 4
-    || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded))
+  const bytes = decodeCatalogBase64(encoded,MAX_BYTES);
+  if (!bytes)
     throw new CatalogImportError("CATALOG_FILE_INVALID", "El archivo no es válido o supera 5 MB.");
-  const bytes = Buffer.from(encoded, "base64");
   const png = bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
   const jpeg = bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
   const pdf = bytes.subarray(0, 5).toString("ascii") === "%PDF-";

@@ -233,12 +233,14 @@ type StoredSupabaseSession = AuthSession;
 export class BookingApiError extends Error {
   readonly status: number;
   readonly code?: string;
+  readonly requestId?: string;
 
-  constructor(message: string, status: number, code?: string) {
+  constructor(message: string, status: number, code?: string, requestId?: string) {
     super(message);
     this.name = "BookingApiError";
     this.status = status;
     this.code = code;
+    this.requestId = requestId;
   }
 }
 
@@ -330,12 +332,13 @@ async function performSupabaseRequest<T>(
   }
   if (!response.ok) {
     const errorBody = payload && typeof payload === "object"
-      ? payload as { error?: unknown; message?: unknown; code?: unknown }
+      ? payload as { error?: unknown; message?: unknown; code?: unknown; requestId?: unknown }
       : {};
     throw new BookingApiError(
       String(errorBody.message ?? errorBody.error ?? "No se pudo completar la operación de reservas."),
       response.status,
       errorBody.code ? String(errorBody.code) : undefined,
+      typeof errorBody.requestId === "string" && /^[0-9a-f-]{36}$/i.test(errorBody.requestId) ? errorBody.requestId : undefined,
     );
   }
   return payload as T;

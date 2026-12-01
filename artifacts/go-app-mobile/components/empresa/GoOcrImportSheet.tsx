@@ -40,6 +40,7 @@ import type { CatalogOwnerScope } from "@/data/catalogImport";
 import type { SavedService } from "@/contexts/GoBusinessConfigContext";
 import { catalogServiceId } from "@/data/catalogReview";
 import { GoPressable } from "@/components/ui/GoPressable";
+import { catalogImportErrorMessage } from "@/data/catalogImportError";
 import { useBusinessActivityPresentation } from "@/theme/businessActivityTheme";
 
 // ── Tokens ────────────────────────────────────────────────────────────────────
@@ -247,7 +248,7 @@ export function GoOcrImportSheet({
       showCandidates(candidates, file);
     } catch (err: any) {
       if (generation !== extractionGeneration.current) return;
-      setErrorMsg(err?.message || "No se pudo leer el catálogo. No se importó nada.");
+      setErrorMsg(catalogImportErrorMessage(err));
       setPhase("error");
     }
   };
@@ -262,7 +263,7 @@ export function GoOcrImportSheet({
       if (generation === extractionGeneration.current) showCandidates(candidates, sourceFile ?? undefined);
     } catch (error) {
       if (generation !== extractionGeneration.current) return;
-      setErrorMsg(error instanceof Error ? error.message : "GO IA no ha podido interpretar el catálogo. No se guardó nada.");
+      setErrorMsg(catalogImportErrorMessage(error));
       setPhase("error");
     }
   };
