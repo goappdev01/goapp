@@ -55,7 +55,7 @@ import type { BusinessConfig } from "@/contexts/GoBusinessConfigContext";
 import { PhysicalElementIcon } from "./PhysicalElementIcon";
 import { type PlantillaItem } from "@/data/goSectorData";
 import { getBusinessIcon } from "@/lib/businessIcons";
-import { visibleBusinessDemoElements, businessDemoElementRequiresReview, businessDemoSpaceType, layoutNewFloorElements, newFloorElementSize, floorElementTextMetrics, floorViewportTransform, arrangeAutomaticFloorPlan, floorLayoutAspect, floorPlanPersistenceSignature } from "@/data/businessDemoStore";
+import { visibleBusinessDemoElements, businessDemoElementRequiresReview, businessDemoSpaceType, layoutNewFloorElements, newFloorElementSize, floorElementTextMetrics, floorViewportTransform, arrangeAutomaticFloorPlan, floorLayoutAspect, floorPlanPersistenceSignature, reconcileBusinessDemoPhysicalPlan } from "@/data/businessDemoStore";
 
 // ── Native-only gesture helper ─────────────────────────────────────────────────
 // blocksExternalGestureHandlers() is unavailable on web — guard it safely.
@@ -483,8 +483,15 @@ function pillWidthForLabel(label: string): number {
 
 function buildElementsFromPlantilla(
   items: PlantillaItem[],
-  sectorId?: string | null
+  sectorId?: string | null,
+  businessId?: string
 ): FloorElement[] {
+  if (sectorId === "restauracion" && businessId) {
+    const data = { config: { sectorId, plantillaItems: items } as BusinessConfig,
+      plan: { id: "pending", businessId, elements: [] as FloorElement[], updatedAt: Date.now() } as FloorPlan | null, bookings: [], reservations: [] };
+    reconcileBusinessDemoPhysicalPlan(data, true);
+    return layoutNewFloorElements(data.plan!.elements);
+  }
   const elType: FloorElementType =
     (sectorId && SECTOR_TO_FLOOR_TYPE[sectorId]) ? SECTOR_TO_FLOOR_TYPE[sectorId] : "custom";
   const defs        = ELEMENT_DEFAULTS[elType];
@@ -529,7 +536,8 @@ function buildElementsFromPlantilla(
         layoutGroup: item.id,
         type: item.elementType ? itemType : elType,
         label,
-        capacity: (item.elementType ? itemDefs.capacity : defs.capacity) ?? 1,
+        capacity: item.capacity ?? (item.elementType ? itemDefs.capacity : defs.capacity) ?? 1,
+        ...(item.zone ? { zone: item.zone } : {}),
         x: 0,
         y: 0,
         ...(isPillType && !item.elementType ? { width: itemW, height: itemH } : newFloorElementSize(item.elementType ? itemType : elType, label, itemW, itemH)),
@@ -938,7 +946,7 @@ function ElementTypeSelector({ visible, onSelect, onClose }: {
 
 // ── Element editor ─────────────────────────────────────────────────────────────
 
-function ElementEditor({ el, visible, onSave, onDelete, onDuplicate, onMassDuplicate, onClose }: {
+function ElementEditor({ el, visible, onSave, onDelete, onDuplicate, onMassDuplicate, onClose, showZone = false }: {
   el: FloorElement | null;
   visible: boolean;
   onSave: (updated: FloorElement) => void;
@@ -946,8 +954,9 @@ function ElementEditor({ el, visible, onSave, onDelete, onDuplicate, onMassDupli
   onDuplicate: (id: string) => void;
   onMassDuplicate: (id: string) => void;
   onClose: () => void;
+  showZone?: boolean;
 }) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const insets = useSafeAreaInsets();
   const [draft, setDraft] = useState<FloorElement | null>(null);
   const [statusOpen, setStatusOpen] = useState(false);
@@ -1016,6 +1025,12 @@ function ElementEditor({ el, visible, onSave, onDelete, onDuplicate, onMassDupli
               />
             </View>
 
+            {showZone && <View style={ed.fieldRow}>
+              <Text style={ed.fieldLabel}>{lang === "en" ? "Area" : "Zona"}</Text>
+              <TextInput testID="floor-element-zone" accessibilityLabel={lang === "en" ? "Resource area" : "Zona del puesto"}
+                style={ed.input} value={draft.zone ?? draft.label} maxLength={160} returnKeyType="done"
+                onChangeText={value => setDraft(previous => previous ? { ...previous, zone: value } : previous)} />
+            </View>}
             <View style={ed.fieldRow}>
               <Text style={ed.fieldLabel}>{t("floor_capacity")}</Text>
               <View style={ed.numRow}>
@@ -1079,10 +1094,13 @@ function ElementEditor({ el, visible, onSave, onDelete, onDuplicate, onMassDupli
               </TouchableOpacity>
             </View>
 
-            <TouchableOpacity style={ed.saveBtn} onPress={() => { onSave(draft); onClose(); }}>
+            <GoPressable style={ed.saveBtn} onPress={() => {
+              if (showZone && !(draft.zone ?? draft.label).trim()) { Alert.alert(lang === "en" ? "Area" : "Zona", lang === "en" ? "Enter the resource area." : "Indica la zona del puesto."); return; }
+              onSave(showZone ? { ...draft, zone: (draft.zone ?? draft.label).trim() } : draft); onClose();
+            }}>
               <Feather name="check" size={16} color="#fff" />
               <Text style={ed.saveTxt}>{t("floor_save_changes")}</Text>
-            </TouchableOpacity>
+            </GoPressable>
           </ScrollView>
         </View>
       </Animated.View>
@@ -1875,6 +1893,13 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
         return;
       }
       if (saved && saved.elements.length > 0) {
+        if (bizConfig.sectorId === "restauracion") {
+          const data = { config: bizConfig, plan: JSON.parse(JSON.stringify(saved)) as FloorPlan | null, bookings: [], reservations: [] };
+          reconcileBusinessDemoPhysicalPlan(data, true);
+          if (data.plan?.layout?.mode === "automatic") data.plan = arrangeAutomaticFloorPlan(data.plan, data.plan.layout.aspect);
+          acceptLoadedPlan(data.plan!, floorPlanPersistenceSignature(data.plan) !== floorPlanPersistenceSignature(saved));
+          setTimeout(() => fitCurrentPlan.current(), 350); return;
+        }
         // ── 1. Migrate pill widths so long names always fit ────────────────
         const migrated = saved.elements.map(el =>
           isPill(el.type) && (el.demoKind === "professional" || !el.demoKind && el.height === 52)
@@ -1928,7 +1953,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
       const plantillaItems = bizConfig.plantillaItems;
       const sectorId       = bizConfig.sectorId;
       if (plantillaItems && plantillaItems.length > 0) {
-        const autoElements = buildElementsFromPlantilla(plantillaItems, sectorId);
+        const autoElements = buildElementsFromPlantilla(plantillaItems, sectorId, businessId);
         if (autoElements.length > 0) {
           acceptLoadedPlan(arrangeAutomaticFloorPlan({ ...currentPlan.current, elements: autoElements }),true);
           setTimeout(() => fitCurrentPlan.current(), 350);
@@ -2629,6 +2654,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
 
       <ElementEditor
         el={selectedEl}
+        showZone={bizConfig.sectorId === "restauracion"}
         visible={showEditor}
         onSave={handleSaveElement}
         onDelete={handleDeleteElement}

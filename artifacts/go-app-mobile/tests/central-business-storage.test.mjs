@@ -76,3 +76,8 @@ test('a missing primary record recovers an existing local backup without changin
  await f.catalog.load();assert.equal(f.catalog.getSelectedStore().getSnapshot().config.businessName,'Restaurante preservado');assert.deepEqual(clone(f.catalog.getSelectedStore().getSnapshot().plan),original.plan);
  assert.match(f.warnings[0],/copia local anterior/);for(const [key,value]of before)assert.equal(device.map.get(key),value);
 });
+test('restaurant group capacity and area persist through the existing central adapter to a cold independent client',async()=>{
+ const server=service(),device=local();await seedDevice(device);const a=instance(server,device);await a.storage.prepare();const key=prefix+':'+company,document=JSON.parse(await a.storage.getItem(key));
+ document.config.plantillaItems=[{id:'tables',label:'Sala',elementType:'mesa',count:5,capacity:4,zone:'Sala principal'}];document.plan.elements[0].zone='Sala principal';
+ await a.storage.setItem(key,JSON.stringify(document));const b=instance(server),restored=await b.make().load();assert.equal(restored.config.plantillaItems[0].count,5);assert.equal(restored.config.plantillaItems[0].capacity,4);assert.equal(restored.config.plantillaItems[0].zone,'Sala principal');assert.equal(restored.plan.elements[0].zone,'Sala principal');
+});

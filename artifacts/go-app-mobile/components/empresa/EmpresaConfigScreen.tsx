@@ -45,7 +45,7 @@ import { COUNTRY_CONFIGS, MARKET_STORAGE_KEY, type Market } from "@/utils/countr
 import { useOwnerBusinessDemo } from "@/contexts/OwnerBusinessDemoContext";
 import { adjacentDemoCompanyId } from "@/data/businessDemoCatalog";
 import { businessSetupValidationMessage } from "@/data/businessSetupValidation";
-import { getBusinessDemoSetupState, ensureBusinessDemoStaffIds, businessDemoSpaceType, businessDemoGroupReservationState } from "@/data/businessDemoStore";
+import { getBusinessDemoSetupState, ensureBusinessDemoStaffIds, businessDemoSpaceType, businessDemoGroupReservationState, isPositiveResourceCapacity, reconcileBusinessDemoPhysicalPlan, arrangeAutomaticFloorPlan, floorPlanPersistenceSignature } from "@/data/businessDemoStore";
 import { GoPressable } from "@/components/ui/GoPressable";
 import { OwnerContextModal as Modal } from "@/components/debug/OwnerContextIndicator";
 import { PhysicalElementIcon } from "@/components/booking/PhysicalElementIcon";
@@ -1845,11 +1845,16 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
   currentSector: Sector | null; saveRef?: StepSaveRef; onRevealProfessional?: (input: TextInputInstance) => void;
 }) {
   const { t, lang } = useLanguage();
-  const { config, updateConfig, demo } = useBusinessConfig();
+  const { config, updateConfig, demo, waitForConfigSave } = useBusinessConfig();
   const [addingNew,    setAddingNew]    = useState(false);
   const [newLabel,     setNewLabel]     = useState("");
-  const [newEmoji,     setNewEmoji]     = useState("🪑");
+  const [newEmoji,     setNewEmoji]     = useState(config.sectorId === "restauracion" ? "🍽️" : "🪑");
   const [newSpaceError, setNewSpaceError] = useState("");
+  const restaurantResources = config.sectorId === "restauracion";
+  const [newCount, setNewCount] = useState("1"), [newCapacity, setNewCapacity] = useState("4"), [newZone, setNewZone] = useState("");
+  const addingSpace = useRef(false), [spaceBusy, setSpaceBusy] = useState(false);
+  const capacityDrafts = useRef<Record<string,string>>({}), zoneDrafts = useRef<Record<string,string>>({});
+  const [, renderResourceDraft] = useState(0);
   const spaceContext = useRef(demo ?? config.businessId);
   spaceContext.current = demo ?? config.businessId;
   const spaceMounted = useRef(true);
@@ -1897,13 +1902,37 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
         if (linked.active || linked.uncertain) throw new Error(lang === "en" ? "This group has linked or unverified reservations. Manage them before removing it." : "Este grupo tiene reservas vinculadas o sin verificar. Gestiónalas antes de eliminarlo.");
       }
       return { ...current, plantillaItems };
-    }) : updateConfig({ plantillaItems }), [demo, updateConfig, lang]);
+    }) : (async () => {
+      if (restaurantResources && config.floorPlan) {
+        const data = { config: { ...config, plantillaItems }, plan: JSON.parse(JSON.stringify(config.floorPlan)) as NonNullable<typeof config.floorPlan> | null, bookings: [], reservations: [] };
+        reconcileBusinessDemoPhysicalPlan(data, true);
+        if (data.plan?.layout?.mode === "automatic") data.plan = arrangeAutomaticFloorPlan(data.plan, data.plan.layout.aspect);
+        if (data.plan && floorPlanPersistenceSignature(data.plan) !== floorPlanPersistenceSignature(config.floorPlan))
+          data.plan.persistenceRevision = (config.floorPlan.persistenceRevision ?? 0) + 1;
+        updateConfig({ plantillaItems, floorPlan: data.plan ?? undefined });
+        if (config.businessId && waitForConfigSave) await waitForConfigSave(config.businessId);
+      } else updateConfig({ plantillaItems });
+    })(), [demo, updateConfig, lang, restaurantResources, config, waitForConfigSave]);
   const withIds = useCallback((value: PlantillaItem[]) => demo ? ensureBusinessDemoStaffIds(value, demo.businessId) : value, [demo]);
   const { draft: items, setValue: setDraftItems, flush: flushItems, getDraft: getItems } = useConfigArrayDraft(
     config.plantillaItems, withIds, value => value, saveItems);
   const setItems = useCallback((value: PlantillaItem[] | ((previous: PlantillaItem[]) => PlantillaItem[])) =>
     setDraftItems(previous => withIds(typeof value === "function" ? value(previous) : value)), [setDraftItems, withIds]);
   const flushNames = useCallback(() => {
+    if (restaurantResources) {
+      const current = getItems(), capacities = { ...capacityDrafts.current }, zones = { ...zoneDrafts.current };
+      if (!Object.keys(capacities).length && !Object.keys(zones).length) return flushItems();
+      const next = current.map(item => {
+        const capacity = capacities[item.id], zone = zones[item.id];
+        if (capacity !== undefined && (!/^[1-9]\d*$/.test(capacity) || !isPositiveResourceCapacity(Number(capacity))))
+          throw new Error(lang === "en" ? "Enter a positive whole-number capacity per unit." : "Indica una capacidad por puesto entera y mayor que cero.");
+        if (zone !== undefined && !zone.trim()) throw new Error(lang === "en" ? "Enter the group area." : "Indica la zona del grupo.");
+        return { ...item, ...(capacity === undefined ? {} : { capacity: Number(capacity) }), ...(zone === undefined ? {} : { zone: zone.trim() }) };
+      });
+      return setItems(next).then(() => { for (const [id,value] of Object.entries(capacities)) if (capacityDrafts.current[id] === value) delete capacityDrafts.current[id];
+        for (const [id,value] of Object.entries(zones)) if (zoneDrafts.current[id] === value) delete zoneDrafts.current[id];
+        if (spaceMounted.current) { setNewSpaceError(""); renderResourceDraft(value => value + 1); } });
+    }
     const drafts = draftNamesRef.current;
     if (!Object.keys(drafts).length) return flushItems();
     return setItems(getItems().map(item => {
@@ -1914,7 +1943,7 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
       }
       return { ...item, staffNames: names };
     }));
-  }, [flushItems, getItems, setItems]);
+  }, [flushItems, getItems, setItems, restaurantResources, lang]);
   useStepSave(saveRef, flushNames);
 
   const { width: spaceScreenWidth, fontScale: spaceFontScale } = useWindowDimensions();
@@ -1942,11 +1971,20 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
 
   const getItemType = (item: PlantillaItem) => {
     const prefix = config.businessId + "_space_" + encodeURIComponent(item.id) + "_";
-    const placed = demo?.getSnapshot().plan?.elements.filter(element => element.demoSpaceId?.startsWith(prefix)) ?? [];
+    const placed = (demo?.getSnapshot().plan ?? config.floorPlan)?.elements.filter(element => element.demoSpaceId?.startsWith(prefix) || element.layoutGroup === item.id) ?? [];
     const types = [...new Set(placed.map(element => element.type))];
     // Existing placed types take precedence: this is presentation, never conversion.
     return types.length === 1 ? types[0] : businessDemoSpaceType(item.label, sectorId, item.elementType);
   };
+  const groupCapacity = (item: PlantillaItem) => {
+    if (item.capacity !== undefined) return String(item.capacity);
+    const prefix = config.businessId + "_space_" + encodeURIComponent(item.id) + "_";
+    const values = [...new Set((demo?.getSnapshot().plan ?? config.floorPlan)?.elements
+      .filter(element => !element.demoArchived && (element.demoSpaceId?.startsWith(prefix) || element.layoutGroup === item.id))
+      .map(element => element.capacity).filter(value => isPositiveResourceCapacity(value)) ?? [])];
+    return values.length === 1 ? String(values[0]) : "";
+  };
+  const commitResourceFields = () => Promise.resolve().then(flushNames).catch(error => setNewSpaceError(error instanceof Error ? error.message : String(error)));
   const removeItem = async (id: string) => {
     const item = getItems().find(value => value.id === id); if (!item) return;
     try {
@@ -2133,19 +2171,31 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
     }));
   };
 
-  const commitNew = () => {
+  const commitNew = async () => {
+    if (addingSpace.current) return;
     const label = newLabel.trim();
     if (!label) {
       setNewSpaceError(lang === "en" ? "Enter the space or zone name before adding it." : "Escribe el nombre del espacio o zona antes de añadirlo.");
       return;
     }
+    if (restaurantResources && (!/^[1-9]\d*$/.test(newCount) || !Number.isSafeInteger(Number(newCount))
+      || !/^[1-9]\d*$/.test(newCapacity) || !isPositiveResourceCapacity(Number(newCapacity)))) {
+      setNewSpaceError(lang === "en" ? "Quantity and capacity must be positive whole numbers." : "La cantidad y los comensales por puesto deben ser enteros mayores que cero."); return;
+    }
     Haptics.selectionAsync().catch(() => {});
-    // Use the existing serialized draft writer and its error handling.
-    void setItems(prev => [...prev, {
-      id: "pi_" + Date.now(), emoji: newEmoji, label, count: 1, ...(newElementType ? { elementType: newElementType } : {}),
-      staffNames: [""], staffServices: [[]],
-    }]);
-    setNewSpaceError(""); setNewLabel(""); setNewEmoji("🪑"); setAddingNew(false);
+    addingSpace.current = true; setSpaceBusy(true);
+    try {
+      await flushNames();
+      await setItems(prev => [...prev, {
+        id: "pi_" + Date.now() + "_" + Math.random().toString(36).slice(2,8), emoji: newEmoji, label,
+        count: restaurantResources ? Number(newCount) : 1,
+        ...(newElementType ? { elementType: restaurantResources && ["terraza","barra"].includes(newSpaceKind) ? "zona" as const : newElementType } : {}),
+        ...(restaurantResources ? { capacity: Number(newCapacity), zone: newZone.trim() || label } : {}),
+        staffNames: [""], staffServices: [[]],
+      }]);
+      setNewSpaceError(""); setNewLabel(""); setNewEmoji(restaurantResources && newElementType === "mesa" ? "🍽️" : "🪑"); setNewCount("1"); setNewCapacity("4"); setNewZone(""); setAddingNew(false);
+    } catch (error) { setNewSpaceError(error instanceof Error ? error.message : String(error)); }
+    finally { addingSpace.current = false; if (spaceMounted.current) setSpaceBusy(false); }
   };
 
   return (
@@ -2165,6 +2215,7 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
 
       <View style={c.sectionCard}>
         <Text style={c.sectionLabel}>{isPeople ? t("biz_professionals") : t("biz_spaces_zones")}</Text>
+        {!addingNew && !!newSpaceError && <Text accessibilityRole="alert" style={{ color: RED, fontSize: 13 }}>{newSpaceError}</Text>}
 
         {items.length === 0 && !addingNew && (
           <View style={c.emptyRow}>
@@ -2219,6 +2270,26 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
               </TouchableOpacity>
               </View>
             </View>
+
+            {restaurantResources && <View testID={"space-resources-" + item.id} style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, paddingHorizontal: 8, paddingBottom: 10 }}>
+              <View style={{ minWidth: 118, flexGrow: 1 }}>
+                <Text style={{ color: DIM, fontSize: 12 }}>{lang === "en" ? "Guests per unit" : "Comensales por puesto"}</Text>
+                <TextInput testID={"space-capacity-" + item.id} accessibilityLabel={(lang === "en" ? "Capacity per unit of " : "Capacidad por puesto de ") + item.label}
+                  value={capacityDrafts.current[item.id] ?? groupCapacity(item)} keyboardType="number-pad" returnKeyType="done"
+                  placeholder={lang === "en" ? "From floor plan" : "Según plano"} placeholderTextColor={DIM}
+                  onChangeText={value => { capacityDrafts.current[item.id] = value; setNewSpaceError(""); renderResourceDraft(n => n + 1); }}
+                  onBlur={() => void commitResourceFields()} onSubmitEditing={() => void commitResourceFields()}
+                  style={[c.itemInput, { minHeight: 44, paddingHorizontal: 10, borderWidth: 1, borderColor: BORDER, borderRadius: 10, backgroundColor: "#FFFFFF", color: TEXT }]} />
+              </View>
+              <View style={{ minWidth: 118, flexGrow: 2 }}>
+                <Text style={{ color: DIM, fontSize: 12 }}>{lang === "en" ? "Area" : "Zona"}</Text>
+                <TextInput testID={"space-zone-" + item.id} accessibilityLabel={(lang === "en" ? "Area of " : "Zona de ") + item.label}
+                  value={zoneDrafts.current[item.id] ?? item.zone ?? item.label} returnKeyType="done" maxLength={160}
+                  onChangeText={value => { zoneDrafts.current[item.id] = value; setNewSpaceError(""); renderResourceDraft(n => n + 1); }}
+                  onBlur={() => void commitResourceFields()} onSubmitEditing={() => void commitResourceFields()}
+                  style={[c.itemInput, { minHeight: 44, paddingHorizontal: 10, borderWidth: 1, borderColor: BORDER, borderRadius: 10, backgroundColor: "#FFFFFF", color: TEXT }]} />
+              </View>
+            </View>}
 
             {/* ── Slots individuales de profesionales (isPeople only) ── */}
             {isPeople && Array.from({ length: item.count }, (_, i) => {
@@ -2443,7 +2514,7 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               <View style={{ flexDirection: "row", gap: 6 }}>
                 {(["mesa", "silla", "butaca"] as const).map(type => <TouchableOpacity key={type} testID={"space-type-" + type}
-                  accessibilityRole="radio" accessibilityState={{ selected: newElementType === type }}
+                  accessibilityRole="radio" accessibilityState={{ selected: newElementType === type }} disabled={spaceBusy}
                   accessibilityLabel={type === "mesa" ? (lang === "en" ? "Table" : "Mesa") : type === "silla" ? (lang === "en" ? "Chair" : "Silla") : (lang === "en" ? "Armchair" : "Butaca")}
                   onPress={() => { setNewElementType(type); setNewEmoji(type === "mesa" ? "🍽️" : type === "silla" ? "🪑" : "💺"); }}
                   style={[c.emojiChip, { width: 64, height: 58 }, newElementType === type && { borderColor: BLUE, backgroundColor: BLUE + "12" }]}>
@@ -2453,6 +2524,7 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
                 {EMOJI_PALETTE.map(em => (
                   <TouchableOpacity
                     key={em}
+                    disabled={spaceBusy}
                     activeOpacity={0.7}
                     onPress={() => setNewEmoji(em)}
                     style={[c.emojiChip, newEmoji === em && { borderColor: BLUE, backgroundColor: BLUE + "12" }]}
@@ -2473,6 +2545,7 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
                 backgroundColor: newSpaceNameRequired ? "#FFF4BF" : "#FFFFFF", borderColor: newSpaceNameRequired ? "#A67C00" : BORDER,
                 color: newSpaceNameRequired ? "#000000" : TEXT }]}
               value={newLabel}
+              editable={!spaceBusy}
               onChangeText={value => { setNewLabel(value); setNewSpaceError(""); }}
               placeholder={(lang === "en" ? "Example: " : "Ejemplo: ") + nameExample}
               placeholderTextColor={newSpaceNameRequired ? "#000000" : DIM}
@@ -2483,14 +2556,33 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
             {newSpaceNameRequired && <Text testID="new-space-name-required" style={{ fontSize: 12, color: TEXT }}>
               {lang === "en" ? "Enter a name before pressing Add." : "Escribe un nombre antes de pulsar Añadir."}
             </Text>}
+            {restaurantResources && <>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+                <View style={{ flexGrow: 1, minWidth: 90 }}>
+                  <Text style={{ fontSize: 12, color: DIM }}>{lang === "en" ? "Quantity" : "Cantidad"}</Text>
+                  <TextInput testID="new-space-count" accessibilityLabel={lang === "en" ? "Number of identical units" : "Cantidad de puestos iguales"}
+                    value={newCount} editable={!spaceBusy} onChangeText={setNewCount} keyboardType="number-pad" style={[c.itemInput, { minHeight: 44, borderWidth: 1, borderColor: BORDER, borderRadius: 10, paddingHorizontal: 10 }]} />
+                </View>
+                <View style={{ flexGrow: 2, minWidth: 130 }}>
+                  <Text style={{ fontSize: 12, color: DIM }}>{lang === "en" ? "Guests per unit" : "Comensales por puesto"}</Text>
+                  <TextInput testID="new-space-capacity" accessibilityLabel={lang === "en" ? "Capacity per unit" : "Capacidad por puesto"}
+                    value={newCapacity} editable={!spaceBusy} onChangeText={setNewCapacity} keyboardType="number-pad" style={[c.itemInput, { minHeight: 44, borderWidth: 1, borderColor: BORDER, borderRadius: 10, paddingHorizontal: 10 }]} />
+                </View>
+              </View>
+              <Text style={{ fontSize: 12, color: DIM }}>{lang === "en" ? "Area (defaults to the group name)" : "Zona (por defecto, el nombre del grupo)"}</Text>
+              <TextInput testID="new-space-zone" accessibilityLabel={lang === "en" ? "Area" : "Zona"} editable={!spaceBusy} value={newZone} onChangeText={setNewZone} maxLength={160}
+                placeholder={lang === "en" ? "Dining room, terrace, bar…" : "Sala, terraza, barra…"} placeholderTextColor={DIM}
+                style={[c.itemInput, { minHeight: 44, borderWidth: 1, borderColor: BORDER, borderRadius: 10, paddingHorizontal: 10 }]} />
+            </>}
             {!!newSpaceError && <Text testID="new-space-error" accessibilityRole="alert" style={{ color: RED, fontSize: 13 }}>{newSpaceError}</Text>}
             <View style={{ flexDirection: "row", gap: 10 }}>
-              <TouchableOpacity testID="add-space-confirm" activeOpacity={0.8} onPress={() => void commitNew()} style={c.addBtn}>
+              <GoPressable testID="add-space-confirm" busy={spaceBusy} onPress={commitNew} style={c.addBtn}>
                 <Feather name="check" size={14} color={BLUE} />
                 <Text style={c.addBtnTxt}>{t("biz_add")}</Text>
-              </TouchableOpacity>
+              </GoPressable>
               <TouchableOpacity
                 activeOpacity={0.7}
+                disabled={spaceBusy}
                 onPress={() => { setAddingNew(false); setNewLabel(""); setNewEmoji("🪑"); setNewSpaceError(""); }}
                 style={{ paddingHorizontal: 10, paddingVertical: 8, justifyContent: "center" }}
               >

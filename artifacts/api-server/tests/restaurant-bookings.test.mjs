@@ -20,7 +20,7 @@ const drafts = ['booking_multi_service_v2.sql','booking_negotiation_v1.sql','boo
   'booking_calendar_exceptions_v1.sql','catalog_associations_v1.sql','catalog_voluntary_v1.sql',
   'booking_discounts_v1.sql'];
 
-test('restaurant tables and party sizes use hosted PostgreSQL capacity and owner scope', async () => {
+test('restaurant booking SQL: capacity groups, central persistence, linked bookings and owner scope', async () => {
   const db = new PGlite({ extensions: { btree_gist, pgcrypto } });
   try {
     await db.exec("create role anon;create role authenticated;create role service_role;create schema auth;create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb default '{}');create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;grant usage on schema auth to authenticated,anon;");
@@ -33,6 +33,10 @@ test('restaurant tables and party sizes use hosted PostgreSQL capacity and owner
       try { await db.exec(await readFile(`supabase/drafts/${file}`, 'utf8')); } catch (error) { throw Error(`${file}: ${error.message}`); }
     }
     await db.exec(await readFile('supabase/migrations/20261126105540_go_restaurant_bookings_v1.sql','utf8'));
+    await db.exec(await readFile('supabase/drafts/admin_memberships.sql','utf8'));
+    await db.exec(await readFile('supabase/migrations/20261201121733_go_owner_business_documents.sql','utf8'));
+    const capacityMigration=(await readdir('supabase/migrations')).find(name=>name.endsWith('_restaurant_group_capacities.sql'));
+    await db.exec(await readFile('supabase/migrations/'+capacityMigration,'utf8'));
     for (const uid of [owner,customerA,customerB,customerC,otherOwner]) await db.query('insert into auth.users(id,email) values($1,$2)',[uid,`${uid}@example.invalid`]);
     await db.query("insert into public.businesses(id,owner_id,name,verified,booking_enabled,timezone,ui_metadata) values($1,$2,'Restaurant',true,true,'UTC',$3::jsonb),($4,$5,'Other',true,true,'UTC',$3::jsonb)",
       [business,owner,JSON.stringify({category:'restaurante'}),otherBusiness,otherOwner]);
@@ -85,5 +89,40 @@ test('restaurant tables and party sizes use hosted PostgreSQL capacity and owner
     assert.equal((await as(otherOwner,()=>db.query('select * from public.bookings where business_id=$1',[business]))).rows.length,0);
     assert.equal((await as(otherOwner,()=>db.query('update public.business_settings set payload=$1::jsonb where business_id=$2 returning business_id',
       [JSON.stringify({floorPlan:{...plan,occupancyLimit:1}}),business]))).rows.length,0);
+
+    // Same booking engine, a separate isolated establishment and no production accounts/data.
+    const groupedBusiness=randomUUID(),groupedService=randomUUID();
+    await db.query("insert into public.businesses(id,owner_id,name,verified,booking_enabled,timezone,ui_metadata) values($1,$2,'Grouped restaurant',true,true,'UTC','{\"category\":\"restaurante\"}')",[groupedBusiness,owner]);
+    await db.query("insert into public.services(id,business_id,name,duration_minutes,price,currency) values($1,$2,'Lunch',30,20,'EUR')",[groupedService,groupedBusiness]);
+    await db.query("insert into public.availability(business_id,weekday,start_time,end_time,timezone) select $1,day,'08:00','23:00','UTC' from generate_series(0,6) day",[groupedBusiness]);
+    const groups=[{id:'four',count:5,capacity:4,zone:'Sala'},{id:'two',count:6,capacity:2,zone:'Terraza'}];
+    const groupedPlan={id:'grouped-floor',businessId:groupedBusiness,persistenceRevision:1,elements:[...groups.flatMap(g=>Array.from({length:g.count},(_,i)=>({id:g.id+'-'+i,type:'mesa',capacity:g.capacity,zone:g.zone,status:'disponible',reservable:true}))),{id:'bar',type:'zona',capacity:6,zone:'Barra',status:'disponible',reservable:true},{id:'terrace',type:'zona',capacity:12,zone:'Patio',status:'disponible',reservable:true}]};
+    const config={sectorId:'restauracion',plantillaItems:groups,floorPlan:groupedPlan};
+    await as(owner,()=>db.query('insert into public.business_settings(business_id,payload) values($1,$2)',[groupedBusiness,config]));
+    const cold=await as(owner,()=>db.query('select payload from public.business_settings where business_id=$1',[groupedBusiness]));assert.deepEqual(cold.rows[0].payload,config);
+    const isolatedCustomers=new Map();
+    const reserve=async(party,key)=>{
+      if(!isolatedCustomers.has(key)){const id=randomUUID();await db.query('insert into auth.users(id,email) values($1,$2)',[id,id+'@example.invalid']);isolatedCustomers.set(key,id);}
+      return (await as(isolatedCustomers.get(key),()=>db.query('select public.go_create_restaurant_timeline_booking(p_business_id=>$1,p_service_ids=>$2::uuid[],p_starts_at=>$3::timestamptz,p_party_size=>$4,p_staff_id=>null::uuid,p_request_key=>$5) result',[groupedBusiness,[groupedService],at('14:00'),party,key]))).rows[0].result;
+    };
+    const reserved=[];for(let i=0;i<6;i++)reserved.push(await reserve(2,'two-'+i));assert.ok(reserved.every(b=>b.restaurant_table_id.startsWith('two-')));
+    for(let i=0;i<5;i++)reserved.push(await reserve(4,'four-'+i));assert.equal(new Set(reserved.map(b=>b.restaurant_table_id)).size,11);
+    const barBooking=await reserve(6,'bar');assert.equal(barBooking.restaurant_table_id,'bar');const terraceBooking=await reserve(12,'terrace');assert.equal(terraceBooking.restaurant_table_id,'terrace');
+    assert.equal((await reserve(6,'bar')).id,barBooking.id,'Same key never duplicates a booking');
+    const shrink=structuredClone(config);shrink.floorPlan.persistenceRevision=2;shrink.floorPlan.elements.find(e=>e.id===reserved[6].restaurant_table_id).capacity=2;
+    await assert.rejects(as(owner,()=>db.query('update public.business_settings set payload=$1 where business_id=$2',[shrink,groupedBusiness])),/RESTAURANT_TABLE_IN_USE/);
+    for(const capacity of [0,-1,1.5]){const bad=structuredClone(config);bad.plantillaItems[0].capacity=capacity;await assert.rejects(as(owner,()=>db.query('update public.business_settings set payload=$1 where business_id=$2',[bad,groupedBusiness])),/RESTAURANT_INVALID_GROUP_CAPACITY/);}
+    const edited=structuredClone(config);edited.floorPlan.persistenceRevision=2;edited.floorPlan.elements[0].zone='Sala principal';
+    await as(owner,()=>db.query('update public.business_settings set payload=$1 where business_id=$2',[edited,groupedBusiness]));
+    await assert.rejects(as(owner,()=>db.query('update public.business_settings set payload=$1 where business_id=$2',[{...config,floorPlan:{...groupedPlan,elements:[...groupedPlan.elements,{id:'new-table',type:'mesa',capacity:2,status:'disponible',reservable:true}]}},groupedBusiness])),/RESTAURANT_PLAN_CHANGED/);
+    assert.equal((await as(otherOwner,()=>db.query('select payload from public.business_settings where business_id=$1',[groupedBusiness]))).rows.length,0);
+    assert.equal((await as(owner,()=>db.query('select count(*)::int count from public.bookings where business_id=$1',[groupedBusiness]))).rows[0].count,13);
+    await db.exec("begin;select set_config('go.admin_change_reason','Isolated capacity test fixture',true);");
+    await db.query("insert into public.admin_memberships(user_id,level) values($1,'owner')",[owner]);await db.exec('commit');
+    const docId=randomUUID(),ownerDocument={version:1,ownerUserId:owner,config:{sectorId:'restauracion',businessId:'demo_business_'+owner+'_'+docId,businessName:'Isolated document',services:[],plantillaItems:groups,completedSteps:[]},plan:null,bookings:[],reservations:[],entries:[]};
+    await as(owner,()=>db.query('select public.go_owner_business_save($1,0,$2)',[docId,ownerDocument]));
+    for(const capacity of [0,-1,1.5]){const bad=structuredClone(ownerDocument);bad.config.plantillaItems[0].capacity=capacity;await assert.rejects(as(owner,()=>db.query('select public.go_owner_business_save($1,1,$2)',[docId,bad])),e=>e.code==='23514');}
+    const recovered=await as(owner,()=>db.query('select payload from public.go_owner_business_documents where document_key=$1',[docId]));assert.deepEqual(recovered.rows[0].payload,ownerDocument);
+    assert.equal((await as(otherOwner,()=>db.query('select payload from public.go_owner_business_documents where document_key=$1',[docId]))).rows.length,0);
   } finally { await db.close(); }
 });

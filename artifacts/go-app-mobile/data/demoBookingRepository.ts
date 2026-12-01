@@ -5,7 +5,7 @@ import type { BusinessConfig } from "@/contexts/GoBusinessConfigContext";
 import type { Business, BookableItem, Staff, SlotWithStatus, Booking, BookingChangeInput } from "./booking";
 import type { GoEntry } from "@/components/AgendaOperativa";
 import type { BusinessDemoStore, BusinessDemoData, DemoBooking, DemoReservation } from "./businessDemoStore";
-import { getBusinessDemoSetupState, isValidDemoLocalDate, isValidDemoLocalInterval, getBusinessDemoProfessionals, getBusinessDemoShifts, businessDemoProfessionalElement, businessDemoElementRequiresReview } from "./businessDemoStore";
+import { getBusinessDemoSetupState, isValidDemoLocalDate, isValidDemoLocalInterval, getBusinessDemoProfessionals, getBusinessDemoShifts, businessDemoProfessionalElement, businessDemoElementRequiresReview, isPositiveResourceCapacity } from "./businessDemoStore";
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const token = (value: string) => Array.from(value.normalize("NFKC").trim().toLowerCase()).map(char => char.codePointAt(0)!.toString(16)).join("_");
@@ -63,10 +63,14 @@ function createLocalDemoBookingRepository(store: BusinessDemoStore, options: Rep
       return element && elements.some(value => value.id === element.id) ? [{ elementId: element.id, staff: person }] : [];
     });
   };
-  const freeResource = (data: BusinessDemoData, service: BookableItem, candidate: { startDatetime: string; endDatetime: string }, member?: Staff, excludeId?: string, elementId?: string, serviceIds = [service.id]) => {
+  const freeResource = (data: BusinessDemoData, service: BookableItem, candidate: { startDatetime: string; endDatetime: string; peopleCount?: number }, member?: Staff, excludeId?: string, elementId?: string, serviceIds = [service.id]) => {
     const dateISO = candidate.startDatetime.slice(0,10), start = minutes(candidate.startDatetime.slice(11,16)), end = minutes(candidate.endDatetime.slice(11,16));
     return resourceOptions(data, service, member, serviceIds).find(resource => {
       if (elementId && resource.elementId !== elementId) return false;
+      if (data.config.sectorId === "restauracion") {
+        const capacity = data.plan?.elements.find(element => element.id === resource.elementId)?.capacity;
+        if (!isPositiveResourceCapacity(capacity) || capacity < (candidate.peopleCount ?? 1)) return false;
+      }
       const shifts = professionalShifts(data.config, dateISO, resource.staff);
       if (!shifts.some(shift => start >= shift.from && end <= shift.to)) return false;
       return !data.bookings.some(booking => booking.id !== excludeId && blocks(booking, now()) && overlap(booking, candidate)
@@ -133,7 +137,8 @@ function createLocalDemoBookingRepository(store: BusinessDemoStore, options: Rep
     } else if ((data.config.catalogAssociations ?? []).some(edge => edge.active && serviceIds.includes(edge.source_id))) throw Error("Revisa las opciones del servicio antes de reservar.");
     const item = selection.item;
     if (existing?.services && JSON.stringify(existing.services) !== JSON.stringify(selection.services)) throw new Error("Los servicios han cambiado. Vuelve a seleccionarlos antes de confirmar.");
-    if (input.unitsReserved !== 1 || !Number.isInteger(input.peopleCount) || input.peopleCount < 1 || input.peopleCount > item.customerCapacity || (input.notes?.length ?? 0) > 4000)
+    if (input.unitsReserved !== 1 || !Number.isInteger(input.peopleCount) || input.peopleCount < 1
+      || input.peopleCount > (data.config.sectorId === "restauracion" ? 40 : item.customerCapacity) || (input.notes?.length ?? 0) > 4000)
       throw new Error("Cantidad de personas o notas DEMO no válidas.");
     const dateISO = input.startDatetime.slice(0,10), startDate = Date.parse(input.startDatetime);
     if (!dateValid(dateISO) || !isValidDemoLocalInterval(input.startDatetime, input.endDatetime, item.durationMinutes) || startDate <= now()
@@ -221,7 +226,7 @@ function createLocalDemoBookingRepository(store: BusinessDemoStore, options: Rep
         && blocks(other, now()) && overlap(other, { startDatetime, endDatetime })))) {
       throw new Error("El profesional asignado a esta reserva no está disponible en la fecha y hora seleccionadas");
     }
-    const resource=freeResource(data,item,{startDatetime,endDatetime},member,booking.id,staffId===booking.staffId?booking.elementId:undefined,serviceIds);
+    const resource=freeResource(data,item,{startDatetime,endDatetime,peopleCount:booking.peopleCount},member,booking.id,staffId===booking.staffId?booking.elementId:undefined,serviceIds);
     if (!resource) {
       throw new Error("El servicio o el puesto reservado no dispone de capacidad durante todo el intervalo.");
     }

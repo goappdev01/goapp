@@ -231,12 +231,13 @@ export function businessDemoGroupReservationState(data: Pick<BusinessDemoData, "
     || data.reservations.some(reservation => unlinked.has(reservation.elementId)));
   return { active, history: bookings.length > 0 || reservations.length > 0, uncertain };
 }
-function reconcileBusinessDemoPhysicalPlan(data: BusinessDemoData, createMissing: boolean) {
+export const isPositiveResourceCapacity = (value: unknown): value is number => Number.isInteger(value) && Number(value) > 0 && Number(value) <= 2147483647;
+export function reconcileBusinessDemoPhysicalPlan(data: Pick<BusinessDemoData, "config" | "plan" | "bookings" | "reservations">, createMissing: boolean) {
   if (!data.plan || !data.config.sectorId || ["belleza", "salud"].includes(data.config.sectorId)) return;
   const plan = data.plan, prefix = plan.businessId + "_space_";
   // In people-based configuration the count is a professional slot, not a separate physical resource.
   const groups = data.config.plantillaItems.filter(item => !item.staffNames?.some(name => name.trim()));
-  const desired = new Map<string, { label: string; type: FloorElement["type"] }>();
+  const desired = new Map<string, { label: string; type: FloorElement["type"]; capacity?: number; zone?: string }>();
   const elements = plan.elements.map(element => ({ ...element }));
   const types = groups.map(item => {
     const groupPrefix = prefix + encodeURIComponent(item.id) + "_";
@@ -245,21 +246,26 @@ function reconcileBusinessDemoPhysicalPlan(data: BusinessDemoData, createMissing
   });
   const legacyType = businessDemoSpaceType("", data.config.sectorId);
   const typeNames = { mesa: "Mesa", habitacion: "Habitación", sala: "Sala", plaza: "Plaza", zona: "Zona", silla: "Silla", butaca: "Butaca", custom: "Elemento" };
+  for (const item of groups) {
+    if (item.capacity !== undefined && !isPositiveResourceCapacity(item.capacity)) throw new Error("La capacidad por puesto debe ser un número entero positivo.");
+    if (item.zone !== undefined && (typeof item.zone !== "string" || !item.zone.trim())) throw new Error("Indica la zona del grupo.");
+  }
   for (const [groupIndex, item] of groups.entries()) for (let index = 0; index < item.count; index++) {
     const id = prefix + encodeURIComponent(item.id) + "_" + index, type = types[groupIndex];
     const label = item.label + " " + (index + 1);
-    desired.set(id, { label, type });
+    desired.set(id, { label, type, capacity: item.capacity, zone: item.zone });
     if (elements.some(element => element.demoSpaceId === id)) continue;
     // A one-time, unambiguous legacy bridge. Never re-identify by name after a slot has an ID.
     const aliases = [label, item.emoji + " " + (index + 1), ...(index === 0 ? [item.emoji, item.label] : [])];
     if (types.filter(value => value === type).length === 1) aliases.push(typeNames[type] + " " + (index + 1));
-    const matches = elements.filter(element => !element.demoSpaceId && !element.demoStaffId && element.demoKind !== "professional"
+    const grouped = elements.filter(element => element.layoutGroup === item.id && !element.demoStaffId && element.demoKind !== "professional")[index];
+    const matches = grouped && !grouped.demoSpaceId ? [grouped] : elements.filter(element => !element.demoSpaceId && !element.demoStaffId && element.demoKind !== "professional"
       && !element.demoArchived && (element.type === type || element.type === legacyType || ["mesa", "silla", "butaca"].includes(element.type)) && aliases.some(value => value && normalizedDemoName(value) === normalizedDemoName(element.label)));
     if (matches.length === 1) {
       matches[0].demoSpaceId = id; matches[0].demoKind = "physical"; // Never convert a placed legacy resource.
       matches[0].demoSpaceLabel = label; // Preserve existing custom labels and geometry.
       types[groupIndex] = matches[0].type;
-      desired.set(id, { label, type: matches[0].type });
+      desired.set(id, { label, type: matches[0].type, capacity: item.capacity, zone: item.zone });
     }
   }
   const hasActiveReservation = (elementId: string) => data.bookings.some(booking => booking.elementId === elementId
@@ -281,6 +287,15 @@ function reconcileBusinessDemoPhysicalPlan(data: BusinessDemoData, createMissing
       element.demoArchived = true; element.reservable = false;
     } else {
       assigned.add(element.demoSpaceId);
+      if (slot.capacity !== undefined && slot.capacity !== element.demoSpaceCapacity) {
+        const activeBookings = data.bookings.filter(booking => booking.elementId === element.id && blocking(booking) && Date.parse(booking.endDatetime) > Date.now());
+        if (activeBookings.some(booking => booking.peopleCount > slot.capacity! || booking.source === "floor" && slot.capacity! < (element.capacity ?? 1))
+          || hasActiveReservation(element.id) && !activeBookings.length && slot.capacity < (element.capacity ?? 1))
+          throw new Error("No se puede reducir la capacidad: el puesto tiene una reserva vinculada que debe protegerse.");
+        element.capacity = slot.capacity; element.demoSpaceCapacity = slot.capacity;
+      }
+      if (slot.zone !== undefined && slot.zone !== element.demoSpaceZone) { element.zone = slot.zone.trim(); element.demoSpaceZone = slot.zone.trim(); }
+      element.zone ??= slot.label.replace(/ \d+$/, "");
       if (element.demoArchived && element.demoSpaceReservable !== undefined) {
         element.reservable = element.demoSpaceReservable; delete element.demoSpaceReservable;
       }
@@ -294,8 +309,9 @@ function reconcileBusinessDemoPhysicalPlan(data: BusinessDemoData, createMissing
     const additions: FloorElement[] = [];
     for (const [slotId, slot] of desired) if (!assigned.has(slotId)) {
       const [width, height, capacity] = dimensions[slot.type], size = newFloorElementSize(slot.type, slot.label, width, height);
-      additions.push({ id: "demo_space_element_" + slotId, demoSpaceId: slotId, demoSpaceLabel: slot.label,
-        demoKind: "physical", demoArchived: false, type: slot.type, label: slot.label, x: 0, y: 0, ...size, capacity,
+      additions.push({ id: (plan.businessId.startsWith("demo_business_") ? "demo_space_element_" : "space_element_") + slotId, demoSpaceId: slotId, demoSpaceLabel: slot.label,
+        ...(slot.capacity === undefined ? {} : { demoSpaceCapacity: slot.capacity }), ...(slot.zone === undefined ? {} : { demoSpaceZone: slot.zone.trim() }),
+        demoKind: "physical", demoArchived: false, type: slot.type, label: slot.label, zone: slot.zone?.trim() ?? slot.label.replace(/ \d+$/, ""), x: 0, y: 0, ...size, capacity: slot.capacity ?? capacity,
         status: "disponible", reservable: true });
     }
     elements.push(...layoutNewFloorElements(additions, elements));
@@ -423,6 +439,10 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
     const result = freshConfig();
     for (const field of configKeys) if (field in raw) Object.assign(result, { [field]: clone((raw as Record<string, unknown>)[field] ?? null) });
     result.businessId = businessId; result.isBusinessActive = false;
+    if (result.sectorId === "restauracion") for (const item of result.plantillaItems) {
+      if (item.capacity !== undefined && !isPositiveResourceCapacity(item.capacity)) throw new Error("La capacidad por puesto debe ser un número entero positivo.");
+      if (item.zone !== undefined && (typeof item.zone !== "string" || !item.zone.trim())) throw new Error("Indica la zona del grupo.");
+    }
     if (raw.catalogProducts) result.catalogProducts = clone(raw.catalogProducts);
     if (raw.catalogAssociations) result.catalogAssociations = clone(raw.catalogAssociations);
     result.plantillaItems = ensureBusinessDemoStaffIds(result.plantillaItems, businessId);
@@ -550,6 +570,24 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
     loadFloorPlan: (id: string) => enqueue(async () => { assertBusiness(id); await ensureLoaded(true); assertAllowed(); return clone(snapshot.plan); }),
     saveFloorPlan: (plan: FloorPlan) => change(data => {
       assertBusiness(plan.businessId); assertPlan(plan.id);
+      if (data.config.sectorId === "restauracion" && plan.elements.some(element => element.reservable && !element.demoArchived && !isPositiveResourceCapacity(element.capacity)))
+        throw new Error("Cada puesto reservable necesita una capacidad entera y mayor que cero.");
+      if (data.config.sectorId === "restauracion") {
+        const active = data.bookings.filter(booking => blocking(booking) && Date.parse(booking.endDatetime) > Date.now());
+        for (const booking of active) if (booking.elementId) {
+          const next = plan.elements.find(element => element.id === booking.elementId);
+          if (!next || !next.reservable || next.demoArchived || (next.capacity ?? 0) < booking.peopleCount
+            || booking.source === "floor" && (next.capacity ?? 0) < (data.plan?.elements.find(element => element.id === booking.elementId)?.capacity ?? 1))
+            throw new Error("La reserva vinculada impide eliminar el puesto o reducir su capacidad.");
+        }
+        for (const reservation of data.reservations) if (reservation.status !== "cancelada" && (!reservation.dateISO
+          || Date.parse(reservation.endDatetime ?? addMinutes(stamp(reservation.dateISO,reservation.time),reservation.durationMinutes ?? 30)) > Date.now())
+          && !active.some(booking => booking.elementId === reservation.elementId)) {
+          const next = plan.elements.find(element => element.id === reservation.elementId), previous = data.plan?.elements.find(element => element.id === reservation.elementId);
+          if (!next || !next.reservable || next.demoArchived || (next.capacity ?? 0) < (previous?.capacity ?? 1))
+            throw new Error("La reserva vinculada impide eliminar el puesto o reducir su capacidad sin verificar sus comensales.");
+        }
+      }
       if ((plan.persistenceRevision ?? 0) !== (data.plan?.persistenceRevision ?? 0)) {
         if (floorPlanPersistenceSignature(plan) === floorPlanPersistenceSignature(data.plan)) return { data, result: data.plan! };
         throw Object.assign(new Error("El plano se ha actualizado desde otra pantalla. Tus cambios se conservan en el editor; vuelve a cargar la última versión antes de guardar."), { code: "FLOOR_PLAN_CONFLICT" });

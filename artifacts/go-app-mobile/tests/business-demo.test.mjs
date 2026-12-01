@@ -2226,3 +2226,60 @@ test('floor persistence: a write acknowledgement without durable data is rejecte
 test('floor persistence: conflict retains the draft until explicit loading of the newer saved version',async()=>{
  const f=await existingRestaurantOrganizeFixture(),ui=uiFixture(f),Floor=ui.load('components/booking/PlanoEmpresaScreen.tsx').PlanoEmpresaScreen,props={businessId:f.store.businessId,onClose(){},hideFAB:true};ui.render(Floor,props);await turn();let tree=ui.render(Floor,props);floorOrganizeButton(tree).props.onPress();ui.alerts.at(-1)[2][1].onPress();tree=ui.render(Floor,props);const latest=plain(f.store.getSnapshot().plan);latest.elements[0].x=1100;await f.store.saveFloorPlan(latest);assert.equal(await button(tree,'Guardar').props.onPress(),false);tree=ui.render(Floor,props);assert.ok(ui.alerts.at(-1)[2][0].style==='cancel');assert.ok(floorCards(tree)[0].x!==1100);await ui.alerts.at(-1)[2][1].onPress();tree=ui.render(Floor,props);assert.equal(floorCards(tree)[0].x,1100);assert.equal(f.store.getSnapshot().plan.elements[0].x,1100);
 });
+
+test('restaurant capacities: existing eight-step form creates 5 tables of 4 and 6 of 2 with stable IDs and areas',async()=>{
+ const f=dataFixture();await f.store.updateConfig({businessName:'Capacity restaurant',sectorId:'restauracion',subId:'restaurante',plantillaItems:[]});await f.store.reconcileProfessionalPlan();
+ const ui=configurationUI(f,4),{page}=ui.enterStep('StepEspacios'),field=id=>nodes(page()).find(n=>n.props.testID===id);
+ const add=async(name,count,capacity,zone,emoji)=>{button(page(),'Añadir').props.onPress();page();if(emoji)button(page(),emoji).props.onPress();else field('space-type-mesa').props.onPress();page();field('new-space-name').props.onChangeText(name);field('new-space-count').props.onChangeText(String(count));field('new-space-capacity').props.onChangeText(String(capacity));field('new-space-zone').props.onChangeText(zone);page();await field('add-space-confirm').props.onPress();await turn();page();};
+ await add('Mesas cuatro',5,4,'Sala');await add('Mesas dos',6,2,'Terraza');await add('Barra',2,3,'Barra','🍺');
+ const before=plain(f.store.getSnapshot()),elements=before.plan.elements.filter(e=>!e.demoArchived);assert.equal(elements.length,13);assert.equal(new Set(elements.map(e=>e.id)).size,13);
+ assert.equal(elements.filter(e=>e.type==='mesa'&&e.capacity===4&&e.zone==='Sala').length,5);assert.equal(elements.filter(e=>e.type==='mesa'&&e.capacity===2&&e.zone==='Terraza').length,6);assert.equal(elements.filter(e=>e.type==='zona'&&e.capacity===3&&e.zone==='Barra').length,2);
+ const cold=await f.make().load();assert.deepEqual(plain(cold),before);assert.equal(ui.calls.external,0);
+});
+
+test('restaurant capacities: invalid numbers remain editable and cannot save or advance; a focused valid capacity is saved by Next',async()=>{
+ const f=dataFixture();await f.store.updateConfig({businessName:'Restaurant',sectorId:'restauracion',subId:'restaurante',plantillaItems:[{id:'tables',label:'Mesas',count:5,capacity:4,zone:'Sala'}]});await f.store.reconcileProfessionalPlan();
+ const ui=configurationUI(f,4),{page}=ui.enterStep('StepEspacios'),field=id=>nodes(page()).find(n=>n.props.testID===id),before=plain(f.store.getSnapshot());
+ for(const value of ['0','-1','1.5','']){field('space-capacity-tables').props.onChangeText(value);page();field('space-capacity-tables').props.onBlur();await turn();assert.equal(f.store.getSnapshot().config.plantillaItems[0].capacity,4);assert.ok(nodes(page()).some(n=>n.props.accessibilityRole==='alert'));}
+ field('space-capacity-tables').props.onChangeText('2');page();await button(ui.render(),'biz_next').props.onPress();await turn();
+ assert.ok(component(ui.render(),'StepReservas'));assert.equal(f.store.getSnapshot().config.plantillaItems[0].capacity,2);assert.equal(f.store.getSnapshot().plan.elements.length,5);
+ assert.deepEqual(plain(f.store.getSnapshot().plan.elements.map(e=>e.id)),before.plan.elements.map(e=>e.id));
+});
+
+test('restaurant capacities: manual geometry and individual capacity survive reopening; linked bookings prevent unsafe reductions',async()=>{
+ const f=dataFixture();await f.store.updateConfig({sectorId:'restauracion',subId:'restaurante',plantillaItems:[{id:'tables',label:'Mesas',count:2,capacity:4,zone:'Sala'}]});await f.store.reconcileProfessionalPlan();
+ let plan=plain(f.store.getSnapshot().plan);plan.layout.mode='manual';plan.elements[0].x=612;plan.elements[0].width=121;plan.elements[0].capacity=6;await f.store.saveFloorPlan(plan);await f.store.reconcileProfessionalPlan();
+ const original=plain(f.store.getSnapshot()),el=original.plan.elements[0];assert.equal(el.capacity,6);assert.equal(el.x,612);assert.equal(el.width,121);
+ await f.store.transactBookings(data=>{data.bookings.push({id:'protected-capacity',businessId:f.store.businessId,elementId:el.id,bookableItemId:'test',customerId:owner,startDatetime:'2090-01-10T10:00:00',endDatetime:'2090-01-10T11:00:00',status:'CONFIRMED',unitsReserved:1,peopleCount:4,paymentStatus:'none'});});
+ await assert.rejects(f.store.updateConfig({plantillaItems:[{...original.config.plantillaItems[0],capacity:2}]}),/reserva vinculada/);
+ const invalidPlan=plain(f.store.getSnapshot().plan);invalidPlan.elements[0].capacity=2;await assert.rejects(f.store.saveFloorPlan(invalidPlan),/reserva vinculada/i);
+ const cold=await f.make().load();assert.equal(cold.bookings[0].id,'protected-capacity');assert.equal(cold.plan.elements[0].id,el.id);assert.equal(cold.plan.elements[0].capacity,6);assert.equal(cold.plan.elements[0].x,612);
+ for(const capacity of [0,-1,1.5])await assert.rejects(f.store.updateConfig({plantillaItems:[{...original.config.plantillaItems[0],capacity}]}),/entero positivo/);
+});
+
+test('restaurant capacities: legacy registered floor groups adopt their current IDs instead of duplicating equal emoji labels',()=>{
+ const config={...initial,sectorId:'restauracion',plantillaItems:[{id:'four',label:'Mesas cuatro',count:2,capacity:4,zone:'Sala'},{id:'two',label:'Mesas dos',count:2,capacity:2,zone:'Terraza'}]};
+ const elements=['four','four','two','two'].map((group,index)=>({id:'stable-'+index,layoutGroup:group,type:'mesa',label:'🍽️ '+(index%2+1),capacity:8,x:index*100,y:50,width:72,height:72,status:'disponible',reservable:true}));
+ const data={config,plan:{id:'registered-floor',businessId:owner,elements,layout:{mode:'manual'},updatedAt:1},bookings:[],reservations:[]};storeModule.reconcileBusinessDemoPhysicalPlan(data,true);
+ assert.deepEqual(data.plan.elements.map(e=>e.id),elements.map(e=>e.id));assert.deepEqual(data.plan.elements.map(e=>e.capacity),[4,4,2,2]);assert.deepEqual(data.plan.elements.map(e=>e.x),[0,100,200,300]);
+});
+
+test('restaurant capacities: existing booking repository chooses a suitable resource and rejects a party larger than every free unit',async()=>{
+ const f=dataFixture();await f.store.updateConfig({businessName:'Restaurant',sectorId:'restauracion',subId:'restaurante',address:'Synthetic address',completedSteps:[0,1,2,3,4,5,6,7],services:[{name:'Lunch',duration:30,price:20}],plantillaItems:[{id:'small',label:'Small',count:1,capacity:2,zone:'Sala'},{id:'large',label:'Large',count:1,capacity:4,zone:'Sala'}]});await f.store.reconcileProfessionalPlan();
+ const repo=bookingRepositoryModule.createDemoBookingRepository(f.store),[service]=await repo.getBookableItems(f.store.businessId),slot=(await repo.getAllSlots(f.store.businessId,service.id,'2030-01-07'))[0];assert.ok(slot);
+ const input={businessId:f.store.businessId,bookableItemId:service.id,customerId:owner,startDatetime:slot.startDatetime,endDatetime:slot.endDatetime,unitsReserved:1,peopleCount:4};const hold=await repo.createHold(input);assert.equal(hold.ok,true);assert.equal(f.store.getSnapshot().plan.elements.find(e=>e.id===hold.booking.elementId).capacity,4);
+ const result=await repo.createHold({...input,peopleCount:3});assert.equal(result.ok,false);assert.equal(f.store.getSnapshot().bookings.length,1);
+});
+test('restaurant capacities: a later input survives an earlier save acknowledgement and repeated Add never duplicates a group',async()=>{
+ const f=dataFixture();await f.store.updateConfig({sectorId:'restauracion',subId:'restaurante',plantillaItems:[{id:'tables',label:'Mesas',count:1,capacity:4,zone:'Sala'}]});await f.store.reconcileProfessionalPlan();const ui=configurationUI(f,4),{page}=ui.enterStep('StepEspacios'),field=id=>nodes(page()).find(n=>n.props.testID===id);
+ const write=f.storage.setItem;let release,once=true;f.storage.setItem=async(key,value)=>{if(once){once=false;await new Promise(resolve=>release=resolve)}return write(key,value)};
+ field('space-capacity-tables').props.onChangeText('2');page();field('space-capacity-tables').props.onBlur();await turn();assert.ok(release);
+ field('space-capacity-tables').props.onChangeText('5');page();release();await turn();assert.equal(field('space-capacity-tables').props.value,'5');assert.equal(f.store.getSnapshot().config.plantillaItems[0].capacity,2);
+ field('space-capacity-tables').props.onBlur();await turn();assert.equal(f.store.getSnapshot().config.plantillaItems[0].capacity,5);
+ button(page(),'Añadir').props.onPress();page();field('new-space-name').props.onChangeText('Duplicado evitado');field('new-space-count').props.onChangeText('5');field('new-space-capacity').props.onChangeText('4');page();const add=field('add-space-confirm').props.onPress;await Promise.all([add(),add()]);await turn();assert.equal(f.store.getSnapshot().config.plantillaItems.filter(i=>i.label==='Duplicado evitado').length,1);
+});
+test('restaurant capacities: the existing floor editor edits an individual area without changing the table ID or group defaults',async()=>{
+ const f=dataFixture();await f.store.updateConfig({sectorId:'restauracion',subId:'restaurante',plantillaItems:[{id:'tables',label:'Mesas',count:1,capacity:4,zone:'Sala'}]});await f.store.reconcileProfessionalPlan();
+ const ui=uiFixture(f),Floor=ui.load('components/booking/PlanoEmpresaScreen.tsx').PlanoEmpresaScreen,props={businessId:f.store.businessId,onClose(){},hideFAB:true};ui.render(Floor,props);await turn();let tree=ui.render(Floor,props),card=component(tree,'FloorElementView');const id=card.props.el.id;card.props.onDoubleTap(id);tree=ui.render(Floor,props);
+ const editor=component(tree,'ElementEditor');assert.equal(editor.props.showZone,true);ui.render(editor.type,editor.props);let sheet=ui.render(editor.type,editor.props);const zone=nodes(sheet).find(n=>n.props.testID==='floor-element-zone');assert.ok(zone);zone.props.onChangeText('Rincón de la sala');sheet=ui.render(editor.type,editor.props);await button(sheet,localized.es.floor_save_changes).props.onPress();tree=ui.render(Floor,props);await button(tree,'Guardar').props.onPress();const restored=await f.make().load();assert.equal(restored.plan.elements[0].id,id);assert.equal(restored.plan.elements[0].zone,'Rincón de la sala');assert.equal(restored.config.plantillaItems[0].zone,'Sala');
+});

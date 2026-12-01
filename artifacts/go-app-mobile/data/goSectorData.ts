@@ -394,6 +394,9 @@ export type PlantillaItem = {
   count: number;
   /** Explicit physical type; legacy items keep their original interpretation. */
   elementType?: FloorElementType;
+  /** Per reservable unit, never the total capacity of the group. Absent on legacy groups. */
+  capacity?: number;
+  zone?: string;
   staffIds?: string[];        // stable DEMO identity per slot; preserved across renames/reordering
   staffNames?: string[];      // nombre de cada profesional/puesto (length == count)
   staffServices?: string[][]; // servicios seleccionados por slot (length == count)

@@ -1,0 +1,51 @@
+{
+  "mission": "PC2 - Restaurant reservable resources in the existing eight-step company wizard",
+  "date": "2026-12-01",
+  "baseMain": "deb37405fae10fb0c3f63a3fe2172630fedb4629",
+  "implementation": [
+    "Optional backward-compatible capacity and zone on PlantillaItem; capacity is per unit, not the group total.",
+    "Existing Add space form accepts quantity, positive whole-number capacity and area. An empty new area explicitly defaults to the entered group name. Creation waits for acknowledgement, blocks repeated submissions and retains the form on failure.",
+    "Existing group rows expose capacity and area. Pending field edits are flushed by Next; invalid edits stay editable and do not save. Later edits survive earlier acknowledgements.",
+    "The existing reconciliation expands 5x4 and 6x2 into eleven independent, stable resources. Bar and terrace use zone representations. Existing resource IDs, labels, geometry, manual capacity overrides and booking history are retained. Earlier registered layoutGroup links are adopted without duplicate emoji-named resources.",
+    "Registered and owner-preview plans use the same physical-resource reconciliation. Manual layouts remain manual; the existing automatic placement algorithm is reused unchanged.",
+    "The existing element editor can edit an individual restaurant resource's area. Group defaults do not overwrite subsequent individual overrides unless the group setting changes explicitly.",
+    "Capacity reduction or removal is rejected when it would invalidate a linked future reservation. Older manual bookings without verified diner counts retain conservative protection.",
+    "Existing restaurant SQL selector handles all supported reservable floor resources, including bars/terraces, and preserves restaurant_table_id, exclusivity, occupancy limits and booking idempotency. No new reservation engine or business catalog.",
+    "Central owner documents and registered business_settings validate new capacities/areas. Registered plans with a durable revision also reject stale floor replacements. Legacy documents are not rewritten by the migration."
+  ],
+  "persistence": {
+    "reuse": ["go_owner_business_documents", "business_settings", "bookings", "existing floor JSON"],
+    "migrationApplied": "20261201131559_restaurant_group_capacities",
+    "migrationDataRewrite": false,
+    "permissionExpansion": false,
+    "newAccountsInProduction": false,
+    "productionBusinessesEdited": false,
+    "productionBookingsCreated": false
+  },
+  "verification": {
+    "capacityInterfaceAndStoreTests": 7,
+    "existingFloorPersistenceRegressionTests": 10,
+    "physicalGlyphRegression": "PASS - table/chair/armchair identities and glyphs remain distinct",
+    "existingSpaceCreationAndResponsiveRows": "PASS",
+    "centralStorageTests": 9,
+    "sqlEngine": "PASS - full existing restaurant migration/booking test extended in isolated PGlite; 11 individually allocated tables, bar and terrace, exact capacities, no duplicate retry, active-booking protection, stale-plan rejection and tenant isolation",
+    "supabaseActual": "Two separate authenticated-role SQL requests through the actual existing RPC saved then recovered a temporary owner-scoped document: eleven unique resources, five capacities of four, six of two, both areas, total 32. Capacity zero rejected without advancing revision. Exact temporary document removed; zero test rows remaining. No production business/reservation created.",
+    "supabaseScope": "Database RPC/RLS verification with controlled claims; not an authenticated native iPhone test or a real restaurant reservation",
+    "typeScript": "PASS",
+    "iosBundle": "PASS - explicit existing company-wizard entry; final served bundle checked separately against published MAIN",
+    "diffCheck": "PASS",
+    "supabaseCriticalIssuesAfterMigration": 0,
+    "physicalIPhone": "PENDING owner validation"
+  },
+  "preserved": ["Landing", "Calendar", "floating Back/Close", "floor packing algorithm", "PC1", "GO Espacios", "8089", "Tailscale", "pilots", "credentials"],
+  "manualValidation": [
+    "GO Empresa -> select the restaurant -> Configuracion -> Profesionales y espacios.",
+    "Use the existing Add space action; choose Mesa, enter group name, quantity 5, capacity 4 and area Sala; add once.",
+    "Add a second group with quantity 6, capacity 2 and its area. Inspect the same existing floor: eleven distinct resources with the expected capacities.",
+    "Return and reopen the same company, or open it from another authorized device after returning to foreground. Verify group settings, stable IDs and saved manual/automatic geometry.",
+    "For a legacy individual table, double-tap its existing floor representation to edit capacity/area. Preserve existing reservations; unsafe reductions must report the linked reservation."
+  ],
+  "factoryStarted": false,
+  "nextMissionStarted": false,
+  "newCostsOrPaidServices": false
+}

@@ -26,6 +26,7 @@ export type FloorElement = {
   label: string;
   number?: string;
   capacity?: number;
+  zone?: string;
   x: number;
   y: number;
   width: number;
@@ -38,6 +39,9 @@ export type FloorElement = {
   /** Stable configuration slot; older resource IDs and placed positions are retained. */
   demoSpaceId?: string;
   demoSpaceLabel?: string;
+  /** Last group values applied; individual floor customizations survive unchanged group settings. */
+  demoSpaceCapacity?: number;
+  demoSpaceZone?: string;
   demoSpaceReservable?: boolean;
   demoKind?: "professional" | "physical";
   demoArchived?: boolean;
