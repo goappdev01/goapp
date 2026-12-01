@@ -32,7 +32,7 @@ export async function catalogExtraction(req: Request, res: Response, userId: str
     }
     if (!services.length) throw new CatalogImportError("CATALOG_NO_PRICED_ROWS", "No se encontraron entradas fiables. Revisa la fuente o utiliza la introducción manual; no se guardó nada.");
     if (services.length>40) throw new CatalogImportError("CATALOG_TOO_MANY_ROWS", "Divide el catálogo en secciones de hasta 40 entradas para revisarlo completo.");
-    res.json({ok:true,services,method});
+    res.json({ok:true,services:services.map(row=>({...row,...(res.locals.catalogKind ? {kind:res.locals.catalogKind} : {})})),method});
   } catch(error) {
     const known = error as { code?: string; message?: string; status?: number };
     const expected = error instanceof CatalogImportError || !!(known.status && known.code);

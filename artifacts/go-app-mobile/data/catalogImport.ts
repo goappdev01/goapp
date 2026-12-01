@@ -1,7 +1,7 @@
 import { getAuthenticatedUserId, isCloudId, supabaseApiRequest } from "./booking";
 import { projectAllowedFields } from "@workspace/api-zod";
 
-export type CatalogImportCandidate = { name: string; price: number | null; duration: number | null; description: string; category?: string; variant?: string; needsReview?: boolean };
+export type CatalogImportCandidate = { name: string; price: number | null; duration: number | null; description: string; category?: string; variant?: string; needsReview?: boolean; kind?: "product" | "service" };
 export type CatalogImportService = { name: string; price: number; duration: number; capacity: 1; description: string; kind?: "service" | "product"; category?: string; variant?: string; updateId?:string; updateName?:string };
 export type CatalogOwnerScope = { document: string; ownerUserId: string };
 export function catalogImportRoute(businessId: string, scope?: CatalogOwnerScope): string {

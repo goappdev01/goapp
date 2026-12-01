@@ -259,7 +259,7 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
     resetToSubActivity: (sectorId,subId) => data.store.transformConfig(config => ({ ...config, sectorId, subId })),
   });
   const imports = {
-    "@workspace/api-zod": modulePublicationPolicy,
+    "@workspace/api-zod": {...modulePublicationPolicy,...loadPure("../../lib/api-zod/src/catalog-classification.ts")},
     "@/lib/businessSpaceLayout": loadPure("lib/businessSpaceLayout.ts"),
     "@/hooks/useBookingModulePublication": loadModulePublicationHook(React, { context: "BUSINESS", owner: authorized }),
     react: { ...React, default: React }, "react-native": native,
@@ -2369,4 +2369,15 @@ test('central company service screen opens camera, gallery, PDF and GO AI, revie
  await control('service-import-go-ai').props.onPress();assert.equal(sheet().props.isAi,true);assert.equal(sheet().props.aiAvailable,true);assert.equal(f.store.getSnapshot().config.services.length,2);sheet().props.onClose();
  granted=false;await control('service-import-camera').props.onPress();assert.equal(camera,1);assert.ok(ui.alerts.some(args=>JSON.stringify(args).includes('ajustes')));
  await sheet().props.onImport([{name:'Tratamiento importado',price:12.5,duration:20,capacity:1,description:'Revisado',kind:'service'}]);assert.equal(f.store.getSnapshot().config.services.length,3);await sheet().props.onImport([{name:'Tratamiento importado',price:12.5,duration:20,capacity:1,description:'Revisado',kind:'service'}]);assert.equal(f.store.getSnapshot().config.services.length,3);assert.equal((await f.make().load()).config.services.at(-1).name,'Tratamiento importado');assert.ok(capabilities>=4);assert.equal(ui.calls.external,0);
+});
+
+test('restaurant product confirmation never validates or saves an unrelated unfinished booking-service duration',async()=>{
+ const f=dataFixture();await configuredSalon(f);await f.store.updateConfig({sectorId:'restauracion',subId:'restaurante',services:[{catalogId:'existing-pending',name:'Servicio de reserva pendiente',duration:0,price:0,capacity:4}]});
+ const before=JSON.parse(JSON.stringify(f.store.getSnapshot().config.services)),ui=configurationUI(f,3),{page}=ui.enterStep('StepServicios');
+ const sheet=()=>component(page(),'GoOcrImportSheet');assert.equal(sheet().props.defaultKind,'product');
+ const rows=Array.from({length:28},(_,i)=>({name:`Plato independiente ${i+1}`,price:4+i,duration:0,capacity:1,kind:'product',category:i<14?'Entrantes':'Platos',description:'Revisado',variant:''}));
+ await sheet().props.onImport(rows);assert.deepEqual(JSON.parse(JSON.stringify(f.store.getSnapshot().config.services)),before);assert.equal(f.store.getSnapshot().config.catalogProducts.length,28);
+ const ids=f.store.getSnapshot().config.catalogProducts.map(v=>v.id);await sheet().props.onImport(rows);assert.equal(f.store.getSnapshot().config.catalogProducts.length,28);
+ const cold=await f.make().load();assert.deepEqual(cold.config.catalogProducts.map(v=>v.id),ids);assert.deepEqual(JSON.parse(JSON.stringify(cold.config.services)),before);assert.equal(ui.calls.external,0);
+ await assert.rejects(sheet().props.onImport([{name:'Servicio nuevo',price:10,duration:0,capacity:1,kind:'service',description:''}]),/duraci|minut|tiempo/i);
 });

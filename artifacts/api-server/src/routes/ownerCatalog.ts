@@ -2,6 +2,7 @@ import type { IRouter, RequestHandler, Request, Response } from "express";
 import { randomUUID } from "node:crypto";
 import { bearerHeader, supabaseRequest, supabaseStorageRequest } from "../lib/supabase";
 import { catalogCapabilities, catalogExtraction } from "../lib/catalogPipeline";
+import { catalogKindForActivity } from "@workspace/api-zod";
 
 const documentKey=/^(legacy|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 /** Same private, versioned business document. No catalogue copy, public business, enrollment or role is created. */
@@ -15,7 +16,8 @@ export function registerOwnerCatalog(router: IRouter, owner: RequestHandler) {
       const rows=await response.json();
       if(!response.ok||!Array.isArray(rows))throw Error("Unavailable");
       if(!rows[0]?.payload?.config){res.status(404).json({error:"Guarda primero la empresa seleccionada."});return;}
-      res.locals.catalogDocument=rows[0].payload;next();
+      res.locals.catalogDocument=rows[0].payload;
+      res.locals.catalogKind=catalogKindForActivity(rows[0].payload.config.sectorId, rows[0].payload.config.subId);next();
     }catch{res.status(503).json({error:"No se pudo comprobar la empresa central."});}
   };
   const path="/business-documents/:document/catalog-import";

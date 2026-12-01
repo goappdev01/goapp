@@ -13,6 +13,7 @@ export * from "./sports-events";
 export * from "./financial-projections";
 export * from "./central-assistant";
 export * from "./privacy-controls";
+export * from "./catalog-classification";
 
 export * from "./admin-module-catalogue";
 export * from "./admin-module-progress";

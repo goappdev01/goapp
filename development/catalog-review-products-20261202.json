@@ -1,0 +1,57 @@
+{
+  "date": "2026-12-02",
+  "base": "4158bb35f1ab87ca3358d4eb12c26de2a4ce0998",
+  "state": "repair-tested-awaiting-publication-and-owner-iPhone-validation",
+  "confirmedCause": "The shared import confirmation always flushed and validated booking-service drafts, including durations, even for an all-product import. Reproduced in the actual StepServicios handler with a pending unrelated duration and 28 independent product rows. Product-only import now bypasses service-form validation and retains those drafts unchanged. Classification previously depended on mutable UI defaults; the owner API now adds kind from stored activity, and restaurant review cannot turn dishes into services.",
+  "preserved": [
+    "Previous OCR/Base64 repair and physically verified 28-row GO AI interpretation",
+    "Native pickers, consent, cumulative 4USD budget, disabled AI reservation tools",
+    "Existing owner business document, CAS revision checks, catalogue IDs and salon reservations",
+    "PC1,GO Espacios,Nelson,8089 assigned revision,Tailscale,factory paused"
+  ],
+  "changes": [
+    "One shared activity classification contract, no AI guess from a business name",
+    "Full-screen keyboard-aware review; category groups; name and price visible; secondary fields collapsible; selection/removal; pinned Cancel/Confirm; accessible touch targets and text wrapping",
+    "Explicit warning for one-row or uncertain OCR with voluntary consented GO AI entry; no automatic paid call",
+    "Product-only persistence leaves services byte-equivalent; no fictional duration; zero is the existing non-bookable product storage sentinel",
+    "Duplicate/update safeguards retain product identity; service imports continue requiring positive duration"
+  ],
+  "verification": {
+    "mobile": "15 directed tests passed:11 review/consent/API adapter,2 actual wizard-handler fixtures,2 central catalogue persistence tests",
+    "api": "11 directed tests pass, including owner context classification, service/product validation, atomic SQL import, privacy and authorization",
+    "durablePersistence": "28 products saved using the real central-storage/store/merge code with isolated file-backed SQL transport; database closed/reopened and two cold clients; repeated import keeps IDs and count. This is NOT a production authenticated write.",
+    "visual": "Actual React Native Web component inspected at320x667,390x844,768x1024 with isolated UI data; long textarea height measured100/client100, no hidden text. This is NOT iPhone QA.",
+    "types": "API and mobile TypeScript passed; shared library declarations built locally",
+    "build": "API build passed",
+    "diff": "git diff --check passed"
+  },
+  "productionReadOnly": {
+    "restaurantActivity": "restauracion/restaurante",
+    "previousCatalogueProducts": 0,
+    "existingBookingServices": 4,
+    "invalidSavedDurations": 0,
+    "ownerDocumentRls": true,
+    "productImportRpcAlreadyInstalled": true,
+    "functionPrivileges": {
+      "ownerSave": {
+        "securityInvoker": true,
+        "authenticated": true,
+        "anonymous": false
+      },
+      "catalogImport": {
+        "authenticated": true,
+        "anonymous": false
+      }
+    }
+  },
+  "cost": {
+    "paidCalls": 0,
+    "productionCatalogueWrites": 0
+  },
+  "database": "No migration required: existing central document and deployed product-aware import RPC already support this data. No production records modified.",
+  "pending": [
+    "Owner iPhone: photograph unknown menu, interpret, review, Confirm, reopen Products and menu, restart GO and verify same entries",
+    "No owner production confirmation executed remotely and no new test accounts created",
+    "Conventional OCR accuracy remains limited; no new native engine work or paid inference was performed for this repair"
+  ]
+}

@@ -110,3 +110,23 @@ test('reviewed catalogue import preserves service identities, photos and booking
  const b=instance(server).make();await b.load();const saved=b.getSnapshot();assert.equal(saved.config.services.length,1);assert.equal(saved.config.services[0].catalogId,id);assert.equal(saved.config.services[0].price,25);assert.equal(saved.config.services[0].capacity,2);assert.deepEqual(clone(saved.config.services[0].photoUris),['demo-catalog:corte-caballero']);assert.equal(saved.config.catalogProducts.length,1);assert.equal(saved.config.catalogProducts[0].durationMinutes,0);assert.deepEqual(clone(saved.bookings),before.bookings);
  await assert.rejects(a.transformConfig(config=>review.mergeReviewedBusinessCatalog(config,[{name:'Otro',price:1,duration:20,capacity:1,description:'',updateId:'foreign'}],a.businessId)),/catálogo ha cambiado/);
 });
+
+test('28 reviewed restaurant products survive durable central-storage restart and two cold clients without becoming reservation services (isolated SQL database)',async()=>{
+ const {mkdtemp,rm}=await import('node:fs/promises'),{tmpdir}=await import('node:os'),path=await import('node:path');
+ const {PGlite}=createRequire(path.join(process.cwd(),'../api-server/package.json'))('@electric-sql/pglite');
+ const dir=await mkdtemp(path.join(tmpdir(),'go-catalog-persistence-'));let db=new PGlite(dir);
+ const server={transport:{read:async id=>{const r=(await db.query('select revision,payload from docs where id=$1',[id])).rows[0];return r??{revision:0,payload:null};},
+  write:async(id,payload,expected)=>{const r=await db.query('insert into docs(id,revision,payload) values($1,1,$2) on conflict(id) do update set revision=docs.revision+1,payload=excluded.payload where docs.revision=$3 returning revision,payload',[id,payload,expected]);if(!r.rows.length)throw Object.assign(Error('Changed'),{status:409});return r.rows[0];}}};
+ try{
+  await db.exec('create table docs(id text primary key,revision integer,payload jsonb)');
+  const first=instance(server),a=first.make();await a.updateConfig({sectorId:'restauracion',subId:'restaurante',services:[{catalogId:'existing-reservation-service',name:'Reserva de mesa existente',duration:60,price:0,capacity:4}]});
+  const before=clone(a.getSnapshot()),review=load('data/catalogReview.ts');
+  const rows=Array.from({length:28},(_,i)=>({name:`Producto independiente ${i+1}`,price:4.5+i,duration:0,capacity:1,kind:'product',category:i<14?'Entrantes':'Platos',variant:i===0?'Grande':'',description:`Descripción explícita ${i+1}`}));
+  await a.transformConfig(config=>review.mergeReviewedBusinessCatalog(config,rows,a.businessId));const ids=a.getSnapshot().config.catalogProducts.map(p=>p.id);
+  await db.close();db=new PGlite(dir);
+  const b=instance(server).make();await b.load();const saved=b.getSnapshot();assert.equal(saved.config.catalogProducts.length,28);assert.deepEqual(clone(saved.config.services),before.config.services);assert.deepEqual(clone(saved.bookings),before.bookings);
+  assert.ok(saved.config.catalogProducts.every(p=>p.catalogKind==='product'&&p.durationMinutes===0));assert.equal(saved.config.catalogProducts[0].catalogMetadata.variant,'Grande');assert.equal(saved.config.catalogProducts[0].description,rows[0].description);assert.equal(saved.config.catalogProducts[0].price,4.5);
+  await b.transformConfig(config=>review.mergeReviewedBusinessCatalog(config,rows,b.businessId));
+  const cold=instance(server).make();await cold.load();assert.deepEqual(clone(cold.getSnapshot().config.catalogProducts.map(p=>p.id)),clone(ids));assert.equal(cold.getSnapshot().config.catalogProducts.length,28);
+ }finally{await db.close();await rm(dir,{recursive:true,force:true});}
+});
