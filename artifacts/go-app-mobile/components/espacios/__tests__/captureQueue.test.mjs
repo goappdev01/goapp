@@ -19,11 +19,13 @@ test('a real five-part Supabase UUID keys the queue by account and space', () =>
 
 test('MOV capture survives reload and upload reconciliation only for its account', () => {
   assert.equal(captureVideoMime(undefined, 'grabacion.MOV'), 'video/quicktime');
+  assert.equal(captureVideoMime('video/mp4', 'grabacion.mov'), 'video/quicktime');
   assert.equal(captureVideoMime('application/octet-stream', 'grabacion.mov'), 'video/quicktime');
   assert.equal(captureVideoMime('video/x-m4v', 'grabacion.m4v'), 'video/mp4');
   assert.equal(validCaptureItem(owner, media), true);
   assert.equal(validCaptureItem(other, media), false);
   assert.deepEqual(pendingCaptureItems([media], []), [media]);
   assert.deepEqual(pendingCaptureItems([media], [media]), []);
-  assert.equal(validCaptureItem(owner, { ...media, bytes: 40_000_001 }), false);
+  assert.equal(validCaptureItem(owner, { ...media, bytes: 84_700_000 }), true);
+  assert.equal(validCaptureItem(owner, { ...media, bytes: 120_000_001 }), false);
 });

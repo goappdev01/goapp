@@ -9,8 +9,8 @@ export function captureQueueKey(userId: string, spaceId: string): string | null 
 /** iOS may label a camera MOV as generic video; the server still verifies its bytes. */
 export function captureVideoMime(mimeType: string | null | undefined, fileName: string | null | undefined): string {
   const mime = mimeType?.toLowerCase();
-  if (mime === "video/mp4" || mime === "video/quicktime") return mime;
   if (/\.mov$/i.test(fileName ?? "")) return "video/quicktime";
+  if (mime === "video/mp4" || mime === "video/quicktime") return mime;
   if (!mime || mime === "application/octet-stream" || mime === "video/x-m4v")
     return "video/mp4";
   return mime;
@@ -19,7 +19,7 @@ export function captureVideoMime(mimeType: string | null | undefined, fileName: 
 export function validCaptureItem(userId: string, item: SpaceAttachment): boolean {
   return item?.kind === "video" && item.phase === null
     && ["video/mp4", "video/quicktime"].includes(item.mimeType)
-    && Number.isSafeInteger(item.bytes) && item.bytes > 0 && item.bytes <= 40_000_000
+    && Number.isSafeInteger(item.bytes) && item.bytes > 0 && item.bytes <= 120_000_000
     && /^[a-z0-9][a-z0-9-]{0,119}$/.test(item.id)
     && item.fileKey === `go-espacios-demo/${encodeURIComponent(userId)}/${item.id}.${item.mimeType === "video/mp4" ? "mp4" : "mov"}`;
 }

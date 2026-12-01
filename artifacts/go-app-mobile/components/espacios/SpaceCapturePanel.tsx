@@ -365,9 +365,9 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
         : await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) throw Error("GO necesita el permiso de cámara o galería para elegir el vídeo.");
       const compression = Platform.OS === "ios"
-        ? { videoExportPreset: ImagePicker.VideoExportPreset.H264_1280x720 } : {};
+        ? { videoExportPreset: ImagePicker.VideoExportPreset.Passthrough } : {};
       const result = camera ? await ImagePicker.launchCameraAsync({ mediaTypes: ["videos"],
-        videoMaxDuration: 30, videoQuality: ImagePicker.UIImagePickerControllerQualityType.Medium,
+        videoMaxDuration: 180, videoQuality: ImagePicker.UIImagePickerControllerQualityType.High,
         ...compression })
         : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["videos"],
           allowsMultipleSelection: true, ...compression });
@@ -379,7 +379,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
         const mime = captureVideoMime(asset.mimeType, asset.fileName);
         const copied = await copySpaceMedia(userId, asset.uri, asset.fileName ?? `captura-${Date.now()}`,
           mime, null, { width: asset.width, height: asset.height,
-            durationSeconds: asset.duration ? Math.ceil(asset.duration / 1000) : undefined });
+            durationSeconds: asset.duration ? Math.ceil(asset.duration / 1000) : undefined }, true);
         const next = [...queue, copied];
         try { await spaceCaptureDraftStore.save(userId, spaceId, next); }
         catch (cause) { await deleteSpaceMedia(userId, copied).catch(() => {}); throw cause; }
@@ -556,14 +556,16 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
       </ScrollView> : selected ? <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ gap: 12, paddingBottom: Math.max(150, insets.bottom + 120) }}>
         <Text style={styles.heading}>{selected.name} · privado</Text>
-        <Text style={styles.note}>Graba en horizontal, a 1080p o menos, una habitación por recorrido corto, o sube varios vídeos. GO prepara MOV de iPhone antes de reconstruir. Límite: 40 MB y 3 minutos por archivo. Conserva zonas de unión entre estancias.</Text>
+        <Text style={styles.note}>Graba en horizontal, a 1080p o menos, una habitación por recorrido, o sube varios vídeos. GO prepara una copia MP4 privada de menos de 40 MB sin recortar la duración. El original permanece en el dispositivo. Máximo 120 MB y 3 minutos por archivo.</Text>
         {pending.length > 0 && <Pressable accessibilityRole="button" disabled={busy}
           onPress={() => retry()} style={styles.button}><Text style={styles.buttonText}>
             Reintentar carga · {pending.length}</Text></Pressable>}
         {[...remote.map(item => ({ item, uploaded: true })), ...pending.map(item => ({ item, uploaded: false }))]
           .map(({ item, uploaded }) => <View key={item.id} style={styles.file}>
             <View style={{ flex: 1 }}><Text style={styles.fileText} numberOfLines={1}>{item.name}</Text>
-              <Text style={styles.note}>{(item.bytes / 1_000_000).toFixed(1)} MB · {uploaded ? "En GO privado" : "Pendiente de subir"}</Text></View>
+              <Text style={styles.note}>{item.sourceBytes
+                ? `Original ${(item.sourceBytes / 1_000_000).toFixed(1)} MB · MP4 ${(item.bytes / 1_000_000).toFixed(1)} MB · En GO privado`
+                : `${(item.bytes / 1_000_000).toFixed(1)} MB · ${uploaded ? "En GO privado" : "Pendiente de subir"}`}</Text></View>
             {uploaded && ["video/mp4", "video/quicktime"].includes(item.mimeType)
               && item.durationSeconds && item.width && item.height
               && !jobs.some(row => row.source_media_id === item.id) &&

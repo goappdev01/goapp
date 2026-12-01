@@ -38,7 +38,8 @@ test('private video queue rejects other accounts and resumes only unconfirmed up
   const other = { ...item, id: 'capture-2', fileKey: `go-espacios-demo/${user}/capture-2.mp4` };
   assert.equal(validCaptureItem(user, item), true);
   assert.equal(validCaptureItem('22222222-2222-4222-8222-222222222222', item), false);
-  assert.equal(validCaptureItem(user, { ...item, bytes: 40_000_001 }), false);
+  assert.equal(validCaptureItem(user, { ...item, bytes: 84_700_000 }), true);
+  assert.equal(validCaptureItem(user, { ...item, bytes: 120_000_001 }), false);
   assert.equal(validCaptureItem(user, { ...item, fileKey: '../capture-1.mp4' }), false);
   assert.deepEqual(pendingCaptureItems([item, other], [item]).map(row => row.id), ['capture-2']);
 });
