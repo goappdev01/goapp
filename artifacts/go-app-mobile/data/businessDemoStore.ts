@@ -533,6 +533,8 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
   const api = {
     ownerUserId, businessId, planId, reservationBookingId, serverBookings: options.serverBookings === true,
     getSnapshot: () => snapshot,
+    // Validate an old document without entering its I/O queue (the remote adapter may already be loading that key).
+    validateSnapshot: (raw: string) => { assertAllowed(); return clone(decode(raw)); },
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     load: () => enqueue(async () => { await ensureLoaded(true); assertAllowed(); return clone(snapshot); }),
     updateConfig: (patch: Partial<BusinessConfig>) => simpleChange(data => { data.config = cleanConfig({ ...data.config, ...patch }); reconcileBusinessDemoProfessionalPlan(data, true); syncEntries(data); return data; }),

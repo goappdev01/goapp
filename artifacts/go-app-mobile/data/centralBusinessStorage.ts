@@ -48,12 +48,15 @@ export function createCentralBusinessStorage(options: {
     || !!data.config?.activeDays && JSON.stringify(data.config.activeDays) !== "[0,1,2,3,4]");
   // Upload legacy device documents before publishing directory references. Never replace an existing remote document.
   const migrate = async () => {
-    allowed(); const directoryRaw = await local.getItem(prefix + ":catalog"); allowed();
+    const notices: string[] = [];
+    allowed(); const mainDirectory = await local.getItem(prefix + ":catalog"); allowed();
+    const directoryRaw = mainDirectory ?? await local.getItem(prefix + ":catalog:backup"); allowed();
+    if (!mainDirectory && directoryRaw) notices.push("Se ha recuperado el directorio desde la copia local anterior. Comprueba los últimos cambios.");
     let directory = directoryRaw ? JSON.parse(directoryRaw) : null;
     if (directory && (directory.version !== 1 || directory.ownerUserId !== owner || !Array.isArray(directory.companies)))
       throw new Error("El catálogo local no es válido. Se conserva sin modificar.");
     if (!directory) {
-      const legacy = await local.getItem(prefix); allowed();
+      const legacy = await local.getItem(prefix) ?? await local.getItem(prefix + ":backup"); allowed();
       if (legacy && meaningful(JSON.parse(legacy))) directory = { version: 1, ownerUserId: owner, selected: "legacy",
         companies: [{ id: "legacy", name: JSON.parse(legacy).config?.businessName ?? "", archived: false, createdAt: 0 }] };
     }
@@ -63,8 +66,11 @@ export function createCentralBusinessStorage(options: {
       const id = company.id as string;
       if (id !== "legacy" && !uuid.test(id)) throw new Error("Empresa local no válida. Se conserva sin modificar.");
       const key = id === "legacy" ? prefix : prefix + ":" + id;
-      const raw = await local.getItem(key); allowed();
-      if (!raw) continue;
+      const main = await local.getItem(key); allowed();
+      const raw = main ?? await local.getItem(key + ":backup"); allowed();
+      if (!raw) { notices.push("No está disponible el documento local de " + (company.name || id)
+        + ". Su referencia original se conserva; no se ha creado una configuración vacía."); continue; }
+      if (!main) notices.push("Se ha recuperado " + (company.name || id) + " desde su copia local anterior. Comprueba los últimos cambios.");
       const payload = options.normalizeLocal ? await options.normalizeLocal(id,raw) : JSON.parse(raw); allowed();
       if (!payload || typeof payload !== "object" || !("ownerUserId" in payload) || payload.ownerUserId !== owner
         || !("version" in payload) || payload.version !== 1) throw new Error("Documento local de otra cuenta.");
@@ -101,8 +107,9 @@ export function createCentralBusinessStorage(options: {
       }
     }
     for (const [key,raw] of markers) { await local.setItem(key,raw); allowed(); }
-    if (conflicts.length) options.onRecoveryNotice?.("Hay versiones locales anteriores diferentes de las centrales: "
+    if (conflicts.length) notices.push("Hay versiones locales anteriores diferentes de las centrales: "
       + conflicts.join(", ") + ". Ambas se conservan; no se han sobrescrito. La versión central es la visible.");
+    if (notices.length) options.onRecoveryNotice?.(notices.join("\n"));
   };
   const prepare = () => {
     if (!preparing) preparing = migrate().catch(error => { preparing = undefined; throw error; });

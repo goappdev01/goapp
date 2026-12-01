@@ -15,7 +15,8 @@ function service(){const documents=new Map();let online=true,failDirectory=false
 }}}
 function instance(server,device=local()){
  const core=load('data/businessDemoStore.ts'),central=load('data/centralBusinessStorage.ts'),warnings=[];let authorized=true;
- const canUse=()=>authorized,storage=central.createCentralBusinessStorage({ownerUserId:owner,local:device,remote:server.transport,canUse,onRecoveryNotice:m=>warnings.push(m)});
+ const canUse=()=>authorized,storage=central.createCentralBusinessStorage({ownerUserId:owner,local:device,remote:server.transport,canUse,onRecoveryNotice:m=>warnings.push(m),
+ normalizeLocal:async(id,raw)=>core.createBusinessDemoStore({ownerUserId:owner,companyId:id==='legacy'?undefined:id,storage:device,initialConfig:initial,canUse}).validateSnapshot(raw)});
  const make=()=>core.createBusinessDemoStore({ownerUserId:owner,companyId:company,storage,initialConfig:initial,keepBackup:true,canUse});
  const catalog=load('data/businessDemoCatalog.ts',{'./businessDemoStore':core,'./goSectorData':{}}).createBusinessDemoCatalog({ownerUserId:owner,storage,initialConfig:initial,canUse,serverBookings:false});
  return{core,storage,make,catalog,device,warnings,revoke:()=>authorized=false};
@@ -62,4 +63,16 @@ test('directory failure recovers after retry without orphaning an adopted compan
 test('identity change and foreign namespaces deny access; provider uses central transport and keeps booking activation disabled',async()=>{
  const f=instance(service());await assert.rejects(f.storage.getItem('go_owner_business_demo_v1:other:backup'),/otra/);f.revoke();await assert.rejects(f.storage.getItem(prefix),/sesión/);
  const provider=readFileSync('contexts/OwnerBusinessDemoContext.tsx','utf8');assert.match(provider,/storage = createCentralBusinessStorage/);assert.match(provider,/remote: businessDocumentApi\(userId\)/);assert.match(provider,/serverBookings: false/);assert.doesNotMatch(provider,/storage: AsyncStorage, initialConfig/);
+});
+test('legacy migration while the same store is loading validates without re-entering its pending I/O queue',{timeout:3000},async()=>{
+ const server=service(),device=local(),core=load('data/businessDemoStore.ts'),original=core.createBusinessDemoStore({ownerUserId:owner,storage:device,initialConfig:initial,canUse:()=>true});
+ await original.updateConfig({businessName:'Legacy preserved',completedSteps:[0,1,2,3,4,5,6,7]});const f=instance(server,device);
+ const loading=f.core.createBusinessDemoStore({ownerUserId:owner,storage:f.storage,initialConfig:initial,canUse:()=>true});
+ const recovered=await loading.load();assert.equal(recovered.config.businessName,'Legacy preserved');assert.deepEqual(clone(recovered.config.completedSteps),[0,1,2,3,4,5,6,7]);
+});
+test('a missing primary record recovers an existing local backup without changing it and reports its age',async()=>{
+ const server=service(),device=local(),original=await seedDevice(device);const key=prefix+':'+company;
+ device.map.set(key+':backup',device.map.get(key));device.map.delete(key);device.map.set(prefix+':catalog:backup',device.map.get(prefix+':catalog'));device.map.delete(prefix+':catalog');const before=new Map(device.map),f=instance(server,device);
+ await f.catalog.load();assert.equal(f.catalog.getSelectedStore().getSnapshot().config.businessName,'Restaurante preservado');assert.deepEqual(clone(f.catalog.getSelectedStore().getSnapshot().plan),original.plan);
+ assert.match(f.warnings[0],/copia local anterior/);for(const [key,value]of before)assert.equal(device.map.get(key),value);
 });

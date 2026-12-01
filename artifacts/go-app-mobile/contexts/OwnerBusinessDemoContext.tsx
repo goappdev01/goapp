@@ -49,8 +49,8 @@ export function OwnerBusinessDemoProvider({ children, initialConfig }: {
       && AppState.currentState === "active";
     const storage = createCentralBusinessStorage({ ownerUserId: userId, local: AsyncStorage,
       remote: businessDocumentApi(userId), canUse, onRecoveryNotice: message => Alert.alert("Recuperación de empresas", message),
-      normalizeLocal: (id,raw) => createBusinessDemoStore({ ownerUserId: userId, companyId: id === "legacy" ? undefined : id,
-        canUse, initialConfig, storage: { getItem: async () => raw, setItem: async () => { throw new Error("El original local es de solo lectura."); } } }).load(),
+      normalizeLocal: async (id,raw) => createBusinessDemoStore({ ownerUserId: userId, companyId: id === "legacy" ? undefined : id,
+        canUse, initialConfig, storage: { getItem: async () => raw, setItem: async () => { throw new Error("El original local es de solo lectura."); } } }).validateSnapshot(raw),
     });
     return createBusinessDemoCatalog({ ownerUserId: userId, storage, initialConfig, serverBookings: false, canUse });
   }, [admin.userId, initialConfig]);
