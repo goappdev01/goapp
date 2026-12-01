@@ -1,0 +1,82 @@
+{
+  "mission": "PC2 V1 catalog camera/OCR lifecycle + final GO IA operational interface",
+  "date": "2026-12-02",
+  "baseMain": "ec457c6ecf32eb95d0c42b220806367bccd25ca7",
+  "diagnosis": [
+    "GO IA launched UIKit UIImagePickerController from an Alert presented inside its full-screen import modal. No application camera cancellation/ownership guard was available. This is a verified source-level presentation/lifecycle defect; no iPhone native trace was available to prove the precise UIKit freeze.",
+    "Sparse Tesseract page segmentation lost menu column/line associations. The actual engine with automatic column segmentation improves the independent multicolumn document but still makes errors on complex phone photographs.",
+    "Review regrouped all equal category names, reordering noncontiguous source sections."
+  ],
+  "changes": [
+    "Installed Expo CameraView runs inside the existing import modal; no ImagePicker camera/Alert presentation. Explicit Cancel/X, background/unmount cleanup, capture/readiness deadlines, one session/shutter at a time, stale results rejected by owner/company/session generation. Native permission prompt inactivity does not cancel itself.",
+    "Camera and gallery share bounded native JPEG normalization up to4096px,90%; oversize fallback3200px,78%; unchanged5MiB transport/security limits. Provider image normalization and budget are unchanged.",
+    "Native OCR starts with PSM3, uses a time-bounded PSM11 fallback for sparse/poor coverage and selects one ordered result rather than merging competing readings. Review warns of uncertainty and offers GO IA with the same selected image; no automatic paid request.",
+    "Both AI extraction instructions and review preserve category/product source order, including repeated noncontiguous sections.",
+    "Shared all-sector GO IA UI: camera, gallery, PDF, optional keyboard dictation/text, exact Interpretar con GO IA button. No checkbox, internal budget/credits/cost/provider display in operational area. Exact approved notice, accessible expanded Privacy and conditions retains actual provider/minimization/limitations before authorization.",
+    "Only the interpretation button sends consent:true to the same protected API; opening, attaching, editing and privacy disclosure do not invoke the provider. Backend access/consent/ledger/idempotency checks unchanged."
+  ],
+  "technicalEvidence": {
+    "directedTests": {
+      "mobileCameraImageReviewPrivacyAdapter": 19,
+      "existingServiceEditorRegression": 21,
+      "realCompanyScreenCallbacksAndProductSave": 2,
+      "apiLayoutOwnerImportVisionSecurity": 12,
+      "total": 54
+    },
+    "testNature": "Native adapters/provider/isolated SQL fixtures are explicitly simulated; no claims of hardware capture or production authenticated write from those tests.",
+    "typescript": [
+      "mobile noEmit passed",
+      "api noEmit passed; local api-zod/db declarations built"
+    ],
+    "apiBuild": "passed",
+    "visual": "Actual GoOcrImportSheet rendered with React Native Web at320x667,390x844,768x1024; no horizontal overflow; full interpret label; provider only inside expanded Privacy. Isolated UI data, no provider/camera/database calls.",
+    "nativeEngines": "Real local Tesseract5.3 spa+eng and Poppler22.12; no paid provider call.",
+    "independentFiles": [
+      {
+        "file": "elyate-column.png",
+        "sha256": "7aaa286621a48223b212e34ce1e496acb9d0d31f27736c712a386801e308d465",
+        "kind": "rasterized published menu crop, not a phone photo",
+        "rows": 22,
+        "elapsedMs": 1121,
+        "assessment": "review candidates, not an accuracy guarantee"
+      },
+      {
+        "file": "elyate.png",
+        "sha256": "f2274e5528889378bd4d14e5753dafa072911ea049a19b85f6dbceb24c777dab",
+        "kind": "rasterized published multicolumn menu",
+        "rows": 41,
+        "elapsedMs": 6296,
+        "assessment": "overflow sentinel >40, needs smaller sections; prior sparse mode22rows, no claim of complete80product recognition"
+      },
+      {
+        "file": "madrid.jpg",
+        "sha256": "cdc26a3af53300296f7ebf84a18580fabc875bafcdfb0dfd4eb00b67af8563b1",
+        "kind": "independent real phone photograph",
+        "rows": 4,
+        "elapsedMs": 11912,
+        "assessment": "poor associations/merged text; native acceptance NOT passed. Must review or explicitly request GO IA; not a successful import."
+      },
+      {
+        "file": "scanned-column.pdf",
+        "sha256": "8f09a58a63e7b6c273f1f2e632800b3423cf7c7d2636283e9420f2d89444fcbf",
+        "kind": "raster-only PDF made from independent menu crop",
+        "rows": 20,
+        "elapsedMs": 2977,
+        "assessment": "real mixed PDF/OCR pipeline, spelling errors remain; review mandatory"
+      }
+    ],
+    "paidInferencesByAgent": 0,
+    "databaseMigrations": 0
+  },
+  "preserved": [
+    "previous full-screen review/editing/product zero-duration/dedup/central private save",
+    "booking services positive duration",
+    "4USD cumulative ledger and provider/model/limits/security",
+    "AI reservations disabled",
+    "PC1,GO Espacios,Nelson,pilots,Tailscale",
+    "8089 assigned frozen27ca8fa7affdc0e6c0f00ea0ea323c6262a58434",
+    "factory remains off"
+  ],
+  "publication": "Verified remote SHA, Railway SUCCESS and served iOS bundle source map are recorded separately after commit; do not infer publication from this precommit report.",
+  "acceptance": "OPEN until owner blind physical iPhone test: repeated camera open/cancel/capture; gallery/PDF; explicit GO IA interpretation; review original order; confirm; close/reopen same private catalogue. No owner document requested or fabricated."
+}

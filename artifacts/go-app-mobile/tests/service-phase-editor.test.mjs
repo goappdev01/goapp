@@ -23,12 +23,13 @@ async function fixture(service=tint(),{lang='es',resources=[],delay=false}={}){
  const Context=React.createContext(null),props=new Map(),calls=[],gates=[],alerts=[],imports={image:0,pdf:0};let stored=JSON.stringify({businessId:a,services:Array.isArray(service)?service:[service],bookingResources:resources}),snapshot;
  const native=name=>p=>{const id=React.useId();props.set(id,{...p,native:name});return React.createElement('div',{'data-prop-id':id,'data-native':name},p.children);};
  const components=Object.fromEntries(['Text','View','TextInput','TouchableOpacity','Switch','ScrollView'].map(name=>[name,native(name)]));
- const scope={exports:{},React,useState:React.useState,useRef:React.useRef,useEffect:React.useEffect,useCallback:React.useCallback,...components,
+ const {useCatalogSources}=evaluate('hooks/useCatalogSources.ts',{'expo-image-picker':{launchImageLibraryAsync:async()=>{imports.image++;return{canceled:true};}},'expo-document-picker':{getDocumentAsync:async()=>{imports.pdf++;return{canceled:true};}},'expo-file-system/legacy':{},'@/data/catalogImage':{prepareCatalogImage:async()=>{throw Error('Not used');}}});
+ const scope={useCatalogSources,GoPressable:components.TouchableOpacity,CatalogProductsEditor:()=>null,exports:{},React,useState:React.useState,useRef:React.useRef,useEffect:React.useEffect,useCallback:React.useCallback,...components,
   useBusinessConfig:()=>React.useContext(Context),useLanguage:()=>({lang,t:key=>translations[lang][key]??key}),...timing,...adapter,newTimingId:(()=>{let n=0;return()=>`new-${++n}`;})(),
   BLUE:'#1D4ED8',TEXT:'#111827',GRAY:'#374151',DIM:'#4B5563',RED:'#B91C1C',PURPLE:'#7E22CE',GREEN:'#166534',GOLD:'#C9A84C',c:{svcRow:serviceCardStyle,...presentationStyles},baseConfigStyles:{svcRow:serviceCardStyle,...presentationStyles},useBusinessActivityPresentation:styles=>({styles,color:v=>v,foreground:'#ffffff'}),trSector:value=>value,Feather:native('Feather'),
   CatalogAssociationManager:()=>null,BookingResourcesEditor:()=>null,GoOcrImportSheet:native('GoOcrImportSheet'),
   catalogImportCapabilities:async()=>({url:true,image:true,pdf:true,goAi:false}),...evaluate('../../lib/api-zod/src/catalog-classification.ts'),
-  useServiceComplementCatalog:()=>({error:null}),ServiceAssociatedProducts:()=>null,CatalogPhotoButton:native('CatalogPhotoButton'),
+  useServiceComplementCatalog:()=>({error:null,items:[]}),ServiceAssociatedProducts:()=>null,CatalogPhotoButton:native('CatalogPhotoButton'),
   isSharedCatalogPhotoReference:()=>false,isCatalogStorageReference:()=>false,
   Haptics:{selectionAsync:async()=>{}},Alert:{alert:(...args)=>alerts.push(args)},
   ImagePicker:{requestMediaLibraryPermissionsAsync:async()=>({status:'granted'}),launchImageLibraryAsync:async()=>{imports.image++;return{canceled:true};}},DocumentPicker:{getDocumentAsync:async()=>{imports.pdf++;return{canceled:true};}},
@@ -175,22 +176,14 @@ test('only service names are centered and remain editable and persisted without 
  }finally{await f.close();}
 });
 
-for(const lang of ['es','en'])test(lang+': four import choices preserve layout and inactive GO AI never sends a request',async()=>{
+for(const lang of ['es','en'])test(lang+': direct camera/gallery/PDF/web/GO IA choices never write services',async()=>{
  const f=await fixture(tint(),{lang});try{
-  const buttons=['image','pdf','web','go-ai'].map(kind=>f.get('service-import-'+kind));assert.ok(buttons.every(button=>typeof button.onPress==='function'));
-  const body=f.container.textContent;for(const key of ['biz_import_image_label','biz_import_pdf_label','biz_import_link_label'])assert.ok(body.includes(translations[lang][key]));
-  for(const key of ['biz_import_image_sub','biz_import_pdf_sub','biz_import_link_sub'])assert.ok(!body.includes(translations[lang][key]));
-  assert.doesNotMatch(body,/GO detectará nombres, precios y duraciones automáticamente/);
-  assert.equal(f.visible().filter(p=>p.native==='Feather'&&p.name==='camera').length,1);assert.equal(f.visible().filter(p=>p.native==='Feather'&&p.name==='file-text').length,1);assert.equal(f.visible().filter(p=>p.native==='Feather'&&p.name==='globe').length,1);
-  assert.ok(buttons[0].style.borderWidth>0);assert.equal(buttons[0].style,buttons[1].style);assert.ok(presentationStyles.importBtnsRow.gap>=10);assert.ok(presentationStyles.importBtnsRow.marginHorizontal>0);assert.ok(presentationStyles.importUrlBtn.marginHorizontal>0);
-  await f.settle(()=>buttons[0].onPress());assert.match(f.alerts.at(-1)[1],/Selecciona la fuente del catálogo/);assert.equal(f.imports.image,0);
-  await f.settle(()=>buttons[1].onPress());assert.equal(f.imports.pdf,1);
-  await f.settle(()=>buttons[2].onPress());const sheet=f.visible().find(p=>p.native==='GoOcrImportSheet');assert.equal(sheet.visible,true);assert.equal(sheet.isUrl,true);assert.equal(sheet.sourceFile,null);
-  await f.settle(()=>sheet.onClose());assert.equal(f.visible().find(p=>p.native==='GoOcrImportSheet').visible,false);assert.equal(f.calls.length,0,'Opening import options must not alter services');
-  await f.settle(()=>buttons[3].onPress());const ai=f.visible().find(p=>p.native==='GoOcrImportSheet');
-  assert.equal(ai.visible,true);assert.equal(ai.isAi,true);assert.equal(ai.aiAvailable,false);
-  assert.equal(f.imports.image,0);assert.equal(f.imports.pdf,1);assert.equal(f.calls.length,0);
-  await f.settle(()=>ai.onClose());
+  const buttons=['camera','gallery','pdf','web','go-ai'].map(kind=>f.get('service-import-'+kind));
+  await f.settle(()=>buttons[0].onPress());let sheet=f.visible().find(p=>p.native==='GoOcrImportSheet');assert.equal(sheet.cameraMode,true);await f.settle(()=>sheet.onCameraClose());
+  await f.settle(()=>buttons[1].onPress());assert.equal(f.imports.image,1);
+  await f.settle(()=>buttons[2].onPress());assert.equal(f.imports.pdf,1);
+  await f.settle(()=>buttons[3].onPress());sheet=f.visible().find(p=>p.native==='GoOcrImportSheet');assert.equal(sheet.isUrl,true);await f.settle(()=>sheet.onClose());
+  await f.settle(()=>buttons[4].onPress());sheet=f.visible().find(p=>p.native==='GoOcrImportSheet');assert.equal(sheet.isAi,true);assert.equal(sheet.aiAvailable,false);assert.equal(f.calls.length,0);
  }finally{await f.close();}
 });
 
@@ -200,7 +193,7 @@ test('the import heading and all four independent borders have sufficient contra
  const f=await fixture();try{
   assert.equal(translations.es.biz_import_from_price_list,'O importar desde tarifa');assert.ok(f.container.textContent.includes('O importar desde tarifa'));
   assert.ok(contrast(presentationStyles.importDividerTxt.color,'#FFFFFF')>=4.5);
-  for(const kind of ['image','pdf','web','go-ai']){const button=f.get('service-import-'+kind),style=Array.isArray(button.style)?button.style[0]:button.style;assert.ok(style.borderWidth>=1.5);for(const background of ['#FFFFFF','#FAFAFA','#F7F8FA'])assert.ok(contrast(style.borderColor,background)>=3);}
+  for(const kind of ['camera','gallery','pdf','web','go-ai']){const button=f.get('service-import-'+kind),style=Array.isArray(button.style)?button.style[0]:button.style;assert.ok(style.borderWidth>=1.5);for(const background of ['#FFFFFF','#FAFAFA','#F7F8FA'])assert.ok(contrast(style.borderColor,background)>=3);}
   assert.equal(f.calls.length,0);
  }finally{await f.close();}
 });

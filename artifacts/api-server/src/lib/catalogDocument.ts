@@ -103,10 +103,19 @@ export async function catalogVisionImage(mime: string, encoded: string): Promise
 }
 
 async function imageServices(path: string, timeout = 20000): Promise<ImportedService[]> {
-  // Built-in output flag also works when a deployment has language data without renderer config files.
-  const {stdout}=await run("tesseract",[path,"stdout","-l","spa+eng","--psm","11","-c","tessedit_create_tsv=1"],timeout);
-  if(!/^level\tpage_num\t/m.test(stdout)) throw new CatalogImportError("CATALOG_ENGINE_FORMAT","El lector no devolvió el formato esperado. No se guardó nada.");
-  return extractCatalogLayout(catalogTsvWords(stdout));
+  const deadline=Date.now()+timeout;
+  const read=async(mode:string) => {
+    // Automatic page segmentation preserves columns and coherent lines; sparse mode is a fallback.
+    const {stdout}=await run("tesseract",[path,"stdout","-l","spa+eng","--psm",mode,"-c","tessedit_create_tsv=1"],Math.max(1,deadline-Date.now()));
+    if(!/^level\tpage_num\t/m.test(stdout)) throw new CatalogImportError("CATALOG_ENGINE_FORMAT","El lector no devolvió el formato esperado. No se guardó nada.");
+    const words=catalogTsvWords(stdout),rows=extractCatalogLayout(words);
+    const priceTokens=words.filter(w=>/\d[,.]\d{2}(?:€|EUR)?$/.test(w.text)).length;
+    return {rows,priceTokens};
+  };
+  const primary=await read("3");
+  if(primary.rows.length>40 || primary.rows.length>=4 && primary.rows.length>=primary.priceTokens*.8 || deadline-Date.now()<2000) return primary.rows;
+  try {const fallback=await read("11");return fallback.rows.length>primary.rows.length?fallback.rows:primary.rows;}
+  catch(error) {if(primary.rows.length) return primary.rows;throw error;}
 }
 
 async function readPages(path: string, directory: string): Promise<{ services: ImportedService[]; ocrPages: number }> {

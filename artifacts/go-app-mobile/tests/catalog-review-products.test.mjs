@@ -45,7 +45,7 @@ test('confirmation and paid interpretation reject concurrent double presses; int
   await f.settle(()=>{void f.get('catalog-confirm').onPress();void f.get('catalog-confirm').onPress();});assert.equal(f.calls.saved.length,1);release();await f.settle();
  }finally{release();await f.close();}
  let answer;const aiGate=new Promise(r=>answer=r);const a=await reviewFixture({rows,isAi:true,ai:()=>aiGate});try{
-  assert.equal(a.get('catalog-ai-interpret').disabled,true);await a.settle(()=>a.get('catalog-ai-consent').onPress());
+  assert.equal(a.get('catalog-ai-interpret').disabled,false);assert.equal(a.calls.ai,0);
   await a.settle(()=>{void a.get('catalog-ai-interpret').onPress();void a.get('catalog-ai-interpret').onPress();});assert.equal(a.calls.ai,1);answer(rows);await a.settle();assert.match(a.container.textContent,/28 entradas para revisar/);
  }finally{answer(rows);await a.close();}
 });
@@ -54,4 +54,13 @@ for(const [width,fontScale] of [[320,1],[390,1],[768,1],[390,1.8]])test(`review 
   assert.equal(f.get('catalog-name-0').multiline,true);assert.ok(flat(f.get('catalog-select-0').style).minHeight>=44);assert.ok(flat(f.get('catalog-details-0').style).minHeight>=44);
   assert.ok(f.get('catalog-confirm'));assert.ok(f.get('catalog-cancel'));assert.equal(f.calls.saved.length,0);
  }finally{await f.close();}
+});
+
+
+test('review and save retain original noncontiguous category order, never alphabetically regroup',async()=>{
+ const ordered=[{name:'Zeta',price:9,category:'Entrantes'},{name:'Alfa',price:5,category:'Especiales'},{name:'Beta',price:6,category:'Entrantes'}].map(r=>({...r,description:'',duration:null}));
+ const f=await reviewFixture({rows:ordered});try{assert.ok(f.container.textContent.indexOf('Especiales')<f.container.textContent.lastIndexOf('Entrantes'));await f.settle(()=>f.get('catalog-confirm').onPress());assert.deepEqual(f.calls.saved[0].map(r=>r.name),['Zeta','Alfa','Beta']);}finally{await f.close();}
+});
+test('preparing a source disables interpretation and all picker actions without requiring a second consent control',async()=>{
+ const f=await reviewFixture({rows,isAi:true});try{await f.render({inputBusy:true});for(const id of ['catalog-ai-interpret','catalog-ai-camera','catalog-ai-photo','catalog-ai-pdf'])assert.equal(f.get(id).disabled,true);await f.settle(()=>f.get('catalog-ai-interpret').onPress());assert.equal(f.calls.ai,0);}finally{await f.close();}
 });
