@@ -3,6 +3,7 @@ import {GoCloseButton} from "@/components/ui/GoCloseButton";
 import React, { useState, useRef, useEffect, useMemo } from "react";
 import {
   View,
+  type ViewInstance,
   Text,
   PanResponder,
   Keyboard,
@@ -238,6 +239,7 @@ function computeConfigProgress(cfg: typeof import("@/contexts/GoBusinessConfigCo
 export function EmpresaPanel({ visible, onClose, initialModulo, onModuloChange, guidanceLevel = 5, onOpenVerificacion, onFinalizarWizard, previewReadOnly = false, bookingChangeReturnDate, onProposeBookingChange,onOpenMessage,onResolveEntry,canResolveEntry,handedness, onOpenContext, initialCompaniesOpen = false, onDemoNavigate }: EmpresaPanelProps) {
   const insets  = useSafeAreaInsets();
   const window = useWindowDimensions();
+  const floatingNavigationRef = useRef<ViewInstance>(null);
   const [wizardFooterHeight, setWizardFooterHeight] = useState(0);
   const [companyNavigationHeight, setCompanyNavigationHeight] = useState(44);
   const [reservationsFooterHeight, setReservationsFooterHeight] = useState(0);
@@ -695,7 +697,7 @@ export function EmpresaPanel({ visible, onClose, initialModulo, onModuloChange, 
             {modulo === "orbitas"         && <OrbitasScreen     guidanceLevel={guidanceLevel} />}
             {modulo === "consumo"         && <ConsumoScreen     guidanceLevel={guidanceLevel} />}
             {modulo === "zonas"           && <ZonasScreen       guidanceLevel={guidanceLevel} />}
-            {modulo === "empresa_config"   && <EmpresaConfigScreen onExit={closePanel} navigationScreenKey={navigationScreenKey} navigationButtonKey={navigationButtonKey} navigationHandedness={handedness} onManageCalendarConflicts={dateISO => { setExceptionCalendarDate(dateISO); goToModulo("reservas_config"); }} key={`ec-${businessDemo?.businessId ?? "live"}-${newEmpresaKey}`} onActivityCreated={demo ? openDemoConfiguration : undefined} keyboardManagedByParent companyAlignment={companyAlignment} fontScale={window.fontScale} onCompanyNavigationHeight={setCompanyNavigationHeight} startAtSteps={demo && openSelectedConfig} onOpenCompanies={demo ? openDemoBusinesses : undefined} contextNavigation={contextNavigation} onBack={goHome} onOpenVerificacion={previewReadOnly ? undefined : onOpenVerificacion} onFinalizarConfig={() => { goHome(); if (!previewReadOnly) onFinalizarWizard?.(); }} onFooterHeight={height => setWizardFooterHeight(current => current === height ? current : height)} initialStep={configInitialStep} goPrevRef={modulePrevRef} />}
+            {modulo === "empresa_config"   && <EmpresaConfigScreen onExit={closePanel} navigationScreenKey={navigationScreenKey} navigationButtonKey={navigationButtonKey} navigationHandedness={handedness} onManageCalendarConflicts={dateISO => { setExceptionCalendarDate(dateISO); goToModulo("reservas_config"); }} key={`ec-${businessDemo?.businessId ?? "live"}-${newEmpresaKey}`} onActivityCreated={demo ? openDemoConfiguration : undefined} keyboardManagedByParent floatingNavigationRef={floatingNavigationRef} companyAlignment={companyAlignment} fontScale={window.fontScale} onCompanyNavigationHeight={setCompanyNavigationHeight} startAtSteps={demo && openSelectedConfig} onOpenCompanies={demo ? openDemoBusinesses : undefined} contextNavigation={contextNavigation} onBack={goHome} onOpenVerificacion={previewReadOnly ? undefined : onOpenVerificacion} onFinalizarConfig={() => { goHome(); if (!previewReadOnly) onFinalizarWizard?.(); }} onFooterHeight={height => setWizardFooterHeight(current => current === height ? current : height)} initialStep={configInitialStep} goPrevRef={modulePrevRef} />}
             {modulo === "reservas_config"  && (demo ? <GoReservasDemoScreen onClose={goHome} onOpenMessage={onOpenMessage} onResolveEntry={onResolveEntry} canResolveEntry={canResolveEntry} handedness={handedness} onProposeBookingChange={onProposeBookingChange} navigateToDayISO={exceptionCalendarDate ?? bookingChangeReturnDate} hideFAB={true} onFooterHeightChange={setReservationsFooterHeight} /> : <GoReservasConfigScreen onClose={goHome} onOpenMessage={onOpenMessage} onResolveEntry={onResolveEntry} canResolveEntry={canResolveEntry} handedness={handedness} onProposeBookingChange={onProposeBookingChange} navigateToDayISO={exceptionCalendarDate ?? bookingChangeReturnDate} onOpenVerificacion={previewReadOnly ? undefined : onOpenVerificacion} hideFAB={true} onFooterHeightChange={setReservationsFooterHeight} />)}
             {modulo === "deportes_screen"  && <GoDeportesScreen onClose={goHome} onOpenBooking={(_id, _label, _emoji, _color) => { goToModulo("reservas_config"); }} onOpenVerificacion={onOpenVerificacion} />}
 
@@ -723,7 +725,7 @@ export function EmpresaPanel({ visible, onClose, initialModulo, onModuloChange, 
 
         {/* ── FABs flotantes — arrastrable con long-press ──────────────────── */}
         {!configKeyboardVisible && (
-          <GoNavigationFloating screenKey={navigationScreenKey} buttonKey={navigationButtonKey}
+          <GoNavigationFloating screenKey={navigationScreenKey} buttonKey={navigationButtonKey} contentRef={floatingNavigationRef}
             handedness={handedness} width={64} height={hasPrevious ? 136 : 64} vertical keyboardResponsive
             initialRight={20} protectedTop={wizardHeaderReserve}
             protectedBottom={Math.max(0, navigationFooterReserve - insets.bottom)}>{fabButtons}</GoNavigationFloating>

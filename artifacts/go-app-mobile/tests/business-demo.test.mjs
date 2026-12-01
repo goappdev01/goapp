@@ -260,6 +260,7 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
   });
   const imports = {
     "@workspace/api-zod": modulePublicationPolicy,
+    "@/lib/businessSpaceLayout": loadPure("lib/businessSpaceLayout.ts"),
     "@/hooks/useBookingModulePublication": loadModulePublicationHook(React, { context: "BUSINESS", owner: authorized }),
     react: { ...React, default: React }, "react-native": native,
     "react/compiler-runtime": { c: size => React.useMemo(() => new Array(size).fill(Symbol.for("react.memo_cache_sentinel")), []) },
@@ -2282,4 +2283,13 @@ test('restaurant capacities: the existing floor editor edits an individual area 
  const f=dataFixture();await f.store.updateConfig({sectorId:'restauracion',subId:'restaurante',plantillaItems:[{id:'tables',label:'Mesas',count:1,capacity:4,zone:'Sala'}]});await f.store.reconcileProfessionalPlan();
  const ui=uiFixture(f),Floor=ui.load('components/booking/PlanoEmpresaScreen.tsx').PlanoEmpresaScreen,props={businessId:f.store.businessId,onClose(){},hideFAB:true};ui.render(Floor,props);await turn();let tree=ui.render(Floor,props),card=component(tree,'FloorElementView');const id=card.props.el.id;card.props.onDoubleTap(id);tree=ui.render(Floor,props);
  const editor=component(tree,'ElementEditor');assert.equal(editor.props.showZone,true);ui.render(editor.type,editor.props);let sheet=ui.render(editor.type,editor.props);const zone=nodes(sheet).find(n=>n.props.testID==='floor-element-zone');assert.ok(zone);zone.props.onChangeText('Rincón de la sala');sheet=ui.render(editor.type,editor.props);await button(sheet,localized.es.floor_save_changes).props.onPress();tree=ui.render(Floor,props);await button(tree,'Guardar').props.onPress();const restored=await f.make().load();assert.equal(restored.plan.elements[0].id,id);assert.equal(restored.plan.elements[0].zone,'Rincón de la sala');assert.equal(restored.config.plantillaItems[0].zone,'Sala');
+});
+test('restaurant compact layout: black full labels, centered narrow numbers and expanding areas on iPhone/tablet without data writes',async()=>{
+ for(const [width,fontScale] of [[320,1],[390,1],[768,1],[1024,1.5]]){
+  const f=dataFixture();await f.store.updateConfig({sectorId:'restauracion',subId:'restaurante',plantillaItems:[{id:'tables',label:'Mesas de la sala',count:5,capacity:4,zone:'Sala'}]});const before=JSON.stringify(f.store.getSnapshot()),ui=configurationUI(f,4,{width,fontScale}),{page}=ui.enterStep('StepEspacios'),flat=style=>Object.assign({},...(Array.isArray(style)?style.flat(Infinity):[style]).filter(Boolean));
+  const row=nodes(page()).find(n=>n.props.testID==='space-resources-tables'),field=nodes(row).find(n=>n.props.testID==='space-capacity-tables'),zone=nodes(row).find(n=>n.props.testID==='space-zone-tables');
+  assert.equal(flat(field.props.style).textAlign,'center');assert.ok(flat(field.props.style).height<=42);const numberColumn=nodes(row).find(n=>n.children?.includes(field));assert.equal(numberColumn.props.style.width,Math.ceil(76*fontScale));const zoneColumn=nodes(row).find(n=>n.children?.includes(zone));assert.equal(zoneColumn.props.style.flexGrow,1);assert.equal(zoneColumn.props.style.flexBasis,0);
+  for(const label of ['Comensales por elemento','Zona']){const node=nodes(row).find(n=>n.type==='Text'&&text(n)===label);assert.ok(node);assert.equal(flat(node.props.style).color,'#000000');}
+  button(page(),'Añadir').props.onPress();const newField=nodes(page()).find(n=>n.props.testID==='new-space-capacity');assert.equal(flat(newField.props.style).textAlign,'center');assert.equal(newField.props.accessibilityLabel,'Comensales por elemento');assert.equal(JSON.stringify(f.store.getSnapshot()),before);
+ }
 });

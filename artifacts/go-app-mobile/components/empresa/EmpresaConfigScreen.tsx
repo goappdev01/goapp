@@ -1,4 +1,5 @@
 import type { ScrollViewInstance, TextInputInstance, ViewInstance } from "react-native";
+import { businessSpaceMetrics, businessControlScrollDelta, type BusinessControlRect } from "@/lib/businessSpaceLayout";
 import { BusinessWorkHoursSwitch } from "@/components/ui/BusinessWorkHoursSwitch";
 /**
  * EmpresaConfigScreen
@@ -269,6 +270,7 @@ interface EmpresaConfigScreenProps {
   onManageCalendarConflicts?: (dateISO: string) => void;
   onFinalizarConfig?:  () => void;
   onFooterHeight?: (height: number) => void;
+  floatingNavigationRef?: React.RefObject<ViewInstance | null>;
   onCompanyNavigationHeight?: (height: number) => void;
   companyAlignment?: "left" | "center" | "right";
   fontScale?: number;
@@ -345,7 +347,7 @@ function useStepSave(saveRef: StepSaveRef | undefined, flush: () => Promise<void
   }, [saveRef]);
 }
 
-export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "empresa", navigationButtonKey = "main", navigationHandedness, onOpenVerificacion, onManageCalendarConflicts, onFinalizarConfig, onFooterHeight, onCompanyNavigationHeight, companyAlignment = "right", fontScale = 1, initialStep = 0, goPrevRef, onOpenCompanies, contextNavigation, keyboardManagedByParent = false, startAtSteps = false, onActivityCreated }: EmpresaConfigScreenProps & { goPrevRef?: React.MutableRefObject<(() => void) | null> }) {
+export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "empresa", navigationButtonKey = "main", navigationHandedness, onOpenVerificacion, onManageCalendarConflicts, onFinalizarConfig, onFooterHeight, floatingNavigationRef, onCompanyNavigationHeight, companyAlignment = "right", fontScale = 1, initialStep = 0, goPrevRef, onOpenCompanies, contextNavigation, keyboardManagedByParent = false, startAtSteps = false, onActivityCreated }: EmpresaConfigScreenProps & { goPrevRef?: React.MutableRefObject<(() => void) | null> }) {
   const insets = useSafeAreaInsets();
   const { t, lang } = useLanguage();
   const STEPS = buildStepsCfg(t);
@@ -395,6 +397,33 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
   const activeNewInput = useRef<TextInputInstance | null>(null);
   const scrollOffset=useRef(0),revealSequence=useRef(0);
   const activeReveal=useRef<((input:TextInputInstance)=>void)|null>(null);
+  const [spaceNavigationHeight, setSpaceNavigationHeight] = useState(136);
+  const [wizardActionHeight, setWizardActionHeight] = useState(0);
+  const [spaceContentTop, setSpaceContentTop] = useState(0);
+  const spaceTopRequest = useRef<{ input: TextInputInstance; y: number } | null>(null);
+  const revealSpaceField = useCallback((input: TextInputInstance) => {
+    activeNewInput.current = input; activeReveal.current = revealSpaceField;
+    const sequence = ++revealSequence.current;
+    scrollRef.current?.measureInWindow((x,y,width,height) => input.measureInWindow((ix,iy,iw,ih) => {
+      const apply = (floating?: BusinessControlRect) => {
+        if (sequence !== revealSequence.current || activeNewInput.current !== input || !input.isFocused()) return;
+        const viewport = { x,y,width,height: Math.max(0,height - (wizardActionHeight || 72 + insets.bottom)) };
+        const delta = businessControlScrollDelta(viewport,{x:ix,y:iy,width:iw,height:ih},floating);
+        const missingTop = -(scrollOffset.current + delta);
+        if (missingTop > 1) {
+          if (spaceTopRequest.current?.input === input && Math.abs(spaceTopRequest.current.y - iy) < 1) return;
+          spaceTopRequest.current = { input, y: iy }; setSpaceContentTop(previous => previous + missingTop); return;
+        }
+        spaceTopRequest.current = null;
+        if (Math.abs(delta) > 1) scrollRef.current?.scrollTo({ y: Math.max(0,scrollOffset.current + delta), animated: false });
+      };
+      const navigation = floatingNavigationRef?.current;
+      if (navigation) navigation.measureInWindow((fx,fy,fw,fh) => {
+        if (fh > 0) setSpaceNavigationHeight(previous => Math.abs(previous - fh) > 1 ? fh : previous);
+        apply({x:fx,y:fy,width:fw,height:fh});
+      }); else apply();
+    }));
+  }, [floatingNavigationRef, wizardActionHeight, insets.bottom]);
   const revealNameField = useCallback((input: TextInputInstance) => {
     activeNewInput.current = input;activeReveal.current=revealNameField;
     const sequence=++revealSequence.current;
@@ -413,7 +442,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
       scrollRef.current?.scrollTo({ y: Math.max(0, y - 24), animated: true });
     }, () => {});
   }, []);
-  useEffect(() => { activeNewInput.current = null; }, [currentStep]);
+  useEffect(() => { activeNewInput.current = null; setSpaceContentTop(0); spaceTopRequest.current = null; }, [currentStep]);
   const companyTransitionBusy = useRef(false);
   const [openingCompanies, setOpeningCompanies] = useState(false);
   const openCompanies = async () => {
@@ -757,9 +786,10 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
       }]}>
         <ScrollView
           ref={scrollRef}
-          onLayout={compactFooter ? () => { if (activeNewInput.current?.isFocused()) activeReveal.current?.(activeNewInput.current); } : undefined}
+          onLayout={compactFooter || currentStep === 4 ? () => { if (activeNewInput.current?.isFocused()) activeReveal.current?.(activeNewInput.current); } : undefined}
           style={{ flex: 1 }}
-          contentContainerStyle={{ paddingBottom: 84 + (keyboardVisible ? 0 : insets.bottom) }}
+          contentContainerStyle={{ paddingTop: currentStep === 4 ? spaceContentTop : 0, paddingBottom: 84 + (keyboardVisible ? 0 : insets.bottom) + (currentStep === 4 ? spaceNavigationHeight + 8 : 0) }}
+          onContentSizeChange={currentStep === 4 ? () => { if (activeNewInput.current?.isFocused()) activeReveal.current?.(activeNewInput.current); } : undefined}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
@@ -837,7 +867,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
             {currentStep === 1 && <StepUbicacion onFocusField={compactFooter ? revealProfessional : undefined} />}
             {currentStep === 2 && <StepHorario key={config.businessId ?? "draft"} currentSector={currentSector} onManageConflicts={onManageCalendarConflicts} />}
             {currentStep === 3 && <StepServicios currentSector={currentSector} saveRef={stepSaveRef} />}
-            {currentStep === 4 && <StepEspacios currentSector={currentSector} saveRef={stepSaveRef} onRevealProfessional={revealProfessional} />}
+            {currentStep === 4 && <StepEspacios currentSector={currentSector} saveRef={stepSaveRef} onRevealProfessional={revealProfessional} onRevealField={revealSpaceField} />}
             {currentStep === 5 && <StepReservas saveRef={stepSaveRef} />}
             {currentStep === 6 && <StepPlano currentSector={currentSector} onOpenEditor={openFloorEditor} />}
             {currentStep === 7 && (
@@ -853,7 +883,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
       </Animated.View>
 
       {/* ── Footer navigation — solo avance; retroceso via FAB flotante ── */}
-      <View testID="business-wizard-footer" onLayout={event => onFooterHeight?.(event.nativeEvent.layout.height)}
+      <View testID="business-wizard-footer" onLayout={event => { setWizardActionHeight(event.nativeEvent.layout.height); onFooterHeight?.(event.nativeEvent.layout.height); }}
         pointerEvents="box-none" style={{position:"absolute",left:0,right:0,bottom:0,height:72+(keyboardVisible?0:insets.bottom),paddingBottom:8+(keyboardVisible?0:insets.bottom),paddingHorizontal:20,flexDirection:"row",alignItems:"flex-end",justifyContent:companyAlignment==="left"?"flex-start":"flex-end"}}>
         <TouchableOpacity
           activeOpacity={canProceed ? 0.88 : 1}
@@ -1841,8 +1871,8 @@ function ProfessionalScheduleSection({
   );
 }
 
-function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
-  currentSector: Sector | null; saveRef?: StepSaveRef; onRevealProfessional?: (input: TextInputInstance) => void;
+function StepEspacios({ currentSector, saveRef, onRevealProfessional, onRevealField }: {
+  currentSector: Sector | null; saveRef?: StepSaveRef; onRevealProfessional?: (input: TextInputInstance) => void; onRevealField?: (input: TextInputInstance) => void;
 }) {
   const { t, lang } = useLanguage();
   const { config, updateConfig, demo, waitForConfigSave } = useBusinessConfig();
@@ -1881,6 +1911,7 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
   const [draftNames, setDraftNamesLocal] = useState<Record<string, string>>({});
   const draftNamesRef = useRef(draftNames);
   const professionalInputs = useRef(new Map<string, TextInputInstance>());
+  const revealResource = (key: string) => { const input = professionalInputs.current.get(key); if (input) onRevealField?.(input); };
   const pendingReveal = useRef<string | null>(null);
   const lastCreatedProfessional = useRef<string | null>(null);
   const addingProfessionalRef = useRef(false);
@@ -1949,6 +1980,9 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
   const { width: spaceScreenWidth, fontScale: spaceFontScale } = useWindowDimensions();
   const [spaceRowWidth, setSpaceRowWidth] = useState(0);
   const rowLayout = spaceRowLayout(items, spaceRowWidth || Math.max(160, spaceScreenWidth - 88), spaceFontScale);
+  const resourceLayout = businessSpaceMetrics(spaceFontScale);
+  const resourceInput = { minHeight: resourceLayout.fieldHeight, height: resourceLayout.fieldHeight, paddingHorizontal: 8, paddingVertical: 4, borderWidth: 1, borderColor: BORDER, borderRadius: 10, backgroundColor: "#FFFFFF", color: "#000000" };
+  const resourceTitle = { color: "#000000", fontSize: 12, lineHeight: 14, minHeight: resourceLayout.labelHeight };
   const color    = currentSector?.color ?? BLUE;
   const addLabel = getAddLabel(config.subId);
   const sectorId = SUB_TO_SECTOR[config.subId ?? ""] ?? "";
@@ -2229,15 +2263,17 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
         )}
 
         {items.map(item => (
-          <View key={item.id}>
+          <View key={item.id} style={restaurantResources ? { width: "100%", maxWidth: resourceLayout.maxWidth, alignSelf: "center", marginBottom: 6 } : undefined}>
             {/* ── Item header row ── */}
-            <View testID={"space-group-" + item.id} onLayout={event => { if (!isPeople) { const width = Math.max(0, event.nativeEvent.layout.width - 26); setSpaceRowWidth(previous => Math.abs(previous - width) > 1 ? width : previous); } }} style={[c.itemRow, { borderColor: color + "25", backgroundColor: color + "04" }, !isPeople && { columnGap: 8, rowGap: 8, flexWrap: rowLayout.stacked ? "wrap" : "nowrap" }]}>
+            <View testID={"space-group-" + item.id} onLayout={event => { if (!isPeople) { const width = Math.max(0, event.nativeEvent.layout.width - 26); setSpaceRowWidth(previous => Math.abs(previous - width) > 1 ? width : previous); } }} style={[c.itemRow, { borderColor: color + "25", backgroundColor: color + "04" }, !isPeople && { columnGap: 8, rowGap: 8, flexWrap: rowLayout.stacked ? "wrap" : "nowrap" }, restaurantResources && { paddingVertical: 6, marginBottom: 2 }]}>
               <View style={isPeople ? { flexDirection: "row", alignItems: "center", flex: 1, gap: 10 } : { flexDirection: "row", alignItems: "center", gap: 6, flexGrow: 1, flexShrink: 1, flexBasis: rowLayout.stacked ? "100%" : 0 }}>
               <TouchableOpacity onPress={() => cycleEmoji(item.id)} disabled={!isPeople && ["mesa", "silla", "butaca"].includes(getItemType(item))} hitSlop={8} activeOpacity={0.6}>
                 {!isPeople && ["mesa", "silla", "butaca"].includes(getItemType(item)) ? <PhysicalElementIcon type={getItemType(item) as PhysicalSeatType} size={24} color={color} /> : <Text style={{ fontSize: 20, minWidth: 28, textAlign: "center" }}>{item.emoji}</Text>}
               </TouchableOpacity>
               <TextInput
                 style={[c.itemInput, { flex: 1 }]}
+                ref={input => { const key = "space-name:" + item.id; if (input) professionalInputs.current.set(key,input); else professionalInputs.current.delete(key); }}
+                onFocus={!isPeople ? () => revealResource("space-name:" + item.id) : undefined}
                 value={item.label}
                 onChangeText={v => patchLabel(item.id, v)}
                 placeholder={t("biz_space_name_placeholder")}
@@ -2271,23 +2307,27 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
               </View>
             </View>
 
-            {restaurantResources && <View testID={"space-resources-" + item.id} style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, paddingHorizontal: 8, paddingBottom: 10 }}>
-              <View style={{ minWidth: 118, flexGrow: 1 }}>
-                <Text style={{ color: DIM, fontSize: 12 }}>{lang === "en" ? "Guests per unit" : "Comensales por puesto"}</Text>
-                <TextInput testID={"space-capacity-" + item.id} accessibilityLabel={(lang === "en" ? "Capacity per unit of " : "Capacidad por puesto de ") + item.label}
+            {restaurantResources && <View testID={"space-resources-" + item.id} style={{ flexDirection: "row", alignItems: "flex-end", flexWrap: "wrap", gap: resourceLayout.gap, paddingHorizontal: 4, paddingBottom: 4 }}>
+              <View style={{ width: resourceLayout.numberWidth, flexGrow: 0, flexShrink: 0 }}>
+                <Text style={resourceTitle}>{lang === "en" ? "Guests per element" : "Comensales por elemento"}</Text>
+                <TextInput testID={"space-capacity-" + item.id} accessibilityLabel={(lang === "en" ? "Guests per element of " : "Comensales por elemento de ") + item.label}
+                  ref={input => { const key = "space-capacity:" + item.id; if (input) professionalInputs.current.set(key,input); else professionalInputs.current.delete(key); }}
+                  onFocus={() => revealResource("space-capacity:" + item.id)} hitSlop={{top:3,bottom:3,left:0,right:0}}
                   value={capacityDrafts.current[item.id] ?? groupCapacity(item)} keyboardType="number-pad" returnKeyType="done"
                   placeholder={lang === "en" ? "From floor plan" : "Según plano"} placeholderTextColor={DIM}
                   onChangeText={value => { capacityDrafts.current[item.id] = value; setNewSpaceError(""); renderResourceDraft(n => n + 1); }}
                   onBlur={() => void commitResourceFields()} onSubmitEditing={() => void commitResourceFields()}
-                  style={[c.itemInput, { minHeight: 44, paddingHorizontal: 10, borderWidth: 1, borderColor: BORDER, borderRadius: 10, backgroundColor: "#FFFFFF", color: TEXT }]} />
+                  style={[c.itemInput, resourceInput, { textAlign: "center" }]} />
               </View>
-              <View style={{ minWidth: 118, flexGrow: 2 }}>
-                <Text style={{ color: DIM, fontSize: 12 }}>{lang === "en" ? "Area" : "Zona"}</Text>
+              <View style={{ minWidth: 124, flexGrow: 1, flexShrink: 1, flexBasis: 0 }}>
+                <Text style={resourceTitle}>{lang === "en" ? "Area" : "Zona"}</Text>
                 <TextInput testID={"space-zone-" + item.id} accessibilityLabel={(lang === "en" ? "Area of " : "Zona de ") + item.label}
+                  ref={input => { const key = "space-zone:" + item.id; if (input) professionalInputs.current.set(key,input); else professionalInputs.current.delete(key); }}
+                  onFocus={() => revealResource("space-zone:" + item.id)} hitSlop={{top:3,bottom:3,left:0,right:0}}
                   value={zoneDrafts.current[item.id] ?? item.zone ?? item.label} returnKeyType="done" maxLength={160}
                   onChangeText={value => { zoneDrafts.current[item.id] = value; setNewSpaceError(""); renderResourceDraft(n => n + 1); }}
                   onBlur={() => void commitResourceFields()} onSubmitEditing={() => void commitResourceFields()}
-                  style={[c.itemInput, { minHeight: 44, paddingHorizontal: 10, borderWidth: 1, borderColor: BORDER, borderRadius: 10, backgroundColor: "#FFFFFF", color: TEXT }]} />
+                  style={[c.itemInput, resourceInput]} />
               </View>
             </View>}
 
@@ -2510,7 +2550,7 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
 
         {/* Para sectores de espacios: formulario para añadir un nuevo tipo de espacio */}
         {!isPeople && (addingNew ? (
-          <View style={[c.itemRow, { flexDirection: "column", alignItems: "stretch", borderColor: BLUE + "40", backgroundColor: BLUE + "04", gap: 10 }]}>
+          <View style={[c.itemRow, { flexDirection: "column", alignItems: "stretch", borderColor: BLUE + "40", backgroundColor: BLUE + "04", gap: 10 }, restaurantResources && { width: "100%", maxWidth: resourceLayout.maxWidth, alignSelf: "center", gap: 6, paddingVertical: 6, marginBottom: 4 }]}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               <View style={{ flexDirection: "row", gap: 6 }}>
                 {(["mesa", "silla", "butaca"] as const).map(type => <TouchableOpacity key={type} testID={"space-type-" + type}
@@ -2543,8 +2583,11 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
               accessibilityHint={lang === "en" ? "Enter a name before pressing Add." : "Escribe un nombre antes de pulsar Añadir."}
               style={[c.itemInput, { minHeight: 44, paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1.5, borderRadius: 10,
                 backgroundColor: newSpaceNameRequired ? "#FFF4BF" : "#FFFFFF", borderColor: newSpaceNameRequired ? "#A67C00" : BORDER,
-                color: newSpaceNameRequired ? "#000000" : TEXT }]}
+                color: newSpaceNameRequired ? "#000000" : TEXT }, restaurantResources && { minHeight: resourceLayout.fieldHeight, height: resourceLayout.fieldHeight, paddingHorizontal: 8, paddingVertical: 4, color: "#000000" }]}
               value={newLabel}
+              ref={input => { if (input) professionalInputs.current.set("new-space-name",input); else professionalInputs.current.delete("new-space-name"); }}
+              onFocus={() => revealResource("new-space-name")}
+              hitSlop={{top:3,bottom:3,left:0,right:0}}
               editable={!spaceBusy}
               onChangeText={value => { setNewLabel(value); setNewSpaceError(""); }}
               placeholder={(lang === "en" ? "Example: " : "Ejemplo: ") + nameExample}
@@ -2557,22 +2600,28 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional }: {
               {lang === "en" ? "Enter a name before pressing Add." : "Escribe un nombre antes de pulsar Añadir."}
             </Text>}
             {restaurantResources && <>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-                <View style={{ flexGrow: 1, minWidth: 90 }}>
-                  <Text style={{ fontSize: 12, color: DIM }}>{lang === "en" ? "Quantity" : "Cantidad"}</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: resourceLayout.gap }}>
+                  <Text style={{ fontSize: 12, color: "#000000" }}>{lang === "en" ? "Quantity" : "Cantidad"}</Text>
                   <TextInput testID="new-space-count" accessibilityLabel={lang === "en" ? "Number of identical units" : "Cantidad de puestos iguales"}
-                    value={newCount} editable={!spaceBusy} onChangeText={setNewCount} keyboardType="number-pad" style={[c.itemInput, { minHeight: 44, borderWidth: 1, borderColor: BORDER, borderRadius: 10, paddingHorizontal: 10 }]} />
+                    ref={input => { if (input) professionalInputs.current.set("new-space-count",input); else professionalInputs.current.delete("new-space-count"); }} onFocus={() => revealResource("new-space-count")}
+                    hitSlop={{top:3,bottom:3,left:0,right:0}} value={newCount} editable={!spaceBusy} onChangeText={setNewCount} keyboardType="number-pad" style={[c.itemInput, resourceInput, { width: resourceLayout.numberWidth, textAlign: "center" }]} />
+              </View>
+              <View style={{ flexDirection: "row", alignItems: "flex-end", flexWrap: "wrap", gap: resourceLayout.gap }}>
+                <View style={{ width: resourceLayout.numberWidth, flexGrow: 0, flexShrink: 0 }}>
+                  <Text style={resourceTitle}>{lang === "en" ? "Guests per element" : "Comensales por elemento"}</Text>
+                  <TextInput testID="new-space-capacity" accessibilityLabel={lang === "en" ? "Guests per element" : "Comensales por elemento"}
+                    ref={input => { if (input) professionalInputs.current.set("new-space-capacity",input); else professionalInputs.current.delete("new-space-capacity"); }} onFocus={() => revealResource("new-space-capacity")}
+                    hitSlop={{top:3,bottom:3,left:0,right:0}} value={newCapacity} editable={!spaceBusy} onChangeText={setNewCapacity} keyboardType="number-pad" style={[c.itemInput, resourceInput, { textAlign: "center" }]} />
                 </View>
-                <View style={{ flexGrow: 2, minWidth: 130 }}>
-                  <Text style={{ fontSize: 12, color: DIM }}>{lang === "en" ? "Guests per unit" : "Comensales por puesto"}</Text>
-                  <TextInput testID="new-space-capacity" accessibilityLabel={lang === "en" ? "Capacity per unit" : "Capacidad por puesto"}
-                    value={newCapacity} editable={!spaceBusy} onChangeText={setNewCapacity} keyboardType="number-pad" style={[c.itemInput, { minHeight: 44, borderWidth: 1, borderColor: BORDER, borderRadius: 10, paddingHorizontal: 10 }]} />
+                <View style={{ minWidth: 124, flexGrow: 1, flexShrink: 1, flexBasis: 0 }}>
+                  <Text style={resourceTitle}>{lang === "en" ? "Area" : "Zona"}</Text>
+                  <TextInput testID="new-space-zone" accessibilityLabel={lang === "en" ? "Area" : "Zona"} editable={!spaceBusy} value={newZone} onChangeText={setNewZone} maxLength={160}
+                    accessibilityHint={lang === "en" ? "Defaults to the group name." : "Si no indicas otra, se usa el nombre del grupo."}
+                    ref={input => { if (input) professionalInputs.current.set("new-space-zone",input); else professionalInputs.current.delete("new-space-zone"); }} onFocus={() => revealResource("new-space-zone")}
+                    hitSlop={{top:3,bottom:3,left:0,right:0}} placeholder={lang === "en" ? "Dining room, terrace, bar…" : "Sala, terraza, barra…"} placeholderTextColor={DIM}
+                    style={[c.itemInput, resourceInput]} />
                 </View>
               </View>
-              <Text style={{ fontSize: 12, color: DIM }}>{lang === "en" ? "Area (defaults to the group name)" : "Zona (por defecto, el nombre del grupo)"}</Text>
-              <TextInput testID="new-space-zone" accessibilityLabel={lang === "en" ? "Area" : "Zona"} editable={!spaceBusy} value={newZone} onChangeText={setNewZone} maxLength={160}
-                placeholder={lang === "en" ? "Dining room, terrace, bar…" : "Sala, terraza, barra…"} placeholderTextColor={DIM}
-                style={[c.itemInput, { minHeight: 44, borderWidth: 1, borderColor: BORDER, borderRadius: 10, paddingHorizontal: 10 }]} />
             </>}
             {!!newSpaceError && <Text testID="new-space-error" accessibilityRole="alert" style={{ color: RED, fontSize: 13 }}>{newSpaceError}</Text>}
             <View style={{ flexDirection: "row", gap: 10 }}>
