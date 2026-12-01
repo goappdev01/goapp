@@ -21,6 +21,8 @@
     "@react-native/metro-config": "0.88.0",
     "@stardazed/streams-text-encoding": "^1.0.2",
     "@tanstack/react-query": "catalog:",
+    "@types/base64-js": "^1.5.0",
+    "@types/jpeg-js": "^0.3.7",
     "@types/papaparse": "^5.5.2",
     "@types/react": "~19.3.0",
     "@types/react-dom": "~19.3.0",
@@ -77,8 +79,11 @@
   },
   "dependencies": {
     "@playcanvas/supersplat-viewer": "1.44.0",
+    "base64-js": "^1.5.1",
     "expo-asset": "~58.0.18",
+    "expo-image-manipulator": "~58.0.16",
     "expo-sharing": "~58.0.23",
+    "jpeg-js": "^0.4.4",
     "playcanvas": "2.24.3",
     "react-native-webview": "14.0.1",
     "three": "0.187.0"
