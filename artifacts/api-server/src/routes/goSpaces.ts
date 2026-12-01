@@ -6,7 +6,8 @@ import { createKiriVideoAdapter } from "../lib/spaceReconstructionProvider";
 import { downloadKiriModels, extractKiriModelStream } from "../lib/spaceModelDownload";
 import { optimizeSpaceGlb } from "../lib/spaceModelOptimize";
 import { extractPrivateSplat, preparePrivateSog } from "../lib/spaceSplatPrepare";
-import { inspectKiriVideo, prepareKiriVideo } from "../lib/spaceVideoPrepare";
+import { inspectKiriVideo, prepareKiriVideo, MAX_PRIVATE_CAPTURE_BYTES,
+  MAX_PREPARED_CAPTURE_BYTES } from "../lib/spaceVideoPrepare";
 
 const router: IRouter = Router();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -714,12 +715,17 @@ router.get("/:spaceId/references", async (req, res) => {
 });
 
 /** Binary uploads stay private. The caller JWT is checked by API and Storage RLS. */
-router.post("/:spaceId/media/:mediaId/content", express.raw({ type: "*/*", limit: "41mb" }), async (req, res) => {
+router.post("/:spaceId/media/:mediaId/content", express.raw({ type: "*/*", limit: "121mb" }), async (req, res) => {
   const spaceId = String(req.params.spaceId), mediaId = String(req.params.mediaId);
   const mime = String(req.header("content-type") ?? "").split(";")[0].toLowerCase();
   const format = formats[mime], body = req.body as Buffer;
   const phase = req.header("x-go-space-phase") || null;
   const usage = req.header("x-go-space-usage") || null;
+  const captureSource = usage === "capture" && format?.kind === "video";
+  const needsPreparation = captureSource && Buffer.isBuffer(body) && body.length > MAX_PREPARED_CAPTURE_BYTES;
+  const acceptedBytes = captureSource ? MAX_PRIVATE_CAPTURE_BYTES : format?.limit ?? 0;
+  const storedMime = needsPreparation ? "video/mp4" : mime;
+  const sourceSha256 = needsPreparation ? createHash("sha256").update(body).digest("hex") : null;
   const documentType = req.header("x-go-space-document-type") || null;
   const width = Number(req.header("x-go-space-width")), height = Number(req.header("x-go-space-height"));
   const durationSeconds = Number(req.header("x-go-space-duration"));
@@ -727,7 +733,7 @@ router.post("/:spaceId/media/:mediaId/content", express.raw({ type: "*/*", limit
   try { name = decodeURIComponent(req.header("x-go-space-file-name") ?? `archivo.${format?.ext ?? "bin"}`).trim().slice(0, 100); }
   catch { fail(res, 400, "SPACE_INVALID"); return; }
   if (!uuid.test(spaceId) || !fileId.test(mediaId) || !format || format.kind === "model" || !Buffer.isBuffer(body)
-    || body.length < 1 || body.length > format.limit || !matchesFile(body, mime)
+    || body.length < 1 || body.length > acceptedBytes || !matchesFile(body, mime)
     || phase !== null && !["before", "after"].includes(phase)
     || format?.kind === "document" && phase !== null
     || usage !== null && !["plan", "photo", "document", "capture"].includes(usage)
@@ -743,7 +749,7 @@ router.post("/:spaceId/media/:mediaId/content", express.raw({ type: "*/*", limit
     if (!access.ok || !Array.isArray(access.payload) || access.payload.length !== 1) {
       fail(res, access.ok ? 403 : access.status, access.ok ? "SPACE_FORBIDDEN" : access.code); return;
     }
-    const objectPath = `${spaceId}/${mediaId}.${format.ext}`;
+    const objectPath = `${spaceId}/${mediaId}.${needsPreparation ? "mp4" : format.ext}`;
     const metadataQuery = new URLSearchParams({ space_id: `eq.${spaceId}`, id: `eq.${mediaId}`,
       select: "id,space_id,kind,phase,object_path,mime_type,byte_size,metadata", limit: "1" });
     const previous = await request(req, `/rest/v1/go_space_media?${metadataQuery}`);
@@ -751,8 +757,13 @@ router.post("/:spaceId/media/:mediaId/content", express.raw({ type: "*/*", limit
       previous.ok ? "SPACE_UNAVAILABLE" : previous.code); return; }
     if (previous.payload.length) {
       const existing = previous.payload[0] as { object_path?: string; mime_type?: string; byte_size?: number;
-        phase?: string | null; metadata?: { usage?: string | null; documentType?: string | null } };
-      if (existing.object_path !== objectPath || existing.mime_type !== mime || existing.byte_size !== body.length
+        phase?: string | null; metadata?: { usage?: string | null; documentType?: string | null;
+          sourceBytes?: number; sourceSha256?: string } };
+      if (existing.object_path !== objectPath || existing.mime_type !== storedMime
+        || (needsPreparation ? existing.metadata?.sourceBytes !== body.length
+          || existing.metadata?.sourceSha256 !== sourceSha256
+          || !existing.byte_size || existing.byte_size >= MAX_PREPARED_CAPTURE_BYTES
+          : existing.byte_size !== body.length)
         || (existing.phase ?? null) !== phase || (existing.metadata?.usage ?? null) !== usage
         || (existing.metadata?.documentType ?? null) !== documentType) {
         fail(res, 409, "SPACE_CHANGED"); return;
@@ -760,23 +771,46 @@ router.post("/:spaceId/media/:mediaId/content", express.raw({ type: "*/*", limit
       res.json({ media: existing }); return;
     }
     let captureDetails: { durationSeconds: number; width: number; height: number } | null = null;
+    let sourceDetails: { sourceDurationSeconds: number; sourceWidth: number;
+      sourceHeight: number; sourceCodec: string } | null = null;
+    let storedBody: Uint8Array<ArrayBuffer> = body as Uint8Array<ArrayBuffer>;
     if (usage === "capture") {
-      try { captureDetails = await inspectKiriVideo(body, mime); }
-      catch {
+      try {
+        if (needsPreparation) {
+          const prepared = await prepareKiriVideo(body, mime);
+          storedBody = new Uint8Array(new ArrayBuffer(prepared.bytes.byteLength));
+          storedBody.set(prepared.bytes);
+          captureDetails = { durationSeconds: prepared.durationSeconds,
+            width: prepared.width, height: prepared.height };
+          sourceDetails = { sourceDurationSeconds: prepared.source.durationSeconds,
+            sourceWidth: prepared.source.width, sourceHeight: prepared.source.height,
+            sourceCodec: prepared.source.codec };
+          console.info("GO_SPACE_CAPTURE_PREPARED", { sourceBytes: body.length,
+            preparedBytes: storedBody.byteLength, durationSeconds: prepared.durationSeconds,
+            sourceWidth: prepared.source.width, sourceHeight: prepared.source.height,
+            width: prepared.width, height: prepared.height });
+        } else captureDetails = await inspectKiriVideo(body, mime);
+      }
+      catch (cause) {
+        console.warn("GO_SPACE_CAPTURE_PREP_FAILED", {
+          reason: cause instanceof Error ? cause.message.slice(0, 160) : "unknown" });
         res.status(422).json({ code: "RECONSTRUCTION_VIDEO_INVALID",
           error: "El vídeo no se pudo verificar para reconstrucción. Graba a 1080p o menos, durante un máximo de tres minutos." });
         return;
       }
     }
     const uploaded = await supabaseStorageRequest(`/storage/v1/object/go-space-files/${objectPath}`,
-      req.header("authorization"), { method: "POST", contentType: mime, body: Uint8Array.from(body) });
+      req.header("authorization"), { method: "POST", contentType: storedMime,
+        body: storedBody, timeoutMs: 90_000 });
     if (!uploaded.ok) { fail(res, uploaded.status === 403 ? 403 : 502,
       uploaded.status === 403 ? "SPACE_FORBIDDEN" : "SPACE_UNAVAILABLE"); return; }
     const metadata = await supabaseRequest("/rest/v1/go_space_media", { method: "POST",
       headers: { ...bearerHeader(req.header("authorization")), "Content-Type": "application/json", Prefer: "return=representation" },
       body: JSON.stringify({ id: mediaId, space_id: spaceId, kind: format.kind, phase, object_path: objectPath,
-        mime_type: mime, byte_size: body.length, metadata: { name, ...(usage ? { usage } : {}),
+        mime_type: storedMime, byte_size: storedBody.byteLength, metadata: { name, ...(usage ? { usage } : {}),
           ...(documentType ? { documentType } : {}),
+          ...(needsPreparation ? { sourceBytes: body.length, sourceSha256, sourceMimeType: mime } : {}),
+          ...(sourceDetails ?? {}),
           ...(captureDetails ?? (Number.isSafeInteger(width) && width > 0 && Number.isSafeInteger(height) && height > 0
             ? { width, height } : {})),
           ...(!captureDetails && format.kind === "video" && Number.isSafeInteger(durationSeconds) && durationSeconds > 0

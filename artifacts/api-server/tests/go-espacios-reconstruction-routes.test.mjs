@@ -18,7 +18,7 @@ for (const sourceType of ['video/mp4', 'video/quicktime']) test(`a private ADMIN
         builder.onResolve({ filter: /spaceVideoPrepare$/ }, args =>
           ({ path: args.path, namespace: 'synthetic-video-preparation' }));
         builder.onLoad({ filter: /.*/, namespace: 'synthetic-video-preparation' }, () => ({
-          contents: 'export async function inspectKiriVideo() { return {durationSeconds:30, width:1280, height:720} }; export async function prepareKiriVideo(bytes) { return {bytes, durationSeconds:30, width:1280, height:720, fileName:"captura.mp4"} }',
+          contents: 'export const MAX_PRIVATE_CAPTURE_BYTES=120000000; export const MAX_PREPARED_CAPTURE_BYTES=40000000; export async function inspectKiriVideo() { return {durationSeconds:30, width:1280, height:720} }; export async function prepareKiriVideo(bytes) { return {bytes, durationSeconds:30, width:1280, height:720, fileName:"captura.mp4"} }',
           loader: 'js',
         }));
       } }], banner: { js:

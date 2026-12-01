@@ -30,6 +30,8 @@ export type SpaceAttachment = {
   name: string;
   mimeType: string;
   bytes: number;
+  /** Original capture size when GO stores a bounded private MP4 derivative. */
+  sourceBytes?: number;
   createdAt: string;
   width?: number;
   height?: number;

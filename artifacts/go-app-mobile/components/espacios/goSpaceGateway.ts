@@ -230,7 +230,8 @@ export async function loadHostedCaptureMedia(userId: string, spaceId: string): P
   if (!uuid.test(spaceId)) throw Error("Espacio inválido.");
   const result = await checked<{ captures: { id: string; space_id: string; kind: string;
     phase: string | null; mime_type: string; byte_size: number; created_at: string;
-    metadata: { name?: string; usage?: string; width?: number; height?: number; durationSeconds?: number } }[] }>(userId, `/${spaceId}/captures`);
+    metadata: { name?: string; usage?: string; width?: number; height?: number; durationSeconds?: number;
+      sourceBytes?: number } }[] }>(userId, `/${spaceId}/captures`);
   if (!Array.isArray(result.captures)) throw Error("Las capturas alojadas no son válidas.");
   return result.captures.map(row => {
     const ext = extensions[row.mime_type];
@@ -239,9 +240,10 @@ export async function loadHostedCaptureMedia(userId: string, spaceId: string): P
       || row.metadata?.usage !== "capture" || !Number.isSafeInteger(row.byte_size)
       || row.byte_size < 1 || row.byte_size > 40_000_000) throw Error("Una captura alojada es inválida.");
     return { id: row.id, kind: "video", phase: null,
-      fileKey: `go-espacios-demo/${encodeURIComponent(userId)}/${row.id}.${ext}`,
+      fileKey: `go-espacios-demo/${encodeURIComponent(userId)}/${row.id}${row.metadata.sourceBytes ? "-prepared" : ""}.${ext}`,
       name: row.metadata.name ?? `captura.${ext}`, mimeType: row.mime_type,
       bytes: row.byte_size, createdAt: row.created_at,
+      ...(row.metadata.sourceBytes ? { sourceBytes: row.metadata.sourceBytes } : {}),
       ...(row.metadata.width && row.metadata.height ? { width: row.metadata.width, height: row.metadata.height } : {}),
       ...(row.metadata.durationSeconds ? { durationSeconds: row.metadata.durationSeconds } : {}) };
   });
@@ -299,15 +301,23 @@ export async function uploadHostedMedia(userId: string, spaceId: string, item: S
     if (!session || session.user.id !== userId) throw Error("La sesión ha cambiado.");
     result = await send(session.access_token);
   }
-  if (result.status === 413) throw Error("El vídeo supera el límite de 40 MB. Graba un recorrido más corto.");
+  if (result.status === 413) throw Error("El vídeo supera el límite de preparación de 120 MB.");
   if (result.status === 422) throw Error("El vídeo no se pudo preparar para reconstrucción. Comprueba duración, formato y resolución.");
   if (result.status < 200 || result.status >= 300) throw Error("El archivo no se confirmó en el almacenamiento privado.");
   const receipt = JSON.parse(result.body) as { media?: { id?: string; space_id?: string; byte_size?: number;
-    metadata?: { width?: number; height?: number; durationSeconds?: number } } };
+    mime_type?: string; metadata?: { width?: number; height?: number; durationSeconds?: number;
+      sourceBytes?: number } } };
   if (receipt.media?.id !== item.id || receipt.media.space_id !== spaceId
-    || receipt.media.byte_size !== item.bytes) throw Error("La confirmación del archivo no coincide.");
+    || (receipt.media.metadata?.sourceBytes === undefined
+      ? receipt.media.byte_size !== item.bytes
+      : receipt.media.metadata.sourceBytes !== item.bytes || !receipt.media.byte_size
+        || receipt.media.byte_size >= 40_000_000 || receipt.media.mime_type !== "video/mp4"))
+    throw Error("La confirmación del archivo no coincide.");
   const metadata = receipt.media.metadata;
   return { ...item,
+    ...(metadata?.sourceBytes ? { sourceBytes: metadata.sourceBytes,
+      bytes: receipt.media.byte_size!, mimeType: "video/mp4",
+      fileKey: `go-espacios-demo/${encodeURIComponent(userId)}/${item.id}-prepared.mp4` } : {}),
     ...(Number.isSafeInteger(metadata?.width) && Number.isSafeInteger(metadata?.height)
       && (metadata?.width ?? 0) > 0 && (metadata?.height ?? 0) > 0
       ? { width: metadata!.width, height: metadata!.height } : {}),
