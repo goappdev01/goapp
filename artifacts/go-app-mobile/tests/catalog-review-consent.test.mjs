@@ -11,7 +11,7 @@ test('switching a failed or partial OCR preview to GO AI retains the photograph 
  const View=native('View'),Text=native('Text'),Pressable=native('Pressable');
  const animation={start(){},stop(){}},noop=()=>animation;
  const {GoOcrImportSheet}=evaluate('components/empresa/GoOcrImportSheet.tsx',{
-  'react-native':{...rn,View,Text,Pressable,TouchableOpacity:Pressable,Modal:View,ScrollView:View,TextInput:View,
+  'react-native':{...rn,View,Text,Pressable,TouchableOpacity:Pressable,Modal:View,KeyboardAvoidingView:View,ScrollView:View,TextInput:View,useWindowDimensions:()=>({width:390,height:844,fontScale:1}),
    Dimensions:{get:()=>({height:844,width:390})},Keyboard:{dismiss(){}},Alert:{alert(){}},Easing:{out:x=>x,in:x=>x,inOut:x=>x,cubic:()=>{},ease:()=>{}},
    Animated:{View,Value:class{setValue(){}interpolate(){return 0;}},timing:noop,loop:noop,sequence:noop}},
   '@expo/vector-icons':{Feather:()=>null},'expo-haptics':{selectionAsync:async()=>{}},
@@ -31,7 +31,7 @@ test('switching a failed or partial OCR preview to GO AI retains the photograph 
  const get=id=>{const node=nodes(container).map(n=>props.get(n.attributes?.['data-prop-id'])).find(p=>p?.testID===id);assert.ok(node,'Missing '+id);return node;};
  try{
   await settle(()=>root.render(React.createElement(GoOcrImportSheet,base)));
-  assert.ok(nodes(container).some(n=>props.get(n.attributes?.['data-prop-id'])?.value==='Entrada reconocida'));assert.match(container.textContent,/alérgenos dudosos/);
+  assert.ok(nodes(container).some(n=>props.get(n.attributes?.['data-prop-id'])?.value==='Entrada reconocida'));await settle(()=>get('catalog-review-warning-toggle').onPress());assert.match(container.textContent,/alérgenos dudosos/);
   await settle(()=>get('catalog-review-try-ai').onPress());assert.equal(tryAi,1);assert.equal(aiCalls,0);assert.equal(saves,0);
   await settle(()=>root.render(React.createElement(GoOcrImportSheet,{...base,isAi:true})));
   assert.equal(get('catalog-ai-consent').accessibilityState.checked,false);assert.equal(aiCalls,0);assert.match(container.textContent,/fotografía seleccionada/);

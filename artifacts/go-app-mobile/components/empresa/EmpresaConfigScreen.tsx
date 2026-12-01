@@ -60,6 +60,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import QRCode from "react-native-qrcode-svg";
 import { GoOcrImportSheet } from "@/components/empresa/GoOcrImportSheet";
 import { prepareCatalogImage } from "@/data/catalogImage";
+import { catalogKindForActivity } from "@workspace/api-zod";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import * as FileSystem from "expo-file-system/legacy";
@@ -2974,13 +2975,16 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
 
   // ── OCR: import confirmed services ──────────────────────────────────────────
   const handleOcrImport = async (newServices: CatalogImportService[]) => {
+    // Product import is independent of unfinished booking-service duration/resource drafts.
+    // Their editor and pending validation stay intact; importing a dish never saves a reservation service.
+    const includesServices = newServices.some(row=>row.kind!=="product");
     if(demo) {
-      await flushServices();
+      if(includesServices) await flushServices();
       await demo.transformConfig(current=>mergeReviewedBusinessCatalog(current,newServices,demo.businessId));
       setOcrVisible(false);setOcrFile(null);return;
     }
     if (!config.businessId || !waitForConfigSave || !reloadConfig) throw new Error("Selecciona una empresa real antes de importar.");
-    await flushServices();
+    if(includesServices) await flushServices();
     await waitForConfigSave(config.businessId);
     const result = await confirmCatalogImport(config.businessId, newServices.map(service => ({
       name: service.name, description: service.description ?? "", price: service.price,
@@ -3177,7 +3181,7 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
         ])}
         onChooseAiPdf={() => { void handlePdfImport(true); }}
         onRemoveAiFile={() => setOcrFile(null)}
-        defaultKind={["restaurante", "cafeteria", "bar", "comida_rapida", "confiteria"].includes(config.subId ?? "") ? "product" : "service"}
+        defaultKind={catalogKindForActivity(config.sectorId, config.subId)}
         businessId={photoBusinessId ?? ""}
         ownerScope={ownerScope}
         existingServices={[...config.services,...associatedCatalog.items.filter(item=>item.catalogKind==="product").map(item=>({name:item.title,price:item.price,duration:0,catalogId:item.id}))]}

@@ -27,7 +27,7 @@ async function fixture(service=tint(),{lang='es',resources=[],delay=false}={}){
   useBusinessConfig:()=>React.useContext(Context),useLanguage:()=>({lang,t:key=>translations[lang][key]??key}),...timing,...adapter,newTimingId:(()=>{let n=0;return()=>`new-${++n}`;})(),
   BLUE:'#1D4ED8',TEXT:'#111827',GRAY:'#374151',DIM:'#4B5563',RED:'#B91C1C',PURPLE:'#7E22CE',GREEN:'#166534',GOLD:'#C9A84C',c:{svcRow:serviceCardStyle,...presentationStyles},baseConfigStyles:{svcRow:serviceCardStyle,...presentationStyles},useBusinessActivityPresentation:styles=>({styles,color:v=>v,foreground:'#ffffff'}),trSector:value=>value,Feather:native('Feather'),
   CatalogAssociationManager:()=>null,BookingResourcesEditor:()=>null,GoOcrImportSheet:native('GoOcrImportSheet'),
-  catalogImportCapabilities:async()=>({url:true,image:true,pdf:true,goAi:false}),
+  catalogImportCapabilities:async()=>({url:true,image:true,pdf:true,goAi:false}),...evaluate('../../lib/api-zod/src/catalog-classification.ts'),
   useServiceComplementCatalog:()=>({error:null}),ServiceAssociatedProducts:()=>null,CatalogPhotoButton:native('CatalogPhotoButton'),
   isSharedCatalogPhotoReference:()=>false,isCatalogStorageReference:()=>false,
   Haptics:{selectionAsync:async()=>{}},Alert:{alert:(...args)=>alerts.push(args)},

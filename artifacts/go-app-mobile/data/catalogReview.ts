@@ -10,7 +10,7 @@ const nameKey=(name:string)=>name.normalize("NFKC").trim().toLocaleLowerCase("es
 export function mergeReviewedCatalog(existing:SavedService[],rows:(CatalogImportService & {updateId?:string})[],businessId:string):SavedService[] {
   const result=existing.map(v=>({...v,catalogId:catalogServiceId(businessId,v)}));
   for(const row of rows){
-    if(row.name.trim().length<2||!Number.isFinite(row.price)||row.price<0||row.price>100000||!Number.isInteger(row.duration)||row.duration<0||row.duration>1440)
+    if(row.name.trim().length<2||!Number.isFinite(row.price)||row.price<0||row.price>100000||!Number.isInteger(row.duration)||row.duration<1||row.duration>1440)
       throw new Error("Revisa nombre, precio y duración antes de guardar.");
     const title=row.variant?`${row.name.trim()} (${row.variant.trim()})`:row.name.trim();
     const match=result.findIndex(v=>nameKey(v.name)===nameKey(title));
@@ -29,12 +29,14 @@ export function mergeReviewedBusinessCatalog(config:BusinessConfig,rows:CatalogI
     const index=products.findIndex(v=>nameKey(v.title)===nameKey(title)&&nameKey(String(v.catalogMetadata?.category??""))===nameKey(row.category??""));
     const previous=row.updateId?products.find(v=>v.id===row.updateId):undefined;
     if(row.updateId&&!previous)throw Error("El producto ha cambiado. Revisa la propuesta.");
+    if(previous && index>=0 && products[index].id!==previous.id)throw Error("Ya existe otro producto con ese nombre y categoría.");
+    if(!row.name.trim()||row.name.trim().length>120||!Number.isFinite(row.price)||row.price<0||row.price>100000||row.duration!==0)throw Error("Revisa el nombre y precio del producto.");
     if(index>=0&&!row.updateId)continue;
-    if(!Number.isFinite(row.price)||row.price<0||row.duration!==0)throw Error("Revisa el precio del producto.");
     const product:BookableItem={...previous,id:previous?.id??businessId+"_product_"+legacyCatalogId("",title+"|"+(row.category??"")),businessId,title,
       description:row.description,type:"product",catalogKind:"product",durationMinutes:0,price:row.price,priceKnown:true,currency:"EUR",customerCapacity:previous?.customerCapacity??1,unitQuantity:previous?.unitQuantity??1,paymentRequired:previous?.paymentRequired??false,active:previous?.active??true,visible:previous?.visible??true,
       catalogMetadata:{...previous?.catalogMetadata,category:row.category,variant:row.variant}};
     if(previous)products[products.indexOf(previous)]=product;else products.push(product);
   }
-  return {...config,services:mergeReviewedCatalog(config.services,rows.filter(v=>v.kind!=="product"),businessId),catalogProducts:products};
+  const serviceRows=rows.filter(v=>v.kind!=="product");
+  return {...config,services:serviceRows.length?mergeReviewedCatalog(config.services,serviceRows,businessId):config.services,catalogProducts:products};
 }

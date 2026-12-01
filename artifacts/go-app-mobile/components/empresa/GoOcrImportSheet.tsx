@@ -22,6 +22,7 @@ import {
   Dimensions,
   Easing,
   Keyboard,
+  KeyboardAvoidingView,
   Modal,
   Platform,
   ScrollView,
@@ -30,6 +31,7 @@ import {
   TextInput,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
@@ -71,9 +73,12 @@ type ExtractedSvc = {
   priceInput: string;
   durationInput: string;
   category: string;
+  groupCategory: string;
   variant: string;
   kind: "service" | "product";
   needsReview: boolean;
+  expanded?: boolean;
+  nameHeight?: number;
   updateId?: string;
   updateName?: string;
 };
@@ -136,6 +141,8 @@ export function GoOcrImportSheet({
   const insets              = useSafeAreaInsets();
   const { height: SCREEN_H } = Dimensions.get("window");
   const { lang } = useLanguage();
+  const { width, fontScale } = useWindowDimensions();
+  const narrowRow = width < 360 || fontScale > 1.35;
   const isPdf = sourceFile?.source === "pdf";
 
   const [phase,    setPhase]    = useState<Phase>("processing");
@@ -146,9 +153,17 @@ export function GoOcrImportSheet({
   const [aiText, setAiText] = useState("");
   const [aiConsent, setAiConsent] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [reviewError, setReviewError] = useState("");
+  const [showWarning, setShowWarning] = useState(false);
+  const [ocrInsufficient, setOcrInsufficient] = useState(false);
   const extractionGeneration = useRef(0);
   const aiRequestId=useRef<string | undefined>(undefined);
   const confirmPending=useRef(false);
+  const interpretPending=useRef(false);
+  const currentKind=useRef(defaultKind); currentKind.current=defaultKind;
+  useEffect(()=>{
+    if(defaultKind==="product") setSvcs(rows=>rows.map(row=>row.kind==="product"?row:{...row,kind:"product"}));
+  },[defaultKind]);
 
   // Keep latest values for async callbacks
   const isPdfRef  = useRef(sourceFile?.source === "pdf");
@@ -225,12 +240,15 @@ export function GoOcrImportSheet({
   // ── API call ──────────────────────────────────────────────────────────────
 
   const showCandidates = (candidates: CatalogImportCandidate[], file?: NonNullable<typeof sourceFile>) => {
+    setReviewError("");
+    setOcrInsufficient(!isAi && !!file && (candidates.length < 2 || candidates.some(v=>!v.name.trim() || v.price === null)));
     setSvcs(candidates.map((sv, i) => ({
       id: `ex_${Date.now()}_${i}`, name: sv.name,
       priceInput: sv.price === null ? "" : String(sv.price),
       durationInput: sv.duration === null ? "" : String(sv.duration),
-      description: sv.description, category: sv.category ?? "", variant: sv.variant ?? "",
-      kind: defaultKind, needsReview: sv.needsReview === true || !!file || isAi, selected: true,
+      description: sv.description, category: sv.category ?? "", groupCategory: sv.category ?? "", variant: sv.variant ?? "",
+      kind: currentKind.current === "product" ? "product" : sv.kind ?? currentKind.current,
+      needsReview: sv.needsReview === true || !!file || isAi, selected: true,
     })));
     setPhase("review");
   };
@@ -256,7 +274,8 @@ export function GoOcrImportSheet({
   };
 
   const handleAiInterpret = async () => {
-    if (!aiAvailable || !aiConsent || (!aiText.trim() && !sourceFile)) return;
+    if (interpretPending.current || !aiAvailable || !aiConsent || (!aiText.trim() && !sourceFile)) return;
+    interpretPending.current=true;
     const generation = ++extractionGeneration.current;
     setPhase("processing"); setErrorMsg("");
     try {
@@ -267,7 +286,7 @@ export function GoOcrImportSheet({
       if (generation !== extractionGeneration.current) return;
       setErrorMsg(catalogImportErrorMessage(error));
       setPhase("error");
-    }
+    } finally { interpretPending.current=false; }
   };
 
   useEffect(()=>{aiRequestId.current=undefined;},[sourceFile]);
@@ -321,16 +340,20 @@ export function GoOcrImportSheet({
   const handleConfirm = async () => {
     if (confirmPending.current) return;
     const selected = svcs.filter(s => s.selected);
-    if (!selected.length || selected.some(s => s.name.trim().length < 2
-      || !/^\d{1,6}(?:[,.]\d{1,2})?$/.test(s.priceInput.trim())
-      || Number(s.priceInput.replace(",", ".")) > 100000
-      || (s.kind === "service" && (!/^\d{1,4}$/.test(s.durationInput.trim())
-      || Number(s.durationInput) < 1 || Number(s.durationInput) > 1440)))) {
-      Alert.alert(lang === "en" ? "Review services" : "Revisa los servicios",
-        lang === "en" ? "Review the name and price. Services also need a duration."
-          : "Revisa nombre y precio. Los servicios también necesitan duración.");
+    if (!selected.length) return;
+    const invalid = selected.find(s => s.name.trim().length < 2 || s.name.trim().length > 120
+      || !/^\d{1,6}(?:[,.]\d{1,2})?$/.test(s.priceInput.trim()) || Number(s.priceInput.replace(",", ".")) > 100000
+      || (s.kind === "service" && (!/^\d{1,4}$/.test(s.durationInput.trim()) || Number(s.durationInput) < 1 || Number(s.durationInput) > 1440)));
+    if (invalid) {
+      const missing = invalid.name.trim().length < 2 || invalid.name.trim().length > 120
+        ? (lang === "en" ? "name (2–120 characters)" : "nombre (2–120 caracteres)")
+        : !/^\d{1,6}(?:[,.]\d{1,2})?$/.test(invalid.priceInput.trim()) || Number(invalid.priceInput.replace(",", ".")) > 100000
+        ? (lang === "en" ? "price" : "precio") : (lang === "en" ? "service duration (1–1440 min)" : "duración del servicio (1–1440 min)");
+      setReviewError(`${invalid.name || (lang === "en" ? "Item" : "Entrada")}: ${lang === "en" ? "check" : "revisa"} ${missing}.`);
+      setSvcs(prev=>prev.map(row=>row.id===invalid.id?{...row,expanded:true}:row));
       return;
     }
+    setReviewError("");
     setSaving(true);
     confirmPending.current=true;
     try {
@@ -525,134 +548,101 @@ export function GoOcrImportSheet({
 
   // ── Render: Review ────────────────────────────────────────────────────────
 
+  const reviewGroups = [...new Set(svcs.map(row => row.groupCategory.trim()))].map(category => ({
+    category, rows: svcs.filter(row => row.groupCategory.trim() === category),
+  }));
   const renderReview = () => (
     <Animated.View style={[s.reviewWrap, { opacity: fadeAnim }]}>
       <View style={s.reviewSubHeader}>
-        <View style={s.detectedBadge}>
-          <Feather name="check-circle" size={13} color={GREEN} />
-          <Text style={s.detectedBadgeTxt}>
-            {lang === "en"
-              ? `${svcs.length} item${svcs.length !== 1 ? "s" : ""} detected`
-              : `${svcs.length} entrada${svcs.length !== 1 ? "s" : ""} detectada${svcs.length !== 1 ? "s" : ""}`}
-          </Text>
-        </View>
-        <GoPressable onPress={toggleAll} hitSlop={8}>
+        <GoPressable testID="catalog-select-all" disabled={saving} onPress={toggleAll} style={s.reviewAction} accessibilityRole="button">
           <Text style={s.toggleAllTxt}>{allSelected ? (lang === "en" ? "Deselect all" : "Deseleccionar todo") : (lang === "en" ? "Select all" : "Seleccionar todo")}</Text>
         </GoPressable>
+        <GoPressable testID="catalog-review-warning-toggle" onPress={()=>setShowWarning(v=>!v)} style={s.reviewAction}
+          accessibilityRole="button" accessibilityState={{expanded:showWarning}}>
+          <Text style={s.reviewHint}>{lang === "en" ? "Review notices" : "Avisos de revisión"}</Text>
+        </GoPressable>
       </View>
-
-      <Text style={s.reviewHint} testID="catalog-review-warning">
-        {lang === "en" ? "Check every name, price and currency. Unclear allergens require manual review; nothing has been saved."
-          : "Comprueba cada nombre, precio y moneda. Los alérgenos dudosos requieren revisión manual; todavía no se ha guardado nada."}
-      </Text>
+      {showWarning && <Text style={s.reviewNotice} testID="catalog-review-warning">
+        {lang === "en" ? "Check names, prices and currency. Unclear allergens require manual review. Nothing has been saved."
+          : "Comprueba nombres, precios y moneda. Los alérgenos dudosos requieren revisión manual. Todavía no se ha guardado nada."}
+      </Text>}
+      {ocrInsufficient && <Text accessibilityRole="alert" testID="catalog-ocr-insufficient" style={s.reviewNotice}>
+        {lang === "en" ? "Partial or uncertain OCR reading. Compare it with the original; this is not a completed import."
+          : "Lectura OCR parcial o dudosa. Compárala con el original; no es una importación completa."}
+      </Text>}
       {!!sourceFile && sourceFile.source==="image" && !isAi && onTryAi && <GoPressable
-        testID="catalog-review-try-ai" onPress={onTryAi}>
-        <Text style={s.toggleAllTxt}>{lang === "en" ? "Review this photograph with GO AI" : "Revisar esta fotografía con GO IA"}</Text>
+        testID="catalog-review-try-ai" disabled={saving} onPress={onTryAi} style={s.reviewAiAction}>
+        <Text style={s.toggleAllTxt}>{lang === "en" ? "Interpret this photo with GO AI" : "Interpretar esta foto con GO IA"}</Text>
       </GoPressable>}
-      <ScrollView
-        style={s.reviewScroll}
-        contentContainerStyle={s.reviewScrollContent}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-      >
-        {svcs.map(svc => (
-          <View key={svc.id} style={[s.svcCard, !svc.selected && s.svcCardDimmed]}>
-            <GoPressable onPress={() => toggleSvc(svc.id)} hitSlop={8} style={s.checkboxWrap}>
-              <View style={[s.checkbox, svc.selected && s.checkboxActive]}>
-                {svc.selected && <Feather name="check" size={11} color="#fff" />}
-              </View>
-            </GoPressable>
-
-            <View style={s.svcFields}>
-              {existingServices.some(value=>(value.duration===0)===(svc.kind==="product")&&value.name.trim().toLocaleLowerCase()===svc.name.trim().toLocaleLowerCase()) && <GoPressable testID={'catalog-duplicate-'+svc.id} onPress={()=>{const match=existingServices.find(value=>(value.duration===0)===(svc.kind==="product")&&value.name.trim().toLocaleLowerCase()===svc.name.trim().toLocaleLowerCase());patchSvc(svc.id,{updateId:ownerScope&&!svc.updateId&&match?catalogServiceId(businessId,match):undefined,updateName:!ownerScope&&!svc.updateName?match?.name:undefined});}}><Text style={s.reviewHint}>{svc.updateId||svc.updateName?'Actualizar existente · conservar identidad y reservas':'Ya existe · se omitirá. Pulsar para actualizar.'}</Text></GoPressable>}
-              {svc.needsReview && <Text style={s.reviewHint}>
-                {lang === "en" ? "Check OCR values before saving" : "Revisa los datos reconocidos antes de guardar"}
-              </Text>}
-              <GoPressable accessibilityRole="button" onPress={() => patchSvc(svc.id, { kind: svc.kind === "product" ? "service" : "product" })}>
-                <Text style={s.toggleAllTxt}>{svc.kind === "product" ? "Producto · cambiar a servicio" : "Servicio · cambiar a producto"}</Text>
-              </GoPressable>
-              <TextInput
-                style={[s.svcNameInput, !svc.selected && { color: DIM }]}
-                value={svc.name}
-                onChangeText={v => patchSvc(svc.id, { name: v })}
-                placeholder={lang === "en" ? "Item name" : "Nombre de la entrada"}
-                placeholderTextColor={DIM}
-                returnKeyType="done"
-                editable={svc.selected}
-              />
-              <TextInput
-                style={[s.svcNameInput, !svc.selected && { color: DIM }]}
-                value={svc.description}
-                onChangeText={v => patchSvc(svc.id, { description: v })}
-                placeholder={lang === "en" ? "Description (optional)" : "Descripción (opcional)"}
-                placeholderTextColor={DIM}
-                editable={svc.selected}
-                maxLength={1000}
-              />
-              <TextInput style={s.svcNameInput} value={svc.category} onChangeText={v => patchSvc(svc.id, { category: v })}
-                placeholder={lang === "en" ? "Category (optional)" : "Categoría (opcional)"} placeholderTextColor={DIM} editable={svc.selected} maxLength={80} />
-              <TextInput style={s.svcNameInput} value={svc.variant} onChangeText={v => patchSvc(svc.id, { variant: v })}
-                placeholder={lang === "en" ? "Variant (optional)" : "Variante (opcional)"} placeholderTextColor={DIM} editable={svc.selected} maxLength={80} />
-              <View style={s.svcMetaRow}>
-                <View style={s.metaChip}>
-                  <TextInput
-                    style={s.metaInput}
-                    value={svc.priceInput}
-                    onChangeText={v => patchSvc(svc.id, { priceInput: v })}
-                    keyboardType="numeric"
-                    placeholder="0"
-                    placeholderTextColor={DIM}
-                    editable={svc.selected}
-                    returnKeyType="done"
-                    selectTextOnFocus
-                  />
-                  <Text style={s.metaUnit}>€</Text>
+      <ScrollView testID="catalog-review-scroll" style={s.reviewScroll} contentContainerStyle={s.reviewScrollContent}
+        keyboardDismissMode="on-drag" showsVerticalScrollIndicator keyboardShouldPersistTaps="handled">
+        {reviewGroups.map(group=><View key={group.category || "uncategorized"}>
+          <Text accessibilityRole="header" style={s.categoryTitle}>{group.category || (lang === "en" ? "Uncategorized" : "Sin categoría")} · {group.rows.length}</Text>
+          {group.rows.map(svc => {
+            const index=svcs.findIndex(v=>v.id===svc.id);
+            const duplicate=existingServices.find(v=>(v.duration===0)===(svc.kind==="product") && v.name.trim().toLocaleLowerCase()===(svc.variant?`${svc.name.trim()} (${svc.variant.trim()})`:svc.name.trim()).toLocaleLowerCase());
+            return <View key={svc.id} testID={`catalog-review-row-${index}`} style={[s.svcCard, !svc.selected && s.svcCardDimmed]}>
+              <View style={s.compactRow}>
+                <GoPressable testID={`catalog-select-${index}`} disabled={saving} onPress={() => toggleSvc(svc.id)} style={s.checkboxWrap}
+                  accessibilityRole="checkbox" accessibilityLabel={`${lang === "en" ? "Select" : "Seleccionar"} ${svc.name}`} accessibilityState={{checked:svc.selected}}>
+                  <View style={[s.checkbox, svc.selected && s.checkboxActive]}>{svc.selected && <Feather name="check" size={14} color="#fff" />}</View>
+                </GoPressable>
+                <View style={[s.namePriceRow, narrowRow && s.namePriceStack]}>
+                  <TextInput testID={`catalog-name-${index}`} accessibilityLabel={lang === "en" ? "Item name" : "Nombre de la entrada"}
+                    style={[s.compactName,{height:svc.nameHeight??44},narrowRow && {flexGrow:0,flexShrink:0,flexBasis:"auto"}]} value={svc.name} multiline maxLength={120}
+                    onContentSizeChange={e=>{const height=Math.max(44,Math.ceil(e.nativeEvent.contentSize.height));if(Math.abs(height-(svc.nameHeight??44))>1)patchSvc(svc.id,{nameHeight:height});}}
+                    onChangeText={v=>patchSvc(svc.id,{name:v})}
+                    placeholder={lang === "en" ? "Name" : "Nombre"} placeholderTextColor={DIM} editable={!saving} />
+                  <View style={[s.priceField,narrowRow && {maxWidth:"100%"}]}>
+                    <TextInput testID={`catalog-price-${index}`} accessibilityLabel={`${lang === "en" ? "Price" : "Precio"} ${svc.name}`}
+                      style={s.priceInput} value={svc.priceInput} onChangeText={v=>patchSvc(svc.id,{priceInput:v})}
+                      keyboardType="decimal-pad" placeholder="—" placeholderTextColor={DIM} editable={!saving} selectTextOnFocus />
+                    <Text style={s.metaUnit}>€</Text>
+                  </View>
                 </View>
-                {svc.kind === "service" && <View style={s.metaChip}>
-                  <TextInput
-                    style={s.metaInput}
-                    value={svc.durationInput}
-                    onChangeText={v => patchSvc(svc.id, { durationInput: v })}
-                    keyboardType="numeric"
-                    editable={svc.selected}
-                    returnKeyType="done"
-                    selectTextOnFocus
-                  />
-                  <Text style={s.metaUnit}>min</Text>
-                </View>}
+                <GoPressable testID={`catalog-details-${index}`} accessibilityLabel={`${lang === "en" ? "Edit details" : "Editar detalles"} ${svc.name}`}
+                  disabled={saving} accessibilityRole="button" accessibilityState={{expanded:svc.expanded===true}} style={s.rowAction}
+                  onPress={()=>patchSvc(svc.id,{expanded:!svc.expanded})}><Feather name={svc.expanded?"chevron-up":"chevron-down"} size={19} color={TEXT}/></GoPressable>
               </View>
-            </View>
-
-            <GoPressable onPress={() => removeSvc(svc.id)} hitSlop={10} style={s.svcDeleteBtn}>
-              <Feather name="x" size={15} color={DIM} />
-            </GoPressable>
-          </View>
-        ))}
-
-        {svcs.length === 0 && (
-          <View style={s.emptyState}>
-            <Feather name="inbox" size={32} color={DIM} />
-            <Text style={s.emptyStateTxt}>{lang === "en" ? "All services removed" : "Todos los servicios eliminados"}</Text>
-          </View>
-        )}
-        <View style={{ height: 120 }} />
+              {svc.expanded && <View style={s.detailFields}>
+                {duplicate && <GoPressable testID={'catalog-duplicate-'+index} style={s.reviewAction}
+                  onPress={()=>patchSvc(svc.id,{updateId:ownerScope&&!svc.updateId?catalogServiceId(businessId,duplicate):undefined,updateName:!ownerScope&&!svc.updateName?duplicate.name:undefined})}>
+                  <Text style={s.reviewHint}>{svc.updateId||svc.updateName?(lang === "en" ? "Update existing · retain ID" : "Actualizar existente · conservar ID"):(lang === "en" ? "Already exists · skip. Tap to update." : "Ya existe · se omitirá. Pulsar para actualizar.")}</Text>
+                </GoPressable>}
+                <Text style={s.fieldLabel}>{lang === "en" ? "Category" : "Categoría"}</Text>
+                <TextInput testID={`catalog-category-${index}`} accessibilityLabel={lang === "en" ? "Category" : "Categoría"} style={s.detailInput}
+                  value={svc.category} onChangeText={v=>patchSvc(svc.id,{category:v})} onEndEditing={()=>patchSvc(svc.id,{groupCategory:svc.category})} editable={!saving} maxLength={80}/>
+                <Text style={s.fieldLabel}>{lang === "en" ? "Description (optional)" : "Descripción (opcional)"}</Text>
+                <TextInput testID={`catalog-description-${index}`} accessibilityLabel={lang === "en" ? "Description" : "Descripción"} style={s.detailInput}
+                  value={svc.description} onChangeText={v=>patchSvc(svc.id,{description:v})} multiline editable={!saving} maxLength={1000}/>
+                <Text style={s.fieldLabel}>{lang === "en" ? "Variant (optional)" : "Variante (opcional)"}</Text>
+                <TextInput testID={`catalog-variant-${index}`} accessibilityLabel={lang === "en" ? "Variant" : "Variante"} style={s.detailInput}
+                  value={svc.variant} onChangeText={v=>patchSvc(svc.id,{variant:v})} editable={!saving} maxLength={80}/>
+                {defaultKind === "product" ? <Text style={s.reviewHint}>{lang === "en" ? "Product · no booking duration" : "Producto · sin duración de reserva"}</Text>
+                  : <GoPressable testID={`catalog-kind-${index}`} style={s.reviewAction} onPress={()=>patchSvc(svc.id,{kind:svc.kind==="product"?"service":"product"})}>
+                    <Text style={s.toggleAllTxt}>{svc.kind==="product"?(lang === "en" ? "Product · change to service" : "Producto · cambiar a servicio"):(lang === "en" ? "Service · change to product" : "Servicio · cambiar a producto")}</Text>
+                  </GoPressable>}
+                {svc.kind === "service" && <View style={s.svcMetaRow}>
+                  <Text style={s.fieldLabel}>{lang === "en" ? "Duration (min)" : "Duración (min)"}</Text>
+                  <TextInput testID={`catalog-duration-${index}`} accessibilityLabel={lang === "en" ? "Service duration in minutes" : "Duración del servicio en minutos"}
+                    style={s.detailInput} value={svc.durationInput} onChangeText={v=>patchSvc(svc.id,{durationInput:v})} keyboardType="number-pad" editable={!saving}/>
+                </View>}
+                <GoPressable testID={`catalog-remove-${index}`} accessibilityRole="button" accessibilityLabel={`${lang === "en" ? "Remove" : "Eliminar"} ${svc.name}`}
+                  disabled={saving} style={s.reviewAction} onPress={()=>removeSvc(svc.id)}><Text style={s.removeText}>{lang === "en" ? "Remove entry" : "Eliminar entrada"}</Text></GoPressable>
+              </View>}
+            </View>;
+          })}
+        </View>)}
+        {!svcs.length && <Text style={s.emptyStateTxt}>{lang === "en" ? "No entries" : "Sin entradas"}</Text>}
       </ScrollView>
-
-      <View style={[s.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-        <GoPressable onPress={onClose} style={s.cancelBtn}>
+      {!!reviewError && <Text accessibilityRole="alert" style={s.reviewError}>{reviewError}</Text>}
+      <View style={[s.footer, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+        <GoPressable testID="catalog-cancel" disabled={saving} onPress={onClose} style={s.cancelBtn}>
           <Text style={s.cancelBtnTxt}>{lang === "en" ? "Cancel" : "Cancelar"}</Text>
         </GoPressable>
-        <GoPressable
-          onPress={handleConfirm}
-          disabled={selectedCount === 0 || saving}
-          style={[s.confirmBtn, (selectedCount === 0 || saving) && s.confirmBtnDisabled]}
-        >
-          <Feather name="download" size={14} color="#fff" />
-          <Text style={s.confirmBtnTxt}>
-            {lang === "en"
-              ? `Add ${selectedCount} item${selectedCount !== 1 ? "s" : ""}`
-              : `Añadir ${selectedCount} entrada${selectedCount !== 1 ? "s" : ""}`}
-          </Text>
+        <GoPressable testID="catalog-confirm" onPress={handleConfirm} busy={saving} disabled={selectedCount===0 || saving}
+          style={[s.confirmBtn, (selectedCount===0 || saving) && s.confirmBtnDisabled]}>
+          <Text style={s.confirmBtnTxt}>{lang === "en" ? `Confirm (${selectedCount})` : `Confirmar (${selectedCount})`}</Text>
         </GoPressable>
       </View>
     </Animated.View>
@@ -706,16 +696,17 @@ export function GoOcrImportSheet({
   return (
     <Modal
       visible={visible}
-      transparent
+      transparent={false}
+      presentationStyle="fullScreen"
       animationType="none"
       onRequestClose={()=>{if(!saving)onClose();}}
       statusBarTranslucent
     >
-      <View style={s.overlay}>
+      <KeyboardAvoidingView style={s.overlay} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <Animated.View
           style={[
             s.sheet,
-            { paddingTop: Math.max(insets.top + 12, 28), transform: [{ translateY: slideAnim }] },
+            { paddingTop: insets.top + 4, transform: [{ translateY: slideAnim }] },
           ]}
         >
           {/* Header */}
@@ -724,12 +715,12 @@ export function GoOcrImportSheet({
               <View style={[s.sourceIcon, { backgroundColor: sourceColor + "18" }]}>
                 <Feather name={sourceIcon} size={15} color={sourceColor} />
               </View>
-              <View>
-                <Text style={s.headerTitle}>{headerTitle}</Text>
+              <View style={{flex:1,minWidth:0}}>
+                <Text style={s.headerTitle}>{phase === "review" ? `${svcs.length} ${lang === "en" ? "entries to review" : "entradas para revisar"}` : headerTitle}</Text>
                 <Text style={s.headerSub}>{sourceLabelShort}</Text>
               </View>
             </View>
-            <GoPressable disabled={saving} onPress={onClose} hitSlop={10} style={s.closeBtn}>
+            <GoPressable disabled={saving} onPress={onClose} accessibilityRole="button" accessibilityLabel={lang === "en" ? "Close" : "Cerrar"} style={s.closeBtn}>
               <Feather name="x" size={22} color={GRAY} />
             </GoPressable>
           </View>
@@ -745,7 +736,7 @@ export function GoOcrImportSheet({
             {phase === "error"      && renderError()}
           </View>
         </Animated.View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -755,15 +746,14 @@ export function GoOcrImportSheet({
 const baseStyles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.45)",
-    justifyContent: "flex-end",
+    backgroundColor: BG,
   },
   sheet: {
     backgroundColor: BG,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    maxHeight: "95%",
-    minHeight: "60%",
+    flex: 1,
+    minHeight: 0,
     shadowColor: "#000",
     shadowOpacity: 0.18,
     shadowRadius: 20,
@@ -778,19 +768,19 @@ const baseStyles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 20,
-    paddingBottom: 14,
+    paddingBottom: 6,
   },
-  headerLeft:  { flexDirection: "row", alignItems: "center", gap: 10 },
+  headerLeft:  { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10 },
   sourceIcon:  { width: 36, height: 36, borderRadius: 10, alignItems: "center", justifyContent: "center" },
   headerTitle: { fontSize: 16, fontWeight: "800", color: TEXT },
   headerSub:   { fontSize: 11, color: DIM, marginTop: 1 },
   closeBtn: {
-    width: 34, height: 34, borderRadius: 17,
+    width: 44, height: 44, borderRadius: 22,
     backgroundColor: "rgba(0,0,0,0.06)",
     alignItems: "center", justifyContent: "center",
   },
   divider: { height: 1, backgroundColor: BORDER },
-  body:    { flex: 1 },
+  body:    { flex: 1, minHeight: 0 },
 
   // ── URL Input ─────────────────────────────────────────────────────────────
   urlScroll:        { flex: 1 },
@@ -825,10 +815,8 @@ const baseStyles = StyleSheet.create({
     marginBottom: 20,
   },
   urlFieldRow: {
-    flexDirection: "row",
-    alignItems: "center",
     backgroundColor: CARD,
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: 1.5,
     borderColor: BORDER,
     paddingHorizontal: 14,
@@ -945,13 +933,13 @@ const baseStyles = StyleSheet.create({
   processingNote:   { fontSize: 13, color: DIM, textAlign: "center", lineHeight: 19, maxWidth: 260 },
 
   // ── Review ────────────────────────────────────────────────────────────────
-  reviewWrap: { flex: 1 },
+  reviewWrap: { flex: 1, minHeight: 0 },
   reviewSubHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingVertical: 0,
     backgroundColor: CARD,
     borderBottomWidth: 1,
     borderBottomColor: BORDER,
@@ -964,23 +952,37 @@ const baseStyles = StyleSheet.create({
   detectedBadgeTxt: { fontSize: 12, fontWeight: "700", color: GREEN },
   toggleAllTxt:     { fontSize: 12, fontWeight: "600", color: BLUE },
   reviewScroll:        { flex: 1 },
-  reviewScrollContent: { padding: 12, gap: 8 },
+  reviewScrollContent: { paddingHorizontal: 10, paddingBottom: 12 },
   svcCard: {
-    flexDirection: "row",
-    alignItems: "center",
     backgroundColor: CARD,
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: BORDER,
-    padding: 12,
-    gap: 10,
+    paddingHorizontal: 4,
+    marginBottom: 6,
     shadowColor: "#000",
     shadowOpacity: 0.03,
     shadowRadius: 4,
     elevation: 1,
   },
+  compactRow: { flexDirection: "row", alignItems: "center" },
+  namePriceRow: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6 },
+  namePriceStack: { flexDirection: "column", alignItems: "stretch" },
+  compactName: { flex: 1, minWidth: 0, color: TEXT, fontSize: 16, fontWeight: "600", paddingVertical: 8, paddingHorizontal: 2 },
+  priceField: { flexDirection: "row", alignItems: "center", minWidth: 78, maxWidth: 112, borderWidth: 1, borderColor: BORDER, borderRadius: 8, paddingHorizontal: 5 },
+  priceInput: { flex: 1, minWidth: 42, minHeight: 44, fontSize: 16, color: TEXT, fontWeight: "700", textAlign: "right", paddingVertical: 6 },
+  rowAction: { width: 44, minHeight: 48, alignItems: "center", justifyContent: "center" },
+  reviewAction: { minHeight: 44, justifyContent: "center" },
+  reviewAiAction: { minHeight: 44, justifyContent: "center", paddingHorizontal: 16, borderBottomWidth: 1, borderBottomColor: BORDER },
+  categoryTitle: { fontSize: 14, fontWeight: "800", color: TEXT, marginTop: 10, marginBottom: 6 },
+  detailFields: { paddingHorizontal: 12, paddingBottom: 8, gap: 4 },
+  detailInput: { borderWidth: 1, borderColor: BORDER, borderRadius: 8, color: TEXT, minHeight: 44, paddingHorizontal: 10, paddingVertical: 6, fontSize: 15 },
+  fieldLabel: { color: TEXT, fontSize: 13, fontWeight: "600" },
+  removeText: { color: "#B91C1C", fontSize: 14, fontWeight: "600" },
+  reviewNotice: { color: "#714714", fontSize: 13, paddingHorizontal: 16, paddingVertical: 6 },
+  reviewError: { color: "#B91C1C", fontSize: 13, paddingHorizontal: 12, paddingVertical: 6 },
   svcCardDimmed: { opacity: 0.45 },
-  checkboxWrap:  { padding: 2 },
+  checkboxWrap: { width: 44, minHeight: 48, alignItems: "center", justifyContent: "center" },
   checkbox: {
     width: 22, height: 22, borderRadius: 6,
     borderWidth: 1.5, borderColor: BORDER,
@@ -1005,7 +1007,7 @@ const baseStyles = StyleSheet.create({
   // ── Footer ────────────────────────────────────────────────────────────────
   footer: {
     flexDirection: "row", alignItems: "center", gap: 10,
-    padding: 16, backgroundColor: CARD,
+    paddingHorizontal: 12, paddingTop: 8, backgroundColor: CARD,
     borderTopWidth: 1, borderTopColor: BORDER,
   },
   cancelBtn:     { paddingVertical: 13, paddingHorizontal: 18, borderRadius: 14, borderWidth: 1, borderColor: BORDER },
