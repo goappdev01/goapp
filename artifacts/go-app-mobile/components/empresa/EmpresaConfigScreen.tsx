@@ -403,6 +403,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
   const scrollOffset=useRef(0),revealSequence=useRef(0);
   const activeReveal=useRef<((input:TextInputInstance)=>void)|null>(null);
   const [spaceNavigationHeight, setSpaceNavigationHeight] = useState(136);
+  const floatingScrollStep = currentStep === 2 || currentStep === 4 || currentStep === 7;
   const [wizardActionHeight, setWizardActionHeight] = useState(0);
   const [spaceContentTop, setSpaceContentTop] = useState(0);
   const spaceTopRequest = useRef<{ input: TextInputInstance; y: number } | null>(null);
@@ -795,9 +796,12 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
       }]}>
         <ScrollView
           ref={scrollRef}
-          onLayout={compactFooter || currentStep === 4 ? () => { if (activeNewInput.current?.isFocused()) activeReveal.current?.(activeNewInput.current); } : undefined}
+          onLayout={compactFooter || floatingScrollStep ? () => {
+            if (floatingScrollStep) floatingNavigationRef?.current?.measureInWindow((_x,_y,_w,height) => { if (height > 0) setSpaceNavigationHeight(previous => Math.abs(previous-height)>1 ? height : previous); });
+            if (activeNewInput.current?.isFocused()) activeReveal.current?.(activeNewInput.current);
+          } : undefined}
           style={{ flex: 1 }}
-          contentContainerStyle={{ paddingTop: currentStep === 4 ? spaceContentTop : 0, paddingBottom: 84 + (keyboardVisible ? 0 : insets.bottom) + (currentStep === 4 ? spaceNavigationHeight + 8 : 0) }}
+          contentContainerStyle={{ paddingTop: currentStep === 4 ? spaceContentTop : 0, paddingBottom: 84 + (keyboardVisible ? 0 : insets.bottom) + (floatingScrollStep && !keyboardVisible ? spaceNavigationHeight + 8 : 0) }}
           onContentSizeChange={currentStep === 4 ? () => { if (activeNewInput.current?.isFocused()) activeReveal.current?.(activeNewInput.current); } : undefined}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
@@ -835,7 +839,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
             {STEPS.map((s, i) => {
               const isDone   = demo ? getBusinessDemoSetupState(config, demo.getSnapshot().plan).steps[i] : (config.completedSteps ?? []).includes(i);
               const isActive = i === currentStep;
-              const dotColor = isDone ? GREEN : (isActive ? s.color : "rgba(0,0,0,0.10)");
+              const dotColor = s.color;
               return (
                 <GoPressable
                   key={s.key}
@@ -846,12 +850,12 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
                 >
                   <View style={[c.stepDot, { backgroundColor: dotColor }]}>
                     {isDone
-                      ? <Feather name="check" size={9} color="#fff" />
-                      : <Text style={[c.stepDotNum,{color:isActive ? theme.foreground : "#ffffff"}]}>{i + 1}</Text>
+                      ? <Feather name="check" size={9} color={theme.foreground} />
+                      : <Text style={[c.stepDotNum,{color:theme.foreground}]}>{i + 1}</Text>
                     }
                   </View>
                   <Text
-                    style={[c.stepPillLabel, { color: isDone ? GREEN : (isActive ? s.color : DIM) }]}
+                    style={[c.stepPillLabel, { color: s.color }]}
                   >
                     {s.label}
                   </Text>
@@ -905,13 +909,13 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
             borderColor: "rgba(0,0,0,0.10)",
           }]}
         >
-          <Text style={[c.nextBtnTxt, {fontSize:18, color: canProceed ? (isLast ? "#fff" : theme.foreground) : "rgba(0,0,0,0.30)" }]}>
+          <Text style={[c.nextBtnTxt, {fontSize:18, color: canProceed ? theme.foreground : "rgba(0,0,0,0.30)" }]}>
             {isLast ? t("biz_finish_config") : t("biz_next")}
           </Text>
           <Feather
             name={isLast ? "check-circle" : "arrow-right"}
             size={17}
-            color={canProceed ? "#fff" : "rgba(0,0,0,0.25)"}
+            color={canProceed ? theme.foreground : "rgba(0,0,0,0.25)"}
           />
         </GoPressable>
       </View>

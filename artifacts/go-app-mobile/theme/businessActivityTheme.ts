@@ -5,10 +5,8 @@ export function businessActivityTheme(activityId?: string | null, configuredColo
   const accent = configuredColor ?? (["viaje", "viajes"].includes(activityId ?? "") ? "#0d9488" : "#4A80BD");
   let theme = themes.get(accent);
   if (!theme) {
-    const channels = accent.match(/^#([0-9a-f]{6})$/i)?.[1] ?? "4A80BD";
-    const [r,g,b] = [0,2,4].map(i => { const v = parseInt(channels.slice(i,i+2),16)/255; return v <= .04045 ? v/12.92 : ((v+.055)/1.055)**2.4; });
-    const luminance = .2126*r + .7152*g + .0722*b;
-    theme = { accent, foreground: (luminance+.05)/.05 >= 1.05/(luminance+.05) ? "#000000" : "#ffffff" };
+    // Shared GO identity: labels and icons on filled activity controls are white.
+    theme = { accent, foreground: "#ffffff" };
     themes.set(accent, theme);
   }
   return theme;
