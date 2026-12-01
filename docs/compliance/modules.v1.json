@@ -12,6 +12,7 @@
       "evidence": [
         "artifacts/api-server/src/routes/supabase.ts",
         "artifacts/api-server/src/routes/admin.ts",
+        "artifacts/api-server/src/routes/adminBusinessDocuments.ts",
         "artifacts/api-server/src/middleware/requireAdmin.ts"
       ],
       "data": [
