@@ -3,6 +3,7 @@ import { Router, type Request, type Response } from "express";
 import { bearerHeader, supabaseRequest, supabaseStorageRequest } from "../lib/supabase";
 import { CatalogImportError, extractCatalogHtml, fetchPublicCatalog } from "../lib/catalogImport";
 import { catalogDocumentCapabilities, extractCatalogDocument } from "../lib/catalogDocument";
+import { catalogCapabilities, catalogExtraction } from "../lib/catalogPipeline";
 
 const router = Router();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -110,17 +111,13 @@ async function recordCatalogUse(req: Request, method: string, outcome: "success"
 router.get("/businesses/:businessId/catalog-import/capabilities", async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   if (!await ownsBusiness(req, res)) return;
-  const available = await catalogDocumentCapabilities();
-  res.json({ url: true, ...available, goAi: false });
+  res.json(await catalogCapabilities(req.header("authorization")));
 });
-// Prepared GO IA contract. The existing central conversation is ADMIN-only and
-// cannot authorize a business catalogue request. Keep this route closed until
-// a business-scoped interpreter, privacy controls and usage budget are deployed.
+// Same central provider, privacy opt-in and cumulative test budget; no booking tool is enabled here.
 router.post("/businesses/:businessId/catalog-import/ai/interpret", async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   if (!await ownsBusiness(req, res)) return;
-  res.status(503).json({ code: "CATALOG_AI_UNAVAILABLE",
-    error: "La interpretación de catálogos con GO IA aún no está disponible. No se ha enviado ni guardado nada." });
+  await catalogExtraction(req,res,String(res.locals.userId),true);
 });
 router.post("/businesses/:businessId/catalog-import/extract", async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
@@ -154,12 +151,13 @@ router.post("/businesses/:businessId/catalog-import/confirm", async (req, res) =
   const rows = req.body?.services;
   if (!Array.isArray(rows) || !rows.length || rows.length > 40 || Object.keys(req.body ?? {}).some(key => key !== "services")
     || rows.some(row => !row || typeof row !== "object" || Array.isArray(row)
-      || Object.keys(row).some(key => !["name", "description", "price", "duration", "capacity", "kind", "category", "variant"].includes(key))
+      || Object.keys(row).some(key => !["name", "description", "price", "duration", "capacity", "kind", "category", "variant", "updateName"].includes(key))
       || typeof row.name !== "string" || row.name.trim().length < 2 || row.name.length > 120
       || typeof row.description !== "string" || row.description.length > 1000
       || ![undefined, "service", "product"].includes(row.kind)
       || row.category !== undefined && (typeof row.category !== "string" || row.category.length > 80)
       || row.variant !== undefined && (typeof row.variant !== "string" || row.variant.length > 80)
+      || row.updateName !== undefined && (typeof row.updateName !== "string" || row.updateName.trim().length<2 || row.updateName.length>120)
       || !Number.isInteger(row.duration) || (row.kind === "product" ? row.duration !== 0 : row.duration < 1 || row.duration > 1440)
       || typeof row.price !== "number" || !Number.isFinite(row.price) || row.price < 0 || row.price > 100000
       || Math.abs(row.price * 100 - Math.round(row.price * 100)) > 0.0001
@@ -334,6 +332,11 @@ for (const resource of ["services", "staff", "availability"]) {
       if (!data || (!creating && !uuid.test(String(req.params.id)))) { res.status(400).json({ error: "Configuración inválida." }); return; }
       if (!await ownsBusiness(req, res)) return;
       if (resource === "services") {
+        const photos = (data.ui_metadata as Record<string,unknown>|undefined)?.photoUris;
+        if(photos!==undefined&&(!Array.isArray(photos)||photos.length>12||new Set(photos).size!==photos.length
+          || photos.some(value=>typeof value!=="string"||!/^demo-catalog:[a-z0-9-]{1,64}$/.test(value)&&!new RegExp(`^go-storage:${req.params.businessId}/[0-9a-f-]{36}\\.(?:jpg|png)$`,"i").test(value)))){
+          res.status(400).json({code:"INVALID_CATALOG_PHOTO"});return;
+        }
         const photo = (data.ui_metadata as Record<string, unknown> | undefined)?.photoUri;
         if (typeof photo === "string" && photo.startsWith("go-storage:")
           && !new RegExp(`^go-storage:${req.params.businessId}/[0-9a-f-]{36}\\.(?:jpg|png)$`, "i").test(photo)) {

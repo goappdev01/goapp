@@ -275,7 +275,8 @@ router.get("/catalog-photo-url", async (req: Request, res: Response) => {
   if (!match) { res.status(400).json({ code: "INVALID_CATALOG_PHOTO" }); return; }
   const businessId = match[1], objectPath = `${businessId}/${match[2]}`;
   try {
-    const servicesQuery = new URLSearchParams({ select: "id,business_id,active,ui_metadata", business_id: `eq.${businessId}`, "ui_metadata->>photoUri": `eq.${reference}`, limit: "1" });
+    const servicesQuery = new URLSearchParams({ select: "id,business_id,active,ui_metadata", business_id: `eq.${businessId}`,
+      or:`(ui_metadata->>photoUri.eq.${reference},ui_metadata->photoUris.cs.${JSON.stringify([reference])})`, limit: "1" });
     const businessQuery = new URLSearchParams({ select: "id,owner_id,verified,booking_enabled", id: `eq.${businessId}`, limit: "1" });
     const [servicesResult, businessResult] = await Promise.all([
       supabaseRequest(`/rest/v1/services?${servicesQuery}`, { headers: bearerHeader(identity.authorization) }),
@@ -288,7 +289,8 @@ router.get("/catalog-photo-url", async (req: Request, res: Response) => {
     const business = businesses[0];
     const owns = business?.owner_id === identity.userId && business?.verified === true;
     const published = business?.verified === true && business?.booking_enabled === true;
-    if (!services.some(row => row.ui_metadata?.photoUri === reference && (owns || published && row.active === true))) {
+    if (!services.some(row => (row.ui_metadata?.photoUri === reference || Array.isArray(row.ui_metadata?.photoUris)&&row.ui_metadata.photoUris.includes(reference))
+      && (owns || published && row.active === true && row.ui_metadata?.visible!==false))) {
       res.status(404).json({ code: "CATALOG_PHOTO_NOT_FOUND" }); return;
     }
     const signed = await supabaseRequest(`/storage/v1/object/sign/go-catalog-photos/${objectPath}`, {

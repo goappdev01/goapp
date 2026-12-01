@@ -78,16 +78,16 @@ test('catalog import checks owner, validates review and only confirms via authen
   const item = { name: 'Corte', description: '', duration: 30, price: 25, capacity: 1 };
   try {
     assert.equal((await post('/confirm', { services: [item] }, false)).status, 401);
-    assert.equal((await post('/ai/interpret', { text: 'Corte 25 €', consent: true }, false)).status, 401);
+    assert.equal((await post('/ai/interpret', { text: 'Corte 25 €', consent: true, requestId:'44444444-4444-4444-8444-444444444444' }, false)).status, 401);
     assert.equal((await post('/extract', { source: 'pdf' })).status, 400);
     assert.equal((await post('/confirm', { services: [{ ...item, duration: null }] })).status, 400);
     assert.equal(rpc.length, 0);
     owns = false;
     assert.equal((await post('/confirm', { services: [item] })).status, 404);
-    assert.equal((await post('/ai/interpret', { text: 'Corte 25 €', consent: true })).status, 404);
+    assert.equal((await post('/ai/interpret', { text: 'Corte 25 €', consent: true, requestId:'44444444-4444-4444-8444-444444444444' })).status, 404);
     assert.equal(rpc.length, 0);
     owns = true;
-    const ai = await post('/ai/interpret', { text: 'Corte 25 €', consent: true });
+    const ai = await post('/ai/interpret', { text: 'Corte 25 €', consent: true, requestId:'44444444-4444-4444-8444-444444444444' });
     assert.equal(ai.status, 503);
     assert.equal((await ai.json()).code, 'CATALOG_AI_UNAVAILABLE');
     assert.equal(rpc.length, 0, 'Unavailable GO AI cannot import or call another service');
@@ -158,7 +158,7 @@ test('product import remains atomic and outside bookable services configuration'
   const db = new PGlite();
   const business = '11111111-1111-4111-8111-111111111111';
   const owner = '22222222-2222-4222-8222-222222222222';
-  const sql = await readFile('supabase/migrations/20261126004000_go_catalog_import_products_variants_v1.sql', 'utf8');
+  const sql = 'create or replace function'+(await readFile('supabase/migrations/20261201200435_go_catalog_owner_photos_reviewed_updates.sql','utf8')).split('create or replace function')[1];
   try {
     await db.exec(`create role anon; create role authenticated; create schema auth;
       create function auth.uid() returns uuid language sql stable as $$
@@ -180,6 +180,17 @@ test('product import remains atomic and outside bookable services configuration'
     const invoke = items => db.query('select public.go_import_catalog_services($1::uuid,$2::jsonb) result', [business, JSON.stringify(items)]);
     assert.equal((await invoke([product])).rows[0].result.imported, 1);
     assert.equal((await invoke([product])).rows[0].result.imported, 0);
+    await db.exec('reset role');
+    const prior=(await db.query('select id from services where business_id=$1',[business])).rows[0].id;
+    await db.query('update services set ui_metadata=ui_metadata||$1::jsonb where id=$2',[JSON.stringify({photoUri:'go-storage:'+business+'/33333333-3333-4333-8333-333333333333.jpg'}),prior]);
+    await db.exec('set role authenticated');
+    const update=await invoke([{...product,name:'Croquetas caseras',price:9,updateName:'Croquetas'}]);
+    assert.equal(update.rows[0].result.updated,1);
+    await db.exec('reset role');
+    const after=(await db.query('select id,name,price,ui_metadata from services where id=$1',[prior])).rows[0];
+    assert.equal(after.id,prior);assert.equal(after.name,'Croquetas caseras');assert.equal(Number(after.price),9);assert.ok(after.ui_metadata.photoUri);
+    await db.exec('set role authenticated');
+
     assert.equal((await invoke([{ ...product, variant: 'Grande' }])).rows[0].result.imported, 1);
     await assert.rejects(() => invoke([{ ...product, name: 'Tortilla' }, { ...product, name: 'Paella', price: -1 }]));
     await db.exec('reset role');

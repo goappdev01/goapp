@@ -62,8 +62,9 @@ import { GoOcrImportSheet } from "@/components/empresa/GoOcrImportSheet";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import * as FileSystem from "expo-file-system/legacy";
+import { mergeReviewedBusinessCatalog, catalogServiceId } from "@/data/catalogReview";
 import { confirmCatalogImport } from "@/data/catalogImport";
-import { catalogImportCapabilities, type CatalogImportService } from "@/data/catalogImport";
+import { catalogImportCapabilities, type CatalogImportService, type CatalogOwnerScope } from "@/data/catalogImport";
 import { ProfessionalGapPolicy } from "./ProfessionalGapPolicy";
 import { Step0Actividad } from "@/components/empresa/EmpresaSetupGuide";
 import { captureAuthIdentity, isAuthIdentityCurrent } from "@/lib/authSession";
@@ -101,7 +102,7 @@ import { BookingDepositSplitRow } from "./BookingDepositSplitRow";
 import { BusinessActivityThemeContext, businessActivityTheme, businessActivityPresentation, useBusinessActivityPresentation } from "@/theme/businessActivityTheme";
 import { BusinessSpaceGroup } from "./BusinessSpaceGroup";
 import { parsePartialBookingPercent } from "@/data/bookingServices";
-import { ServiceAssociatedProducts, useServiceComplementCatalog } from "./ServiceComplementManager";
+import { CatalogProductsEditor, ServiceAssociatedProducts, useServiceComplementCatalog } from "./ServiceComplementManager";
 import { CatalogPhotoButton } from "./CatalogPhotoButton";
 import { isSharedCatalogPhotoReference } from "@/data/demoCatalogPhotos";
 import { isCatalogStorageReference } from "@/data/booking";
@@ -2853,23 +2854,25 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
   const { t, lang } = useLanguage();
   const color = currentSector?.color ?? activityColor(BLUE);
   const photoBusinessId = demo?.businessId ?? config.businessId;
+  const ownerScope: CatalogOwnerScope | undefined = demo ? {document:demo.documentKey,ownerUserId:demo.ownerUserId} : undefined;
 
   type LocalSvc = SavedService & { id: string };
   const serializeServices = (svcs: LocalSvc[]) => svcs.filter(service => service.name.trim())
-    .map(({ name, description, duration, price, capacity, category, timing, photoUri }) => ({ name, duration, price, capacity,
+    .map(({ name, description, duration, price, capacity, category, timing, photoUri, photoUris, catalogId }) => ({ name, duration, price, capacity, catalogId, photoUris,
       ...(category !== undefined ? { category } : {}), ...(description ? { description } : {}), ...(timing ? { timing } : {}),
       ...((demo || isSharedCatalogPhotoReference(photoUri) || isCatalogStorageReference(photoUri) || photoUri === "none") && photoUri ? { photoUri } : {}) }));
   const saveServices = useCallback((services: SavedService[]) => {
     const configuredServices = services.filter(service => service.name.trim());
     const checked = serializeServiceConfiguration(configuredServices, { resources: config.bookingResources ?? [] });
     const withPhotos = checked.map((service, index) => ({ ...service,
+      catalogId: configuredServices[index]?.catalogId, photoUris: configuredServices[index]?.photoUris,
       ...(configuredServices[index]?.category !== undefined ? { category: configuredServices[index].category } : {}),
       ...(configuredServices[index]?.photoUri ? { photoUri: configuredServices[index].photoUri } : {}) }));
     return demo ? demo.updateConfig({ services: withPhotos }) : updateConfig({ services: withPhotos });
   }, [demo, updateConfig, config.bookingResources]);
   const { draft: localSvcs, setValue: setLocalSvcs, flush } = useConfigArrayDraft<LocalSvc, SavedService>(
     config.services, services => services.length > 0
-      ? services.map((service, index) => ({ ...service, id: `svc_${index}_${service.name}`, capacity: service.capacity ?? 1 }))
+      ? services.map((service, index) => ({ ...service, id: `svc_${index}_${service.name}`, catalogId: demo ? catalogServiceId(demo.businessId,service) : service.catalogId, capacity: service.capacity ?? 1 }))
       : [{ id: "svc_0", name: "", duration: 30, price: 0, capacity: 1 }], serializeServices, saveServices);
   const [timingOpen, setTimingOpen] = useState<Record<string, boolean>>({});
   const invalidTiming = useRef(new Map<string, string>());
@@ -2879,7 +2882,7 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
     if (error) throw new Error(error);
     await flush();
   }, [flush]);
-  const associatedCatalog = useServiceComplementCatalog(config.businessId, !!demo, config.subId === "peluqueria");
+  const associatedCatalog = useServiceComplementCatalog(photoBusinessId, !!demo, true);
   useStepSave(saveRef, flushServices);
   useEffect(() => {
     for (const id of invalidTiming.current.keys()) if (!localSvcs.some(service => service.id === id)) invalidTiming.current.delete(id);
@@ -2907,13 +2910,12 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
   };
 
   const openImage = async (camera: boolean, forAi = false) => {
-    if (demo) { blockDemoExternal(lang); return; }
     try {
       if (!forAi) {
-        const capability = await catalogImportCapabilities(config.businessId ?? "");
+        const capability = await catalogImportCapabilities(photoBusinessId ?? "",ownerScope);
         if (!capability.image) throw new Error("La lectura de fotografías no está disponible en este momento.");
       }
-      if (camera && !(await ImagePicker.requestCameraPermissionsAsync()).granted) return;
+      if (camera && !(await ImagePicker.requestCameraPermissionsAsync()).granted) throw new Error("Permite la cámara en los ajustes del dispositivo, o utiliza Galería.");
       const picked = await (camera ? ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.75, base64: true })
         : ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.75, base64: true }));
       if (picked.canceled || !picked.assets?.[0]) return;
@@ -2934,10 +2936,9 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
 
   // ── OCR: launch PDF picker ──────────────────────────────────────────────────
   const handlePdfImport = async (forAi = false) => {
-    if (demo) { blockDemoExternal(lang); return; }
     try {
       if (!forAi) {
-        const capability = await catalogImportCapabilities(config.businessId ?? "");
+        const capability = await catalogImportCapabilities(photoBusinessId ?? "",ownerScope);
         if (!capability.pdf) throw new Error("La lectura de PDF no está disponible en este momento.");
       }
       const picked = await DocumentPicker.getDocumentAsync({ type: "application/pdf", copyToCacheDirectory: true, multiple: false });
@@ -2953,7 +2954,6 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
 
   // ── OCR: launch URL import ──────────────────────────────────────────────────
   const handleUrlImport = () => {
-    if (demo) { blockDemoExternal(lang); return; }
     Haptics.selectionAsync().catch(() => {});
     setOcrFile(null);
     setOcrIsAi(false);
@@ -2962,7 +2962,6 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
   };
 
   const handleGoAiImport = async () => {
-    if (demo) { blockDemoExternal(lang); return; }
     const generation = ++aiCapabilityGeneration.current;
     setOcrFile(null);
     setGoAiAvailable(false);
@@ -2970,33 +2969,38 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
     setOcrIsAi(true);
     setOcrVisible(true);
     try {
-      const capability = await catalogImportCapabilities(config.businessId ?? "");
+      const capability = await catalogImportCapabilities(photoBusinessId ?? "",ownerScope);
       if (generation === aiCapabilityGeneration.current) setGoAiAvailable(capability.goAi === true);
     } catch { /* The draft stays local and interpretation remains disabled. */ }
   };
 
   // ── OCR: import confirmed services ──────────────────────────────────────────
   const handleOcrImport = async (newServices: CatalogImportService[]) => {
+    if(demo) {
+      await flushServices();
+      await demo.transformConfig(current=>mergeReviewedBusinessCatalog(current,newServices,demo.businessId));
+      setOcrVisible(false);setOcrFile(null);return;
+    }
     if (!config.businessId || !waitForConfigSave || !reloadConfig) throw new Error("Selecciona una empresa real antes de importar.");
     await flushServices();
     await waitForConfigSave(config.businessId);
     const result = await confirmCatalogImport(config.businessId, newServices.map(service => ({
       name: service.name, description: service.description ?? "", price: service.price,
-      duration: service.duration, capacity: 1, kind: service.kind, category: service.category, variant: service.variant,
+      duration: service.duration, capacity: 1, kind: service.kind, category: service.category, variant: service.variant, updateName:service.updateName,
     })));
     reloadConfig();
     setOcrIsUrl(false);
     setOcrIsAi(false);
     setOcrFile(null);
     setOcrVisible(false);
-    if (result.imported === 0) Alert.alert("Sin cambios", "Los servicios seleccionados ya están en el catálogo de esta empresa.");
+    if (result.imported === 0 && !result.updated) Alert.alert("Sin cambios", "Los servicios seleccionados ya están en el catálogo de esta empresa.");
   };
 
   return (
     <View>
       <View style={c.sectionCard}>
         <Text style={c.sectionLabel}>{t("biz_services_offered")}</Text>
-        {config.subId === "peluqueria" && !!associatedCatalog.error &&
+        {!!associatedCatalog.error &&
           <Text accessibilityRole="alert" style={{ color: "#B91C1C", fontSize: 12 }}>{associatedCatalog.error}</Text>}
 
         {localSvcs.map((svc, idx) => (
@@ -3011,7 +3015,7 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
               placeholderTextColor={DIM}
               returnKeyType="done"
             />
-            {!!photoBusinessId && <CatalogPhotoButton id={svc.id} businessId={photoBusinessId} title={svc.name} type={config.subId ?? ""} photoUri={svc.photoUri} demo={!!demo} onChange={value => patchSvc(svc.id, { photoUri: value })} />}</View>
+            {!!photoBusinessId && <CatalogPhotoButton id={svc.id} businessId={photoBusinessId} title={svc.name} type={config.subId ?? ""} photoUri={svc.photoUri} demo={!!demo} ownerScope={ownerScope} photoUris={svc.photoUris} onChange={async(value,photos) => {patchSvc(svc.id, { photoUri: value, photoUris:photos });await flushServices();}} />}</View>
             {config.subId === "peluqueria" && <TextInput style={[c.svcNameInput, { fontSize: 13 }]} value={svc.category ?? ""}
               onChangeText={category => patchSvc(svc.id, { category })} onBlur={() => { void flush().catch(() => {}); }}
               accessibilityLabel={lang === "en" ? "Service category" : "Categoría del servicio"}
@@ -3065,7 +3069,7 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
                 </TouchableOpacity>
               )}
             </View>
-            {config.subId === "peluqueria" && !!svc.name.trim() &&
+            {!!svc.name.trim() &&
               <ServiceAssociatedProducts serviceName={svc.name} catalog={associatedCatalog} beforeSave={flushServices} />}
             <ServiceTimingEditor service={svc} resources={config.bookingResources ?? []} expanded={isTimingOpen(svc)}
               onExpandedChange={expanded => setTimingOpen(previous => ({ ...previous, [svc.id]: expanded }))}
@@ -3113,40 +3117,29 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
           <View style={c.importDividerLine} />
         </View>
 
+        <View style={c.importBtnsRow}>
+          <GoPressable testID="service-import-camera" onPress={()=>openImage(true)} style={c.importBtn}><Feather name="camera" size={20} color={color}/><Text style={c.importBtnLabel}>CÁMARA</Text></GoPressable>
+          <GoPressable testID="service-import-gallery" onPress={()=>openImage(false)} style={c.importBtn}><Feather name="image" size={20} color={color}/><Text style={c.importBtnLabel}>GALERÍA</Text></GoPressable>
+        </View>
         {/* Import buttons */}
         <View style={c.importBtnsRow}>
-          {/* Image */}
-          <TouchableOpacity
-            testID="service-import-image"
-            onPress={handleImageImport}
-            activeOpacity={0.8}
-            style={c.importBtn}
-          >
-            <View style={[c.importBtnIconWrap, { backgroundColor: activityColor(BLUE) + "12" }]}>
-              <Feather name="camera" size={20} color={activityColor(BLUE)} />
-            </View>
-            <Text style={c.importBtnLabel}>{t("biz_import_image_label")}</Text>
-          </TouchableOpacity>
-
           {/* PDF */}
-          <TouchableOpacity
+          <GoPressable
             testID="service-import-pdf"
-            onPress={() => { void handlePdfImport(); }}
-            activeOpacity={0.8}
+            onPress={() => handlePdfImport()}
             style={c.importBtn}
           >
             <View style={[c.importBtnIconWrap, { backgroundColor: activityColor(PURPLE) + "12" }]}>
               <Feather name="file-text" size={20} color={activityColor(PURPLE)} />
             </View>
             <Text style={c.importBtnLabel}>{t("biz_import_pdf_label")}</Text>
-          </TouchableOpacity>
+          </GoPressable>
         </View>
 
         {/* URL import — ancho completo */}
-        <TouchableOpacity
+        <GoPressable
           testID="service-import-web"
           onPress={handleUrlImport}
-          activeOpacity={0.8}
           style={c.importUrlBtn}
         >
           <View style={[c.importBtnIconWrap, { backgroundColor: activityColor(GREEN) + "12", width: 36, height: 36, borderRadius: 10 }]}>
@@ -3156,22 +3149,23 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
             <Text style={c.importBtnLabel}>{t("biz_import_link_label")}</Text>
           </View>
           <Feather name="chevron-right" size={16} color={activityColor(GREEN)} />
-        </TouchableOpacity>
+        </GoPressable>
 
-        <TouchableOpacity testID="service-import-go-ai" accessibilityRole="button"
-          onPress={() => { void handleGoAiImport(); }} activeOpacity={0.8}
+        <GoPressable testID="service-import-go-ai" accessibilityRole="button"
+          onPress={handleGoAiImport}
           style={[c.importUrlBtn, { marginTop: 10, backgroundColor: GOLD + "08" }]}>
           <View style={[c.importBtnIconWrap, { backgroundColor: activityColor(GOLD) + "16", width: 36, height: 36, borderRadius: 10 }]}>
             <Feather name="message-circle" size={17} color={activityColor(GOLD)} />
           </View>
           <View style={{ flex: 1 }}><Text style={c.importBtnLabel}>{lang === "en" ? "By GO AI" : "Por GO IA"}</Text></View>
           <Feather name="chevron-right" size={16} color={activityColor(GOLD)} />
-        </TouchableOpacity>
+        </GoPressable>
 
       </View>
 
+      <CatalogProductsEditor catalog={associatedCatalog} beforeSave={flushServices} />
       {/* OCR Review Sheet */}
-      {!demo && <GoOcrImportSheet
+      {<GoOcrImportSheet
         visible={ocrVisible}
         sourceFile={ocrFile}
         isUrl={ocrIsUrl}
@@ -3185,7 +3179,9 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
         onChooseAiPdf={() => { void handlePdfImport(true); }}
         onRemoveAiFile={() => setOcrFile(null)}
         defaultKind={["restaurante", "cafeteria", "bar", "comida_rapida", "confiteria"].includes(config.subId ?? "") ? "product" : "service"}
-        businessId={config.businessId ?? ""}
+        businessId={photoBusinessId ?? ""}
+        ownerScope={ownerScope}
+        existingServices={[...config.services,...associatedCatalog.items.filter(item=>item.catalogKind==="product").map(item=>({name:item.title,price:item.price,duration:0,catalogId:item.id}))]}
         onClose={() => { aiCapabilityGeneration.current++; setOcrVisible(false); setOcrIsUrl(false); setOcrIsAi(false); setOcrFile(null); }}
         onImport={handleOcrImport}
       />}

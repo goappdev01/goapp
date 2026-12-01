@@ -208,7 +208,7 @@ test("DEMO catalogue photos survive reopen and reset without touching real stora
 });
 
 // Execute the real providers and screen callbacks with deterministic native APIs.
-function uiFixture(data, { authorized = true, businessPreview = authorized, adminView = false, adminAllowed = authorized, ownerIdentity = authorized, realCompanyManager = false, reactCompiler = false, bookingToday, realActivity = false, width = 390, height = 844, fontScale = 1, insets = { top: 44, bottom: 34, left: 0, right: 0 }, isPad = false, liveMode = false, unlinkedDraft = false, liveEntries = [], liveReservations = [], gpsAdapter, timezoneAdapter = async (_source,zone) => zone, timezoneResolver = async () => { throw Object.assign(Error("Unlinked"),{code:"BOOKING_CALENDAR_BUSINESS_NOT_LINKED"}); } } = {}) {
+function uiFixture(data, { authorized = true, businessPreview = authorized, adminView = false, adminAllowed = authorized, ownerIdentity = authorized, realCompanyManager = false, reactCompiler = false, bookingToday, realActivity = false, width = 390, height = 844, fontScale = 1, insets = { top: 44, bottom: 34, left: 0, right: 0 }, isPad = false, liveMode = false, unlinkedDraft = false, liveEntries = [], liveReservations = [], gpsAdapter, catalogAdapter, imagePickerAdapter, documentPickerAdapter, fileSystemAdapter, timezoneAdapter = async (_source,zone) => zone, timezoneResolver = async () => { throw Object.assign(Error("Unlinked"),{code:"BOOKING_CALENDAR_BUSINESS_NOT_LINKED"}); } } = {}) {
   const cache = new Map(), hooks = new Map(), alerts = [], calls = { liveAgenda: 0, liveFloor: 0, external: 0, liveReservationReads: [] };
   let current, cursor = 0, effects = [], lang = "es", keyboardVisible = false, focusedInput = null, keyboardDismisses = 0;
   const searchTimers = new Map(), floorTimers = new Map(); let timerSequence = 0;
@@ -300,10 +300,10 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
     "expo-web-browser": { openBrowserAsync: external },
     "expo-linking": { openURL: external },
     "expo-sharing": { shareAsync: external, isAvailableAsync: external },
-    "expo-file-system/legacy": new Proxy({}, { get: () => external }),
-    "@/data/catalogImport": { confirmCatalogImport: external, catalogImportCapabilities: external },
-    "expo-image-picker": new Proxy({}, { get: () => external }),
-    "expo-document-picker": new Proxy({}, { get: () => external }),
+    "expo-file-system/legacy": fileSystemAdapter ?? new Proxy({}, { get: () => external }),
+    "@/data/catalogImport": catalogAdapter ?? { confirmCatalogImport: external, catalogImportCapabilities: external },
+    "expo-image-picker": imagePickerAdapter ?? new Proxy({}, { get: () => external }),
+    "expo-document-picker": documentPickerAdapter ?? new Proxy({}, { get: () => external }),
     "expo-clipboard": new Proxy({}, { get: () => external }),
     "react-native-qrcode-svg": { default: "QRCode" },
   };
@@ -325,7 +325,7 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
         if (key === "./PhysicalElementIcon" || key === "@/components/booking/PhysicalElementIcon") return load("components/booking/PhysicalElementIcon.tsx");
         if (key === "./BusinessSpaceGroup") return load("components/empresa/BusinessSpaceGroup.tsx");
         if (key === "./BookingDepositSplitRow") return load("components/empresa/BookingDepositSplitRow.tsx");
-        if (key === "./ServiceComplementManager") return { ServiceAssociatedProducts: () => null,
+        if (key === "./ServiceComplementManager") return { CatalogProductsEditor:()=>null, ServiceAssociatedProducts: () => null,
           useServiceComplementCatalog: () => ({ items: [], relations: [], error: "", loading: false, busy: false }) };
         if (key === "./ProfessionalGapPolicy") return load("components/empresa/ProfessionalGapPolicy.tsx");
         // The remote-only date editor has its own real component and SQL integration tests.
@@ -351,6 +351,7 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
         if (key === "@/lib/time") return { ...load("lib/time.ts"), ...(bookingToday ? { getToday: () => new Date(bookingToday) } : {}) };
         if (key === "@/lib/businessIcons") return { getBusinessIcon: () => ({}) };
         if (key.includes("components/") || key.startsWith("./Plano") || key.startsWith("../Draggable") || (key.startsWith("./") && key.endsWith("Screen"))) return componentMocks;
+        if(key === "@/data/catalogReview")return loadPure("data/catalogReview.ts");
         throw new Error("Unexpected UI import " + key);
       },
     }, { filename: name });
@@ -729,7 +730,7 @@ test("accidentally routing DEMO to the live bookings component is denied before 
   assert.throws(()=>ui.render(Screen,{onClose(){}}),/adaptador aislado/); assert.equal(ui.calls.liveAgenda,0);
 });
 
-test("denied device GPS, OCR and public sharing cannot call external services in DEMO", async () => {
+test("denied device GPS and public sharing cannot call external services in DEMO", async () => {
   const f=dataFixture(); await f.store.updateConfig({ businessName:"GO Prueba",address:"Dirección de prueba",sectorId:"belleza",subId:"peluqueria",phone:"912345678",services:[{name:"Corte",duration:30,price:0}],plantillaItems:[{id:"pro",label:"Puesto",count:1,staffNames:["Profesional"]}] });
   await f.store.saveFloorPlan(floor(f.store));
   const ui=uiFixture(f),Screen=ui.load("components/empresa/EmpresaConfigScreen.tsx").EmpresaConfigScreen;
@@ -741,13 +742,6 @@ test("denied device GPS, OCR and public sharing cannot call external services in
       const child=component(tree,"StepUbicacion"),page=ui.render(child.type,child.props);
       await button(page,"biz_use_current_location").props.onPress();
     }
-    if(step===3){
-      const child=component(tree,"StepServicios"),page=ui.render(child.type,child.props);
-      const imports=nodes(page).filter(node=>node.type==="TouchableOpacity" && text(node).includes("biz_import_"));
-      assert.equal(imports.length,3);
-      for(const control of imports)await control.props.onPress();
-      assert.equal(component(page,"GoOcrImportSheet"),undefined);
-    }
     if(step===7){
       const child=component(tree,"StepPublicar"),page=ui.render(child.type,child.props);
       await button(page,"biz_share_whatsapp").props.onPress(); await button(page,"biz_copy_link").props.onPress();
@@ -756,7 +750,7 @@ test("denied device GPS, OCR and public sharing cannot call external services in
     }
     button(tree,step===7?"biz_finish_config":"biz_next").props.onPress(); await turn();
   }
-  assert.equal(ui.calls.external,0); assert.ok(ui.alerts.length >= 4);
+  assert.equal(ui.calls.external,0); assert.ok(ui.alerts.length >= 3);
 });
 test("repeated confirmation taps produce only one persisted DEMO reservation", async () => {
   const f=dataFixture(); await f.store.updateConfig({ activeDays:[0,1,2,3,4,5,6],openFrom:"09:00",openTo:"20:00",services:[{name:"Corte DEMO",duration:30,price:0}] }); await f.store.saveFloorPlan(floor(f.store));
@@ -2362,4 +2356,16 @@ test('corporate navigation: orange plan/day actions use white labels while final
 });
 test('corporate navigation: schedule and summary retain measured floating clearance and safe footer on either hand and tablet',async()=>{
  const f=dataFixture();await configuredSalon(f);for(const width of [320,390,768,1024])for(const index of [2,7]){const ui=configurationUI(f,index,{width});ui.props.startAtSteps=true;for(const companyAlignment of ['left','right']){ui.props.companyAlignment=companyAlignment;ui.props.floatingNavigationRef={current:{measureInWindow:fn=>fn(companyAlignment==='left'?0:width-80,400,80,170)}};let tree=ui.render(),scroll=nodes(tree).find(n=>n.type==='ScrollView'&&n.props.ref);scroll.props.onLayout();tree=ui.render();scroll=nodes(tree).find(n=>n.type==='ScrollView'&&n.props.ref);assert.equal(scroll.props.contentContainerStyle.paddingBottom,84+34+170+8);const footer=nodes(tree).find(n=>n.props.testID==='business-wizard-footer');assert.equal(footer.props.style.position,'absolute');assert.equal(footer.props.style.height,106);ui.emitKeyboard('keyboardWillShow');tree=ui.render();assert.equal(nodes(tree).find(n=>n.type==='ScrollView'&&n.props.ref).props.contentContainerStyle.paddingBottom,84);ui.emitKeyboard('keyboardWillHide');}}
+});
+
+
+test('central company service screen opens camera, gallery, PDF and GO AI, reviews before import and persists without duplicate services',async()=>{
+ const f=dataFixture();await configuredSalon(f);let camera=0,gallery=0,pdf=0,capabilities=0,granted=true;
+ const ui=configurationUI(f,3,{catalogAdapter:{catalogImportCapabilities:async(id,scope)=>{capabilities++;assert.equal(id,f.store.businessId);assert.equal(scope.ownerUserId,owner);assert.equal(scope.document,'legacy');return {image:true,pdf:true,goAi:true,url:true};}},imagePickerAdapter:{requestCameraPermissionsAsync:async()=>({granted}),launchCameraAsync:async()=>{camera++;return{assets:[{base64:'/9j/synthetic'}]};},launchImageLibraryAsync:async()=>{gallery++;return{assets:[{base64:'iVBORsynthetic'}]};}},documentPickerAdapter:{getDocumentAsync:async()=>{pdf++;return{assets:[{uri:'file:chosen.pdf',size:120}]};}},fileSystemAdapter:{EncodingType:{Base64:'base64'},readAsStringAsync:async()=>'%PDF-selected'}}),{page}=ui.enterStep('StepServicios');
+ const control=id=>nodes(page()).find(n=>n.props?.testID===id),sheet=()=>component(page(),'GoOcrImportSheet');
+ assert.ok(sheet());assert.equal(sheet().props.visible,false);await control('service-import-camera').props.onPress();assert.equal(camera,1);assert.equal(sheet().props.sourceFile.mime,'image/jpeg');assert.equal(sheet().props.visible,true);assert.equal(f.store.getSnapshot().config.services.length,2);sheet().props.onClose();
+ await control('service-import-gallery').props.onPress();assert.equal(gallery,1);assert.equal(sheet().props.sourceFile.mime,'image/png');sheet().props.onClose();await control('service-import-pdf').props.onPress();assert.equal(pdf,1);assert.equal(sheet().props.sourceFile.content_base64,'%PDF-selected');sheet().props.onClose();
+ await control('service-import-go-ai').props.onPress();assert.equal(sheet().props.isAi,true);assert.equal(sheet().props.aiAvailable,true);assert.equal(f.store.getSnapshot().config.services.length,2);sheet().props.onClose();
+ granted=false;await control('service-import-camera').props.onPress();assert.equal(camera,1);assert.ok(ui.alerts.some(args=>JSON.stringify(args).includes('ajustes')));
+ await sheet().props.onImport([{name:'Tratamiento importado',price:12.5,duration:20,capacity:1,description:'Revisado',kind:'service'}]);assert.equal(f.store.getSnapshot().config.services.length,3);await sheet().props.onImport([{name:'Tratamiento importado',price:12.5,duration:20,capacity:1,description:'Revisado',kind:'service'}]);assert.equal(f.store.getSnapshot().config.services.length,3);assert.equal((await f.make().load()).config.services.at(-1).name,'Tratamiento importado');assert.ok(capabilities>=4);assert.equal(ui.calls.external,0);
 });

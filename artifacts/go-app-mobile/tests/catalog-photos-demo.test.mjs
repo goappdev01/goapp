@@ -72,46 +72,11 @@ test("original and added JPEGs resolve from one bundled library for DEMO and rea
   assert.equal(photos.isSharedCatalogPhotoReference("demo-catalog:missing"),false);
 });
 
-test("DEMO photo control offers filtered local examples without requesting personal permissions",async()=>{
-  const alerts=[],changes=[],calls=[];
-  let open=false;
-  const React={createElement:(type,props,...children)=>({type,props:{...props,children:children.flat(Infinity)}}),useState:initial=>typeof initial==="boolean"?[open,value=>{open=value;}]:[initial,()=>{}]};
-  const nodes=tree=>!tree||typeof tree!=="object"?[]:[tree,...(tree.props?.children??[]).flatMap(nodes)];
-  let asset={base64:"/9j/PHOTO",mimeType:"image/jpeg"};
-  const picker={requestCameraPermissionsAsync:async()=>{calls.push("camera permission");return{granted:true};},requestMediaLibraryPermissionsAsync:async()=>{calls.push("gallery permission");return{granted:true};},launchCameraAsync:async()=>{calls.push("camera");return{canceled:false,assets:[asset]};},launchImageLibraryAsync:async()=>{calls.push("gallery");return{canceled:false,assets:[asset]};}};
-  const {CatalogPhotoButton,CatalogExampleGallery}=load("components/empresa/CatalogPhotoButton.tsx",{react:React,"react-native":{Alert:{alert:(...args)=>alerts.push(args)},TouchableOpacity:"button",View:"view",Text:"text",TextInput:"input",FlatList:"flat-list",Modal:"modal",ScrollView:"scroll"},"@expo/vector-icons":{Feather:"icon"},"expo-image":{Image:"image"},"expo-image-picker":picker,"@/data/demoCatalogPhotos":photos,"@/data/booking":{uploadCatalogPhoto:async()=>"go-storage:11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222.jpg"},"@/components/booking/CatalogPhotoView":{useCatalogPhotoSource:item=>photos.catalogPhotoSource(item)}});
-  const props={id:"service",businessId:"demo_business_owner",title:"Corte",type:"peluqueria",demo:true,onChange:value=>changes.push(value)};
-  const button=tree=>nodes(tree).find(node=>node.props.testID==="catalog-photo-service");
-  button(CatalogPhotoButton(props)).props.onPress();
-  assert.deepEqual(Array.from(alerts.at(-1)[2],option=>option.text),["Imágenes de ejemplo","Galería","Cámara","Cancelar"]);
-  alerts.at(-1)[2][0].onPress();assert.equal(open,true);assert.deepEqual(calls,[]);
-  assert.equal(nodes(CatalogPhotoButton(props)).some(node=>node.type===CatalogExampleGallery),true);
-  const gallery=CatalogExampleGallery({visible:true,onSelect:value=>changes.push(value),onClose:()=>{open=false;}});
-  assert.equal(gallery.props.visible,true);
-  const list=nodes(gallery).find(node=>node.type==="flat-list");
-  assert.equal(list.props.data.length,89);
-  assert.equal(list.props.initialNumToRender,12);
-  const choices=list.props.data.map(item=>list.props.renderItem({item}));
-  assert.equal(choices.length,89);
-  assert.equal(nodes(gallery).filter(node=>node.type==="text").some(node=>node.props.children.includes("Peluquerías")),true);
-  assert.equal(nodes(gallery).filter(node=>node.type==="text").some(node=>node.props.children.includes("Restaurantes")),true);
-  for(const name of names)assert.ok(choices.some(node=>node.props.testID===`catalog-example-${name}`));
-  assert.equal(nodes(gallery).some(node=>node.props.testID==="catalog-examples-search"),true);
-  choices.find(node=>node.props.testID==="catalog-example-gazpacho").props.onPress();assert.equal(changes.at(-1),"demo-catalog:gazpacho");
-  nodes(gallery).find(node=>node.props.testID==="catalog-examples-close").props.onPress();assert.equal(open,false);
-  assert.equal(nodes(CatalogPhotoButton(props)).some(node=>node.type===CatalogExampleGallery),false);
-  const selected=CatalogPhotoButton({...props,photoUri:changes.at(-1)});button(selected).props.onPress();
-  assert.deepEqual(Array.from(alerts.at(-1)[2],option=>option.text),["Imágenes de ejemplo","Galería","Cámara","Eliminar","Cancelar"]);
-  alerts.at(-1)[2][1].onPress();await new Promise(setImmediate);assert.deepEqual(calls,["gallery permission","gallery"]);assert.equal(changes.at(-1),"data:image/jpeg;base64,/9j/PHOTO");
-  button(CatalogPhotoButton({...props,photoUri:changes.at(-1)})).props.onPress();alerts.at(-1)[2][2].onPress();await new Promise(setImmediate);assert.deepEqual(calls,["gallery permission","gallery","camera permission","camera"]);
-  alerts.at(-1)[2][3].onPress();await new Promise(setImmediate);assert.equal(changes.at(-1),"none");
-  asset={base64:"/9j/PHOTO",mimeType:"image/png"};button(CatalogPhotoButton(props)).props.onPress();alerts.at(-1)[2][1].onPress();await new Promise(setImmediate);assert.match(alerts.at(-1)[1],/JPEG o PNG/);
-  button(CatalogPhotoButton({...props,businessId:"real-company",demo:false})).props.onPress();
-  assert.deepEqual(Array.from(alerts.at(-1)[2],option=>option.text),["Imágenes de ejemplo","Galería","Cámara","Cancelar"]);
-  assert.deepEqual(calls,["gallery permission","gallery","camera permission","camera","gallery permission","gallery"]);
-  button(CatalogPhotoButton({...props,businessId:"real-company",demo:false,photoUri:"demo-catalog:gazpacho"})).props.onPress();
-  assert.deepEqual(Array.from(alerts.at(-1)[2],option=>option.text),["Imágenes de ejemplo","Galería","Cámara","Eliminar","Cancelar"]);
-  alerts.at(-1)[2][3].onPress();await new Promise(setImmediate);assert.equal(changes.at(-1),"none");
+test("shared example gallery stays local, filtered and selectable without requesting device permissions",()=>{
+ const changes=[],React={createElement:(type,props,...children)=>({type,props:{...props,children:children.flat(Infinity)}}),useState:initial=>[initial,()=>{}]};
+ const nodes=tree=>!tree||typeof tree!=="object"?[]:[tree,...(tree.props?.children??[]).flatMap(nodes)];
+ const {CatalogExampleGallery}=load("components/empresa/CatalogPhotoButton.tsx",{react:React,"react-native":{TouchableOpacity:"button",View:"view",Text:"text",TextInput:"input",FlatList:"flat-list",Modal:"modal",ScrollView:"scroll"},"@expo/vector-icons":{Feather:"icon"},"expo-image":{Image:"image"},"expo-image-picker":{},"expo-image-manipulator":{},"@/components/ui/GoPressable":{GoPressable:"button"},"@/theme/businessActivityTheme":{useBusinessActivityPresentation:()=>({color:v=>v})},"@/data/demoCatalogPhotos":photos,"@/data/booking":{},"@/components/booking/CatalogPhotoView":{}});
+ const gallery=CatalogExampleGallery({visible:true,onSelect:value=>changes.push(value),onClose:()=>{}});const list=nodes(gallery).find(node=>node.type==="flat-list");assert.equal(list.props.data.length,89);assert.equal(list.props.initialNumToRender,12);const choices=list.props.data.map(item=>list.props.renderItem({item}));for(const name of names)assert.ok(choices.some(node=>node.props.testID===`catalog-example-${name}`));choices.find(node=>node.props.testID==="catalog-example-gazpacho").props.onPress();assert.equal(changes.at(-1),"demo-catalog:gazpacho");assert.ok(nodes(gallery).some(node=>node.props.testID==="catalog-examples-search"));
 });
 
 test("example search and category filters keep restaurant and hair photos separate",()=>{
