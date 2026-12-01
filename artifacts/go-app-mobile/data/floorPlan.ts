@@ -55,6 +55,8 @@ export type FloorPlan = {
   backgroundImage?: string;
   elements: FloorElement[];
   updatedAt: number;
+  /** Durable optimistic revision; independent from clocks and viewport fitting. */
+  persistenceRevision?: number;
 };
 
 export type FloorReservation = {
@@ -132,17 +134,15 @@ const STORAGE_KEY = "go_floor_plan_v1";
 const RESERVATIONS_KEY = "go_floor_reservations_v1";
 
 export const loadFloorPlan = async (businessId: string): Promise<FloorPlan | null> => {
-  try {
-    const raw = await AsyncStorage.getItem(`${STORAGE_KEY}_${businessId}`);
-    if (!raw) return null;
-    return JSON.parse(raw) as FloorPlan;
-  } catch { return null; }
+  const raw = await AsyncStorage.getItem(`${STORAGE_KEY}_${businessId}`);
+  if (!raw) return null;
+  return JSON.parse(raw) as FloorPlan;
 };
 
 export const saveFloorPlan = async (plan: FloorPlan): Promise<void> => {
-  try {
-    await AsyncStorage.setItem(`${STORAGE_KEY}_${plan.businessId}`, JSON.stringify(plan));
-  } catch { /* silent */ }
+  const key = `${STORAGE_KEY}_${plan.businessId}`, serialized = JSON.stringify(plan);
+  await AsyncStorage.setItem(key, serialized);
+  if (await AsyncStorage.getItem(key) !== serialized) throw new Error("No se pudo verificar el plano almacenado en el dispositivo.");
 };
 
 export const loadReservations = async (planId: string): Promise<FloorReservation[]> => {

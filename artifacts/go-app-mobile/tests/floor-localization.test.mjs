@@ -19,7 +19,7 @@ function dataFixture(){
  const writes=[];const store={businessId:plan.businessId,planId:plan.id,getSnapshot:()=>snapshot,load:async()=>snapshot,
  reconcileProfessionalPlan:async()=>{storeModule.reconcileBusinessDemoProfessionalPlan(snapshot,true);return JSON.parse(JSON.stringify(snapshot.plan));},
  loadFloorPlan:async()=>JSON.parse(JSON.stringify(snapshot.plan)),loadReservations:async()=>JSON.parse(JSON.stringify(snapshot.reservations)),
- saveFloorPlan:async value=>{writes.push('floor');snapshot.plan=value;},saveReservations:async(_id,value)=>{writes.push('res');snapshot.reservations=value;},
+ saveFloorPlan:async value=>{writes.push('floor');snapshot.plan=value;return value;},saveReservations:async(_id,value)=>{writes.push('res');snapshot.reservations=value;},
  updateConfig:async patch=>Object.assign(snapshot.config,patch),updateEntries:async fn=>{snapshot.entries=typeof fn==='function'?fn(snapshot.entries):fn;},
  preferences:{getItem:async key=>snapshot.preferences[key]??null,setItem:async(key,value)=>snapshot.preferences[key]=value},reset:async()=>{},transformConfig:async()=>{}};
  return{store,storage:{},writes};
@@ -132,7 +132,7 @@ function uiFixture(data, { authorized = true, windowWidth = 390, iosPad = false 
 
 const nodes=tree=>!tree||typeof tree!=='object'?[]:[tree,...(tree.children??[]).flatMap(nodes)];
 const text=node=>typeof node==='string'?node:node?.children?.map(text).join('')??'';
-const button=(tree,label)=>nodes(tree).find(n=>n.type==='TouchableOpacity'&&text(n).includes(label));
+const button=(tree,label)=>nodes(tree).find(n=>(n.type==='TouchableOpacity'||n.type?.name==='GoPressable')&&text(n).includes(label));
 const component=(tree,name)=>nodes(tree).find(n=>n.type?.name===name);
 const noEnglish=/\b(?:Free|Reserved|Occupied|Blocked|Business|Client|Split|Element|Template|Save|Next|Config)\b/;
 async function setupFloor(lang='es',props={},fixtureOptions={}){const data=fixtureOptions.data??dataFixture(),ui=uiFixture(data,fixtureOptions);ui.setLanguage(lang);const Plano=ui.load('components/booking/PlanoEmpresaScreen.tsx').PlanoEmpresaScreen;const opts={businessId:'my_business',businessName:'GO Peluquería Prueba',onClose(){},hideFAB:true,...props};ui.render(Plano,opts);await turn();return{data,ui,Plano,opts,tree:ui.render(Plano,opts)};}
@@ -154,7 +154,7 @@ test('embedded iPhone floor has one compact editor row, keeps Empresa and Client
  component(tree,'ElementEditor').props.onSave({...added,label:'Mesa editada'});tree=f.ui.render(f.Plano,f.opts);
  assert.ok(nodes(tree).filter(n=>n.type?.name==='FloorElementView').some(n=>n.props.el.label==='Mesa editada'));
  await button(tree,'Guardar').props.onPress();tree=f.ui.render(f.Plano,f.opts);
- assert.equal(button(tree,'Guardar').props.disabled,true);assert.deepEqual(f.data.writes,['floor','res']);
+ assert.equal(button(tree,'Guardar').props.disabled,true);assert.deepEqual(f.data.writes,['floor']);
  button(tree,'Cliente').props.onPress();tree=f.ui.render(f.Plano,f.opts);assert.ok(button(tree,'Empresa'));assert.equal(button(tree,'Dividido'),undefined);
 });
 test('narrow iPhone keeps primary editor actions in one row when a background can be removed',async()=>{
@@ -181,7 +181,7 @@ test('embedded floor delegates navigation; full-screen wizard has distinct float
   const pair=component(wizard.tree,'GoNavigationFloating'),buttons=nodes(pair).filter(n=>n.type?.name==='GoCloseButton');
   assert.ok(pair);assert.equal(pair.props.screenKey,'empresa');assert.equal(pair.props.buttonKey,'main');assert.equal(pair.props.handedness,'left');
   assert.equal(pair.props.width,64);assert.equal(pair.props.height,136);assert.equal(pair.props.vertical,true);assert.equal(pair.props.keyboardResponsive,true);
-  assert.deepEqual(buttons.map(n=>n.props.level),['panel','container']);buttons[0].props.onPress();buttons[1].props.onPress();assert.deepEqual(calls,['back','close']);
+  assert.deepEqual(buttons.map(n=>n.props.level),['panel','container']);await buttons[0].props.onPress();await buttons[1].props.onPress();assert.deepEqual(calls,['back','close']);
   assert.equal(nodes(wizard.tree).filter(n=>n.type?.name==='GoCloseButton').length,2);assert.equal(component(wizard.tree,'DraggableFAB'),undefined);
  }
 });

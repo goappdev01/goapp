@@ -1,0 +1,71 @@
+{
+  "mission": "PC2 - Floor persistence only",
+  "date": "2026-12-01",
+  "baseMain": "164025db4c1d41df6fda92d45c4a4f01608b0191",
+  "beforeFix": {
+    "reproducedFailures": [
+      "Actual Back left the editor without writing its arranged in-memory plan; reopening recovered the previous manual plan.",
+      "A previously captured plan could overwrite a later save because whole-plan writes had no durable optimistic revision."
+    ],
+    "additionalRisks": [
+      "Layout Save rewrote an older reservation array from the screen.",
+      "Late hydration could replace a dirty draft or a newer acknowledged plan.",
+      "Local cache failures were swallowed and could be reported as success or as an empty plan."
+    ]
+  },
+  "changes": [
+    "Back/Close keep their existing visual controls and destinations, but wait for the pending floor write. Next also waits in every context. A failed write retains the editor and draft.",
+    "Serialize screen saves, coalesce duplicate taps and drain edits made during an earlier write before clearing the pending state.",
+    "Persist complete geometry, dimensions, layout mode and a durable optimistic revision inside the existing plan JSON. No migration or new storage namespace.",
+    "The owner-scoped store reads durable storage before mutations, rejects stale plan revisions and reads back a changed floor document before publishing success. JSON comparison is independent of property order and ignores live reservation status.",
+    "Live configuration writes use the existing authenticated API and save barrier, then verify the hosted floor content/revision. Device cache writes and reads propagate errors and verify written bytes. No backend code or database changes.",
+    "Dirty drafts and lower-revision hydration cannot replace the last acknowledged plan. Conflicts preserve the draft; only an explicit user choice loads the newer saved version.",
+    "Layout writes leave current reservations in the store rather than replaying a screen snapshot. Existing booking code retains its contract and consumes the acknowledged floor revision.",
+    "Automatic/manual geometry functions and floating markup are byte-identical to base MAIN."
+  ],
+  "verification": {
+    "directedUniqueTests": 42,
+    "persistenceCases": 10,
+    "permissionAndStorageCases": 6,
+    "existingWizardCases": 10,
+    "floorInterfaceCases": 16,
+    "typeScript": "PASS",
+    "diffCheck": "PASS",
+    "iosCompile": {
+      "bytes": 6539400,
+      "method": "Explicit PlanoEmpresaScreen iOS entry, expo export:embed",
+      "persistenceRevisionPresent": true
+    },
+    "realStorageIO": "Synthetic owner-scoped JSON document written to an actual temporary file. The editor exits through its real callback, then separate freshly evaluated module instances read the same durable bytes; automatic mode, quantity changes, manual positions/dimensions and reservations match exactly. Test file removed after success.",
+    "raceCases": [
+      "Old adapter cannot replace a newer acknowledged layout",
+      "Earlier module instance must reread the durable document",
+      "Late hydration is ignored after a newer acknowledgement",
+      "An edit during a delayed write is saved next without duplicate submissions",
+      "A resolved setItem that did not store the bytes is rejected",
+      "Write failure keeps the editor open and permits retry",
+      "Conflict keeps the draft until explicit load of latest"
+    ],
+    "nativeIPhone": "PENDING owner verification; file-backed tests do not constitute physical AsyncStorage QA.",
+    "authenticatedProductionAPI": "No live credentials or records used; hosted read-back path awaits owner use."
+  },
+  "scope": {
+    "geometryAlgorithmChanged": false,
+    "floatingDesignChanged": false,
+    "backendChanged": false,
+    "migrations": false,
+    "productionDataWrittenByAgent": false,
+    "pc1Touched": false,
+    "goEspaciosTouched": false,
+    "port8089Touched": false,
+    "credentialsChanged": false,
+    "factoryActivated": false,
+    "card02Started": false
+  },
+  "ownerValidation": [
+    "Reload GO at PC2 8088. Open the existing restaurant floor.",
+    "Organize or change one position/dimension, then leave normally through Back or Close. The editor waits for confirmed storage.",
+    "Reopen and verify the same positions, dimensions and automatic/manual mode. Restart GO and reopen once more.",
+    "In automatic mode change a table quantity and confirm reflow still persists. In manual mode chosen geometry remains preserved."
+  ]
+}

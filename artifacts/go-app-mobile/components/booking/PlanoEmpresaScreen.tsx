@@ -55,7 +55,7 @@ import type { BusinessConfig } from "@/contexts/GoBusinessConfigContext";
 import { PhysicalElementIcon } from "./PhysicalElementIcon";
 import { type PlantillaItem } from "@/data/goSectorData";
 import { getBusinessIcon } from "@/lib/businessIcons";
-import { visibleBusinessDemoElements, businessDemoElementRequiresReview, businessDemoSpaceType, layoutNewFloorElements, newFloorElementSize, floorElementTextMetrics, floorViewportTransform, arrangeAutomaticFloorPlan, floorLayoutAspect } from "@/data/businessDemoStore";
+import { visibleBusinessDemoElements, businessDemoElementRequiresReview, businessDemoSpaceType, layoutNewFloorElements, newFloorElementSize, floorElementTextMetrics, floorViewportTransform, arrangeAutomaticFloorPlan, floorLayoutAspect, floorPlanPersistenceSignature } from "@/data/businessDemoStore";
 
 // ── Native-only gesture helper ─────────────────────────────────────────────────
 // blocksExternalGestureHandlers() is unavailable on web — guard it safely.
@@ -1611,7 +1611,7 @@ function SplitReservationsPanel({
   );
 }
 
-export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessName, templateId, onClose, onBack, navigationScreenKey = "plano", navigationButtonKey = "close", navigationHandedness, onNext, hideFAB = false, showBackButton = false, embeddedInBookingPanel = false, onFooterHeightChange }: PlanoEmpresaPanelProps) {
+export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessName, templateId, onClose: closeDestination, onBack: backDestination, navigationScreenKey = "plano", navigationButtonKey = "close", navigationHandedness, onNext, hideFAB = false, showBackButton = false, embeddedInBookingPanel = false, onFooterHeightChange }: PlanoEmpresaPanelProps) {
   const insets = useSafeAreaInsets();
   const [navigationFooterHeight, setNavigationFooterHeight] = useState(0);
   const { t, lang } = useLanguage();
@@ -1634,10 +1634,18 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
       if (!isCloudId(next.businessId) || next.businessId !== businessId || !waitForConfigSave)
         throw new Error("No se puede verificar la empresa del plano.");
       const hosted = { ...next, backgroundImage: next.backgroundImage?.startsWith("file:") ? undefined : next.backgroundImage };
+      const previous=(await getCloudConfiguration<BusinessConfig>(businessId))?.floorPlan;
+      if((previous?.persistenceRevision??0)!==(next.persistenceRevision??0) && floorPlanPersistenceSignature(previous)!==floorPlanPersistenceSignature(hosted))
+        throw Object.assign(Error("El plano se ha actualizado. Conserva tus cambios y vuelve a cargar la última versión antes de guardar."),{code:"FLOOR_PLAN_CONFLICT"});
+      hosted.persistenceRevision=(previous?.persistenceRevision??0)+1;
       updateConfig({ floorPlan: hosted }, businessId);
       await waitForConfigSave(businessId);
       // Device storage is a cache only, written after the hosted save succeeds.
-      await saveFloorPlan(next);
+      const verified=(await getCloudConfiguration<BusinessConfig>(businessId))?.floorPlan;
+      if(!verified || floorPlanPersistenceSignature(verified)!==floorPlanPersistenceSignature(hosted) || verified.persistenceRevision!==hosted.persistenceRevision)
+        throw Error("No se pudo confirmar el plano guardado. Tus cambios siguen en el editor.");
+      const saved={...next,persistenceRevision:verified.persistenceRevision};
+      await saveFloorPlan(saved);return saved;
     },
     loadReservations: async (_planId: string): Promise<FloorReservation[]> => {
       if (!isCloudId(businessId)) throw new Error("Selecciona una empresa real para consultar reservas.");
@@ -1667,6 +1675,9 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
   const [plan, setPlan]                 = useState<FloorPlan>({
     id: demo?.planId ?? makeFloorId(), businessId, elements: [], updatedAt: Date.now(),
   });
+  const currentPlan = useRef(plan);currentPlan.current=plan;
+  const dirtyPlan = useRef(false), editSequence = useRef(0);
+  const saveFlight = useRef<Promise<boolean> | null>(null), exitFlight = useRef(false);
   const [reservations, setReservations] = useState<FloorReservation[]>([]);
   const [selectedId, setSelectedId]     = useState<string | null>(null);
   const [showTypeSelector, setShowTypeSelector] = useState(false);
@@ -1840,6 +1851,13 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
     ],
   }));
 
+  const acceptLoadedPlan = (incoming: FloorPlan, edited=false) => {
+    if (dirtyPlan.current && currentPlan.current.businessId === incoming.businessId) return false;
+    if (currentPlan.current.id === incoming.id && (incoming.persistenceRevision ?? 0) < (currentPlan.current.persistenceRevision ?? 0)) return false;
+    currentPlan.current=incoming;dirtyPlan.current=edited;
+    setPlan(incoming);setHasChanges(edited);return true;
+  };
+
   // ── Data ──────────────────────────────────────────────────────────────────────
 
   const demoPlanSignature = demo ? JSON.stringify(demo.getSnapshot().plan) : null;
@@ -1852,7 +1870,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
         const synced = await demo.reconcileProfessionalPlan();
         if (!active) return;
         const visible = visibleBusinessDemoElements(synced);
-        setPlan({ ...synced, elements: visible }); setHasChanges(false);
+        acceptLoadedPlan({ ...synced, elements: visible });
         setTimeout(() => fitCurrentPlan.current(), 350);
         return;
       }
@@ -1895,14 +1913,13 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
             })), migrated);
 
             const merged = [...migrated, ...extraEls];
-            setPlan({ ...saved, elements: merged });
-            setHasChanges(true);
+            acceptLoadedPlan({ ...saved, elements: merged },true);
             setTimeout(() => fitCurrentPlan.current(), 350);
             return;
           }
         }
 
-        setPlan({ ...saved, elements: demo ? migrated.filter(element => !element.demoArchived) : migrated });
+        acceptLoadedPlan({ ...saved, elements: demo ? migrated.filter(element => !element.demoArchived) : migrated });
         setTimeout(() => fitCurrentPlan.current(), 350);
         return;
       }
@@ -1913,7 +1930,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
       if (plantillaItems && plantillaItems.length > 0) {
         const autoElements = buildElementsFromPlantilla(plantillaItems, sectorId);
         if (autoElements.length > 0) {
-          setPlan(p => arrangeAutomaticFloorPlan({ ...p, elements: autoElements }));
+          acceptLoadedPlan(arrangeAutomaticFloorPlan({ ...currentPlan.current, elements: autoElements }),true);
           setTimeout(() => fitCurrentPlan.current(), 350);
           return;
         }
@@ -1928,7 +1945,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
             ...e,
             id: makeElementId(),
           }));
-          setPlan(p => ({ ...p, layout: { mode: "manual" }, elements: autoElements }));
+          acceptLoadedPlan({ ...currentPlan.current, layout: { mode: "manual" }, elements: autoElements },true);
           setTimeout(() => fitCurrentPlan.current(), 350);
           return;
         }
@@ -1966,8 +1983,9 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
   const updatePlan = useCallback((updater: (p: FloorPlan) => FloorPlan) => {
     setPlan(p => {
       const next = updater({ ...p, updatedAt: Date.now() });
-      setHasChanges(true);
-      return next.layout?.mode === "automatic" ? arrangeAutomaticFloorPlan(next, next.layout.aspect) : next;
+      dirtyPlan.current=true;editSequence.current++;setHasChanges(true);
+      const arranged=next.layout?.mode === "automatic" ? arrangeAutomaticFloorPlan(next, next.layout.aspect) : next;
+      currentPlan.current=arranged;return arranged;
     });
   }, [demo]);
 
@@ -2009,19 +2027,54 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
     ]);
   };
 
-  const handleSave = async (): Promise<boolean> => {
-    setSaving(true);
-    try {
-      await floorRepository.saveFloorPlan(plan);
-      if (demo) await floorRepository.saveReservations(plan.id, reservations);
-      setHasChanges(false);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      return true;
-    } catch (error) {
-      Alert.alert(t("floor_plan_write_error"), error instanceof Error ? error.message : t("floor_retry"));
-      return false;
-    } finally { setSaving(false); }
+  const handleSave = (): Promise<boolean> => {
+    if(saveFlight.current)return saveFlight.current;
+    const targetBusiness=businessId;
+    const work=Promise.resolve().then(async()=>{
+      setSaving(true);
+      try {
+        for(let attempt=0;attempt<3;attempt++){
+          if(!dirtyPlan.current)return true;
+          const toSave=currentPlan.current,sequence=editSequence.current;
+          if(toSave.businessId!==targetBusiness)throw Error(lang==="en"?"The selected business changed.":"La empresa seleccionada ha cambiado.");
+          const acknowledged=await floorRepository.saveFloorPlan(toSave);
+          if(currentPlan.current.businessId!==targetBusiness)return false;
+          const stored=acknowledged && typeof acknowledged==="object" ? acknowledged : toSave;
+          if(sequence===editSequence.current){
+            const restored={...stored,elements:visibleBusinessDemoElements(stored)};
+            currentPlan.current=restored;dirtyPlan.current=false;setPlan(restored);setHasChanges(false);
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(()=>{});return true;
+          }
+          // Keep edits made while the preceding write was pending; only advance their base revision.
+          const latest={...currentPlan.current,persistenceRevision:stored.persistenceRevision};
+          currentPlan.current=latest;setPlan(latest);
+        }
+        throw Error(lang==="en"?"More changes are pending. Save again before leaving.":"Hay cambios nuevos pendientes. Guarda de nuevo antes de salir.");
+      } catch(error){
+        const message=error instanceof Error?error.message:t("floor_retry");
+        if(error && typeof error==="object" && "code" in error && error.code==="FLOOR_PLAN_CONFLICT"){
+          Alert.alert(t("floor_plan_write_error"),message+(lang==="en"?" Loading the saved version discards only this unsaved draft.":" Cargar la versión guardada descarta solo este borrador sin guardar."),[
+            {text:t("cancel"),style:"cancel"},
+            {text:lang==="en"?"Load saved version":"Cargar último guardado",onPress:async()=>{
+              try{const latest=await floorRepository.loadFloorPlan(targetBusiness);
+                if(!latest||currentPlan.current.businessId!==targetBusiness)return;
+                const restored={...latest,elements:visibleBusinessDemoElements(latest)};
+                dirtyPlan.current=false;editSequence.current++;currentPlan.current=restored;setPlan(restored);setHasChanges(false);fitToElements(restored.elements);
+              }catch(readError){Alert.alert(t("view_mode_plano"),readError instanceof Error?readError.message:t("floor_retry"));}
+            }},
+          ]);
+        }else Alert.alert(t("floor_plan_write_error"),message);
+        return false;
+      } finally {saveFlight.current=null;setSaving(false);}
+    });
+    saveFlight.current=work;return work;
   };
+  const leaveAfterSave=async(destination:()=>void)=>{
+    if(exitFlight.current)return;exitFlight.current=true;
+    try{if(await handleSave())destination();}finally{exitFlight.current=false;}
+  };
+  const onBack=()=>leaveAfterSave(backDestination??closeDestination);
+  const onClose=()=>leaveAfterSave(closeDestination);
 
   const handlePickImage = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -2198,11 +2251,12 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
   const handleBooked = useCallback(async (r: FloorReservation & { dateISO?: string }) => {
     if (!demo) throw new Error("Las reservas reales se crean desde el catálogo y se verifican en Supabase.");
     const next = [r, ...reservations];
-    await demo.saveFloorPlan(plan);
+    const savedPlan = await demo.saveFloorPlan(plan);
     await demo.saveReservations(plan.id, next);
     setReservations(next);
     updatePlan(p => ({
       ...p,
+      persistenceRevision: savedPlan.persistenceRevision,
       elements: p.elements.map(e =>
         e.id === r.elementId ? { ...e, status: "reservado" as FloorElementStatus } : e
       ),
@@ -2506,11 +2560,11 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
             {!isCompactPhone && <View style={{ flex: 1 }} />}
 
             {/* Save */}
-            <TouchableOpacity
+            <GoPressable
               style={[s.saveBtn, isCompactPhone && s.compactEditorAction, !hasChanges && { opacity: 0.45 }]}
               onPress={handleSave}
               disabled={saving || !hasChanges}
-              activeOpacity={0.85}
+              busy={saving}
               accessibilityRole="button"
               accessibilityLabel={t("floor_save")}
               accessibilityState={{ disabled: saving || !hasChanges, busy: saving }}
@@ -2519,7 +2573,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
               <Text style={[s.saveTxt, isCompactPhone && s.saveTxtCompact, !hasChanges && { color: GRAY }]} numberOfLines={1}>
                 {saving ? "…" : t("floor_save")}
               </Text>
-            </TouchableOpacity>
+            </GoPressable>
           </View>
         )}
 
@@ -2542,14 +2596,14 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
 
         {/* SIGUIENTE — solo visible en el asistente de configuración (Paso 7 → Paso 8) */}
         {onNext && (
-          <TouchableOpacity
+          <GoPressable
             style={s.nextStepBtn}
-            onPress={async () => { if (demo) { if (!await handleSave()) return; } else if (hasChanges) { void handleSave(); } onNext(); }}
-            activeOpacity={0.88}
+            onPress={async () => { if (await handleSave()) onNext(); }}
+            busy={saving}
           >
             <Text style={s.nextStepTxt}>{t("biz_next")}</Text>
             <Feather name="arrow-right" size={17} color="#fff" />
-          </TouchableOpacity>
+          </GoPressable>
         )}
       </View>
       </View>

@@ -17,6 +17,14 @@ export type BusinessDemoData = {
   demoClients: DemoBusinessClient[];
 };
 const queues = new Map<string, Promise<unknown>>();
+/** Layout content only: live reservation status must never be replayed by a layout save. */
+export function floorPlanPersistenceSignature(plan: FloorPlan | null | undefined): string {
+  if (!plan) return "null";
+  const { updatedAt: _time, persistenceRevision: _revision, ...content } = plan;
+  const stable = (value: unknown): unknown => Array.isArray(value) ? value.map(stable)
+    : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).sort(([a],[b]) => a.localeCompare(b)).map(([key,item]) => [key,stable(item)])) : value;
+  return JSON.stringify(stable({ ...content, elements: plan.elements.map(({ status: _status, ...element }) => element) }));
+}
 const revisions = new Map<string, number>();
 const preferenceKeys = new Set(["cal_density", "cal_show_hours", "go_cal_size_v1", "cal_day_night_mode_v1", "go_business_calendar_work_hours", "reservas_config_visible_v1"]);
 const demoClientSeeds: DemoBusinessClient[] = [
@@ -492,7 +500,9 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
       return data;
   };
   const ensureLoaded = async (refresh = false) => {
-    if (loaded && (!refresh || observedRevision === (revisions.get(key) ?? 0))) return;
+    // A previous bundle/store instance may have committed after our last notification.
+    // Mutations and explicit reloads always read the durable document, not only this module's cache.
+    if (loaded && !refresh) return;
     const raw = await storage.getItem(key); assertAllowed();
     if (raw !== null) {
       snapshot = decode(raw);
@@ -502,11 +512,21 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
   const change = <T,>(update: (data: BusinessDemoData) => { data: BusinessDemoData; result: T }) => enqueue(async () => {
     // Refresh inside the per-owner queue: another mounted adapter cannot overwrite a newer committed document.
     await ensureLoaded(true); const { data: next, result } = update(clone(snapshot)); assertAllowed();
+    const floorChanged = next.plan && floorPlanPersistenceSignature(next.plan) !== floorPlanPersistenceSignature(snapshot.plan);
+    if (next.plan && floorChanged) {
+      next.plan.persistenceRevision = (snapshot.plan?.persistenceRevision ?? 0) + 1;
+    }
     if(options.serverBookings && JSON.stringify(snapshot.bookings)!==JSON.stringify(next.bookings)){
       await (await import("./registeredBookingRepository")).validateRegisteredBookingChanges({ownerUserId,businessId},snapshot,next);assertAllowed();
     }
     if (options.keepBackup) { await storage.setItem(key + ":backup", JSON.stringify(snapshot)); assertAllowed(); }
-    await storage.setItem(key, JSON.stringify(next)); assertAllowed(); publish(next); return result;
+    const serialized = JSON.stringify(next);
+    await storage.setItem(key, serialized); assertAllowed();
+    if (floorChanged) {
+      const acknowledged = await storage.getItem(key); assertAllowed();
+      if (acknowledged !== serialized) throw new Error("No se pudo verificar el plano almacenado. Tus cambios siguen pendientes en el editor.");
+    }
+    publish(next); return result;
   });
   const simpleChange = (update: (data: BusinessDemoData) => BusinessDemoData) => change(data => ({ data: update(data), result: undefined }));
   const syncEntries = (data: BusinessDemoData) => { data.entries = data.reservations.map(reservation => entryFor(reservation, data)); refreshPlanStatuses(data); };
@@ -526,16 +546,20 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
       await storage.setItem(key, JSON.stringify(previous)); assertAllowed(); publish(previous);
     }),
     loadFloorPlan: (id: string) => enqueue(async () => { assertBusiness(id); await ensureLoaded(true); assertAllowed(); return clone(snapshot.plan); }),
-    saveFloorPlan: (plan: FloorPlan) => simpleChange(data => {
+    saveFloorPlan: (plan: FloorPlan) => change(data => {
       assertBusiness(plan.businessId); assertPlan(plan.id);
+      if ((plan.persistenceRevision ?? 0) !== (data.plan?.persistenceRevision ?? 0)) {
+        if (floorPlanPersistenceSignature(plan) === floorPlanPersistenceSignature(data.plan)) return { data, result: data.plan! };
+        throw Object.assign(new Error("El plano se ha actualizado desde otra pantalla. Tus cambios se conservan en el editor; vuelve a cargar la última versión antes de guardar."), { code: "FLOOR_PLAN_CONFLICT" });
+      }
       const retained = data.plan?.elements.filter(element => element.demoArchived && !plan.elements.some(next => next.id === element.id)) ?? [];
       data.plan = { ...clone(plan), elements: [...clone(plan.elements), ...retained] };
-      reconcileBusinessDemoProfessionalPlan(data, true); syncEntries(data); return data;
-    }),
+      reconcileBusinessDemoProfessionalPlan(data, true); syncEntries(data); return { data, result: data.plan! };
+    }).then(plan => clone(plan)),
     reconcileProfessionalPlan: () => change(data => {
       data.plan ??= { id: planId, businessId, layout: { mode: "automatic", version: 2, aspect: 1 }, elements: [], updatedAt: Date.now() };
-      reconcileBusinessDemoProfessionalPlan(data, true); syncEntries(data); return { data, result: clone(data.plan) };
-    }),
+      reconcileBusinessDemoProfessionalPlan(data, true); syncEntries(data); return { data, result: data.plan! };
+    }).then(plan => clone(plan)),
     classifyLegacyElement: (elementId: string, kind: "professional" | "physical") => simpleChange(data => {
       const element = data.plan?.elements.find(value => value.id === elementId);
       if (!["professional", "physical"].includes(kind) || !element || element.demoStaffId) throw new Error("El elemento ya tiene una identidad asignada o no existe.");
