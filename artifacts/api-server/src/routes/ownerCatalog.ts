@@ -21,7 +21,7 @@ export function registerOwnerCatalog(router: IRouter, owner: RequestHandler) {
     }catch{res.status(503).json({error:"No se pudo comprobar la empresa central."});}
   };
   const path="/business-documents/:document/catalog-import";
-  router.get(path+"/capabilities",owner,document,async(req,res)=>{res.json(await catalogCapabilities(req.header("authorization")));});
+  router.get(path+"/capabilities",owner,document,async(req,res)=>{res.json(await catalogCapabilities(req.header("authorization"),req.query.aiOnly==="true"));});
   router.post(path+"/extract",owner,document,async(req,res)=>{await catalogExtraction(req,res,String(res.locals.adminUserId));});
   router.post(path+"/ai/interpret",owner,document,async(req,res)=>{await catalogExtraction(req,res,String(res.locals.adminUserId),true);});
   const photos="/business-documents/:document/catalog-photos";

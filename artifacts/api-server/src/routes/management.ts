@@ -111,7 +111,7 @@ async function recordCatalogUse(req: Request, method: string, outcome: "success"
 router.get("/businesses/:businessId/catalog-import/capabilities", async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   if (!await ownsBusiness(req, res)) return;
-  res.json(await catalogCapabilities(req.header("authorization")));
+  res.json(await catalogCapabilities(req.header("authorization"),req.query.aiOnly==="true"));
 });
 // Same central provider, privacy opt-in and cumulative test budget; no booking tool is enabled here.
 router.post("/businesses/:businessId/catalog-import/ai/interpret", async (req, res) => {

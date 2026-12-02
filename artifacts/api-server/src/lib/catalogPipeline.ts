@@ -6,7 +6,8 @@ import { randomUUID } from "node:crypto";
 
 const reads = new Map<string, number>();
 /** Shared transport for verified businesses and private owner documents. Caller authorization is checked before entry. */
-export async function catalogCapabilities(authorization?: string) {
+export async function catalogCapabilities(authorization?: string, aiOnly=false) {
+  if(aiOnly) return {url:false,image:false,pdf:false,goAi:await catalogAiAvailable(authorization)};
   return { url: true, ...await catalogDocumentCapabilities(), goAi: await catalogAiAvailable(authorization) };
 }
 export async function catalogExtraction(req: Request, res: Response, userId: string, ai = false) {

@@ -15,7 +15,7 @@ test('GO AI draft requires consent and server capability before any interpretati
     getAuthenticatedUserId: async () => 'owner', isCloudId: id => id === business,
     supabaseApiRequest: async (url, options) => {
       calls.push({ url, options });
-      if (url.endsWith('/capabilities')) return { url: true, image: true, pdf: true, goAi: available };
+      if (url.endsWith('/capabilities?aiOnly=true')) return { url: true, image: true, pdf: true, goAi: available };
       return { ok: true, services: [{ name: 'Corte', price: 25, duration: 30, description: '' }] };
     },
   } });
@@ -23,7 +23,7 @@ test('GO AI draft requires consent and server capability before any interpretati
   assert.equal(calls.length, 0);
   await assert.rejects(data.interpretCatalogWithGoAi(business, 'Corte 25 €', null, true), /no está disponible/);
   assert.equal(calls.length, 1);
-  assert.ok(calls[0].url.endsWith('/capabilities'));
+  assert.ok(calls[0].url.endsWith('/capabilities?aiOnly=true'));
   available = true;
   const rows = await data.interpretCatalogWithGoAi(business, 'Corte 25 €', null, true);
   assert.equal(rows[0].name, 'Corte');

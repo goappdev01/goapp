@@ -29,9 +29,9 @@ export async function extractPublicCatalog(businessId: string, url: string, scop
   return result.services;
 }
 
-export async function catalogImportCapabilities(businessId: string, scope?: CatalogOwnerScope): Promise<{ url: boolean; image: boolean; pdf: boolean; goAi: boolean }> {
+export async function catalogImportCapabilities(businessId: string, scope?: CatalogOwnerScope, aiOnly = false): Promise<{ url: boolean; image: boolean; pdf: boolean; goAi: boolean }> {
   const user = await identity(businessId,scope);
-  return supabaseApiRequest(`${catalogImportRoute(businessId,scope)}/capabilities`, {}, true, user);
+  return supabaseApiRequest(`${catalogImportRoute(businessId,scope)}/capabilities${aiOnly?"?aiOnly=true":""}`, {}, true, user);
 }
 
 export async function extractCatalogFile(businessId: string, source: "image" | "pdf", mime: string, content_base64: string, scope?: CatalogOwnerScope): Promise<CatalogImportCandidate[]> {
@@ -52,7 +52,7 @@ export async function interpretCatalogWithGoAi(businessId: string, text: string,
   const message = text.trim();
   if (!message && !file) throw new Error("Escribe el catálogo o adjunta una fotografía o PDF.");
   if (message.length > 4000) throw new Error("El texto supera el límite de 4000 caracteres.");
-  const capabilities = await catalogImportCapabilities(businessId,scope);
+  const capabilities = await catalogImportCapabilities(businessId,scope,true);
   if (!capabilities.goAi) throw new Error("La interpretación de catálogos con GO IA aún no está disponible. No se ha enviado nada.");
   const result = await supabaseApiRequest<{ ok: boolean; services: CatalogImportCandidate[] }>(
     `${catalogImportRoute(businessId,scope)}/ai/interpret`,

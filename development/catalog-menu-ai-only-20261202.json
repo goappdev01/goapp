@@ -1,0 +1,108 @@
+{
+  "mission": "PC2 GO V1: single automatic GO IA restaurant menu import",
+  "date": "2026-12-02",
+  "baseMain": "6682568555795ac60748b8bfd4962d956da99b75",
+  "scope": "Common restaurant classification (restauracion or the already approved food activity IDs). Preserve classic readers used by other sectors; no shared OCR engine deleted or improved.",
+  "flow": [
+    "One Leer carta con GO IA entry in the existing Services step; no separate classic camera/gallery/PDF/web import entries for restaurant menus.",
+    "Source panel shows automatic-processing authorization and accessible privacy before Camera/Gallery/PDF. No Interpret button and no extra checkbox for restaurant menus.",
+    "Camera stops its preview on capture; Retake, Cancel and Use photo are available. Only Use photo accepts its content. Gallery/PDF native selection accepts its selected asset.",
+    "An accepted file has one stable request ID and starts one interpretation after native preparation completes. Effect replays/renders attach to the same promise. Explicit retry keeps the file and durable request ID; ambiguous already-registered requests remain blocked by the ledger rather than being charged twice.",
+    "PDF pages are rendered locally on the existing server using Poppler and passed as sanitized JPEG pages to the same vision model/request. No Tesseract or classical text extraction on this path. AI-only capability lookup also skips classic-engine probes.",
+    "Same full-screen reviewer retains source order/categories, product metadata/editing/removal and final confirmation; absent prices are highlighted and must be completed manually. Products never require reservation-service duration. Existing deduplication and private central storage retained.",
+    "A source selection is bound to its original account/company/document; switching context cannot automatically reinterpret it under a new scope."
+  ],
+  "limits": {
+    "unchangedCumulativeBudgetUsd": 4,
+    "unchangedCallCostCeilingMicroUsd": 50000,
+    "unchangedReservedMaxMicroUsd": 200000,
+    "pdfMaxPages": 3,
+    "transportMaxFileMiB": 5,
+    "pdfPageLimitReason": "At most9000 image tokens,24000 text-token conservative bound,2048 overhead and4800 output remain below the existing50000microUSD call ceiling. Larger PDFs fail before a provider call, with an explicit split-file message.",
+    "maxPdfConservativeCostMicroUsd": 47886
+  },
+  "technicalEvidence": {
+    "directedTests": 58,
+    "breakdown": {
+      "menuAutoCameraReviewDataAdapter": 25,
+      "ownerSourceScreenProductPersist": 3,
+      "privacyImageAndSalonServiceRegression": 24,
+      "apiVisionBudgetOwnerPrivacy": 6
+    },
+    "testNature": "UI/native/provider adapters and isolated SQL fixtures; no simulated result presented as a real import. Existing real owner interpretation acceptance (28 products with2 prices manually completed) is supplied by the owner, not recreated.",
+    "typescript": [
+      "mobile noEmit passed",
+      "api noEmit passed"
+    ],
+    "apiBuild": "passed",
+    "nativePdf": {
+      "checks": [
+        {
+          "file": "elyate.pdf",
+          "pages": 1,
+          "bytes": [
+            652597
+          ],
+          "elapsedMs": 573
+        },
+        {
+          "file": "scanned-column.pdf",
+          "pages": 1,
+          "bytes": [
+            205131
+          ],
+          "elapsedMs": 302
+        }
+      ],
+      "pageLimit4RejectedBeforeProvider": true,
+      "paidCalls": 0,
+      "ocrCalls": 0,
+      "boundMicroUsd": 47886
+    },
+    "paidInferencesByAgent": 0,
+    "databaseMigrations": 0
+  },
+  "historicalUsageReadOnly": {
+    "source": "Existing go_ai_private.requests ledger, authorized test users only; selected only timestamp, status, tokens and cost. No content/credentials/identity extracted or modified.",
+    "latestRecorded": {
+      "createdAtUtc": "2026-12-02T00:03:44.010775Z",
+      "createdAtMadrid": "2026-12-02 01:03:44",
+      "inputTokens": 2797,
+      "outputTokens": 886,
+      "calls": 1,
+      "status": "settled",
+      "accountedUsd": 0.006085
+    },
+    "previousRecorded": {
+      "createdAtUtc": "2026-12-01T22:57:22.130424Z",
+      "inputTokens": 3151,
+      "outputTokens": 888,
+      "calls": 1,
+      "accountedUsd": 0.00636
+    },
+    "attribution": "The ledger does not store catalogue type or item count; neither record can be conclusively attributed to the28-product menu. These are accounted token-based costs, not a separately verified provider invoice."
+  },
+  "preserved": [
+    "all existing product IDs/catalogue/private business data",
+    "salon services and pilots",
+    "bookings and disabled AI reservation tools",
+    "central provider/model/ledger/security/secret configuration",
+    "PC1,GO Espacios,Nelson,Tailscale",
+    "8089 assigned frozen version",
+    "factory remains off"
+  ],
+  "references": [
+    {
+      "url": "https://developers.openai.com/api/docs/guides/images-vision",
+      "checked": "2026-12-02",
+      "basis": "gpt-5.4-mini high:2500patches*1.2=3000imageinputtokens per selected image/page"
+    },
+    {
+      "url": "https://developers.openai.com/api/docs/guides/file-inputs",
+      "checked": "2026-12-02",
+      "basis": "Native PDF input includes text plus page images; bounded server-rendered pixels chosen to reuse existing vision budget and avoid document metadata transmission."
+    }
+  ],
+  "publication": "Verified remote SHA, Railway SUCCESS and exact served iOS source-map comparison are recorded after commit separately.",
+  "physicalAcceptance": "OPEN for Raul: source authorization -> capture/Use photo (or Gallery/PDF) -> automatic interpretation -> review/fill missing prices -> Confirm -> close/reopen same private catalogue. Repeated camera cancel/retake must also be physically checked. No other mission/factory started."
+}

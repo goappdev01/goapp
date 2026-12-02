@@ -2382,3 +2382,13 @@ test('restaurant product confirmation never validates or saves an unrelated unfi
  const cold=await f.make().load();assert.deepEqual(cold.config.catalogProducts.map(v=>v.id),ids);assert.deepEqual(JSON.parse(JSON.stringify(cold.config.services)),before);assert.equal(ui.calls.external,0);
  await assert.rejects(sheet().props.onImport([{name:'Servicio nuevo',price:10,duration:0,capacity:1,kind:'service',description:''}]),/duraci|minut|tiempo/i);
 });
+
+test('restaurant wizard has one GO IA menu reader, no classic entry points, and accepts sources into the automatic review contract',async()=>{
+ const f=dataFixture();await configuredSalon(f);await f.store.updateConfig({sectorId:'restauracion',subId:'restaurante'});const prior=JSON.parse(JSON.stringify(f.store.getSnapshot().config));
+ let probes=0,classic=0;const ui=configurationUI(f,3,{catalogAdapter:{catalogImportCapabilities:async(_id,_scope,aiOnly)=>{assert.equal(aiOnly,true);probes++;return{goAi:true};}},imagePickerAdapter:{launchCameraAsync:()=>{classic++;throw Error('Legacy camera forbidden');}}}),{page}=ui.enterStep('StepServicios');
+ const control=id=>nodes(page()).find(n=>n.props?.testID===id),sheet=()=>component(page(),'GoOcrImportSheet');
+ for(const name of ['camera','gallery','pdf','web'])assert.equal(control('service-import-'+name),undefined);
+ await control('service-import-go-ai').props.onPress();assert.equal(sheet().props.automaticMenu,true);assert.equal(sheet().props.isAi,true);assert.equal(sheet().props.aiAvailable,true);assert.equal(sheet().props.selectionId,undefined);
+ await sheet().props.onChooseAiCamera();assert.equal(sheet().props.cameraMode,true);await sheet().props.onCameraCaptured({uri:'file://accepted',width:2000,height:3000});assert.match(sheet().props.selectionId,/^[0-9a-f-]{36}$/);assert.equal(sheet().props.sourceFile.mime,'image/jpeg');assert.equal(classic,0);assert.equal(probes,1);
+ sheet().props.onClose();assert.equal(sheet().props.sourceFile,null);assert.deepEqual(JSON.parse(JSON.stringify(f.store.getSnapshot().config)),prior);assert.equal(ui.calls.external,0);
+});
