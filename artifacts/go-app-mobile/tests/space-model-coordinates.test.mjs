@@ -8,8 +8,20 @@ const compiled = await build({
   entryPoints: [fileURLToPath(new URL('../components/espacios/spaceModelCoordinates.ts', import.meta.url))],
   bundle: true, write: false, platform: 'node', format: 'esm',
 });
-const { savedCameraDirection, worldSurfaceNormal } = await import(
+const { interiorLookAfterDrag, savedCameraDirection, worldSurfaceNormal } = await import(
   `data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`);
+
+test('horizontal direct drag looks right for a left swipe, from every saved camera heading',()=>{
+  for(const yaw of [-3,-1.5,0,1.5,3]){
+    const facing=savedCameraDirection(yaw,.2),right=new THREE.Vector3().crossVectors(facing,new THREE.Vector3(0,1,0)).normalize();
+    const leftSwipe=interiorLookAfterDrag(yaw,.2,-80,0),rightSwipe=interiorLookAfterDrag(yaw,.2,80,0);
+    assert.ok(savedCameraDirection(leftSwipe.yaw,leftSwipe.pitch).dot(right)>0);
+    assert.ok(savedCameraDirection(rightSwipe.yaw,rightSwipe.pitch).dot(right)<0);
+    assert.equal(leftSwipe.pitch,.2);
+  }
+  assert.equal(interiorLookAfterDrag(0,0,0,-1000).pitch,1.45);
+  assert.equal(interiorLookAfterDrag(0,0,0,1000).pitch,-1.45);
+});
 
 test('persisted private-viewer yaw/pitch recover camera orientation, including off-centre picks', () => {
   for (const direction of [new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, .2, -2).normalize(),

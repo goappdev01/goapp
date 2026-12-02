@@ -1,5 +1,6 @@
 import * as FileSystem from "expo-file-system/legacy";
 import type { SpaceAttachment } from "./spatialTypes";
+import { DEFAULT_CAPTURE_ORIGINAL_BYTES, PC1_REVIEW_ORIGINAL_BYTES } from './spaceCaptureQueue';
 
 type Kind = SpaceAttachment["kind"];
 const formats: Record<string, { kind: Kind; extension: string; maxBytes: number }> = {
@@ -22,10 +23,12 @@ const safeKey = (userId: string, key: string) =>
 /** Files live in the app's document directory; records store relative keys, never temporary picker URIs. */
 export async function copySpaceMedia(userId: string, sourceUri: string, name: string, mimeType: string,
   phase: SpaceAttachment["phase"], dimensions?: { width: number; height: number; durationSeconds?: number },
-  captureSource = false): Promise<SpaceAttachment> {
+  captureSource = false, originalLimit = DEFAULT_CAPTURE_ORIGINAL_BYTES): Promise<SpaceAttachment> {
   if (!userId || !/^(file|content):\/\//.test(sourceUri)) throw new Error("El archivo seleccionado no es local.");
   const format = formats[mimeType.toLowerCase()];
   if (!format) throw new Error("Formato no admitido. Usa JPEG, PNG, WebP, HEIC, MP4, MOV o PDF.");
+  if(captureSource && (!Number.isSafeInteger(originalLimit) || originalLimit < 1 || originalLimit > PC1_REVIEW_ORIGINAL_BYTES))
+    throw new Error('No se pudo verificar el límite del original.');
   if (format.kind === "document" && phase) throw new Error("La fase antes/después solo corresponde a fotografías o vídeos.");
   const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
   const directory = accountDir(userId), fileKey = `${directory}${id}.${format.extension}`;
@@ -34,7 +37,7 @@ export async function copySpaceMedia(userId: string, sourceUri: string, name: st
   try {
     await FileSystem.copyAsync({ from: sourceUri, to: destination });
     const saved = await FileSystem.getInfoAsync(destination);
-    const maxBytes = captureSource && format.kind === "video" ? 120_000_000 : format.maxBytes;
+    const maxBytes = captureSource && format.kind === "video" ? originalLimit : format.maxBytes;
     if (!saved.exists || typeof saved.size !== "number" || saved.size < 1 || saved.size > maxBytes)
       throw new Error(`El archivo no se pudo conservar o supera ${Math.round(maxBytes / 1_000_000)} MB.`);
     return { id, kind: format.kind, phase, fileKey, name: name.trim().slice(0, 100) || `archivo.${format.extension}`,

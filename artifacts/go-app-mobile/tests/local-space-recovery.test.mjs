@@ -6,6 +6,7 @@ import { join, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import http from 'node:http';
+import { Readable } from 'node:stream';
 const require = createRequire(import.meta.url);
 const { createLocalSpaceRecoveryMiddleware } = require('../scripts/local-space-recovery-server.cjs');
 const SPACE = '5111d445-783c-44e4-be07-0360014ae4af';
@@ -29,7 +30,7 @@ test('recovery requires official ownership, preserves exact originals and isolat
     assert.equal((await send(null)).status, 401); assert.equal(calls, 0);
     assert.equal((await send('other')).status, 403);
     assert.equal((await send('owner', original, original.length, '22222222-2222-4222-8222-222222222222')).status, 404);
-    assert.equal((await send('owner', original, 120000001)).status, 413);
+    assert.equal((await send('owner', original, 1000000001)).status, 413);
     const first = await (await send('owner')).json();
     assert.equal(first.sha256, createHash('sha256').update(original).digest('hex'));
     assert.equal(first.bytes, original.length);
@@ -52,6 +53,16 @@ test('recovery requires official ownership, preserves exact originals and isolat
     const inventory = JSON.parse(await readFile(join(root, SPACE, inventoryFile), 'utf8'));
     assert.equal(inventory.items[0].sha256, first.sha256);
     assert.equal(JSON.stringify(inventory).includes('file:///'), false);
+
+    // Transport fixture, not a video/reconstruction: exercise a complete original
+    // beyond the previous 120 MB cutoff without allocating the file in memory.
+    const chunk=Buffer.alloc(1024*1024,17),digest=createHash('sha256');
+    async function* bytes(){for(let i=0;i<128;i++){digest.update(chunk);yield chunk;}}
+    const large=await fetch(base+SPACE+'/large-original',{method:'POST',headers:{Authorization:'Bearer owner',
+      'Content-Type':'video/quicktime','x-go-file-bytes':String(chunk.length*128)},body:Readable.from(bytes()),duplex:'half'});
+    assert.equal(large.status,200);const receipt=await large.json();
+    assert.equal(receipt.bytes,134217728);assert.equal(receipt.sha256,digest.digest('hex'));
+    assert.equal((await readdir(join(root,SPACE))).filter(name=>name.startsWith('large-original-')&&name.endsWith('.mov')).length,1);
   } finally {
     await new Promise(resolve => server.close(resolve));
     assert.ok(resolve(root).startsWith(resolve(tmpdir()) + sep));

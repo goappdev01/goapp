@@ -1,6 +1,8 @@
 import type { SpaceAttachment } from "./spatialTypes";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const DEFAULT_CAPTURE_ORIGINAL_BYTES = 120_000_000;
+export const PC1_REVIEW_ORIGINAL_BYTES = 1_000_000_000;
 
 export function captureQueueKey(userId: string, spaceId: string): string | null {
   return userId && uuid.test(spaceId) ? `go_espacios_capture_pending_v1:${userId}:${spaceId}` : null;
@@ -19,7 +21,7 @@ export function captureVideoMime(mimeType: string | null | undefined, fileName: 
 export function validCaptureItem(userId: string, item: SpaceAttachment): boolean {
   return item?.kind === "video" && item.phase === null
     && ["video/mp4", "video/quicktime"].includes(item.mimeType)
-    && Number.isSafeInteger(item.bytes) && item.bytes > 0 && item.bytes <= 120_000_000
+    && Number.isSafeInteger(item.bytes) && item.bytes > 0 && item.bytes <= PC1_REVIEW_ORIGINAL_BYTES
     && /^[a-z0-9][a-z0-9-]{0,119}$/.test(item.id)
     && item.fileKey === `go-espacios-demo/${encodeURIComponent(userId)}/${item.id}.${item.mimeType === "video/mp4" ? "mp4" : "mov"}`;
 }

@@ -23,6 +23,7 @@ import { nativeGuideEvidence, newNativeEvidenceClock } from "./nativeCaptureGuid
 export type GuidedVideoContext = { poses: GuidePose[];
   onReview: (review: CapturedVideoReview) => void; onProgress: (done: number, total: number) => void };
 type Props = { visible: boolean; onClose: () => void;
+  maxOriginalBytes?: number;
   onVideo: (uri: string, durationSeconds: number, context?: GuidedVideoContext) => Promise<void> };
 const emptyCells = () => Array<GuideCell>(GUIDE_SECTORS).fill("pending");
 const guideError = (reason: "dark" | "bright" | "blur" | null) => reason === "dark"
@@ -52,7 +53,7 @@ function GuideRing({ cells, active, size = 132 }: {
 }
 
 /** Local capture guide. The camera stays visible; color marks checked views, never room coverage. */
-export function GuidedRoomCapture({ visible, onClose, onVideo }: Props) {
+export function GuidedRoomCapture({ visible, onClose, onVideo, maxOriginalBytes = 120_000_000 }: Props) {
   const insets = useSafeAreaInsets();
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const navigation = useNavigation();
@@ -284,7 +285,7 @@ export function GuidedRoomCapture({ visible, onClose, onVideo }: Props) {
     poses.current = []; progressWall.current = 0; recordedSectors.current = []; dwell.current = null; setSaved(false);
     setReviewProgress({ done: 0, total: 0 });
     try {
-      const result = await camera.current.recordAsync({ maxDuration: 180, maxFileSize: 120_000_000,
+      const result = await camera.current.recordAsync({ maxDuration: 180, maxFileSize: maxOriginalBytes,
         progressUpdateInterval: 0.5 });
       recordingActive.current = false;
       if (!result?.uri) throw Error("La grabación se interrumpió. Puedes volver a intentarlo.");

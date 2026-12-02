@@ -48,7 +48,7 @@ function createLocalSpaceRecoveryMiddleware(options = {}) {
         return json(res, 200, { version: 1, spaceId: SPACE, items: safe.items.length });
       }
       const id = match[2], expected = Number(req.headers['x-go-file-bytes']), mimeType = req.headers['content-type'];
-      if (!Number.isSafeInteger(expected) || expected < 1 || expected > 120000000
+      if (!Number.isSafeInteger(expected) || expected < 1 || expected > 1000000000
         || !['video/mp4', 'video/quicktime'].includes(mimeType)) return json(res, 413, { error: 'Archivo fuera de los límites de recuperación.' });
       const key = `${SPACE}/${id}`;
       if (inflight.has(key)) return json(res, 409, { error: 'Este vídeo ya se está conservando.' });

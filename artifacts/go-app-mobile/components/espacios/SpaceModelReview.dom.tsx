@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { SpatialAnchorV2 } from './spaceAssetContract';
-import { savedCameraDirection, worldSurfaceNormal } from './spaceModelCoordinates';
+import { interiorLookAfterDrag, savedCameraDirection, worldSurfaceNormal } from './spaceModelCoordinates';
 import { incidentPinColor } from './modelIncidentHelpers';
 import type { CameraPose } from './spatialTypes';
 
@@ -209,7 +209,8 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
       if (currentMode === 'interior' && navigationStart?.id === event.pointerId && fingers === 1) {
         const dx = event.clientX - navigationStart.x, dy = event.clientY - navigationStart.y;
         if (Math.abs(dx) + Math.abs(dy) > 1) {
-          yaw -= dx * 0.004; pitch = Math.max(-1.45, Math.min(1.45, pitch - dy * 0.004));
+          const nextLook = interiorLookAfterDrag(yaw, pitch, dx, dy);
+          yaw = nextLook.yaw; pitch = nextLook.pitch;
           setLook(); navigationStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
         }
       }

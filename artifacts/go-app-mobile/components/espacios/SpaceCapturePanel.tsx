@@ -23,7 +23,7 @@ import { loadLocalReconstructions, openLocalReconstruction, type LocalReconstruc
 import { validSpatialAnchor, type SpatialAnchorV2 } from "./spaceAssetContract";
 import { copySpaceMedia, deleteSpaceMedia, spaceMediaExists, spaceMediaUri } from "./localMediaStore";
 import { spaceCaptureDraftStore } from "./spaceCaptureDraftStore";
-import { captureVideoMime, pendingCaptureItems } from "./spaceCaptureQueue";
+import { captureVideoMime, pendingCaptureItems, DEFAULT_CAPTURE_ORIGINAL_BYTES, PC1_REVIEW_ORIGINAL_BYTES } from "./spaceCaptureQueue";
 import type { SpaceAttachment, CameraPose } from "./spatialTypes";
 import { SpaceFloatingNavigation } from "./SpaceFloatingNavigation";
 import { GuidedRoomCapture, type GuidedVideoContext } from "./GuidedRoomCapture";
@@ -571,6 +571,16 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
   };
 
   const upload = async (item: SpaceAttachment, spaceId: string, queue: SpaceAttachment[]) => {
+    // PC1 review preserves the original before preparing any hosted derivative.
+    // An original above the hosted input limit remains queued, never labelled as
+    // remotely stored and never sent to a reconstruction provider.
+    if(canRecoverCapturesOnPc1(spaceId)){
+      setRecoveryProgress('Conservando el original en PC1…');
+      const result=await recoverCapturesOnPc1(userId,spaceId,[item],()=>{});
+      if(result.saved!==1)throw Error('El original sigue en este dispositivo; su copia en PC1 está pendiente.');
+      if(isActive(userId,spaceId))setRecoveryProgress('Original conservado en PC1');
+      if(item.bytes>DEFAULT_CAPTURE_ORIGINAL_BYTES)return queue;
+    }
     const confirmed = await uploadHostedMedia(userId, spaceId, item, "capture");
     const next = queue.filter(row => row.id !== item.id);
     await spaceCaptureDraftStore.save(userId, spaceId, next);
@@ -606,7 +616,8 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
       const mime = captureVideoMime(null, uri);
       const copied = await copySpaceMedia(userId, uri,
         `captura-guiada-${Date.now()}.${mime === "video/quicktime" ? "mov" : "mp4"}`,
-        mime, null, { width: 0, height: 0, durationSeconds }, true);
+        mime, null, { width: 0, height: 0, durationSeconds }, true,
+        canRecoverCapturesOnPc1(spaceId)?PC1_REVIEW_ORIGINAL_BYTES:DEFAULT_CAPTURE_ORIGINAL_BYTES);
       let savedItem = copied;
       let next = [...queue, copied];
       try { await spaceCaptureDraftStore.save(userId, spaceId, next); }
@@ -652,7 +663,8 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
         : await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) throw Error("GO necesita el permiso de cámara o galería para elegir el vídeo.");
       const compression = Platform.OS === "ios"
-        ? { videoExportPreset: ImagePicker.VideoExportPreset.Passthrough } : {};
+        ? { videoExportPreset: ImagePicker.VideoExportPreset.Passthrough,
+          preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Current } : {};
       const result = camera ? await ImagePicker.launchCameraAsync({ mediaTypes: ["videos"],
         videoMaxDuration: 180, videoQuality: ImagePicker.UIImagePickerControllerQualityType.High,
         ...compression })
@@ -666,7 +678,8 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
         const mime = captureVideoMime(asset.mimeType, asset.fileName);
         const copied = await copySpaceMedia(userId, asset.uri, asset.fileName ?? `captura-${Date.now()}`,
           mime, null, { width: asset.width, height: asset.height,
-            durationSeconds: asset.duration ? Math.ceil(asset.duration / 1000) : undefined }, true);
+            durationSeconds: asset.duration ? Math.ceil(asset.duration / 1000) : undefined }, true,
+            canRecoverCapturesOnPc1(spaceId)?PC1_REVIEW_ORIGINAL_BYTES:DEFAULT_CAPTURE_ORIGINAL_BYTES);
         const next = [...queue, copied];
         try { await spaceCaptureDraftStore.save(userId, spaceId, next); }
         catch (cause) { await deleteSpaceMedia(userId, copied).catch(() => {}); throw cause; }
@@ -983,7 +996,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
               <View style={styles.videoIdentity}>
               <View style={styles.captureItemIcon}><Feather name="video" size={19} color="#17365f" /></View>
               <View style={{ flex: 1, minWidth: 0 }}><Text style={styles.fileText}>{item.name}</Text>
-                <Text style={styles.note}>{uploaded ? "Vídeo guardado · privado" : "Pendiente de guardar"}</Text>
+                <Text style={styles.note}>{uploaded ? "Vídeo guardado · privado" : "En el dispositivo · carga en GO pendiente"}</Text>
                 {!!videoInspections[`${userId}:${selected.id}:${item.id}`] && <Text style={styles.note}>
                   {(() => { const report = videoInspections[`${userId}:${selected.id}:${item.id}`];
                     const orientation = report.horizontal === null ? "orientación sin comprobar"
@@ -1069,6 +1082,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
       <SpaceFloatingNavigation screenKey={purpose === "visit" ? "realistic" : "capture"}
         onBack={back} onExit={onExit} disabled={busy} />
       <GuidedRoomCapture visible={guidedCapture && !!selected && purpose === "manage"}
+        maxOriginalBytes={selected && canRecoverCapturesOnPc1(selected.id)?PC1_REVIEW_ORIGINAL_BYTES:DEFAULT_CAPTURE_ORIGINAL_BYTES}
         onClose={() => setGuidedCapture(false)} onVideo={saveGuidedVideo} />
     </KeyboardAvoidingView>
   </Modal>;
