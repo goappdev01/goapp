@@ -1,5 +1,46 @@
 # SALÓN: recuperación y mejora fotográfica — PC1 8089
 
+## Entrega conjunta verificable (02/12, 20:16)
+
+**Disponible en PC1 8089:** GO Espacios → Planos → Espacios realistas → SALÓN → **Ver SALÓN · nueva reconstrucción** → Pantalla completa. Los accesos anteriores «SALÓN» y «SALÓN · texturas» permanecen con sus versiones e incidencias. Expo Go: `exp://100.105.48.111:8089`.
+
+| Evidencia | Resultado real |
+|---|---|
+| Originales recuperados | 11 MOV, incluidos los diez pendientes; 1.040.982.352 bytes, SHA-256 comprobados. Copia privada en PC1, cola del iPhone conservada; no se afirma que sus subidas remotas estén completadas. |
+| Fuentes del modelo | Diez grabaciones del SALÓN; el vídeo del baño se conserva y se excluye. 246 JPEG nativos seleccionados de 10.819 fotogramas del SALÓN decodificados. |
+| Registro conjunto | 237 cámaras de las diez grabaciones, 37.387 puntos dispersos, error medio 1,037 px. |
+| Geometría densa | 227 mapas fusionados, 1.281.566 puntos, 1.607.128 triángulos antes de excluir el parche sin fotografía. Sin relleno de huecos, suavizado ni modo torre. |
+| Versión móvil | Activo `3b06119c-1062-4d3d-8f42-f2e4c75251f0`, versión `d9071763-dbb9-43e1-8800-bce0522e89ce`, **39.858.668 bytes**, **1.593.547 triángulos**, diez atlas fotográficos. |
+| Integridad | GLB SHA-256 `a427b08bcae2c68ce72f6ce666a24d78fe367d0ef2bc5e1a8fe0fe0b8308baf0`; copia al catálogo privado vuelve a coincidir con el hash. Solicitud anónima al catálogo real: 401. |
+| Puntos | 71 impactos válidos de 81 rayos de prueba desde la cámara inicial; puntos, normales, cámara y versión sobreviven exactamente la serialización. No se migra ninguna incidencia anterior ni se certifica precisión métrica. El visor conserva pulsación de 550 ms y cancelación por movimiento/multitáctil. |
+| Muestreo de vistas | 432 rayos desde cada quinta cámara registrada: 386 impactos fotográficos, 46 sin geometría, sin píxeles negros o de relleno en esos impactos. No equivale a certificar toda la sala; no se compara directamente su porcentaje con recorridos anteriores distintos. |
+| Pruebas | TypeScript móvil superado tras retirar la transferencia automática ya completada; recuperación, aislamiento, versiones, incidencias, orientación y exclusión del parche JPEG verificadas con pruebas dirigidas. La última batería dirigida de ocho pruebas pasa. Fixtures de permisos/persistencia diferenciados del modelo real. |
+| Revisión visual | El mismo `SpaceModelReview.dom.tsx` abre el GLB real, notifica diez superficies y permite recorrer los ángulos interiores y vista general sin error. Evidencias privadas: `combined-front.jpg`, `combined-curtains.jpg`, `combined-red-sofa-wall.jpg`, `combined-missing-wall.jpg`, `combined-overview.jpg`. Rendimiento/calidad física de esta versión nueva en iPhone pendientes. |
+
+La malla y diez atlas 4096² íntegros están en `salon-multi-originals-20261202/photo-reference`; no se modifican. El primer empaquetado completo supera el límite móvil conservador (50.864.860 bytes tras cuantizar y compactar índices) y se detiene antes de publicarse. Se prepara una **copia separada** de los atlas a 2048² con Lanczos y JPEG 4:4:4; no se cambia la geometría. La memoria base decodificada de las texturas baja de 671.088.640 a 167.772.160 bytes; no es una medición de memoria del iPhone. Se conserva recibo de hashes, dimensiones y PSNR frente al atlas nativo reescalando la copia: 30,80–48,04 dB, incluyendo los píxeles sin utilizar. Esa cifra no certifica por sí sola el aspecto del salón.
+
+La cuantización móvil de posiciones/UV es de 16 bits, sin eliminar triángulos: error máximo por coordenada 0,000140745 unidades de modelo. La escala no está calibrada y no se traduce esa cifra a centímetros. Se excluyen únicamente 13.581 caras del parche de color sin fotografía, identificado en las UV originales antes de reducir texturas. El OBJ íntegro conserva también esas caras para auditoría. Los modelos anteriores vuelven a verificarse por hash y siguen intactos.
+
+### Causa y límites, sin ocultar huecos
+
+- **Confirmado:** el ennegrecimiento de la primera exportación procedía de la nivelación de color global/local, contrastado con control sobre la misma geometría. La representación actual conserva fotografía y no presenta ese ennegrecimiento masivo.
+- **Confirmado:** una parte de los defectos restantes es geometría ausente, no un fallo de carga o color del visor. La referencia OBJ independiente y GO reproducen huecos; el raycast confirma las ausencias.
+- **Confirmado:** las caras magenta eran un parche no fotografiado del OBJ. Se detectan mediante UV colapsadas y color JPEG alterado, sin descartar superficies fotografiadas por su color.
+- **Observado:** se recuperan más suelo, marcos, paredes y mobiliario. Persisten huecos grandes en paredes lisas sobre los sofás, sectores del techo y superficies de vidrio; también hay cambios de color entre parches fotográficos y algunos fragmentos. **No se considera alcanzada la calidad comercial.**
+- **Hipótesis compatibles con la evidencia, sin causa única demostrada:** falta de correspondencias estables en superficies lisas, reflejos/transparencia, oclusiones y cambios de exposición entre grabaciones. Que un vídeo supere luz/detalle no acredita profundidad. No se afirma que una zona visible en las imágenes nunca se grabara.
+
+Se han utilizado las diez grabaciones compatibles; no se solicita otra grabación para validar este avance. Si después de la prueba física se decide completar zonas, el plan dirigido es:
+
+| Zona visible incompleta | Captura complementaria propuesta, no garantía de reconstrucción |
+|---|---|
+| Pared sobre el sofá claro, entre el cuadro abstracto y la vitrina; pared sobre el sofá rojo | Una pasada por pared de 12–15 s desde el lado opuesto, a unos 1,5–2 m si hay espacio. Desplazamiento lateral continuo de 1–1,5 m, conservando cuadro, moldura o marcos visibles como referencias. No girar desde un único punto. |
+| Techo central y uniones techo/pared | Tres posiciones separadas aproximadamente 0,7–1 m; inclinar 30–45° hacia arriba e incluir moldura y parte superior de muebles o marcos. Unos 5 s por posición y traslados lentos entre ellas, 20–25 s en total. |
+| Cristales de puertas/vitrina | No prometer que otra pasada reconstruya vidrio transparente o reflejos. Priorizar marco y superficies opacas; solo anclar incidencias donde exista geometría verificada. |
+
+Mantener luz y mobiliario estables, evitar giros del dispositivo durante cada clip y desplazarse despacio. La orientación vertical u horizontal sigue admitida. Este plan se ofrece para decidir tras la revisión, sin pedir ahora nuevas grabaciones ni asumir que resuelva todas las limitaciones.
+
+No se han consumido créditos ni enviado vídeos/imágenes a proveedores, cambiado producción, MAIN, 8088, PC2/PC3 o los pilotos. Código publicado únicamente en la rama aislada; integración en MAIN diferida hasta revisión y coordinación con PC2. Los archivos privados no entran en Git. Las secciones siguientes son historial de ejecución, no pendientes actuales de recuperación/cálculo.
+
 ## Resultado de la recuperación y cálculo conjunto (02/12, 19:18)
 
 Los diez pendientes son recuperables: se han conservado **once MOV originales**, incluidos los diez pendientes y el original del vídeo preparado de 77 segundos. Son 1.040.982.352 bytes y sus SHA-256 coinciden con los recibos de transferencia. La recuperación está archivada privadamente en PC1; no equivale a haber completado sus cargas remotas. No se borran originales ni cola. Terminada esa recuperación autorizada, se retira su disparador automático para no reenviar el mismo gigabyte al reabrir la biblioteca. Sigue disponible la acción manual con bloqueo de duplicados y recibos.

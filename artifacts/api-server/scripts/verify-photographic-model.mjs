@@ -15,14 +15,14 @@ const bytes=await readFile(join(directory,'model.glb'));
 const hash=value=>createHash('sha256').update(value).digest('hex');
 assert.equal(hash(bytes),metadata.sha256);assert.equal(bytes.length,metadata.bytes);
 const document=await new NodeIO().registerExtensions(ALL_EXTENSIONS).readBinary(bytes);
-const surfaces=[];let triangles=0,textures=0;
+const surfaces=[],textures=new Set();let triangles=0;
 for(const node of document.getRoot().listNodes())if(node.getMesh())for(const primitive of node.getMesh().listPrimitives()){
   assert.equal(primitive.getMode(),4);
   const positions=primitive.getAttribute('POSITION'),indices=primitive.getIndices(),uv=primitive.getAttribute('TEXCOORD_0');
   assert.ok(uv&&indices&&positions);
   const material=primitive.getMaterial(),texture=material?.getBaseColorTexture();
   assert.ok(texture?.getImage()?.length);assert.equal(texture.getMimeType(),'image/jpeg');
-  assert.ok(material.getExtension('KHR_materials_unlit'));textures++;
+  assert.ok(material.getExtension('KHR_materials_unlit'));textures.add(texture);
   const geometry=new THREE.BufferGeometry().setAttribute('position',new THREE.BufferAttribute(positions.getArray(),3,positions.getNormalized()));
   geometry.setIndex(new THREE.BufferAttribute(indices.getArray(),1));
   geometry.setAttribute('uv',new THREE.BufferAttribute(uv.getArray(),2,uv.getNormalized()));
@@ -50,7 +50,7 @@ assert.ok(anchors.length>=2,'The initial recorded viewpoint cannot reach enough 
 assert.notDeepEqual(anchors[0].location.point,anchors[1].location.point);
 assert.equal(hash(await readFile(join(directory,'model.glb'))),metadata.sha256);
 const result={version:1,modelSha256:metadata.sha256,modelVersionId:metadata.versionId,bytes:bytes.length,triangles,
-  photographicAtlases:textures,raycastHits:anchors.length,testedRays:81,exactAnchorJsonRoundTrip:true,
+  photographicAtlases:textures.size,surfaceChunks:surfaces.length,raycastHits:anchors.length,testedRays:81,exactAnchorJsonRoundTrip:true,
   sourceUnchanged:true,calibratedMeters:false,physicalAccuracyTested:false,previousIncidentsMigrated:false,
   caveat:'Actual geometry and photographs verified; JSON round-trip does not replace physical quality or metric calibration.'};
 await writeFile(join(directory,'photographic-verification.json'),JSON.stringify(result,null,2));

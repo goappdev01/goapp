@@ -44,6 +44,10 @@ if (newScene) {
   alignment = (await io.readBinary(previousBytes)).getRoot().listScenes()[0].listChildren()[0].getRotation();
 }
 const source = await readFile(join(folder, 'salon-reference.obj'), 'utf8');
+let texturePreparation=null;
+try{texturePreparation=JSON.parse(await readFile(join(folder,'texture-preparation.json'),'utf8'));
+ if(texturePreparation.version!==1||texturePreparation.objSha256!==hash(source))throw Error('Different source geometry.');
+}catch(error){if(error.code!=='ENOENT')throw error;}
 const materials = new Map(); let currentMaterial;
 for (const line of (await readFile(join(folder,'salon-reference.mtl'),'utf8')).split(/\r?\n/)) {
   if (line.startsWith('newmtl ')) { currentMaterial = line.slice(7).trim(); materials.set(currentMaterial, {}); }
@@ -51,7 +55,15 @@ for (const line of (await readFile(join(folder,'salon-reference.mtl'),'utf8')).s
     const name = line.slice(7).trim();
     if (!currentMaterial || !/^[a-zA-Z0-9_.-]+\.jpg$/.test(name)) throw Error('Unsupported or unsafe photographic atlas path.');
     const photo = await readFile(join(folder,name));
-    materials.set(currentMaterial,{ photo, image: jpeg.decode(photo,{useTArray:true,maxMemoryUsageInMB:400}) });
+    let evidenceImage;
+    if(texturePreparation){const receipt=texturePreparation.atlases.find(row=>row.name===name);
+      if(!receipt||receipt.preparedSha256!==hash(photo))throw Error('Changed mobile atlas.');
+      const original=await readFile(join(texturePreparation.sourceDirectory,name));
+      if(receipt.sourceSha256!==hash(original))throw Error('Changed original atlas.');
+      evidenceImage=jpeg.decode(original,{useTArray:true,maxMemoryUsageInMB:400});
+    }
+    const image=jpeg.decode(photo,{useTArray:true,maxMemoryUsageInMB:400});
+    materials.set(currentMaterial,{ photo, image, evidenceImage:evidenceImage||image });
   }
 }
 const v = [], vt = [], groups = new Map();
@@ -72,7 +84,7 @@ for (const line of source.split('\n')) {
       // not offer these estimated/unobserved faces as inspectable surfaces.
       const faceUv=corners.map(corner=>vt[Number(corner.split('/')[1])-1]);
       if(faceUv.some(uv=>!uv))throw Error('Missing face UV.');
-      const unseen=isOpenMvsPlaceholderFace(faceUv,image);
+      const unseen=isOpenMvsPlaceholderFace(faceUv,material.evidenceImage);
       if(unseen){excludedUntexturedFaces++;continue;}
     }
     let group = groups.get(currentMaterial);
@@ -154,6 +166,7 @@ const result = { ...metadata, id, versionId, modelVersion: 'colmap-' + digest.sl
     coordinateAlignment: newScene ? 'new COLMAP coordinate frame; previous anchors stay in their original versions'
       : 'same COLMAP geometry and identical orientation; no anchor migration', triangleCount: faces,
     vertices: uniqueCorners, uvCentroidBlackFraction: dark / measured,
+    mobileTexturePreparation:texturePreparation?{...texturePreparation,sourceDirectory:undefined}:null,
     excludedUntexturedFaces, rawTriangleCount:faces+excludedUntexturedFaces,
     quantization,
   } };
