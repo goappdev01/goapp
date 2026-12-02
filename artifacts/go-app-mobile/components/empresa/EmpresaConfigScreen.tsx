@@ -59,11 +59,8 @@ import * as Haptics from "expo-haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import QRCode from "react-native-qrcode-svg";
 import { GoOcrImportSheet } from "@/components/empresa/GoOcrImportSheet";
-import { prepareCatalogImage } from "@/data/catalogImage";
+import { useCatalogSources } from "@/hooks/useCatalogSources";
 import { catalogKindForActivity } from "@workspace/api-zod";
-import * as DocumentPicker from "expo-document-picker";
-import * as ImagePicker from "expo-image-picker";
-import * as FileSystem from "expo-file-system/legacy";
 import { mergeReviewedBusinessCatalog, catalogServiceId } from "@/data/catalogReview";
 import { confirmCatalogImport } from "@/data/catalogImport";
 import { catalogImportCapabilities, type CatalogImportService, type CatalogOwnerScope } from "@/data/catalogImport";
@@ -2911,45 +2908,22 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
     setLocalSvcs(prev => [...prev, { id: `svc_${Date.now()}`, name: "", duration: 30, price: 0, capacity: 1 }]);
   };
 
-  const openImage = async (camera: boolean, forAi = false) => {
-    try {
-      if (!forAi) {
-        const capability = await catalogImportCapabilities(photoBusinessId ?? "",ownerScope);
-        if (!capability.image) throw new Error("La lectura de fotografías no está disponible en este momento.");
-      }
-      if (camera && !(await ImagePicker.requestCameraPermissionsAsync()).granted) throw new Error("Permite la cámara en los ajustes del dispositivo, o utiliza Galería.");
-      const picked = await (camera ? ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 1 })
-        : ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 1 }));
-      if (picked.canceled || !picked.assets?.[0]) return;
-      setOcrFile(await prepareCatalogImage(picked.assets[0]));
+  const sources = useCatalogSources([photoBusinessId,ownerScope?.ownerUserId,ownerScope?.document].join(":"), {
+    check: async (source, forAi) => {
+      if (forAi) return;
+      const capability = await catalogImportCapabilities(photoBusinessId ?? "", ownerScope);
+      if (!capability[source]) throw new Error(source === "image"
+        ? "La lectura de fotografías no está disponible en este momento." : "La lectura de PDF no está disponible en este momento.");
+    },
+    onFile: (file, forAi) => {
+      setOcrFile(file);
       if (!forAi) { setOcrIsAi(false); setOcrIsUrl(false); setOcrVisible(true); }
-    } catch (error) { Alert.alert("Fotografía", error instanceof Error ? error.message : "No se pudo abrir la fotografía."); }
-  };
-  const handleImageImport = () => {
-    Alert.alert("Importar fotografía", "Selecciona la fuente del catálogo.", [
-      { text: "Galería", onPress: () => { void openImage(false); } },
-      { text: "Cámara", onPress: () => { void openImage(true); } },
-      { text: "Cancelar", style: "cancel" },
-    ]);
-  };
-
-  // ── OCR: launch PDF picker ──────────────────────────────────────────────────
-  const handlePdfImport = async (forAi = false) => {
-    try {
-      if (!forAi) {
-        const capability = await catalogImportCapabilities(photoBusinessId ?? "",ownerScope);
-        if (!capability.pdf) throw new Error("La lectura de PDF no está disponible en este momento.");
-      }
-      const picked = await DocumentPicker.getDocumentAsync({ type: "application/pdf", copyToCacheDirectory: true, multiple: false });
-      if (picked.canceled || !picked.assets?.[0]) return;
-      const asset = picked.assets[0];
-      if (asset.size && asset.size > 5 * 1024 * 1024) throw new Error("El PDF supera 5 MB.");
-      const content_base64 = await FileSystem.readAsStringAsync(asset.uri, { encoding: FileSystem.EncodingType.Base64 });
-      if (content_base64.length > 7_000_000) throw new Error("El PDF supera 5 MB.");
-      setOcrFile({ source: "pdf", mime: "application/pdf", content_base64 });
-      if (!forAi) { setOcrIsAi(false); setOcrIsUrl(false); setOcrVisible(true); }
-    } catch (error) { Alert.alert("PDF", error instanceof Error ? error.message : "No se pudo abrir el PDF."); }
-  };
+    },
+    onCameraOpen: forAi => { if(!forAi)setOcrFile(null); setOcrIsAi(forAi); setOcrIsUrl(false); setOcrVisible(true); },
+    onCameraCancel: forAi => { if (!forAi) setOcrVisible(false); },
+  });
+  const openImage = (camera: boolean, forAi = false) => sources.image(camera, forAi);
+  const handlePdfImport = (forAi = false) => sources.pdf(forAi);
 
   // ── OCR: launch URL import ──────────────────────────────────────────────────
   const handleUrlImport = () => {
@@ -3120,14 +3094,14 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
         </View>
 
         <View style={c.importBtnsRow}>
-          <GoPressable testID="service-import-camera" onPress={()=>openImage(true)} style={c.importBtn}><Feather name="camera" size={20} color={color}/><Text style={c.importBtnLabel}>CÁMARA</Text></GoPressable>
-          <GoPressable testID="service-import-gallery" onPress={()=>openImage(false)} style={c.importBtn}><Feather name="image" size={20} color={color}/><Text style={c.importBtnLabel}>GALERÍA</Text></GoPressable>
+          <GoPressable testID="service-import-camera" disabled={sources.busy} onPress={()=>openImage(true)} style={c.importBtn}><Feather name="camera" size={20} color={color}/><Text style={c.importBtnLabel}>CÁMARA</Text></GoPressable>
+          <GoPressable testID="service-import-gallery" disabled={sources.busy} onPress={()=>openImage(false)} style={c.importBtn}><Feather name="image" size={20} color={color}/><Text style={c.importBtnLabel}>GALERÍA</Text></GoPressable>
         </View>
         {/* Import buttons */}
         <View style={c.importBtnsRow}>
           {/* PDF */}
           <GoPressable
-            testID="service-import-pdf"
+            testID="service-import-pdf" disabled={sources.busy}
             onPress={() => handlePdfImport()}
             style={c.importBtn}
           >
@@ -3140,7 +3114,7 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
 
         {/* URL import — ancho completo */}
         <GoPressable
-          testID="service-import-web"
+          testID="service-import-web" disabled={sources.busy}
           onPress={handleUrlImport}
           style={c.importUrlBtn}
         >
@@ -3153,7 +3127,7 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
           <Feather name="chevron-right" size={16} color={activityColor(GREEN)} />
         </GoPressable>
 
-        <GoPressable testID="service-import-go-ai" accessibilityRole="button"
+        <GoPressable testID="service-import-go-ai" disabled={sources.busy} accessibilityRole="button"
           onPress={()=>handleGoAiImport()}
           style={[c.importUrlBtn, { marginTop: 10, backgroundColor: GOLD + "08" }]}>
           <View style={[c.importBtnIconWrap, { backgroundColor: activityColor(GOLD) + "16", width: 36, height: 36, borderRadius: 10 }]}>
@@ -3166,6 +3140,7 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
       </View>
 
       <CatalogProductsEditor catalog={associatedCatalog} beforeSave={flushServices} />
+      {!!sources.error && !ocrVisible && <Text accessibilityRole="alert" style={{color: "#B91C1C"}}>{sources.error}</Text>}
       {/* OCR Review Sheet */}
       {<GoOcrImportSheet
         visible={ocrVisible}
@@ -3174,18 +3149,21 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
         isAi={ocrIsAi}
         aiAvailable={goAiAvailable}
         onTryAi={()=>handleGoAiImport(true)}
-        onChooseAiImage={() => Alert.alert(lang === "en" ? "Photo" : "Fotografía", lang === "en" ? "Choose a source" : "Selecciona una fuente", [
-          { text: lang === "en" ? "Gallery" : "Galería", onPress: () => { void openImage(false, true); } },
-          { text: lang === "en" ? "Camera" : "Cámara", onPress: () => { void openImage(true, true); } },
-          { text: lang === "en" ? "Cancel" : "Cancelar", style: "cancel" },
-        ])}
-        onChooseAiPdf={() => { void handlePdfImport(true); }}
+        cameraMode={sources.camera}
+        sourceBusy={sources.preparing}
+        inputBusy={sources.busy}
+        sourceError={sources.error}
+        onCameraCaptured={sources.capture}
+        onCameraClose={sources.closeCamera}
+        onChooseAiCamera={() => openImage(true, true)}
+        onChooseAiImage={() => openImage(false, true)}
+        onChooseAiPdf={() => handlePdfImport(true)}
         onRemoveAiFile={() => setOcrFile(null)}
         defaultKind={catalogKindForActivity(config.sectorId, config.subId)}
         businessId={photoBusinessId ?? ""}
         ownerScope={ownerScope}
         existingServices={[...config.services,...associatedCatalog.items.filter(item=>item.catalogKind==="product").map(item=>({name:item.title,price:item.price,duration:0,catalogId:item.id}))]}
-        onClose={() => { aiCapabilityGeneration.current++; setOcrVisible(false); setOcrIsUrl(false); setOcrIsAi(false); setOcrFile(null); }}
+        onClose={() => { sources.cancel(); aiCapabilityGeneration.current++; setOcrVisible(false); setOcrIsUrl(false); setOcrIsAi(false); setOcrFile(null); }}
         onImport={handleOcrImport}
       />}
     </View>

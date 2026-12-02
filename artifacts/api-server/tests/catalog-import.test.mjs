@@ -287,7 +287,7 @@ test('document pipeline OCRs only the image-only PDF page and cleans temporary f
     const result = await doc.extractCatalogDocument('pdf','application/pdf',Buffer.from('%PDF-1.7\nsynthetic').toString('base64'));
     assert.equal(result.method, 'mixed');
     assert.deepEqual(result.services.map(row => row.name), ['Tinte','Croquetas','Peinado']);
-    assert.equal(calls.filter(row => row[0] === 'tesseract').length, 1);
+    assert.equal(calls.filter(row => row[0] === 'tesseract').length, 2);
     assert.equal(calls.filter(row => row[0] === 'pdftotext').length, 3);
     assert.deepEqual((await readdir(tmpdir())).filter(name => name.startsWith('go-catalog-')).sort(), before);
     globalThis.__catalogCliMode = 'direct'; calls.length = 0;

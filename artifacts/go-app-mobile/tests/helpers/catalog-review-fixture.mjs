@@ -13,7 +13,7 @@ export async function reviewFixture({rows,kind='product',isAi=false,width=390,fo
   'react-native':{...rn,...components,useWindowDimensions:()=>({width,height:844,fontScale}),Dimensions:{get:()=>({height:844,width})},Keyboard:{dismiss(){}},Alert:{alert(){}},
    Easing:{out:x=>x,in:x=>x,inOut:x=>x,cubic:()=>{},ease:()=>{}},Animated:{View:components.View,Value:class{setValue(){}interpolate(){return 0;}},timing:noop,loop:noop,sequence:noop}},
   '@expo/vector-icons':{Feather:()=>null},'expo-haptics':{selectionAsync:async()=>{},notificationAsync:async()=>{},NotificationFeedbackType:{Success:'success'}},
-  '@/components/ui/GoPressable':{GoPressable:components.Pressable},'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:44,bottom:34})},
+  './CatalogCameraCapture':{CatalogCameraCapture:()=>null},'@/components/ui/GoPressable':{GoPressable:components.Pressable},'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:44,bottom:34})},
   '@/contexts/LanguageContext':{useLanguage:()=>({lang:'es'})},'@/theme/businessActivityTheme':{useBusinessActivityPresentation:styles=>({styles,color:v=>v})},
   '@/data/catalogReview':{catalogServiceId:()=>''},'@/data/catalogImportError':{catalogImportErrorMessage:e=>e.message},
   '@/data/catalogImport':{extractCatalogFile:async()=>rows,interpretCatalogWithGoAi:async()=>{calls.ai++;return ai();}},
