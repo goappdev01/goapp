@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_pro
 const {git,writeBuildInfo}=require('./build-info.cjs');
 const shaPattern=/^[a-f0-9]{40}$/;
 const normalized=text=>text.replace(/\r\n/g,'\n');
-function run(root,args){const output=cp.execFileSync('git',args,{cwd:root,encoding:'utf8',timeout:60000,maxBuffer:16*1024*1024,windowsHide:true,stdio:['ignore','pipe','pipe']});return args[0]==='show'?output:output.replace(/[\r\n]+$/,'');}
+function run(root,args){const output=cp.execFileSync(process.env.GO_SYNC_GIT||'git',args,{cwd:root,encoding:'utf8',timeout:60000,maxBuffer:16*1024*1024,windowsHide:true,stdio:['ignore','pipe','pipe']});return args[0]==='show'?output:output.replace(/[\r\n]+$/,'');}
 function ancestor(root,from,to){try{run(root,['merge-base','--is-ancestor',from,to]);return true;}catch{return false;}}
 function clean(root){
  const changes=run(root,['status','--porcelain=v1','-uall']).split(/\r?\n/).filter(Boolean);
@@ -94,6 +94,7 @@ async function syncTarget(target,dir,{allowDependencies=false,verifyOnly=false}=
 async function main(){
  const args=process.argv.slice(2),at=flag=>args[args.indexOf(flag)+1];if(!args.includes('--config'))throw Error('CONFIG_REQUIRED');
  const configFile=path.resolve(at('--config')),config=JSON.parse(fs.readFileSync(configFile,'utf8')),dir=path.dirname(configFile);
+ if(config.gitExecutable){if(!fs.existsSync(config.gitExecutable))throw Error('GIT_EXECUTABLE_MISSING');process.env.GO_SYNC_GIT=config.gitExecutable;}
  const release=acquire(path.join(dir,'sync.lock'));process.once('exit',release);
  const targets=config.targets.filter(t=>!args.includes('--port')||t.port===Number(at('--port')));
  if(args.includes('--start')){for(const target of targets){const pid=await start(target,dir);save(dir,target.port,{state:'starting',pid,head:git(target.workspace,'rev-parse','HEAD')});console.log(JSON.stringify({port:target.port,state:'starting',pid}));}return;}
