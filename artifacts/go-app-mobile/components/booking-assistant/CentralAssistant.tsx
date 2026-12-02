@@ -14,7 +14,7 @@ import {Platform} from "react-native";
 import {emptyBookingRequest,parseBookingRequest} from "@workspace/api-zod";
 import {formatISODate} from "@/lib/time";
 import {GoPressable} from "@/components/ui/GoPressable";
-import {isDemoBookingQuestion,suggestDemoBookings,type DemoBookingSuggestion} from "@/lib/centralDemoBookings";
+import {demoBookingSpeech,isDemoBookingQuestion,suggestDemoBookings,type DemoBookingSuggestion} from "@/lib/centralDemoBookings";
 import type {DemoBookingRepository} from "@/data/demoBookingRepository";
 
 export type CentralDemoBookingContext = {
@@ -63,13 +63,17 @@ export function CentralAssistant({userId,spaceIncidentId,boardId,onOpenBoard,dem
   useEffect(()=>{const stop=()=>{demoFlight.current?.abort();model.interrupt();};const off=onSessionChanged(()=>{if(active.current.model===model)active.current.visible=false;setDemoTurn(null);stop();}),app=AppState.addEventListener("change",state=>{if(state!=="active")stop();});return()=>{off();app.remove();stop();};},[model]);
   const interruptConsultation = () => { demoFlight.current?.abort(); model.interrupt(); };
   const interrupt = () => { interruptConsultation(); setCancelRequest(n => n + 1); };
+  function showDemoReply(reply: NonNullable<typeof demoTurn>) {
+    setDemoTurn(reply);
+    if (model.voice) model.playDemoResponse(demoBookingSpeech(reply.answer, reply.suggestions));
+    return { answer: reply.answer };
+  }
   async function respond(text: string) {
     if (localTurn && /^(?:s[ií]|vale|de acuerdo|confirmo|confirmar)[.!]?$/i.test(text.trim())) {
       const answer = localTurn.suggestions.length
         ? "Abre una de estas opciones para elegir los datos y confirmar en GO Reservas."
         : "Indícame la fecha, la actividad o el nombre del establecimiento para consultar otra opción DEMO.";
-      setDemoTurn({ ...localTurn, answer });
-      return { answer };
+      return showDemoReply({ ...localTurn, answer });
     }
     const dateFollowUp = localTurn?.needsDate && parseBookingRequest(text, emptyBookingRequest(), formatISODate(new Date())).date;
     const partyFollowUp = localTurn?.needsPartySize && /^\s*(?:para\s+)?\d{1,2}(?:\s+comensales?)?[.! ]*$/i.test(text);
@@ -87,21 +91,21 @@ export function CentralAssistant({userId,spaceIncidentId,boardId,onOpenBoard,dem
     try {
       const question = followUp && localTurn ? `${localTurn.question} ${partyFollowUp && /^\s*\d/.test(text) ? "para " : ""}${text}` : text;
       const result = await suggestDemoBookings(demoRepository, question, demo.activityEnabled, controller.signal);
-      if (demoScope.current !== demoRepository || !active.current.visible) throw new Error("Consulta interrumpida.");
-      setDemoTurn({ repository: demoRepository, question, ...result });
-      return { answer: result.answer };
+      if (controller.signal.aborted || demoScope.current !== demoRepository || !active.current.visible) throw new Error("Consulta interrumpida.");
+      return showDemoReply({ repository: demoRepository, question, ...result });
     } finally {
       if (demoFlight.current === controller) { demoFlight.current = null; setDemoPending(false); }
     }
   }
   const settings=<CentralVoiceSettings model={model}/>;
   const rates=[.75,1,1.25,1.5,2];
-  const nextRate=()=>{const next=rates[(rates.indexOf(model.speech.rate)+1)%rates.length];const index=model.speechMessageIndex;model.setSpeech({rate:next});if(index!==null)model.playResponse(index);};
+  const replayDemo = () => { if (localTurn) model.playDemoResponse(demoBookingSpeech(localTurn.answer, localTurn.suggestions)); };
+  const nextRate=()=>{const next=rates[(rates.indexOf(model.speech.rate)+1)%rates.length];const index=model.speechMessageIndex;model.setSpeech({rate:next});if(index==="demo-result")replayDemo();else if(index!==null)model.playResponse(index);};
   const player=model.speechMessageIndex!==null?<View testID="central-ai-player" style={{marginHorizontal:16,marginBottom:6,paddingHorizontal:8,minHeight:48,flexDirection:props.handedness==="left"?"row-reverse":"row",alignItems:"center",justifyContent:"space-between",borderRadius:12,backgroundColor:"#E7F3EB",borderWidth:1,borderColor:"#A9CEB5"}}>
-    <TouchableOpacity testID="central-ai-player-toggle" accessibilityRole="button" accessibilityState={{disabled:!model.speechPaused&&!model.speaking}} disabled={!model.speechPaused&&!model.speaking} accessibilityLabel={model.speechPaused?"Reanudar lectura":Platform.OS==="android"?"Detener lectura":"Pausar lectura"} onPress={()=>{if(model.speechPaused)void model.resumeSpeech();else if(Platform.OS==="android")model.stopSpeech();else void model.pauseSpeech();}} style={{minWidth:44,minHeight:44,alignItems:"center",justifyContent:"center"}}><Feather name={model.speechPaused?"play":Platform.OS==="android"?"square":"pause"} size={20} color="#174D3C"/></TouchableOpacity>
+    {Platform.OS!=="android"&&<GoPressable testID="central-ai-player-toggle" accessibilityRole="button" disabled={!model.speechPaused&&!model.speaking} accessibilityLabel={model.speechPaused?"Reanudar lectura":"Pausar lectura"} onPress={()=>model.speechPaused?model.resumeSpeech():model.pauseSpeech()} style={{minWidth:44,minHeight:44,alignItems:"center",justifyContent:"center"}}><Feather name={model.speechPaused?"play":"pause"} size={20} color="#174D3C"/></GoPressable>}
     <Text style={{color:"#174D3C",fontSize:13,fontWeight:"600",flexShrink:1}}>{model.speechPaused?"En pausa":model.speaking?"Escuchando GO":"Preparando lectura…"}</Text>
-    <TouchableOpacity testID="central-ai-player-rate" accessibilityRole="button" accessibilityLabel={`Velocidad ${model.speech.rate}x; cambiar y reiniciar lectura`} onPress={nextRate} style={{minWidth:44,minHeight:44,alignItems:"center",justifyContent:"center"}}><Text style={{fontWeight:"700",color:"#174D3C"}}>{model.speech.rate}×</Text></TouchableOpacity>
-    <TouchableOpacity testID="central-ai-player-stop" accessibilityRole="button" accessibilityLabel="Detener lectura" onPress={()=>model.stopSpeech()} style={{minWidth:44,minHeight:44,alignItems:"center",justifyContent:"center"}}><Feather name="x" size={19} color="#174D3C"/></TouchableOpacity>
+    <GoPressable testID="central-ai-player-rate" accessibilityRole="button" accessibilityLabel={`Velocidad ${model.speech.rate}x; cambiar y reiniciar lectura`} onPress={nextRate} style={{minWidth:44,minHeight:44,alignItems:"center",justifyContent:"center"}}><Text style={{fontWeight:"700",color:"#174D3C"}}>{model.speech.rate}×</Text></GoPressable>
+    <GoPressable testID="central-ai-player-stop" accessibilityRole="button" accessibilityLabel="Detener lectura" onPress={()=>model.stopSpeech()} style={{minWidth:44,minHeight:44,alignItems:"center",justifyContent:"center"}}><Feather name="x" size={19} color="#174D3C"/></GoPressable>
   </View>:null;
   const conversationActions=<>{player}{(model.busy||demoPending)&&<TouchableOpacity testID="central-ai-interrupt" accessibilityRole="button" onPress={interrupt} style={{minHeight:44,paddingHorizontal:16,paddingVertical:10,alignItems:"center",backgroundColor:"#F1F5F9"}}><Text style={{fontSize:14,color:"#183955",flexShrink:1}}>Interrumpir respuesta</Text></TouchableOpacity>}</>;
   const boardReview=!!boardId&&model.boardProposal&&<View testID="central-ai-board-proposal" style={{padding:12,gap:10,borderWidth:1,borderColor:"#90adc0",borderRadius:12}}>
@@ -144,7 +148,7 @@ export function CentralAssistant({userId,spaceIncidentId,boardId,onOpenBoard,dem
       <Text style={{fontWeight:"700"}}>{suggestion.business}</Text>
       <Text>{suggestion.service} · {suggestion.startsAt.slice(11,16)}{suggestion.partySize ? ` · ${suggestion.partySize} comensales` : ""}</Text>
       <Text style={{color:"#174D3C"}}>Abrir GO Reservas</Text>
-    </GoPressable>)}</View> : (message.role==="assistant"?<View style={{gap:8}}>{Number(message.id)===model.messages.length-1&&boardReview}<TouchableOpacity testID={`central-ai-replay-${message.id}`} accessibilityRole="button" accessibilityLabel="Escuchar de nuevo esta respuesta" onPress={()=>model.playResponse(Number(message.id))} style={{minWidth:44,minHeight:44,alignSelf:"flex-start",justifyContent:"center"}}><Feather name="volume-2" size={18} color="#174D3C"/></TouchableOpacity></View>:null),
+    </GoPressable>)}<GoPressable testID="central-ai-replay-demo" accessibilityRole="button" accessibilityLabel="Escuchar de nuevo esta respuesta" disabled={demoPending} onPress={replayDemo} style={{minWidth:44,minHeight:44,alignSelf:"flex-start",justifyContent:"center"}}><Feather name="volume-2" size={18} color="#174D3C"/></GoPressable></View> : (message.role==="assistant"?<View style={{gap:8}}>{Number(message.id)===model.messages.length-1&&boardReview}<GoPressable testID={`central-ai-replay-${message.id}`} accessibilityRole="button" accessibilityLabel="Escuchar de nuevo esta respuesta" onPress={()=>model.playResponse(Number(message.id))} style={{minWidth:44,minHeight:44,alignSelf:"flex-start",justifyContent:"center"}}><Feather name="volume-2" size={18} color="#174D3C"/></GoPressable></View>:null),
     respond,errorMessage:error=>error instanceof Error?error.message:"No se pudo completar la consulta. Conservamos el texto.",onInterrupt:interruptConsultation,
     voiceOptions:{localRecognition,beforeStart:requestConsent},voiceEnabled,
   }}/>;
