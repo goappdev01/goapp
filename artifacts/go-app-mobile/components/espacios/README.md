@@ -1,42 +1,28 @@
 # GO Espacios · DEMO aislada
 
 Worktree: `C:\Users\Usuario\.codex\worktrees\go-espacios-demo\goapp`.
-La rama principal, producción, GO Imprimir, Metro 8088 y Supabase no se modificaron.
-Con autorización de dirección, el Metro antiguo de 8089 fue sustituido por este
-worktree; el checkout antiguo se conservó intacto.
-No hay commit, push, merge ni despliegue.
+Los cambios del módulo se mantienen en una rama aislada y no habilitan su
+publicación comercial. Esta guía describe el Metro 8089 de PC1; no autoriza ni
+realiza cambios en MAIN remoto, producción, PC2, GO Imprimir, Supabase o Tailscale.
 
 ## Arranque PC1 · Expo Go por Tailscale
 
-El inicio de sesión nativo exige `EXPO_PUBLIC_API_URL`. Este worktree aislado no
-tiene `.env.local`. Sin esa variable, `loginApiBase` detiene la solicitud con
-`LOGIN_API_UNCONFIGURED` antes de transmitir credenciales. El Metro estable de
-8088 obtiene la URL pública de la API de su propia `.env.local`; el valor queda
-integrado en el bundle al arrancar Metro. No copiar el archivo completo ni
-trasladar claves privadas al cliente.
-
-Desde la raíz de este worktree, tras comprobar que 8089 está libre, leer solo
-esa variable de la configuración autorizada de 8088 y arrancar:
+El inicio de sesión nativo exige `EXPO_PUBLIC_API_URL`. Este worktree aislado
+no tiene `.env.local`; sin la variable, `loginApiBase` falla antes de enviar
+credenciales y el proveedor común muestra «No se pudo comprobar tu empresa».
+Usa el procedimiento versionado de
+[`development/pc1-metro-sync.md`](../../../../development/pc1-metro-sync.md):
 
 ```powershell
-$source = 'C:\Users\Usuario\Documents\Codex\2026-09-29\hol\work\goapp\artifacts\go-app-mobile\.env.local'
-$entries = @(Get-Content -LiteralPath $source | Where-Object { $_ -match '^EXPO_PUBLIC_API_URL=' })
-if ($entries.Count -ne 1) { throw 'Falta o se duplica EXPO_PUBLIC_API_URL' }
-$apiValue = ($entries[0] -split '=', 2)[1].Trim('"', "'", ' ')
-$apiUri = [Uri]$apiValue
-if ($apiUri.Scheme -ne 'https' -or $apiUri.Host -ne 'goapp-api-production.up.railway.app' -or $apiUri.AbsolutePath.TrimEnd('/') -ne '/api') {
-    throw 'La API no coincide con el servidor autorizado'
-}
-$env:EXPO_PUBLIC_API_URL = $apiValue
-$env:EXPO_NO_DOTENV = '1'
-$env:REACT_NATIVE_PACKAGER_HOSTNAME = '100.105.48.111'
-pnpm --filter @workspace/go-app-mobile exec expo start --lan --port 8089
+& 'C:\Users\Usuario\.codex\worktrees\go-espacios-demo\goapp\development\sync-start-pc1-metros.ps1' -OnlyPort 8089
 ```
 
-Expo Go: `exp://100.105.48.111:8089`. Tras cada arranque comprobar el
-manifiesto iOS, que el bundle contiene la URL pública de la API y que
-`https://goapp-api-production.up.railway.app/api/healthz` responde. Una
-respuesta HTTP local no sustituye la prueba de acceso ADMIN en el iPhone.
+El script obtiene en memoria únicamente `EXPO_PUBLIC_API_URL` y
+`EXPO_PUBLIC_GO_BRIDGE_URL` de la configuración local autorizada de MAIN,
+valida sus destinos y los pasa al proceso Metro de Espacios. No copia archivos
+de entorno ni incorpora secretos al worktree. Verifica el manifiesto y el
+bundle iOS completo, incluida la URL efectiva de API, antes de declarar listo
+el puerto. Expo Go: `exp://100.105.48.111:8089`.
 El Metro de respaldo 8191 está detenido. Su regla de firewall local,
 `GO Espacios Metro 8191`, sigue pendiente de retirada porque esta sesión
 no dispone de privilegios de administrador de Windows. Desde PowerShell

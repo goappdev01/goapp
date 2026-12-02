@@ -22,7 +22,7 @@ import { captureVideoMime, pendingCaptureItems } from "./spaceCaptureQueue";
 import type { SpaceAttachment } from "./spatialTypes";
 import { SpaceFloatingNavigation } from "./SpaceFloatingNavigation";
 import { GuidedRoomCapture } from "./GuidedRoomCapture";
-import { inspectVideoFrames } from "./videoCaptureReview";
+import { inspectVideoFrames, type CapturedVideoReview } from "./videoCaptureReview";
 import { SpaceOrbitWheel } from "./SpaceOrbitWheel";
 import { SPACE_CAPTURE_NAV_CLEARANCE, SPACE_CAPTURE_ORBIT_ACTIONS } from "./spaceOrbit";
 
@@ -71,6 +71,8 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
   const incidentRequest = useRef<{ id: string; requestId: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [checkingVideoId, setCheckingVideoId] = useState<string | null>(null);
+  const [videoInspections, setVideoInspections] = useState<Record<string, CapturedVideoReview>>({});
+  const [captureReviewNotice, setCaptureReviewNotice] = useState("");
   const [processingVideoId, setProcessingVideoId] = useState<string | null>(null);
   const [materializingJobId, setMaterializingJobId] = useState<string | null>(null);
   const [openingJobId, setOpeningJobId] = useState<string | null>(null);
@@ -324,17 +326,33 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
     setBusy(true); setCheckingVideoId(item.id); setError("");
     try {
       const localUri = await cacheHostedMedia(userId, spaceId, item);
-      const sampleReview = await inspectVideoFrames(localUri, item.durationSeconds ?? 0);
+      const reviewKey = `${userId}:${spaceId}:${item.id}`;
+      const sampleReview = videoInspections[reviewKey]
+        ?? await inspectVideoFrames(localUri, item.durationSeconds ?? 0);
+      setVideoInspections(current => ({ ...current, [reviewKey]: sampleReview }));
       if (!isActive(userId, spaceId)) return;
+      const technicalIssues: string[] = [];
+      if (!sampleReview.bytes || sampleReview.bytes > 40_000_000) technicalIssues.push("tamaño no compatible");
+      if (!sampleReview.width || !sampleReview.height || sampleReview.width > 1920 || sampleReview.height > 1080)
+        technicalIssues.push("resolución no compatible o sin verificar");
+      if (!Number.isFinite(sampleReview.durationSeconds) || sampleReview.durationSeconds <= 0
+        || sampleReview.durationSeconds > 180) technicalIssues.push("duración no compatible");
+      if (technicalIssues.length)
+        throw Error(`Este vídeo no puede enviarse todavía: ${technicalIssues.join(", ")}. Se conserva en GO privado.`);
       const reasonLabels = { dark: "poca luz", bright: "luz excesiva", blur: "poco detalle" };
       const warnings = Object.entries(sampleReview.invalidReasons)
         .filter(([, count]) => count > 0)
         .map(([reason, count]) => `${reasonLabels[reason as keyof typeof reasonLabels]} (${count})`);
-      const reviewText = `Muestras reales: ${sampleReview.validFrames}/${sampleReview.sampleCount} con luz y detalle suficientes; ${sampleReview.visualChanges}/${Math.max(0, sampleReview.sampleCount - 1)} cambios visuales detectados.`;
+      const reviewText = `Vídeo: ${Math.round(sampleReview.durationSeconds)} s${sampleReview.width && sampleReview.height
+        ? ` · ${sampleReview.width}×${sampleReview.height}` : ""}${sampleReview.bytes
+        ? ` · ${(sampleReview.bytes / 1_000_000).toFixed(1)} MB` : ""} · ${sampleReview.horizontal === null
+          ? "orientación sin comprobar" : sampleReview.horizontal ? "horizontal" : "vertical"}. `
+        + `Muestras reales: ${sampleReview.validFrames}/${sampleReview.sampleCount} con luz y detalle suficientes; `
+        + `${sampleReview.visualChanges}/${Math.max(0, sampleReview.sampleCount - 1)} cambios visuales detectados.`;
       const qualityText = sampleReview.needsAttention
         ? `Revisa la captura${warnings.length ? `: ${warnings.join(", ")}` : ": las muestras muestran muy poco cambio visual"}.`
         : "Las muestras pasaron estos controles básicos.";
-      const costText = "Esta tarea consume 1 crédito. La tarifa API publicada equivale a 1 USD por crédito; GO no compra créditos y no enviará el vídeo si no hay saldo. La tarifa puede cambiar. Solo se compartirá este vídeo tras tu autorización.";
+      const costText = "Esta reconstrucción usa 1 crédito de procesamiento. La tarifa publicada es 1 USD por crédito cuando se usan créditos pagados; GO no recargará ni comprará créditos. Si no hay saldo, no se enviará. Solo se compartirá este vídeo tras tu autorización.";
       const authorized = await new Promise<boolean>(resolve => {
         let settled = false;
         const finish = (value: boolean) => {
@@ -420,12 +438,31 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
       const copied = await copySpaceMedia(userId, uri,
         `captura-guiada-${Date.now()}.${mime === "video/quicktime" ? "mov" : "mp4"}`,
         mime, null, { width: 0, height: 0, durationSeconds }, true);
-      const next = [...queue, copied];
+      let savedItem = copied;
+      let next = [...queue, copied];
       try { await spaceCaptureDraftStore.save(userId, spaceId, next); }
       catch (cause) { await deleteSpaceMedia(userId, copied).catch(() => {}); throw cause; }
+      if (isActive(userId, spaceId)) setPending(next);
+      const localUri = spaceMediaUri(userId, copied);
+      const reviewKey = `${userId}:${spaceId}:${copied.id}`;
+      try {
+        if (!localUri) throw Error("No se pudo abrir la copia privada del vídeo.");
+        const inspection = await inspectVideoFrames(localUri, durationSeconds);
+        savedItem = { ...copied,
+          ...(inspection.width && inspection.height ? { width: inspection.width, height: inspection.height } : {}),
+          ...(inspection.durationSeconds > 0 ? { durationSeconds: Math.round(inspection.durationSeconds) } : {}) };
+        next = next.map(item => item.id === copied.id ? savedItem : item);
+        await spaceCaptureDraftStore.save(userId, spaceId, next);
+        setVideoInspections(current => ({ ...current, [reviewKey]: inspection }));
+        const orientation = inspection.horizontal === null ? "orientación sin comprobar"
+          : inspection.horizontal ? "horizontal" : "vertical";
+        setCaptureReviewNotice(`Vídeo revisado · ${Math.round(inspection.durationSeconds)} s · ${orientation} · ${inspection.validFrames}/${inspection.sampleCount} imágenes con luz y detalle.`);
+      } catch {
+        setCaptureReviewNotice("Vídeo guardado · la revisión visual se realizará antes de reconstruir.");
+      }
       queue = next;
       if (isActive(userId, spaceId)) setPending(queue);
-      try { await upload(copied, spaceId, queue); }
+      try { await upload(savedItem, spaceId, queue); }
       catch (cause) {
         if (isActive(userId, spaceId)) setError(`El vídeo se conservó en este dispositivo. Reintenta la carga: ${errorText(cause)}`);
         throw Error("El vídeo se conservó en este dispositivo, pero sigue pendiente de subir. Reintenta la carga desde la lista.");
@@ -530,7 +567,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
       setError("Selecciona un espacio para continuar.");
       return;
     }
-    if (action === "guided") { setGuidedCapture(true); return; }
+    if (action === "guided") { setCaptureReviewNotice(""); setGuidedCapture(true); return; }
     if (action === "record") return pick(true);
     if (action === "upload") return pick(false);
   };
@@ -702,6 +739,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
           <View style={{ flex: 1 }}><Text style={styles.heading}>Vídeos guardados</Text>
             <Text numberOfLines={1} style={styles.subheading}>{selected.name}</Text></View>
         </View>
+        {!!captureReviewNotice && <Text style={styles.note}>{captureReviewNotice}</Text>}
         {loading && <ActivityIndicator color="#087def" accessibilityLabel="Actualizando vídeos" />}
         {pending.length > 0 && <Pressable accessibilityRole="button" disabled={busy} busy={busy}
           onPress={() => retry()} style={styles.retryAction}>
@@ -712,7 +750,14 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
             .map(({ item, uploaded }) => <View key={item.id} style={styles.file}>
               <View style={styles.captureItemIcon}><Feather name="video" size={19} color="#17365f" /></View>
               <View style={{ flex: 1, minWidth: 100 }}><Text style={styles.fileText} numberOfLines={1}>{item.name}</Text>
-                <Text style={styles.note}>{uploaded ? "Vídeo guardado · privado" : "Pendiente de guardar"}</Text></View>
+                <Text style={styles.note}>{uploaded ? "Vídeo guardado · privado" : "Pendiente de guardar"}</Text>
+                {!!videoInspections[`${userId}:${selected.id}:${item.id}`] && <Text style={styles.note}>
+                  {(() => { const report = videoInspections[`${userId}:${selected.id}:${item.id}`];
+                    const orientation = report.horizontal === null ? "orientación sin comprobar"
+                      : report.horizontal ? "horizontal" : "vertical";
+                    return `${Math.round(report.durationSeconds)} s · ${orientation} · ${report.validFrames}/${report.sampleCount} imágenes claras`;
+                  })()}
+                </Text>}</View>
               {uploaded && ["video/mp4", "video/quicktime"].includes(item.mimeType)
                 && item.durationSeconds && item.width && item.height
                 && !jobs.some(row => row.source_media_id === item.id) &&

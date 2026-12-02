@@ -8,4 +8,4 @@ if (!config.resolver.assetExts.includes("svg")) {
   config.resolver.assetExts.push("svg");
 }
 
-module.exports = config;
+module.exports = require("../../tools/metro-sync/build-info.cjs").withBuildInfo(config, __dirname);

@@ -3,7 +3,7 @@
 export type CaptureFrame = { width: number; height: number; data: Uint8Array };
 export type FrameChecks = { light: number; clipped: number; detail: number; valid: boolean;
   reason: "dark" | "bright" | "blur" | null; signature: number[] };
-export type GuideCell = "pending" | "insufficient" | "validated";
+export type GuideCell = "pending" | "insufficient" | "validated" | "failed";
 export type MotionGuidance = "stable" | "moving" | "unavailable";
 export type VideoSampleReview = {
   sampleCount: number;
@@ -57,6 +57,14 @@ export function assessMotion(rotationRate: { alpha: number; beta: number; gamma:
   const movement = acceleration && [acceleration.x, acceleration.y, acceleration.z].every(Number.isFinite)
     ? Math.hypot(acceleration.x, acceleration.y, acceleration.z) : 0;
   return speed > 24 || movement > 2.5 ? "moving" : "stable";
+}
+
+/** A green mark means one real, well-lit/detailed image was sampled while motion was stable.
+ * It is a view-quality check only; it never certifies room coverage or reconstruction overlap. */
+export function classifyGuideSample(frame: FrameChecks, motion: MotionGuidance): GuideCell {
+  if (!frame.valid) return "failed";
+  if (motion !== "stable") return "insufficient";
+  return "validated";
 }
 
 /** Summarizes sampled video frames; it deliberately never claims room-surface coverage. */

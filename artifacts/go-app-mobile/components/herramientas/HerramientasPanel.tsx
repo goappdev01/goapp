@@ -1,3 +1,4 @@
+import { GoBuildVersion } from "@/components/dev/GoBuildVersion";
 import {GoNavigationAppearanceControl} from "@/components/ui/GoNavigationAppearanceControl";
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
 import { useGoDockPreference } from "@/hooks/useGoDockPreference";
@@ -579,6 +580,7 @@ export function HerramientasPanel({
             </TouchableOpacity>
             {alertsOpen && <GoAlertsSettings />}
           </View>
+          <GoBuildVersion />
         </ScrollView>
 
         {/* FAB cerrar — arrastrable con long-press */}
