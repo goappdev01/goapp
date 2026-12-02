@@ -200,7 +200,7 @@ export function AiUsageScreen({userId}: {userId: string}) {
       {!!protection?.audit.length&&<Text style={s.heading}>Cambios de protección</Text>}
       {protection?.audit.map((row,index)=><Text key={`${row.changed_at}-${index}`} style={s.sub}>{new Date(row.changed_at).toLocaleString("es-ES")} · {row.details.subject} · {row.actor??"Cuenta eliminada"}</Text>)}
     </View>}
-    {section==="retention"&&<UsageForm fields={[{key:"days",label:"Días de retención. Al reducirlos se eliminan registros anteriores.",numeric:true}]} submit={body=>change("retention",body)}/>}
+    {section==="retention"&&<UsageForm fields={[{key:"days",label:"Días de consulta. La purga física es una operación separada.",numeric:true}]} submit={body=>change("retention",body)}/>}
     {section==="tariff"&&<>
       {!!tariffError&&<Text accessibilityRole="alert" style={s.sub}>{tariffError}</Text>}
       {tariffs?.map(row=><Text key={`${row.provider}-${row.model}-${row.effective_from}`} style={s.sub}>

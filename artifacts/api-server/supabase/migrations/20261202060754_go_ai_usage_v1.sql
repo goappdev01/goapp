@@ -1,8 +1,8 @@
--- A fresh usage ledger. The cumulative pilot budget and its existing requests keep their current semantics.
+-- Additive installation. The existing pilot ledger is read only for capability verification.
+-- Retention restricts visibility. Physical purging is a separately reviewed operation.
 create table go_ai_private.usage_settings (
   singleton boolean primary key default true check(singleton),
-  retention_days integer check(retention_days between 1 and 3650),
-  last_purge date
+  retention_days integer check(retention_days between 1 and 3650)
 );
 insert into go_ai_private.usage_settings(singleton) values(true);
 
@@ -26,7 +26,7 @@ create table go_ai_private.usage_attempts (
   environment text not null check(environment in ('demo','production','internal')),
   request_id uuid not null,
   attempt integer not null check(attempt between 1 and 100),
-  user_id uuid not null references auth.users(id) on delete cascade,
+  user_id uuid not null,
   module text not null check(module in ('central','catalog','booking','planner','transcription')),
   provider text not null check(provider ~ '^[a-z0-9_-]{1,48}$'),
   model text not null check(model ~ '^[a-zA-Z0-9._:-]{1,100}$'),
@@ -50,13 +50,17 @@ create table go_ai_private.usage_attempts (
   actual_original numeric check(actual_original between 0 and 1000000000),
   actual_currency text check(actual_currency ~ '^[A-Z]{3}$'),
   actual_reference text check(length(actual_reference) between 1 and 150),
+  max_input bigint,
+  max_output bigint,
+  reserved_eur numeric,
+  fingerprint text,
   primary key(environment,request_id,attempt)
 );
 create index go_ai_usage_scan on go_ai_private.usage_attempts(environment,started_at desc,request_id,attempt);
 create index go_ai_usage_retention on go_ai_private.usage_attempts(started_at);
 
 create table go_ai_private.usage_audit (
-  actor uuid references auth.users(id) on delete set null,
+  actor uuid,
   event text not null check(event in ('retention','tariff','reconciliation','demo_policy')),
   changed_at timestamptz not null default clock_timestamp(),
   details jsonb not null
@@ -76,7 +80,7 @@ create table go_ai_private.demo_policy (
 );
 create table go_ai_private.demo_alerts (
   day date not null,
-  user_id uuid not null references auth.users(id) on delete cascade,
+  user_id uuid not null,
   reason text not null,
   hits bigint not null default 1,
   primary key(day,user_id,reason)
@@ -84,8 +88,6 @@ create table go_ai_private.demo_alerts (
 alter table go_ai_private.demo_policy enable row level security;
 alter table go_ai_private.demo_alerts enable row level security;
 revoke all on go_ai_private.demo_policy,go_ai_private.demo_alerts from public,anon,authenticated;
-alter table go_ai_private.usage_attempts add column max_input bigint, add column max_output bigint,
-  add column reserved_eur numeric, add column fingerprint text;
 create index go_ai_usage_user on go_ai_private.usage_attempts(environment,user_id,started_at desc);
 
 create function go_ai_private.demo_admit(subject_id uuid, request go_ai_private.usage_attempts)
@@ -157,18 +159,6 @@ begin
     raise exception 'AI_USAGE_DENIED' using errcode='42501';
   end if;
   select * into config from go_ai_private.usage_settings where singleton;
-  if config.retention_days is not null and config.last_purge is distinct from (now() at time zone 'UTC')::date then
-    update go_ai_private.usage_settings set last_purge=(now() at time zone 'UTC')::date
-      where singleton and last_purge is distinct from (now() at time zone 'UTC')::date returning * into config;
-    if found then
-      delete from go_ai_private.usage_attempts where started_at<now()-make_interval(days=>config.retention_days);
-      delete from go_ai_private.usage_audit where changed_at<now()-make_interval(days=>config.retention_days);
-      delete from go_ai_private.demo_alerts where day<(now() at time zone 'UTC')::date-config.retention_days;
-    else
-      select * into config from go_ai_private.usage_settings where singleton;
-    end if;
-  end if;
-
   if p_operation='demoPolicy' then
     perform pg_catalog.pg_advisory_xact_lock(617211,9145);
     target := lower(p_payload->>'subject');
@@ -180,15 +170,15 @@ begin
   elsif p_operation='demoPolicies' then
     return jsonb_build_object('policies',(select coalesce(jsonb_agg(to_jsonb(p)),'[]') from go_ai_private.demo_policy p),
       'audit',(select coalesce(jsonb_agg(to_jsonb(k) order by k.changed_at desc),'[]') from
-        (select actor,changed_at,details from go_ai_private.usage_audit where event='demo_policy' order by changed_at desc limit 25) k),
+        (select actor,changed_at,details from go_ai_private.usage_audit where event='demo_policy'
+          and (config.retention_days is null or changed_at>=now()-make_interval(days=>config.retention_days))
+          order by changed_at desc limit 25) k),
       'alerts',(select coalesce(jsonb_agg(to_jsonb(a) order by a.day desc,a.hits desc),'[]') from
-        (select * from go_ai_private.demo_alerts order by day desc,hits desc limit 100) a));
+        (select * from go_ai_private.demo_alerts where config.retention_days is null or day>=(now() at time zone 'UTC')::date-config.retention_days
+          order by day desc,hits desc limit 100) a));
   elsif p_operation='retention' then
     if (p_payload->>'days')::integer not between 1 and 3650 or p_payload->>'days' is null then raise exception 'AI_USAGE_INVALID';end if;
-    update go_ai_private.usage_settings set retention_days=(p_payload->>'days')::integer,last_purge=null where singleton returning * into config;
-    delete from go_ai_private.usage_attempts where started_at<now()-make_interval(days=>config.retention_days);
-    delete from go_ai_private.usage_audit where changed_at<now()-make_interval(days=>config.retention_days);
-    delete from go_ai_private.demo_alerts where day<(now() at time zone 'UTC')::date-config.retention_days;
+    update go_ai_private.usage_settings set retention_days=(p_payload->>'days')::integer where singleton returning * into config;
     insert into go_ai_private.usage_audit(actor,event,details) values(caller,'retention',jsonb_build_object('days',config.retention_days));
     return jsonb_build_object('retentionDays',config.retention_days);
   elsif p_operation='tariff' then

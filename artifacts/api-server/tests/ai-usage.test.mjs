@@ -7,15 +7,17 @@ import { build } from 'esbuild';
 const A='11111111-1111-4111-8111-111111111111',B='22222222-2222-4222-8222-222222222222';
 const OWNER='33333333-3333-4333-8333-333333333333',R='44444444-4444-4444-8444-444444444444',S='55555555-5555-4555-8555-555555555555';
 const secret='local-test-only-secret-'.repeat(4);
-async function dbFixture() {
+const migrationSource = name => readFileSync(new URL('../supabase/migrations/'+name,import.meta.url),'utf8');
+const usageMigration = () => migrationSource('20261202060754_go_ai_usage_v1.sql');
+async function dbFixture(applyUsage=true) {
   const db=new PGlite();
   await db.exec(`create role anon;create role authenticated;create schema auth;grant usage on schema auth to authenticated;
     create table auth.users(id uuid primary key);insert into auth.users values('${A}'),('${B}'),('${OWNER}');
     create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
     create table public.admin_memberships(user_id uuid primary key,active boolean,level text);
     insert into public.admin_memberships values('${OWNER}',true,'owner');`);
-  for(const name of ['20261127120000_go_central_ai_test_budget.sql','20261202060754_go_ai_usage_v1.sql'])
-    await db.exec(readFileSync(new URL('../supabase/migrations/'+name,import.meta.url),'utf8'));
+  await db.exec(migrationSource('20261127120000_go_central_ai_test_budget.sql'));
+  if(applyUsage) await db.exec(usageMigration());
   await db.query(`update go_ai_private.test_budget set secret_hash=sha256(convert_to($1,'UTF8'))`,[secret]);
   const act=async id=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[id]);await db.exec('set role authenticated');};
   const rpc=(op,payload={},key=secret)=>db.query('select public.go_ai_usage_control($1,$2,$3::jsonb) result',[key,op,JSON.stringify(payload)]).then(result=>result.rows[0].result);
@@ -53,7 +55,7 @@ test('AI usage records two different DEMO users, isolates reports, and reconcile
     await db.exec(`reset role;update go_ai_private.usage_attempts set started_at=now()-interval '400 days';`);
     await act(OWNER);await rpc('retention',{days:31});
     assert.equal((await rpc('report',filter)).totals.attempts,0);
-    await db.exec('reset role');assert.equal((await db.query('select count(*)::int count from go_ai_private.usage_attempts')).rows[0].count,0);
+    await db.exec('reset role');assert.equal((await db.query('select count(*)::int count from go_ai_private.usage_attempts')).rows[0].count,4,'visibility changes do not physically remove data');
   } finally { await db.close(); }
 });
 
@@ -145,4 +147,52 @@ test('ADMIN consumption route verifies the live owner and never queries economic
     assert.equal((await report.json()).totals.requests,3);assert.equal(reads,1);
     active=false;assert.equal((await get('owner')).status,403);assert.equal(reads,1);
   } finally {globalThis.fetch=original;process.env=before;await new Promise(resolve=>server.close(resolve));}
+});
+
+test('additive installation and rollback preserve existing rows, object definitions, permissions and pilot behavior',async()=>{
+  const {db,act,rpc}=await dbFixture(false);
+  const business='77777777-7777-4777-8777-777777777777',booking='88888888-8888-4888-8888-888888888888';
+  const existingTables=['auth.users','public.admin_memberships','public.businesses','public.bookings',
+    'go_ai_private.test_budget','go_ai_private.requests','go_ai_private.proposals'];
+  const read=(query,args=[])=>db.query(query,args).then(result=>result.rows);
+  const pilot=(op,payload={})=>read('select public.go_ai_test_control($1,$2,$3::jsonb) result',[secret,op,JSON.stringify(payload)]).then(rows=>rows[0].result);
+  try {
+    await db.exec(`create table public.businesses(id uuid primary key,name text);
+      insert into public.businesses values('${business}','Peluquería piloto sintética');
+      create table public.bookings(id uuid primary key,business_id uuid not null references public.businesses(id),user_id uuid not null,status text not null);
+      insert into public.bookings values('${booking}','${business}','${A}','CONFIRMED');
+      alter table public.bookings enable row level security;
+      create policy fixture_booking_read on public.bookings for select to authenticated using(auth.uid()=user_id);
+      grant select on public.bookings to authenticated;
+      update go_ai_private.test_budget set enabled=true,authorized_users=array['${OWNER}'::uuid],authorized_businesses=array['${business}'::uuid];`);
+    await act(OWNER);
+    await pilot('reserve',{id:R,maximum:200000});
+    await pilot('prepare',{id:S,requestId:R,command:{business_id:business},summary:{business:'Piloto sintético'}});
+    await pilot('settle',{id:R,cost:300,input:100,output:50,calls:1,certain:true});
+    const budgetBefore=await pilot('status');
+    const proposalBefore=await pilot('current');
+    await db.exec('reset role');
+    const rowsBefore=await Promise.all(existingTables.map(table=>read(`select to_jsonb(t) row from ${table} t order by to_jsonb(t)::text`)));
+    const relations=await read(`select c.oid,c.relname,c.relacl::text,c.relrowsecurity,c.relforcerowsecurity from pg_class c
+      where c.oid=any($1::regclass[]::oid[]) order by c.oid`,[existingTables]);
+    const ids=relations.map(row=>row.oid);
+    const schemaPermissions=()=>read(`select nspname,nspacl::text from pg_namespace where nspname in ('auth','public','go_ai_private') order by nspname`);
+    const existingFunctions=()=>read(`select p.oid,p.proname,p.proacl::text,pg_get_functiondef(p.oid) definition from pg_proc p
+      where p.oid in ('auth.uid()'::regprocedure,'public.go_ai_test_control(text,text,jsonb)'::regprocedure) order by p.oid`);
+    const triggers=()=>read(`select tgrelid,tgname,pg_get_triggerdef(oid) definition from pg_trigger where tgrelid=any($1::oid[]) order by tgrelid,tgname`,[ids]);
+    const policies=()=>read(`select schemaname,tablename,policyname,roles,cmd,qual,with_check from pg_policies where tablename='bookings'`);
+    const snapshot=await Promise.all([schemaPermissions(),existingFunctions(),triggers(),policies()]);
+    await assert.rejects(db.transaction(async tx=>{await tx.exec(usageMigration());throw Error('controlled rollback');}),/controlled rollback/);
+    assert.equal((await read("select to_regclass('go_ai_private.usage_attempts')::text name"))[0].name,null);
+    await db.transaction(tx=>tx.exec(usageMigration()));
+    assert.deepEqual(await Promise.all(existingTables.map(table=>read(`select to_jsonb(t) row from ${table} t order by to_jsonb(t)::text`))),rowsBefore);
+    assert.deepEqual(await read(`select c.oid,c.relname,c.relacl::text,c.relrowsecurity,c.relforcerowsecurity from pg_class c
+      where c.oid=any($1::oid[]) order by c.oid`,[ids]),relations);
+    assert.deepEqual(await Promise.all([schemaPermissions(),existingFunctions(),triggers(),policies()]),snapshot);
+    await act(OWNER);assert.deepEqual(await pilot('status'),budgetBefore);assert.deepEqual(await pilot('current'),proposalBefore);
+    assert.equal((await rpc('report',filter)).totals.attempts,0);
+    await act(A);assert.deepEqual((await read('select id,status from public.bookings')),[{id:booking,status:'CONFIRMED'}]);
+    await act(B);assert.deepEqual(await read('select id from public.bookings'),[]);
+    await db.exec('reset role;set role anon');await assert.rejects(()=>rpc('report',filter),/permission denied/);
+  } finally {await db.close();}
 });

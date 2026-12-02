@@ -4,13 +4,13 @@
 
 `ADMIN → Consumos → Consumo de IA` mantiene el consumo de GO en su apartado anterior. El nuevo panel requiere `ownership.manage` y una membresía propietaria activa en API y base de datos. El registro privado empieza al activar la captura. No se completa el histórico a partir del presupuesto acumulado del piloto.
 
-La migración añade estructuras en `go_ai_private`. La API reutiliza el JWT del actor y la capacidad del servidor del presupuesto piloto. No comparte una clave de servicio ni identidad de reserva. Cada intento abre una fila antes de la llamada, con la identidad tomada de `auth.uid()`. El registro conserva unidades declaradas por el proveedor, referencias técnicas y resultados. No conserva textos, audio, adjuntos ni respuestas. Tras un fallo de transporte o de conciliación, los importes y unidades ausentes quedan desconocidos. Una consulta puede incluir varios intentos.
+La migración añade estructuras en `go_ai_private`. La API reutiliza el JWT del actor y la capacidad del servidor del presupuesto piloto. Los permisos de los objetos existentes se conservan. Cada intento abre una fila antes de la llamada, con la identidad tomada de `auth.uid()`. El registro conserva unidades declaradas por el proveedor, referencias técnicas y resultados. No conserva textos, audio, adjuntos ni respuestas. Tras un fallo de transporte o de conciliación, los importes y unidades ausentes quedan desconocidos. Una consulta puede incluir varios intentos.
 
-`GO_AI_USAGE_ENABLED=true` habilita la captura en el backend. Configurar primero la retención desde ADMIN y verificar el servicio aislado. `GO_AI_USAGE_ENVIRONMENT` identifica ese servidor con `demo`, `internal` o `production`. Sin valor explícito, el modo de prueba del motor se identifica como `internal`; el resto, como `production`. La búsqueda local DEMO, la reserva ordinaria y la lectura del dispositivo siguen sus flujos existentes sin consumo de proveedor.
+`GO_AI_USAGE_ENABLED=true` habilita la captura en el backend. Configurar primero la ventana de retención desde ADMIN y verificar el servicio aislado. Antes de activar la captura real, verificar y autorizar expresamente la purga física en un cambio separado. `GO_AI_USAGE_ENVIRONMENT` identifica ese servidor con `demo`, `internal` o `production`. Sin valor explícito, el modo de prueba del motor se identifica como `internal`; el resto, como `production`. La búsqueda local DEMO, la reserva ordinaria y la lectura del dispositivo siguen sus flujos existentes sin consumo de proveedor.
 
 Las tarifas entran en vigor en UTC y registran proveedor, modelo, moneda, unidades y fuente aportada por ADMIN. El tipo de cambio requiere fuente y fecha. El importe estimado se guarda con la versión que se aplicó a cada llamada. Cuando faltan datos, el panel muestra el subtotal conocido y cuántas llamadas carecen de coste. La facturación conciliada se registra por intento con importe, moneda y referencia oficial. El panel no atribuye facturas por prorrateo.
 
-El panel usa periodos UTC, semanas desde el lunes e histórico paginado de 50 llamadas. Al reducir la retención se eliminan registros anteriores de inmediato. El resto de la limpieza se ejecuta en el primer acceso de cada día. Las tarifas se conservan como configuración versionada.
+El panel usa periodos UTC, semanas desde el lunes e histórico paginado de 50 llamadas. La ventana de retención se aplica a los informes y a la vista de alertas y auditoría. El SQL de instalación no incluye purga física. El recuento del presupuesto y los límites DEMO conserva su ventana propia aunque ADMIN reduzca el periodo consultable. Las tarifas se conservan como configuración versionada.
 
 ## Fase 2. Protección DEMO
 
@@ -21,3 +21,18 @@ Una huella HMAC de texto normalizado permite contar repeticiones sin guardar el 
 ## Comprobación
 
 Usar `tests/ai-usage.test.mjs` desde `artifacts/api-server`. Las pruebas ejecutan las migraciones en PostgreSQL embebido y simulan las llamadas al proveedor. Incluyen dos usuarios con consumo distinto, importes desconocidos, permisos, conciliación y límites DEMO. La comprobación de interfaz en un dispositivo requiere una sesión propietaria en un entorno de prueba. Los precios de las pruebas son datos sintéticos.
+
+## Revisión SQL antes de producción
+
+La versión presentada originalmente está preservada en el commit local `397bcac`. Supabase devolvió `Migration was declined` y su respuesta de herramienta no identificó la sentencia que activó el aviso. Una consulta posterior de solo lectura confirmó la ausencia de la tabla de consumo, de la función nueva y del registro de esa migración en el proyecto de producción.
+
+| Operación en el SQL original | Alcance comprobado | Cambio en el candidato |
+| --- | --- | --- |
+| Seis `DELETE FROM` en las líneas 164–166 y 189–191 | Purga de filas antiguas de las tres tablas nuevas (`usage_attempts`, `usage_audit`, `demo_alerts`). Podía ejecutarse al primer acceso diario o al guardar la retención. | Retirada de la instalación y de la función. La antigüedad limita la consulta. La purga física requiere revisión independiente. |
+| Tres reglas `ON DELETE`, líneas 29, 59 y 79 | Dos propagaban la eliminación de una cuenta a sus nuevas filas de consumo o alertas. Una ponía a nulo el actor de la auditoría nueva. Su instalación no borraba cuentas. | Retiradas. Así se evita añadir disparadores de clave foránea a `auth.users`. La identidad de la llamada sigue procediendo de `auth.uid()` en la función autorizada. |
+| `REVOKE`, líneas 69, 86, 131 y 320 | Exclusivamente tablas nuevas y funciones nuevas. El `GRANT` de la línea 321 expone solo la función protegida al rol autenticado. | Se conservan para cerrar el acceso por defecto. Los permisos de los objetos preexistentes se comprueban antes y después en la prueba de instalación. |
+| Siete `ALTER TABLE` | Seis activaban RLS en tablas nuevas. El séptimo añadía columnas a la tabla nueva de intentos. | Se conserva RLS. Las columnas están en el `CREATE TABLE`, sin modificación posterior de la tabla. |
+
+Ambas versiones crean objetos con nombres nuevos y conservan intactos los objetos del piloto, `admin_memberships`, las cuentas y las reservas ordinarias. La capacidad del presupuesto se comprueba por lectura. Los cambios de configuración en tiempo de ejecución escriben en las tablas nuevas. El candidato queda local para revisión de PC1 y PC2. La instalación, la purga física y la activación del registro real requieren autorización y validación separadas.
+
+Resultado aislado. Pasaron 30 pruebas del servidor, 4 recorridos DEMO y TypeScript. La prueba de instalación toma una instantánea de filas, ACL, definiciones de funciones, disparadores y política RLS antes del cambio. Simula una reversión transaccional, instala el candidato y comprueba la igualdad de la instantánea, el presupuesto y propuesta del piloto, y la visibilidad de una reserva ordinaria entre dos usuarios. Son datos sintéticos. No se aplicó la migración ni se publicó el candidato.
