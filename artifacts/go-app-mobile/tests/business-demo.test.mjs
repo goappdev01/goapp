@@ -1809,6 +1809,9 @@ test("the existing restaurant booking engine persists one reservation in the sam
  await store.saveFloorPlan({...floor(store),elements:[{...floor(store).elements[0],type:"mesa",label:"Mesa 1",capacity:4}]});
  const repo=bookingRepositoryModule.createDemoCatalogBookingRepository(catalog,{includeIncomplete:true});const business=(await repo.getActiveBusinesses()).find(b=>b.id===store.businessId);assert.ok(business);assert.equal(business.bookingActive,true);
  const [service]=await repo.getBookableItems(store.businessId),slots=await repo.getAllSlots(store.businessId,service.id,"2030-01-07");const slot=slots.find(value=>value.status==="available")??slots[0];assert.ok(slot,"Existing restaurant resources must produce availability");
+ const four=(await repo.getAllSlots(store.businessId,service.id,"2030-01-07",undefined,[service.id],4)).find(s=>s.startDatetime===slot.startDatetime);
+ const five=(await repo.getAllSlots(store.businessId,service.id,"2030-01-07",undefined,[service.id],5)).find(s=>s.startDatetime===slot.startDatetime);
+ assert.equal(four.isAvailable,true);assert.equal(five.isAvailable,false);
  const hold=await repo.createHold({businessId:store.businessId,bookableItemId:service.id,customerId:owner,startDatetime:slot.startDatetime,endDatetime:slot.endDatetime,unitsReserved:1,peopleCount:1});assert.equal(hold.ok,true);
  const result=await repo.claimSlot({...hold.booking,status:"CONFIRMED",holdExpiresAt:undefined});assert.equal(result.ok,true);
  assert.equal((await repo.claimSlot({...result.booking,status:"CONFIRMED",holdExpiresAt:undefined})).ok,true);
@@ -1848,6 +1851,47 @@ async function existingTwoSalonDirectory() {
  for(const name of ["PELUQUERÍA MARIA","PELUQUERÍA ROSA"]){const id=await f.catalog.create(name);const store=f.catalog.getSelectedStore();await configuredSalon({store});await store.updateConfig({businessName:name});salons.push({id,store,snapshot:plain(store.getSnapshot())});}
  f.store=f.catalog.getSelectedStore();return {f,salons};
 }
+
+test("GO IA recommends María and Rosa by activity and confirms through the isolated DEMO booking and calendar", async () => {
+ const {f,salons}=await existingTwoSalonDirectory();
+ const repo=bookingRepositoryModule.createDemoCatalogBookingRepository(f.catalog,{now:()=>Date.parse("2030-01-06T08:00:00")});
+ const api={...loadPure("../../lib/api-zod/src/booking-assistant.ts",{zod:require("zod")}),...loadPure("../../lib/api-zod/src/module-publication.ts")};
+ const {suggestDemoBookings}=loadPure("lib/centralDemoBookings.ts",{
+   "@workspace/api-zod":api,"@/data/goSearchAliases":loadPure("data/goSearchAliases.ts"),"./time":{formatISODate:()=>"2030-01-06"},
+ });
+ const query="Recomiéndame una peluquería para mañana";
+ const signal=new AbortController().signal;
+ const results=await suggestDemoBookings(repo,query,activity=>activity==="peluqueria",signal);
+ assert.deepEqual(plain(results.suggestions.map(s=>s.business)),["PELUQUERÍA MARIA","PELUQUERÍA ROSA"]);
+ assert.equal((await repo.getMyBookings()).length,0);
+ assert.equal((await suggestDemoBookings(repo,query,()=>false,signal)).suggestions.length,0);
+ const [maria,rosa]=results.suggestions;
+ assert.equal(rosa.dateISO,"2030-01-07");
+ const [staff]=await repo.getStaff(rosa.businessId);
+ const ui=uiFixture(f,{reactCompiler:true,bookingToday:"2030-01-06T00:00:00"});
+ const Overlay=ui.load("components/booking/BookingSearchOverlay.tsx").BookingSearchOverlay;
+ const calendar=[];
+ const props={visible:true,demoRepository:repo,initialBusinessId:rosa.businessId,initialDateISO:rosa.dateISO,
+   initialDemoServiceId:rosa.serviceId,onClose(){},onDemoGoToBooking:(...args)=>calendar.push(args)};
+ const render=()=>ui.render(Overlay,props);
+ render();await turn();render();await turn();let tree=render();
+ const complements=component(tree,"CatalogComplementSelector");
+ ui.render(complements.type,complements.props);await turn();tree=render();
+ button(tree,"save").props.onPress();tree=render();
+ button(tree,staff.name).props.onPress();render();await turn();tree=render();
+ assert.equal(nodes(tree).find(n=>n.props.testID===`booking-date-${rosa.dateISO}`).props.accessibilityState.selected,true);
+ await button(tree,rosa.startsAt.slice(11,16)).props.onPress();await turn();tree=render();
+ assert.equal(repo.getCustomerEntries().length,0);
+ const confirm=button(tree,"BIZ_CONFIRM_BOOKING_BTN").props.onPress;
+ await Promise.all([confirm(),confirm()]);tree=render();
+ assert.ok(text(tree).includes("BIZ_BOOKING_CONFIRMED"));
+ assert.equal(repo.getCustomerEntries().length,1);
+ assert.equal((await repo.getMyBookings())[0].staffId,staff.id);
+ button(tree,"biz_ok_view_calendar").props.onPress();assert.equal(calendar[0][0],rosa.dateISO);
+ assert.equal(ui.calls.external,0);
+ assert.equal(salons.find(s=>s.store.businessId===maria.businessId).store.getSnapshot().reservations.length,0);
+ assert.equal(salons.find(s=>s.store.businessId===rosa.businessId).store.getSnapshot().reservations.length,1);
+});
 
 test("card 01 navigation: EMPRESA with Maria and Rosa exposes activity creation, opens the wizard, lists the restaurant and ADMIN finds it through Restauracion/Restaurante",async()=>{
  const {f,salons}=await existingTwoSalonDirectory();

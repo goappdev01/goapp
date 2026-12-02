@@ -2,11 +2,11 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';import vm from 'node:vm';import fs from 'node:fs';import {fileURLToPath} from 'node:url';import path from 'node:path';
 const root=fileURLToPath(new URL('../../../',import.meta.url)),require=createRequire(new URL('../../go-app-mobile/package.json',import.meta.url));
 const ts=require('typescript');
-function load(file,imports,globals){const context={exports:{},Date,Intl,URL,URLSearchParams,Error,console,setTimeout,clearTimeout,Promise,Buffer,AbortController,AbortSignal,...globals,
+function load(file,imports,globals){const context={exports:{},Date:class extends Date { static now(){return Date.parse('2026-12-01T12:00:00Z');} },Intl,URL,URLSearchParams,Error,console,setTimeout,clearTimeout,Promise,Buffer,AbortController,AbortSignal,...globals,
  require:name=>{if(name in imports)return imports[name];throw Error('Unexpected '+name);}};
  vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root,file),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,context);return context.exports;}
 const B='11111111-1111-4111-8111-111111111111',S='22222222-2222-4222-8222-222222222222',R='33333333-3333-4333-8333-333333333333',K='44444444-4444-4444-8444-444444444444';
-function fixture(){const calls=[],ledger=[],providers=[],reserved=new Set();let proposal=null,exhausted=false,unknown=false,openingError=0,providerReply=null;
+function fixture(){const calls=[],ledger=[],providers=[],reserved=new Set();let restaurant=false,proposal=null,exhausted=false,unknown=false,openingError=0,providerReply=null;
  const secret='local-only-ledger-fixture'.repeat(4),authorization='Bearer local-only-caller';
  const globals={process:{env:{SUPABASE_URL:'https://auth.invalid',SUPABASE_PUBLISHABLE_KEY:'local-public-key',OPENAI_API_KEY:'local-only-provider-secret',OPENAI_PROJECT_ID:'proj_LocalTest',OPENAI_ORGANIZATION_ID:'org-LocalTest',GO_CENTRAL_AI_ENABLED:'true',GO_CENTRAL_AI_TEST_MODE:'true',GO_CENTRAL_AI_MODEL:'gpt-5.4-mini',GO_CENTRAL_AI_LEDGER_SECRET:secret,PORT:'8123'}},fetch:async(url,init)=>{
   const body=init.body?JSON.parse(init.body):null;const target=String(url);
@@ -33,12 +33,13 @@ function fixture(){const calls=[],ledger=[],providers=[],reserved=new Set();let 
     arguments:JSON.stringify(count===1?{query:''}:{business_id:B,service_ids:[S],date:'2026-12-02',staff_id:null,...(count===3?{starts_at:'2026-12-02T09:00:00Z'}:{})})}]});
   }
   assert.ok(target.startsWith('http://127.0.0.1:8123/api/supabase/'),'No arbitrary external GO/tool URL');assert.equal(init.headers.Authorization,authorization);calls.push({url:target,body});
-  if(target.endsWith('/businesses'))return Response.json([{id:B,name:'Peluquería María',verified:true,booking_enabled:true,timezone:'Europe/Madrid',ui_metadata:{category:'peluqueria'}}]);
+  if(target.endsWith('/businesses'))return Response.json([{id:B,name:restaurant?'La Huerta':'Peluquería María',verified:true,booking_enabled:true,timezone:'Europe/Madrid',ui_metadata:{category:restaurant?'restaurante':'peluqueria'}}]);
+  if(target.includes('/staff?'))return Response.json([{id:K,display_name:'Rosa',active:true}]);
   if(target.endsWith('/services'))return Response.json([{id:S,name:'Corte',active:true,duration_minutes:30,price:12,currency:'EUR'}]);
   if(target.endsWith('/catalog/quote'))return Response.json({ready:true,serviceIds:[S],lines:[{name:'Corte'}],totalPrice:12,currency:'EUR'});
   if(target.endsWith('/spaces/incidents/incident-1/context'))return Response.json({incident:{id:'incident-1',spaceId:'space-private',roomId:'salon',number:1,title:'Grieta',description:'Pared',status:'pendiente',priority:'alta'}});
   if(target.includes('/booking-availability?'))return Response.json({timezone:'Europe/Madrid',slots:[
-   {startsAt:'2026-12-02T09:00:00Z',endsAt:'2026-12-02T09:30:00Z',staffId:null},
+   {startsAt:'2026-12-02T09:00:00Z',endsAt:'2026-12-02T09:30:00Z',staffId:new URL(target).searchParams.get('staff_id')},
    {startsAt:'2026-12-02T10:30:00Z',endsAt:'2026-12-02T11:00:00Z',staffId:null}]});
   if(target.endsWith('/bookings/catalog')){if(openingError)return Response.json({error:'Horario ocupado'},{status:openingError});return Response.json([{id:K,status:'PENDING'}],{status:201});}
   throw Error('Unexpected request');
@@ -52,7 +53,7 @@ function fixture(){const calls=[],ledger=[],providers=[],reserved=new Set();let 
  const temporal=load('artifacts/api-server/src/lib/centralAiTemporal.ts',{},globals);
  const boardTools=load('artifacts/api-server/src/lib/centralAiBoardTools.ts',{'zod':require('zod'),'./centralAiBookingTools':tools,'@workspace/api-zod':contract},globals);
  const response=load('artifacts/api-server/src/lib/centralAiResponse.ts',{'./centralAiBudget':budget,'./centralAiBookingTools':tools,'./centralAiSpaceTools':spaceTools,'./centralAiBoardTools':boardTools,'./centralAiTemporal':temporal},globals);
- return {calls,ledger,providers,budget,tools,response,authorization,setBookingsEnabled:value=>{globals.process.env.GO_CENTRAL_AI_BOOKINGS_ENABLED=value;},setExhausted:v=>exhausted=v,setUnknown:v=>unknown=v,setOpeningError:v=>openingError=v,setReply:v=>providerReply=v};
+ return {calls,ledger,providers,budget,tools,response,authorization,setRestaurant:()=>{restaurant=true;},setBookingsEnabled:value=>{globals.process.env.GO_CENTRAL_AI_BOOKINGS_ENABLED=value;},setExhausted:v=>exhausted=v,setUnknown:v=>unknown=v,setOpeningError:v=>openingError=v,setReply:v=>providerReply=v};
 }
 
 test('conversation keeps read-only catalogue tools when booking execution is disabled',async()=>{
@@ -169,7 +170,7 @@ test('a plain yes to a read-only suggestion never spends tokens or writes a book
 test('a DEMO request never silently substitutes a real establishment or spends tokens',async()=>{
  const f=fixture();f.setBookingsEnabled('false');
  const reply=await f.response.respondCentral(f.authorization,[{role:'user',text:'Busca una cita en Peluquería María DEMO'}],new AbortController().signal,R,'Europe/Madrid');
- assert.match(reply.answer,/no está conectado/);assert.equal(f.providers.length,0);assert.equal(f.calls.length,0);
+ assert.match(reply.answer,/cuenta propietaria/);assert.equal(f.providers.length,0);assert.equal(f.calls.length,0);
 });
 test('natural-language tool loop prepares real GO-route data; only explicit confirmation writes, with stable idempotency and truthful PENDING',async()=>{
  const f=fixture(),reply=await f.response.respondCentral(f.authorization,[{role:'user',text:'Reserva un corte el 2 de diciembre a las 10 en mi establecimiento autorizado'}],new AbortController().signal,R);
@@ -206,4 +207,25 @@ test('definite canonical rejection invalidates draft, uncertain submission retai
   assert.equal(f.ledger.some(r=>r.p_operation==='rejected'),status===409);
   if(status===503){f.setOpeningError(0);await f.tools.confirmCentralBooking(f.authorization,reply.proposal.id);
    const commands=f.calls.filter(c=>c.url.endsWith('/bookings/catalog')).map(c=>c.body.request_key);assert.equal(commands[0],commands[1]);}}
+});
+
+
+test('activity lookup finds a published restaurant by category and checks the requested party size through confirmation',async()=>{
+ const f=fixture();f.setRestaurant();const tool=f.tools.centralBookingTools(f.authorization,R,[B],new AbortController().signal);
+ const catalog=await tool.run('read_catalog',JSON.stringify({query:'',activity:'restaurante'}));
+ assert.equal(catalog.businesses[0].name,'La Huerta');
+ assert.equal((await tool.run('read_catalog',JSON.stringify({query:'peluquería'}))).businesses.length,0);
+ const services=await tool.run('read_services',JSON.stringify({business_id:B,query:''}));
+ assert.equal(services.staff[0].name,'Rosa');
+ const args={business_id:B,service_ids:[S],date:'2026-12-02',staff_id:K};
+ await assert.rejects(()=>tool.run('read_availability',JSON.stringify(args)),/comensales/);
+ const availability=await tool.run('read_availability',JSON.stringify({...args,party_size:4}));
+ assert.equal(availability.recommended.staffId,K);assert.equal(availability.partySize,4);
+ assert.equal(new URL(f.calls.find(c=>c.url.includes('/booking-availability')).url).searchParams.get('party_size'),'4');
+ const prepared=await tool.run('prepare_booking',JSON.stringify({...args,party_size:4,starts_at:availability.recommended.startsAt}));
+ assert.equal(prepared.proposal.summary.partySize,4);assert.equal(prepared.proposal.summary.professional,'Rosa');
+ assert.equal(f.calls.filter(c=>c.url.endsWith('/bookings/catalog')).length,0);
+ await f.tools.confirmCentralBooking(f.authorization,prepared.proposal.id);
+ const write=f.calls.find(c=>c.url.endsWith('/bookings/catalog'));
+ assert.equal(write.body.party_size,4);assert.equal(write.body.staff_id,K);
 });

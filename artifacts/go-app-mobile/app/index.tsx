@@ -2650,6 +2650,7 @@ function HomeScreenContent() {
   const [demoCustomerCalendarSelected, setDemoCustomerCalendarSelected] = useState(false);
   const [demoCalendarFocus, setDemoCalendarFocus] = useState<{ dateISO: string; timeHHMM: string; entryId: string; token: number }>();
   const [demoInitialBusinessId, setDemoInitialBusinessId] = useState<string>();
+  const [centralDemoSelection, setCentralDemoSelection] = useState<{ownerId: string; businessId: string; serviceId: string; dateISO: string; partySize?: number}>();
   const [commercialInitialBusinessId, setCommercialInitialBusinessId] = useState<string>();
   const commercialHandled = useRef("");
   const demoCalendarOwnerRef = useRef(adminAccess.userId);
@@ -4470,6 +4471,17 @@ function HomeScreenContent() {
   const [monthGridOpen, setMonthGridOpen] = useState(false);
   const [reservasNavDay, setReservasNavDay] = useState<string | null>(null);
   const [showBookingFromCal, setShowBookingFromCal] = useState(false);
+  useEffect(() => {
+    if (!centralDemoSelection || adminAccess.checking) return;
+    if (centralDemoSelection.ownerId !== demoBookingRepository?.ownerUserId) {
+      setShowBookingFromCal(false);
+      setCentralDemoSelection(undefined);
+      return;
+    }
+    // Let the GO IA presenter finish dismissing before opening the booking modal on iOS.
+    const timer = setTimeout(() => setShowBookingFromCal(true), Platform.OS === "ios" ? 350 : 0);
+    return () => clearTimeout(timer);
+  }, [centralDemoSelection, adminAccess.checking, demoBookingRepository]);
   useEffect(() => {
     if (!commercialCode || !adminAccess.userId || adminAccess.checking || !goView.loaded
       || commercialHandled.current === `${commercialCode}:${commercialRef ?? ""}:${adminAccess.userId}`) return;
@@ -14526,6 +14538,18 @@ function HomeScreenContent() {
         onGoToLanding={goDirectlyToLanding}
         visible={goChatOpen}
         spaceIncidentId={spaceAiIncidentId}
+        demoBookings={goView.loaded && (goView.view === "USER" || goView.view === "ADMIN") && adminAccess.isOwner ? {
+          repository: demoBookingRepository,
+          activityEnabled: activity => bookingActivityEnabled(activity, bookingPublication, bookingInternalAccess),
+          open: suggestion => {
+            if (!demoBookingRepository || demoBookingRepository.ownerUserId !== adminAccess.userId) return;
+            setGoChatOpen(false);
+            setMessagesOpen(false);
+            setSpaceAiIncidentId(null);
+            setCommercialInitialBusinessId(undefined);
+            setCentralDemoSelection({ ownerId: demoBookingRepository.ownerUserId, ...suggestion });
+          },
+        } : undefined}
         listenRequest={goChatListenRequest}
         uiScale={uiScale}
         handedness={handedness}
@@ -21490,11 +21514,15 @@ function HomeScreenContent() {
       <BookingSearchOverlay
           thumbSearch={goView.view === "USER"}
           key={!commercialInitialBusinessId && demoBookingRepository ? "demo_" + demoBookingRepository.ownerUserId : "real"}
-          visible={showBookingFromCal && !adminAccess.checking && (!demoInitialBusinessId || !!demoBookingRepository)}
-          initialDateISO={bookingInitialDateISO ?? undefined}
+          visible={showBookingFromCal && !adminAccess.checking && (!demoInitialBusinessId || !!demoBookingRepository)
+            && (!centralDemoSelection || centralDemoSelection.ownerId === demoBookingRepository?.ownerUserId)}
+          initialDateISO={centralDemoSelection?.dateISO ?? bookingInitialDateISO ?? undefined}
+          initialDemoServiceId={centralDemoSelection?.serviceId}
+          initialDemoPartySize={centralDemoSelection?.partySize}
           demoRepository={commercialInitialBusinessId ? undefined : demoBookingRepository}
-          initialBusinessId={commercialInitialBusinessId ?? demoInitialBusinessId}
+          initialBusinessId={centralDemoSelection?.businessId ?? commercialInitialBusinessId ?? demoInitialBusinessId}
           onDemoGoToBooking={(dateISO, timeHHMM, entryId) => {
+            setCentralDemoSelection(undefined);
             setShowBookingFromCal(false);
             setBookingInitialDateISO(null);
             setDemoCalendarFocus({ dateISO, timeHHMM, entryId, token: Date.now() });
@@ -21502,8 +21530,9 @@ function HomeScreenContent() {
             setCalQuickCreateOpen(false); setCalPanelOpen(false); closeMonthGrid();
             setCalOpen(true);
           }}
-          onClose={() => { setShowBookingFromCal(false); setBookingInitialDateISO(null); setDemoInitialBusinessId(undefined); setCommercialInitialBusinessId(undefined); }}
+          onClose={() => { setCentralDemoSelection(undefined); setShowBookingFromCal(false); setBookingInitialDateISO(null); setDemoInitialBusinessId(undefined); setCommercialInitialBusinessId(undefined); }}
           onDismissAll={() => {
+            setCentralDemoSelection(undefined);
             // Paso 1: cerrar el modal interior (BookingSearchOverlay) inmediatamente.
             // Como usa animationType="none", se desmonta en el siguiente frame.
             setShowBookingFromCal(false);

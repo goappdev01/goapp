@@ -7,7 +7,7 @@ const ts=createRequire(import.meta.url)('typescript');
 const nodes=t=>!t||typeof t!=='object'?[]:[t,...(t.children??[]).flatMap(nodes)];
 const tick=()=>new Promise(setImmediate);
 function fixture(respond){
- let cursor=0,slots=[],effects=[],receive,options,keyboardVisible=false;const scopes=[],dispatched=[],accepted=[],closed=[],events=new Map(),dimensions={width:390,height:844};
+ let cursor=0,slots=[],effects=[],receive,options,starts=0,keyboardVisible=false;const scopes=[],dispatched=[],accepted=[],closed=[],events=new Map(),dimensions={width:390,height:844};
  const React={createElement:(type,props,...children)=>({type,props:props??{},children:children.flat(Infinity)}),
   useState(value){const i=cursor++;slots[i]??={value:typeof value==='function'?value():value};return[slots[i].value,v=>{slots[i].value=typeof v==='function'?v(slots[i].value):v;}];},
   useRef:value=>React.useState({current:value})[0],
@@ -19,13 +19,13 @@ function fixture(respond){
   '@/components/ui/GoScreenModal':{GoScreenModal:'Modal'},'@/components/ui/GoScreenCloseSurface':{GoScreenCloseSurface:'Root',GoScreenCloseGuide:'Guide'},'./AssistantCloseControls':{AssistantCloseControls:'Close'},'./BookingAssistantPanels':{BookingAssistantPanels:'Panels'},'./BookingAssistantUI':ui,'./ListeningIndicator':{ListeningIndicator:'Indicator',listeningPlacement:()=>null},
   '@workspace/api-zod':{bookingDockOrder:()=>['menu','attach','go','actions','zone']},'@/lib/bookingAssistant':{assistantApi:async()=>({interpretation:false,transcription:false})},'@/hooks/useGoDockPreference':{useGoDockPreference:()=>({position:'right'})},'@/hooks/useAssistantZoneScope':{useAssistantZoneScope:()=>({ready:true,scope:{userId:'a'}})},
   '@/hooks/useBookingAssistant':{useBookingAssistant:p=>{scopes.push(p);return a;}},'@/hooks/useGoActions':{useGoActions:(_,scope)=>{scopes.push({actionScope:scope});return{manager:{state:null},choices:[],dispatch:(...v)=>dispatched.push(v)};}},
-  '@/hooks/useBookingVoice':{useBookingVoice:(callback,configuration)=>{receive=callback;options=configuration;return{status:'idle',error:'',transcript:'',abort(){},start(){},stop(){}};}}};
+  '@/hooks/useBookingVoice':{useBookingVoice:(callback,configuration)=>{receive=callback;options=configuration;return{status:'idle',error:'',transcript:'',abort(){},start(){starts++;},stop(){}};}}};
  modules['@/components/ai/GoAiIdentity']={GoAiIdentity:'GoAiIdentity'};modules['@/lib/goAiVisualState']={assistantActivity:()=> 'idle'};modules['./GoAiLimitNotice']={GoAiLimitNotice:'GoAiLimitNotice'};
  modules['./GoChatMarkdown']={GoChatMarkdown:'GoChatMarkdown'};
  const context={exports:{},require:n=>{if(n in modules)return modules[n];throw Error(n);}};
  vm.runInNewContext(ts.transpileModule(readFileSync('components/booking-assistant/BookingAssistantScreen.tsx','utf8'),{compilerOptions:{esModuleInterop:false,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React}}).outputText,context);
  const props={visible:true,onClose:()=>closed.push(true),consultation:{scopeKey:'support:a',title:'Comunicar incidencia',sourceText:'Borrador original',respond,onAcceptDraft:(...v)=>accepted.push(v)}};
- return{a,props,scopes,dispatched,accepted,closed,dimensions,keyboard(shown){keyboardVisible=shown;events.get(shown?'keyboardWillShow':'keyboardDidHide')?.({duration:0});},get voiceOptions(){return options;},receive:text=>receive(text,false),render(p=props){cursor=0;effects=[];const tree=context.exports.BookingAssistantScreen(p);effects.forEach(fn=>fn());return tree;}};
+ return{a,props,scopes,dispatched,accepted,closed,dimensions,keyboard(shown){keyboardVisible=shown;events.get(shown?'keyboardWillShow':'keyboardDidHide')?.({duration:0});},get voiceOptions(){return options;},get voiceStarts(){return starts;},receive:text=>receive(text,false),render(p=props){cursor=0;effects=[];const tree=context.exports.BookingAssistantScreen(p);effects.forEach(fn=>fn());return tree;}};
 }
 const input=tree=>nodes(tree).find(n=>n.type==='TextInput');
 const send=tree=>nodes(tree).find(n=>n.type==='GoSendButton');
@@ -88,4 +88,19 @@ test('central GO sits above back in one mirrored draggable column; preferences o
   assert.ok(nodes(tree).find(n=>n.props.testID==='central-ai-settings-panel'));assert.equal(nodes(tree).find(n=>n.type==='GoNavigationFloating').props.pointerEvents,'none');
   nodes(tree).find(n=>n.props.testID==='central-ai-settings-toggle').props.onPress();tree=f.render();assert.equal(nodes(tree).some(n=>n.props.testID==='central-ai-settings-panel'),false);
  }
+});
+
+
+test('central conversation keeps the keyboard composer without showing or starting unavailable voice',async()=>{
+ const requests=[];
+ const f=fixture(async text=>{requests.push(text);return{answer:'Consulta recibida'};});
+ f.props.listenRequest=1;
+ f.props.consultation={...f.props.consultation,navigationKey:'central-assistant',compactConversation:true,voiceEnabled:false};
+ let tree=f.render();tree.props.onShow();
+ assert.equal(f.voiceStarts,0);
+ assert.equal(nodes(tree).some(node=>node.type==='GoAiIdentity'),false);
+ assert.equal(nodes(tree).find(node=>node.type==='SupportVoiceNotice').props.message,'');
+ input(tree).props.onChangeText('Recomiéndame una peluquería para mañana');
+ tree=f.render();send(tree).props.onPress();await tick();
+ assert.deepEqual(requests,['Recomiéndame una peluquería para mañana']);
 });

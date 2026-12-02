@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { bearerHeader, supabaseRequest } from "./supabase";
 import { centralControl, centralBookingsEnabled, CentralAiError } from "./centralAiBudget";
-import { CENTRAL_AI_TOOLS, canonicalBookingActivity } from "@workspace/api-zod";
+import { CENTRAL_AI_TOOLS, GO_BOOKING_ACTIVITY_GROUPS, canonicalBookingActivity } from "@workspace/api-zod";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const properties = {
   business_id: { type: "string" }, service_ids: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 8 },
   date: { type: "string", description: "Fecha local YYYY-MM-DD en el establecimiento" }, staff_id: { type: ["string", "null"] },
+  party_size: { type: ["integer", "null"], minimum: 1, maximum: 40, description: "Número de comensales para restaurante. Usa null para las demás actividades." },
   time_from: {type:["string","null"],description:"Hora local HH:MM desde la que buscar; para 'por la tarde' usa 12:00. Null si el usuario no tiene preferencia."},
   time_to: {type:["string","null"],description:"Hora local HH:MM máxima solicitada; para 'por la mañana' usa 11:59, para 'por la tarde' usa 23:59. Null si no hay límite."},
 };
@@ -17,8 +18,8 @@ const tool = (name: string, description: string, fields: object) => {
 };
 /** No execution tool: the model cannot confirm, cancel or write a booking. */
 export const CENTRAL_BOOKING_TOOLS = [
-  tool("read_catalog", "Busca establecimientos reales accesibles por nombre exacto, parcial o variante ortográfica. No devuelve un catálogo completo; distingue REAL de DEMO.", { query: { type: "string" } }),
-  tool("read_services", "Consulta solo los servicios relevantes de un establecimiento real ya identificado. Usa query con el servicio pedido, por ejemplo corte. No inventes precios.", {business_id:{type:"string"},query:{type:"string"}}),
+  tool("read_catalog", "Busca establecimientos publicados por actividad o nombre. Para buscar por actividad sin nombre, usa query vacío y el identificador de activity.", { query: { type: "string", description: "Nombre exacto, parcial o variante, o vacío si no se conoce" }, activity: { type: ["string", "null"], description: "Identificador de actividad como peluqueria, restaurante o padel. Null si se desconoce." } }),
+  tool("read_services", "Consulta servicios y profesionales de un establecimiento publicado. Usa query con el servicio pedido o vacío para ver opciones reservables.", {business_id:{type:"string"},query:{type:"string"}}),
   tool("read_availability", "Consulta horarios reales para los servicios y la fecha indicados. No inventes huecos ni conviertas la hora local sin usar la zona devuelta.", properties),
   tool("prepare_booking", "Prepara una propuesta con un horario real elegido por el usuario. NO guarda una reserva: el usuario debe confirmarla después con el control de GO.", {
     ...properties, starts_at: { type: "string", description: "Copia exacta de startsAt devuelto por read_availability" },
@@ -36,7 +37,7 @@ const oneEdit = (a:string,b:string) => {
   }
   return edits+a.length-i+b.length-j<=1;
 };
-export type CentralProposal = { id: string; summary: { business: string; services: string[]; startsAt: string; endsAt: string; total: number; currency: string; timezone: string } };
+export type CentralProposal = { id: string; summary: { business: string; services: string[]; startsAt: string; endsAt: string; total: number; currency: string; timezone: string; professional?: string; partySize?: number } };
 
 /** Existing GO routes remain the authority for catalogue publication, availability, quotes and writes. */
 export async function centralGoApi(authorization: string | undefined, path: string, body?: object, signal?: AbortSignal): Promise<any> {
@@ -55,12 +56,24 @@ export async function centralGoApi(authorization: string | undefined, path: stri
 
 export function centralBookingTools(authorization: string | undefined, requestId: string, allowed: string[], signal: AbortSignal) {
   let proposal: CentralProposal | undefined;
-  const businesses = async (): Promise<Row[]> => {
-    const rows = await centralGoApi(authorization, "/supabase/businesses", undefined, signal);
+  const activities = Object.values(GO_BOOKING_ACTIVITY_GROUPS).flat();
+  const activityFor = (row: Row) => canonicalBookingActivity(row.ui_metadata?.category);
+  let catalogue: Promise<Row[]> | undefined;
+  const businesses = () => catalogue ??= centralGoApi(authorization, "/supabase/businesses", undefined, signal).then(rows => {
     if (!Array.isArray(rows)) throw new Error("Invalid catalogue");
-    return rows.filter(row => row.verified === true && row.booking_enabled === true
-      && canonicalBookingActivity(row.ui_metadata?.category)==="peluqueria");
-  };
+    return rows.filter(row => row.verified === true && row.booking_enabled === true && activities.includes(activityFor(row)));
+  });
+  const staffCache = new Map<string, Promise<Row[]>>();
+  function readStaff(id: string) {
+    const existing = staffCache.get(id);
+    if (existing) return existing;
+    const staff = centralGoApi(authorization, `/supabase/staff?business_id=${id}`, undefined, signal).then(rows => {
+      if (!Array.isArray(rows)) throw new Error("No se pudo consultar el personal.");
+      return rows.filter(row => row.active === true && !row.ui_metadata?.archived);
+    });
+    staffCache.set(id, staff);
+    return staff;
+  }
   async function selection(args: Row) {
     if (!uuid.test(args.business_id) || !Array.isArray(args.service_ids)
       || args.service_ids.length < 1 || args.service_ids.length > 8 || !args.service_ids.every((id: unknown) => typeof id === "string" && uuid.test(id))
@@ -70,6 +83,9 @@ export function centralBookingTools(authorization: string | undefined, requestId
     if (args.time_to != null && (typeof args.time_to!=="string"||!/^([01]\d|2[0-3]):[0-5]\d$/.test(args.time_to))) throw new Error("Revisa el límite horario.");
     const business = (await businesses()).find(row => row.id === args.business_id);
     if (!business) throw new Error("Establecimiento no disponible.");
+    const restaurant = activityFor(business) === "restaurante";
+    if (restaurant ? !Number.isInteger(args.party_size) || args.party_size < 1 || args.party_size > 40 : args.party_size != null)
+      throw new CentralAiError("AI_PARTY_SIZE", "Indica entre 1 y 40 comensales para consultar un restaurante.", 400);
     const services: Row[] = await centralGoApi(authorization, `/supabase/businesses/${business.id}/services`, undefined, signal);
     if (!Array.isArray(services) || args.service_ids.some((id: string) => !services.some(row => row.id === id && row.active === true)))
       throw new Error("Servicio no disponible en ese establecimiento.");
@@ -80,10 +96,11 @@ export function centralBookingTools(authorization: string | undefined, requestId
       || typeof quote.currency!=="string" || !/^[A-Z]{3}$/.test(quote.currency))
       throw new Error("La selección requiere completar sus opciones en el flujo de reservas de GO.");
     const query = new URLSearchParams({ business_id: business.id, service_ids: quote.serviceIds.join(","), dateISO: args.date, days: "1", step_minutes: "15" });
+    if (restaurant) query.set("party_size", String(args.party_size));
     if (args.staff_id) query.set("staff_id", args.staff_id);
     const availability = await centralGoApi(authorization, `/supabase/booking-availability?${query}`, undefined, signal);
     if (!Array.isArray(availability?.slots) || typeof availability.timezone !== "string") throw new Error("No se pudo comprobar la disponibilidad.");
-    return { business, quote, availability };
+    return { business, quote, availability, restaurant };
   }
   return {
     get proposal() { return proposal; },
@@ -92,9 +109,14 @@ export function centralBookingTools(authorization: string | undefined, requestId
       const args = JSON.parse(raw) as Row;
       if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error("Argumentos inválidos");
       if (name === "read_catalog") {
-        if (Object.keys(args).some(key => key !== "query") || typeof args.query !== "string" || args.query.length > 120) throw new Error("Búsqueda inválida");
-        const query = normalized(args.query), terms = query.split(" ").filter(term => term.length > 1 && !["peluqueria","salon","de","la","el","en"].includes(term));
-        const ranked = (await businesses()).map(row => { const name = normalized(String(row.name ?? ""));
+        if (Object.keys(args).some(key => key !== "query" && key !== "activity") || typeof args.query !== "string" || args.query.length > 120
+          || args.activity != null && (typeof args.activity !== "string" || args.activity.length > 80)) throw new Error("Búsqueda inválida");
+        const queryActivity = canonicalBookingActivity(args.query);
+        const activity = args.activity == null ? (activities.includes(queryActivity) ? queryActivity : "") : canonicalBookingActivity(args.activity);
+        if (args.activity != null && !activities.includes(activity)) throw new Error("Actividad no válida");
+        const query = queryActivity === activity ? "" : normalized(args.query);
+        const terms = query.split(" ").filter(term => term.length > 1 && !["peluqueria","salon","de","la","el","en"].includes(term));
+        const ranked = (await businesses()).filter(row => !activity || activityFor(row) === activity).map(row => { const name = normalized(String(row.name ?? ""));
           const nameTerms=name.split(" ");
           const score = !query ? 4 : name === query ? 0 : name.includes(query) ? 1
             : terms.length && terms.every(term => name.includes(term)) ? 2
@@ -103,45 +125,54 @@ export function centralBookingTools(authorization: string | undefined, requestId
         }).filter(match => match.score < 99).sort((a,b) => a.score-b.score || String(a.row.name).localeCompare(String(b.row.name)));
         const rows = ranked[0]?.score === 0 ? [ranked[0].row] : ranked.slice(0,3).map(match => match.row);
         return { source:"REAL", moreMatches:ranked.length>rows.length,
-          businesses:rows.map(row=>({id:row.id,name:row.name,timezone:row.timezone})) };
+          businesses:rows.map(row=>({id:row.id,name:row.name,timezone:row.timezone,activity:activityFor(row)})) };
       }
       if(name==="read_services"){
         if(Object.keys(args).some(key=>!["business_id","query"].includes(key))||typeof args.business_id!=="string"||!uuid.test(args.business_id)
           ||typeof args.query!=="string"||args.query.length>80)throw new Error("Búsqueda de servicio inválida");
         const business=(await businesses()).find(row=>row.id===args.business_id);
         if(!business)throw new Error("Establecimiento no disponible.");
-        const services:Row[]=await centralGoApi(authorization,`/supabase/businesses/${business.id}/services`,undefined,signal);
+        const [services, staff] = await Promise.all([
+          centralGoApi(authorization, `/supabase/businesses/${business.id}/services`, undefined, signal),
+          readStaff(business.id),
+        ]);
         if(!Array.isArray(services))throw new Error("Catálogo no disponible.");
         const query=normalized(args.query),terms=query.split(" ").filter(Boolean);
-        const matching=services.filter(row=>row.active===true&&(!query||terms.every(term=>normalized(String(row.name??"")).includes(term))));
+        const matching=services.filter((row: Row)=>row.active===true&&(!query||terms.every(term=>normalized(String(row.name??"")).includes(term))));
         return {source:"REAL",businessId:business.id,moreServices:matching.length>6,
-          services:matching.slice(0,6).map(row=>({id:row.id,name:row.name,durationMinutes:row.duration_minutes,price:row.price,currency:row.currency}))};
+          staff:staff.slice(0,20).map(row=>({id:row.id,name:row.display_name})),moreStaff:staff.length>20,
+          services:matching.slice(0,6).map((row: Row)=>({id:row.id,name:row.name,durationMinutes:row.duration_minutes,price:row.price,currency:row.currency}))};
       }
       if (!["read_availability", "prepare_booking"].includes(name)
         || Object.keys(args).some(key => ![...Object.keys(properties), ...(name === "prepare_booking" ? ["starts_at"] : [])].includes(key))) throw new Error("Herramienta no autorizada");
       if (name === "prepare_booking" && !allowed.includes(args.business_id)) throw new Error("La preparación de reservas está limitada a establecimientos autorizados.");
-      const { business, quote, availability } = await selection(args);
+      const { business, quote, availability, restaurant } = await selection(args);
       if (name === "read_availability") {
         const localTime=new Intl.DateTimeFormat("en-GB",{timeZone:availability.timezone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
         const slots=availability.slots.filter((slot:Row)=>{
           const time=localTime.format(new Date(slot.startsAt));return (!args.time_from||time>=args.time_from)&&(!args.time_to||time<=args.time_to);
         }).sort((a:Row,b:Row)=>Date.parse(a.startsAt)-Date.parse(b.startsAt));
         const available=slots.filter((slot:Row)=>Date.parse(slot.startsAt)>Date.now());
-        return { source:"REAL", business:String(business.name), services:quote.lines?.map((line:Row)=>String(line.name)).slice(0,8)??[], timezone: availability.timezone, date: args.date,
+        return { source:"REAL", business:String(business.name), services:quote.lines?.map((line:Row)=>String(line.name)).slice(0,8)??[], timezone: availability.timezone, date: args.date, ...(restaurant ? { partySize: args.party_size } : {}),
           recommended:available[0]?{startsAt:available[0].startsAt,endsAt:available[0].endsAt,staffId:available[0].staffId}:null,
           slots: available.slice(0, 5).map((slot: Row) => ({ startsAt: slot.startsAt, endsAt: slot.endsAt, staffId: slot.staffId })),
           moreSlotsAvailable: available.length > 5, total: quote.totalPrice, currency: quote.currency, reservationCreated:false };
       }
       if (typeof args.starts_at !== "string" || !/(Z|[+-]\d{2}:\d{2})$/.test(args.starts_at)) throw new Error("Selecciona un horario real.");
-      const plan = availability.slots.find((slot: Row) => Date.parse(slot.startsAt) === Date.parse(args.starts_at));
+      const plan = availability.slots.find((slot: Row) => Date.parse(slot.startsAt) === Date.parse(args.starts_at)
+        && Date.parse(slot.startsAt) > Date.now() && (!args.staff_id || slot.staffId === args.staff_id));
       if (!plan || quote.totalPrice === null || quote.totalPrice === undefined || quote.totalPrice === ""
         || !Number.isFinite(Number(quote.totalPrice)) || Number(quote.totalPrice)<0 || !Array.isArray(quote.lines)
         || typeof quote.currency!=="string" || !/^[A-Z]{3}$/.test(quote.currency)) throw new Error("El horario o el precio no se pudo comprobar. Consulta otra vez.");
+      const professional = args.staff_id ? (await readStaff(business.id)).find(row => row.id === args.staff_id)?.display_name : undefined;
+      if (args.staff_id && !professional) throw new Error("El profesional ya no está disponible.");
       const id = randomUUID();
       const summary = { business: String(business.name), services: quote.lines.map((line: Row) => String(line.name)),
-        startsAt: String(plan.startsAt), endsAt: String(plan.endsAt), total: Number(quote.totalPrice), currency: String(quote.currency), timezone: availability.timezone };
+        startsAt: String(plan.startsAt), endsAt: String(plan.endsAt), total: Number(quote.totalPrice), currency: String(quote.currency), timezone: availability.timezone,
+        ...(professional ? { professional } : {}), ...(restaurant ? { partySize: args.party_size } : {}) };
       const command = { business_id: business.id, root_ids: args.service_ids, selected_ids: [], starts_at: plan.startsAt,
-        staff_id: args.staff_id, request_key: "central_" + id, expected_quote: quote, expected_plan: plan, ends_at: plan.endsAt };
+        staff_id: args.staff_id, request_key: "central_" + id, expected_quote: quote, expected_plan: plan, ends_at: plan.endsAt,
+        ...(restaurant ? { party_size: args.party_size } : {}) };
       await centralControl(authorization, "prepare", { id, requestId, command, summary });
       proposal = { id, summary };
       return { proposal, reservationCreated: false, requiresExplicitConfirmationInGo: true };
