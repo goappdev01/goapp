@@ -42,7 +42,7 @@ export function SpaceEntryPanel({ section, onCapture, onHouse, onPlan, onModel, 
       {card("demo-house", "layers", "Casa · 88 m²", "Explorar la vivienda de muestra", onHouse)}
     </> : <>
       {card("plan-2d", "map", "Plano 2D", "Ver estancias, referencias e incidencias", onPlan)}
-      {card("model-3d", "box", "Visor 3D", "Recorrer la vivienda y señalar superficies", onModel)}
+      {card("model-3d", "box", "Visor 3D", "Explorar la vivienda ilustrativa y sus superficies", onModel)}
       {card("realistic", "aperture", "Espacios realistas", "Visitar reconstrucciones reales disponibles", onRealistic)}
     </>}
     </View>

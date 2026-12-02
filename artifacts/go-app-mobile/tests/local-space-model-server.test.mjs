@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import http from 'node:http';
+import { createRequire } from 'node:module';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { join, resolve, sep } from 'node:path';
+import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
+const require = createRequire(import.meta.url);
+const { createLocalSpaceModelMiddleware } = require('../scripts/local-space-model-server.cjs');
+
+test('private model adapter checks official ownership, never serves public assets, and expires signed access', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'go-private-model-policy-'));
+  const id = '11111111-1111-4111-8111-111111111111', spaceId = '22222222-2222-4222-8222-222222222222';
+  const versionId = '33333333-3333-4333-8333-333333333333';
+  // Byte fixture tests HTTP access policy only, not a reconstruction or a working mesh.
+  const bytes = Buffer.from('glTF-access-policy-fixture-only');
+  await mkdir(join(root, id)); await writeFile(join(root, id, 'model.glb'), bytes);
+  await writeFile(join(root, id, 'manifest.json'), JSON.stringify({ id, spaceId, versionId, modelVersion: 'colmap-' + 'a'.repeat(32),
+    provider: 'colmap-openmvs', name: 'Private fixture', calibratedMeters: false, partial: true, bytes: bytes.length,
+    sha256: createHash('sha256').update(bytes).digest('hex') }));
+  let time = 0, calls = 0;
+  const middleware = createLocalSpaceModelMiddleware({ root, now: () => time, fetch: async (url, options) => {
+    calls++; assert.equal(url, 'https://goapp-api-production.up.railway.app/api/supabase/admin/spaces/private-captures');
+    return new Response(JSON.stringify({ spaces: options.headers.Authorization === 'Bearer owner'
+      ? [{ id: spaceId, import_key: 'go-capture-' + spaceId }] : [] }), { status: 200 });
+  } });
+  const server = http.createServer((req, res) => middleware(req, res, () => { res.writeHead(404); res.end(); }));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (path, token, body = {}) => fetch(base + '/_go-spaces-local/' + path, { method: 'POST',
+    headers: { ...(token ? { Authorization: 'Bearer ' + token } : {}), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  try {
+    assert.equal((await post('catalog')).status, 401); assert.equal(calls, 0);
+    assert.deepEqual((await (await post('catalog', 'other')).json()).models, []);
+    assert.equal((await post('access', 'other', { id })).status, 404);
+    const catalogue = await (await post('catalog', 'owner')).json();
+    assert.equal(catalogue.models[0].id, id); assert.equal(JSON.stringify(catalogue).includes(root), false);
+    assert.equal((await fetch(base + '/_go-spaces-local/file/unknown')).status, 403);
+    const receipt = await (await post('access', 'owner', { id })).json();
+    assert.equal(receipt.expiresIn, 300);
+    const actual = await fetch(base + receipt.path);
+    assert.deepEqual(Buffer.from(await actual.arrayBuffer()), bytes);
+    time = 300001;
+    assert.equal((await fetch(base + receipt.path)).status, 403);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    assert.ok(resolve(root).startsWith(resolve(tmpdir()) + sep));
+    await rm(root, { recursive: true, force: true });
+  }
+});

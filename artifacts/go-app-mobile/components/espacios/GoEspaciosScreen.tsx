@@ -30,6 +30,7 @@ import { ROOM_LABELS, ROOM_SPAWNS, ROOM_VIEW_YAW } from "./rooms";
 import { localSpaceIncidentRepository, nextIncidentNumber } from "./incidentRepository";
 import { cacheHostedMedia, deleteHostedMedia, ensureHostedDemoSpace, loadHostedIncidents, loadHostedReferences,
   putHostedIncident, uploadHostedMedia, enableHostedSpaceConfig, disableHostedSpaceConfig } from "./goSpaceGateway";
+import { locateModelIncident } from "./goSpaceGateway";
 import { copySpaceMedia, deleteSpaceMedia, spaceMediaExists, spaceMediaUri } from "./localMediaStore";
 import { localSpaceReferenceStore } from "./spaceReferenceStore";
 import type { SpaceReference } from "./spaceReferenceStoreCore";
@@ -72,7 +73,10 @@ export function GoEspaciosScreen() {
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
   const [capturePurpose, setCapturePurpose] = useState<"manage" | "visit">("manage");
-  const openCapture = (purpose: "manage" | "visit") => { setCapturePurpose(purpose); setCaptureOpen(true); };
+  const [captureLocation, setCaptureLocation] = useState<{ spaceId: string; incidentId: string } | null>(null);
+  const openCapture = (purpose: "manage" | "visit") => {
+    setCaptureLocation(null); setCapturePurpose(purpose); setCaptureOpen(true);
+  };
   const [templateState, setTemplateState] = useState<SectorTemplateState>(emptyTemplateState);
   const [incidentTemplate, setIncidentTemplate] = useState<{
     ref: SpaceIncident["templateRef"]; definition: SpaceIncident["templateDefinition"];
@@ -527,7 +531,20 @@ export function GoEspaciosScreen() {
   useEffect(() => {
     if (!allowed || !loaded || !linkedIncidentId || openedCalendarIncident.current === linkedIncidentId) return;
     const item = incidents.find(row => row.id === linkedIncidentId);
-    if (!item) return;
+    if (!item) {
+      const userId = access.userId;
+      if (!userId) return;
+      openedCalendarIncident.current = linkedIncidentId;
+      void locateModelIncident(userId, linkedIncidentId).then(row => {
+        if (accountRef.current !== userId || openedCalendarIncident.current !== linkedIncidentId) return;
+        setCaptureLocation({ spaceId: row.space_id, incidentId: row.id });
+        setCapturePurpose("visit"); setCaptureOpen(true);
+      }).catch(() => {
+        if (accountRef.current === userId)
+          Alert.alert("Abrir incidencia", "No se pudo recuperar esta ubicación. El registro se conserva.");
+      });
+      return;
+    }
     openedCalendarIncident.current = linkedIncidentId;
     focus(item);
     begin(item.anchor, item);
@@ -696,7 +713,7 @@ export function GoEspaciosScreen() {
       backLabel={viewMode === "landing" ? "Volver a GO" : undefined} onBack={() => {
       if (spaceBackView(viewMode) === "go") goBack(); else setViewMode("landing");
     }} onExit={exitModule} />
-    {access.userId && <SpaceCapturePanel visible={captureOpen} userId={access.userId} purpose={capturePurpose}
+    {access.userId && <SpaceCapturePanel visible={captureOpen} userId={access.userId} purpose={capturePurpose} initialLocation={captureLocation}
       onClose={() => { setCaptureOpen(false); setViewMode(capturePurpose === "visit" ? "plans" : "landing"); }}
       onExit={() => { setCaptureOpen(false); exitModule(); }}
       onGoAi={() => router.push({ pathname: "/", params: {

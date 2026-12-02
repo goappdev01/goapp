@@ -53,7 +53,7 @@ export function spaceMediaUri(userId: string, attachment: SpaceAttachment): stri
 
 export async function deleteSpaceMedia(userId: string, attachment: SpaceAttachment): Promise<void> {
   const uri = spaceMediaUri(userId, attachment);
-  if (!uri) throw new Error("El archivo no pertenece a esta cuenta DEMO.");
+  if (!uri) throw new Error("El archivo no pertenece a esta cuenta.");
   await FileSystem.deleteAsync(uri, { idempotent: true });
 }
 

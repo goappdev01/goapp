@@ -30,7 +30,7 @@ export function createSpaceReferenceStore(storage: LocalStoragePort) {
       } catch { return []; }
     },
     async save(userId: string, rows: SpaceReference[]): Promise<void> {
-      if (!userId || rows.some(item => !validFor(userId, item))) throw new Error("Referencia DEMO inválida o de otra cuenta.");
+      if (!userId || rows.some(item => !validFor(userId, item))) throw new Error("Referencia inválida o de otra cuenta.");
       if (new Set(rows.map(item => item.attachment.id)).size !== rows.length) throw new Error("Hay archivos duplicados.");
       const previous = writes.get(userId) ?? Promise.resolve();
       const next = previous.catch(() => {}).then(() => storage.setItem(key(userId), JSON.stringify(rows)));

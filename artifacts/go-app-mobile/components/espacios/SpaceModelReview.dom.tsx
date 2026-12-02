@@ -6,13 +6,16 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { SpatialAnchorV2 } from './spaceAssetContract';
 import { savedCameraDirection, worldSurfaceNormal } from './spaceModelCoordinates';
+import { incidentPinColor } from './modelIncidentHelpers';
+import type { CameraPose } from './spatialTypes';
 
 type Props = { dom?: import('expo/dom').DOMProps; sourceUrl: string; spaceId: string;
-  versionId: string; clearSelectionToken: number; savedAnchors: SpatialAnchorV2[];
+  versionId: string; clearSelectionToken: number; initialCamera?: CameraPose;
+  savedIncidents: { id: string; status: string; anchor: SpatialAnchorV2 }[];
   focusRequest: { token: number; anchor: SpatialAnchorV2 } | null };
 
 export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
-  clearSelectionToken, savedAnchors, focusRequest }: Props) {
+  clearSelectionToken, savedIncidents, focusRequest, initialCamera }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const markerRef = useRef<THREE.Mesh | null>(null);
   const clearRef = useRef<(() => void) | null>(null);
@@ -22,11 +25,13 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
   const moveRef = useRef({ forward: 0, right: 0 });
   const [navigationMode, setNavigationMode] = useState<'general' | 'interior'>('general');
   const focusRequestRef = useRef(focusRequest);
-  const savedAnchorsRef = useRef(savedAnchors);
+  const savedAnchorsRef = useRef(savedIncidents);
+  const initialCameraRef = useRef(initialCamera);
   focusRequestRef.current = focusRequest;
-  savedAnchorsRef.current = savedAnchors;
+  savedAnchorsRef.current = savedIncidents;
+  initialCameraRef.current = initialCamera;
   const [message, setMessage] = useState('Cargando malla privada…');
-  const send = (kind: 'ready' | 'error' | 'progress' | 'selection', value: unknown) => {
+  const send = (kind: 'ready' | 'error' | 'progress' | 'selection' | 'incident', value: unknown) => {
     try {
       (window as Window & { ReactNativeWebView?: { postMessage: (message: string) => void } })
         .ReactNativeWebView?.postMessage(JSON.stringify({ type: 'GO_SPACE_MODEL', kind, value }));
@@ -42,15 +47,17 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
       if (child instanceof THREE.Mesh) { child.geometry.dispose();
         (child.material as THREE.Material).dispose(); }
     }
-    for (const anchor of savedAnchors) {
+    for (const { id, status, anchor } of savedIncidents) {
       if (anchor.spaceId !== spaceId || anchor.versionId !== versionId
         || anchor.location.mode !== 'mesh3d') continue;
       const point = anchor.location.point;
       const pin = new THREE.Mesh(new THREE.SphereGeometry(0.008, 10, 10),
-        new THREE.MeshBasicMaterial({ color: 0xffc533, depthTest: false }));
+        new THREE.MeshBasicMaterial({ color: incidentPinColor(status), depthTest: false }));
+      pin.userData.incidentId = id;
+      pin.scale.setScalar(Math.max((Number(group.userData.radius) || 1) * 0.8, 0.1));
       pin.position.set(point.x, point.y, point.z); pin.renderOrder = 998; group.add(pin);
     }
-  }, [savedAnchors, spaceId, versionId]);
+  }, [savedIncidents, spaceId, versionId]);
   useEffect(() => { if (focusRequest) focusRef.current?.(focusRequest.anchor); }, [focusRequest?.token]);
 
   useEffect(() => {
@@ -87,8 +94,11 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
       if (!loadedCenter || currentMode === mode) return;
       currentMode = mode; moveRef.current = { forward: 0, right: 0 };
       if (mode === 'interior') {
-        const facing = camera.getWorldDirection(new THREE.Vector3()).normalize();
-        camera.position.copy(loadedCenter);
+        const recorded = initialCameraRef.current;
+        const facing = recorded ? savedCameraDirection(recorded.yaw, recorded.pitch)
+          : camera.getWorldDirection(new THREE.Vector3()).normalize();
+        if (recorded) camera.position.set(recorded.position.x, recorded.position.y, recorded.position.z);
+        else camera.position.copy(loadedCenter);
         yaw = Math.atan2(-facing.x, -facing.z);
         pitch = Math.asin(Math.max(-0.95, Math.min(0.95, facing.y)));
         setLook(); controls.enabled = false;
@@ -104,11 +114,12 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
       new THREE.MeshBasicMaterial({ color: 0x39e6bd, depthTest: false }));
     marker.visible = false; marker.renderOrder = 999; scene.add(marker); markerRef.current = marker;
     const savedGroup = new THREE.Group(); scene.add(savedGroup); savedGroupRef.current = savedGroup;
-    for (const anchor of savedAnchorsRef.current) {
+    for (const { id, status, anchor } of savedAnchorsRef.current) {
       if (anchor.spaceId !== spaceId || anchor.versionId !== versionId
         || anchor.location.mode !== 'mesh3d') continue;
       const pin = new THREE.Mesh(new THREE.SphereGeometry(0.008, 10, 10),
-        new THREE.MeshBasicMaterial({ color: 0xffc533, depthTest: false }));
+        new THREE.MeshBasicMaterial({ color: incidentPinColor(status), depthTest: false }));
+      pin.userData.incidentId = id;
       pin.position.set(anchor.location.point.x, anchor.location.point.y, anchor.location.point.z);
       pin.renderOrder = 998; savedGroup.add(pin);
     }
@@ -132,7 +143,9 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
     const observer = new ResizeObserver(resize); observer.observe(root);
     let start: { id: number; x: number; y: number } | null = null;
     let navigationStart: { id: number; x: number; y: number } | null = null;
-    let fingers = 0, timer: ReturnType<typeof setTimeout> | null = null;
+    const touches = new Map<number, { x: number; y: number }>();
+    let pinchDistance: number | null = null;
+    let fingers = 0, selectionFired = false, timer: ReturnType<typeof setTimeout> | null = null;
     const cancel = () => { if (timer) clearTimeout(timer); timer = null; };
     const select = (x: number, y: number) => {
       if (!selected || !surfaces.length) return;
@@ -157,17 +170,40 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
       send('selection', anchor);
     };
     const down = (event: PointerEvent) => {
-      fingers++;
-      if (fingers !== 1) { cancel(); start = null; return; }
+      canvas.setPointerCapture(event.pointerId);
+      touches.set(event.pointerId, { x: event.clientX, y: event.clientY }); fingers = touches.size;
+      selectionFired = false;
+      if (fingers !== 1) {
+        cancel(); start = null; navigationStart = null;
+        const [a, b] = [...touches.values()];
+        pinchDistance = a && b ? Math.hypot(a.x - b.x, a.y - b.y) : null;
+        return;
+      }
       start = { id: event.pointerId, x: event.clientX, y: event.clientY };
       navigationStart = { ...start };
       timer = setTimeout(() => {
-        if (start?.id === event.pointerId && fingers === 1)
-          select(start.x, start.y);
+        if (start?.id === event.pointerId && fingers === 1) {
+          selectionFired = true; select(start.x, start.y);
+        }
         timer = null;
       }, 550);
     };
     const move = (event: PointerEvent) => {
+      if (touches.has(event.pointerId)) touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (currentMode === 'interior' && touches.size === 2) {
+        const [a, b] = [...touches.values()], distance = Math.hypot(a.x - b.x, a.y - b.y);
+        if (pinchDistance !== null) {
+          const amount = THREE.MathUtils.clamp((distance - pinchDistance) * loadedRadius * 0.001,
+            -loadedRadius * 0.08, loadedRadius * 0.08);
+          if (Math.abs(amount) > 0) {
+            const direction = camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(Math.sign(amount));
+            const ray = new THREE.Raycaster(camera.position, direction, 0,
+              Math.abs(amount) + Math.max(loadedRadius * 0.01, 0.01));
+            if (!ray.intersectObjects(surfaces, false).length) camera.position.addScaledVector(direction, Math.abs(amount));
+          }
+        }
+        pinchDistance = distance; return;
+      }
       if (start?.id === event.pointerId && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8)
         { cancel(); start = null; }
       if (currentMode === 'interior' && navigationStart?.id === event.pointerId && fingers === 1) {
@@ -178,7 +214,19 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
         }
       }
     };
-    const up = () => { fingers = Math.max(0, fingers - 1); cancel(); start = null; navigationStart = null; };
+    const up = (event: PointerEvent) => {
+      if (event.type === 'pointerup' && start?.id === event.pointerId && fingers === 1 && !selectionFired
+        && Math.hypot(event.clientX - start.x, event.clientY - start.y) <= 8) {
+        const rect = canvas.getBoundingClientRect();
+        const ray = new THREE.Raycaster();
+        ray.setFromCamera(new THREE.Vector2((event.clientX - rect.left) / rect.width * 2 - 1,
+          -(event.clientY - rect.top) / rect.height * 2 + 1), camera);
+        const pin = ray.intersectObjects(savedGroup.children, false)[0]?.object;
+        if (typeof pin?.userData.incidentId === 'string') send('incident', pin.userData.incidentId);
+      }
+      touches.delete(event.pointerId); fingers = touches.size; pinchDistance = null;
+      cancel(); start = null; navigationStart = null;
+    };
     const key = (event: KeyboardEvent, pressed: boolean) => {
       if (currentMode !== 'interior') return;
       const value = pressed ? 1 : 0;
@@ -222,13 +270,23 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
       if (!live) return;
       selected = gltf.scene; scene.add(gltf.scene);
       let index = 0;
-      selected.traverse(node => { if (node instanceof THREE.Mesh) {
-        node.userData.surfaceId = `mesh-${index++}`; surfaces.push(node); } });
+      selected.traverse(node => {
+        if (node instanceof THREE.Points && node.material instanceof THREE.PointsMaterial) {
+          node.material.size = 3; node.material.sizeAttenuation = false; node.material.toneMapped = false;
+        }
+        if (node instanceof THREE.Mesh) {
+          if (node.userData.inspectionGeometry === true) for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
+            material.colorWrite = false; material.depthWrite = false;
+          }
+          node.userData.surfaceId = `mesh-${index++}`; surfaces.push(node);
+        }
+      });
       if (!surfaces.length) throw Error('La malla no contiene superficies seleccionables.');
       const box = new THREE.Box3().setFromObject(selected);
       const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
       const radius = Math.max(size.length() / 2, 0.01);
       loadedCenter = center.clone(); loadedRadius = radius;
+      savedGroup.userData.radius = radius;
       camera.position.copy(center).add(new THREE.Vector3(radius * 1.3, radius * 0.8, radius * 1.3));
       camera.near = Math.max(radius / 10000, 0.0001); camera.far = radius * 100;
       camera.updateProjectionMatrix(); controls.target.copy(center);
@@ -237,6 +295,7 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
       for (const pin of savedGroup.children) pin.scale.setScalar(Math.max(radius * 0.8, 0.1));
       controls.update(); setMessage('');
       if (focusRequestRef.current) focusRef.current?.(focusRequestRef.current.anchor);
+      else if (initialCameraRef.current) switchMode('interior');
       send('ready', { surfaces: surfaces.length, calibratedMeters: false });
     }).catch(error => { if (live) { setMessage('No se pudo abrir la malla privada.');
       send('error', error instanceof Error ? error.message : 'MODEL_LOAD_FAILED'); } });
@@ -244,9 +303,10 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
       live = false; cancel(); cancelAnimationFrame(frame); observer.disconnect();
       canvas.removeEventListener('pointerdown', down); canvas.removeEventListener('pointermove', move);
       canvas.removeEventListener('pointerup', up); canvas.removeEventListener('pointercancel', up);
-      controls.dispose(); scene.traverse(node => { if (node instanceof THREE.Mesh) {
+      controls.dispose(); scene.traverse(node => { if (node instanceof THREE.Mesh || node instanceof THREE.Points) {
         node.geometry.dispose(); for (const material of Array.isArray(node.material) ? node.material : [node.material])
-          material.dispose(); } });
+          { for (const value of Object.values(material)) if (value instanceof THREE.Texture) value.dispose();
+            material.dispose(); } } });
       renderer.dispose(); if (canvas.parentNode === root) root.removeChild(canvas);
       window.removeEventListener('keydown', keyDown); window.removeEventListener('keyup', keyUp);
       clearRef.current = null; markerRef.current = null; savedGroupRef.current = null; focusRef.current = null;

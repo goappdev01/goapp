@@ -69,7 +69,7 @@ export function CommercialDemoPanel({ visible, userId, onClose, onExit }: {
       ? current.plans.map(item => item.id === form.id ? plan : item)
       : [...current.plans, plan] }))) setForm(null);
   };
-  const removePlan = (plan: AreaPlan) => Alert.alert("Eliminar modalidad DEMO", "Los contratos anteriores conservarán sus condiciones pactadas.", [
+  const removePlan = (plan: AreaPlan) => Alert.alert("Eliminar modalidad", "Los contratos anteriores conservarán sus condiciones pactadas.", [
     { text: "Cancelar", style: "cancel" },
     { text: "Eliminar", style: "destructive", onPress: () => { void commit(current => ({ ...current,
       plans: current.plans.filter(item => item.id !== plan.id) })); } },
@@ -141,7 +141,7 @@ export function CommercialDemoPanel({ visible, userId, onClose, onExit }: {
               {chip("Empresa", clientKind === "empresa", () => setClientKind("empresa"))}</View>
             <Text style={s.label}>Cliente ficticio</Text>
             <View style={s.row}>{chip("Nuevo cliente de muestra", clientRef === "nuevo", () => setClientRef("nuevo"))}
-              {clients.map(ref => chip(ref, clientRef === ref, () => setClientRef(ref)))}</View>
+              {clients.map(ref => chip(ref.replace(/-DEMO-/gi, "-"), clientRef === ref, () => setClientRef(ref)))}</View>
             {input("Superficie contratada m²", area, setArea, true)}
             <Text style={s.label}>Modalidad publicada y cuota</Text>
             <View style={s.row}>{data.plans.filter(plan => plan.published).map(plan => chip(plan.label, planId === plan.id, () => setPlanId(plan.id)))}</View>
@@ -155,8 +155,8 @@ export function CommercialDemoPanel({ visible, userId, onClose, onExit }: {
           {data.contracts.map(row => {
             const margin = theoreticalMargin(row);
             return <View key={row.id} style={s.card}>
-              <Text style={s.cardTitle}>{row.spaceRef} · {row.clientRef} ({row.clientKind})</Text>
-              <Text style={s.detail}>{row.contractedM2} m² · {row.state} · Modalidad pactada: {row.agreed.planLabel}</Text>
+              <Text style={s.cardTitle}>{row.spaceRef.replace(/-DEMO-/gi, "-")} · {row.clientRef.replace(/-DEMO-/gi, "-")} ({row.clientKind})</Text>
+              <Text style={s.detail}>{row.contractedM2} m² · {row.state.replace(/_demo/gi, "")} · Modalidad pactada: {row.agreed.planLabel}</Text>
               <Text style={s.detail}>Contrato {row.signedOn} · Renovación {row.renewOn ?? "sin fecha"} · Vence {row.expiresOn ?? "sin fecha"}</Text>
               <Text style={s.detail}>Inicial pactado {demoMoney(row.agreed.setupCents)} · Cuota {demoMoney(row.agreed.recurringCents)} / {row.agreed.cadence}</Text>
               <Text style={s.detail}>Ingreso teórico primer año {demoMoney(margin.revenueCents)} · Coste estimado {demoMoney(row.costEstimateCents)} · Margen teórico {demoMoney(margin.marginCents)}</Text>
