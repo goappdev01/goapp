@@ -13,6 +13,8 @@ export async function recoverCapturesOnPc1(userId: string, spaceId: string, item
   onProgress: (done: number, total: number) => void) {
   if (!canRecoverCapturesOnPc1(spaceId)) throw Error('La recuperación solo está disponible en PC1 para este espacio.');
   const result = { saved: 0, missing: 0, failed: 0 };
+  const inventory: { id: string; name: string; available: boolean; declaredBytes: number; actualBytes: number | null;
+    outcome: 'saved' | 'missing' | 'failed'; sha256?: string }[] = [];
   // Hosted metadata points at the prepared MP4. Its original MOV may still be in
   // the account directory after upload. Only IDs explicitly associated with this
   // room's queue/catalogue are considered; never scan another room/account.
@@ -28,6 +30,10 @@ export async function recoverCapturesOnPc1(userId: string, spaceId: string, item
         uri = source; info = candidate; sourceMime = mime; break;
       }
     }
+    const record = { id: item.id, name: item.name, declaredBytes: item.sourceBytes || item.bytes,
+      available: !!uri && !!info?.exists, actualBytes: info?.exists && 'size' in info ? info.size : null,
+      outcome: 'missing' as 'saved' | 'missing' | 'failed' };
+    inventory.push(record);
     if (!uri || !info?.exists || !('size' in info) || info.size < 1) result.missing++;
     else {
       let session = await ensureAuthSession();
@@ -48,9 +54,17 @@ export async function recoverCapturesOnPc1(userId: string, spaceId: string, item
         if (receipt?.spaceId !== spaceId || receipt.id !== item.id || receipt.bytes !== info.size
           || !/^[a-f0-9]{64}$/.test(receipt.sha256)) throw Error('No se pudo confirmar la copia.');
         result.saved++;
-      } catch { result.failed++; }
+        record.outcome = 'saved'; Object.assign(record, { sha256: receipt.sha256 });
+      } catch { result.failed++; record.outcome = 'failed'; }
     }
     onProgress(index + 1, originals.length);
   }
+  const session = await ensureAuthSession();
+  if (session?.user.id !== userId) throw Error('La sesión ha cambiado. Los vídeos se conservan.');
+  const report = await fetch(`http://${Constants.expoConfig!.hostUri}/_go-spaces-local/recover/${spaceId}/report`, {
+    method: 'POST', headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ version: 1, spaceId, items: inventory }),
+  });
+  if (!report.ok) throw Error('Las copias completadas se conservan, pero no se pudo confirmar su inventario. Puedes reintentar.');
   return result;
 }

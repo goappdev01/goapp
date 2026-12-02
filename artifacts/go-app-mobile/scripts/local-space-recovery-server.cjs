@@ -27,6 +27,26 @@ function createLocalSpaceRecoveryMiddleware(options = {}) {
       const payload = await verified.json();
       if (!Array.isArray(payload.spaces) || !payload.spaces.some(row => row.id === SPACE))
         return json(res, 403, { error: 'Este espacio no corresponde a tu cuenta.' });
+      if (match[2] === 'report' && req.headers['content-type'] === 'application/json') {
+        let body = '';
+        for await (const chunk of req) { body += chunk.toString(); if (body.length > 32768) throw Error('report_size'); }
+        const report = JSON.parse(body);
+        if (report.version !== 1 || report.spaceId !== SPACE || !Array.isArray(report.items) || report.items.length > 24
+          || report.items.some(item => !/^[a-z0-9][a-z0-9-]{0,119}$/.test(item.id)
+            || typeof item.available !== 'boolean' || !Number.isSafeInteger(item.declaredBytes) || item.declaredBytes < 1
+            || item.actualBytes !== null && (!Number.isSafeInteger(item.actualBytes) || item.actualBytes < 1)))
+          return json(res, 400, { error: 'No se pudo verificar el inventario.' });
+        const directory = join(root, SPACE); await fs.mkdir(directory, { recursive: true });
+        // Only whitelisted file metadata, never tokens or device filesystem paths.
+        const safe = { version: 1, spaceId: SPACE, receivedAt: new Date().toISOString(), items: report.items.map(item => ({
+          id: item.id, name: String(item.name || item.id).slice(0, 120), available: item.available,
+          declaredBytes: item.declaredBytes, actualBytes: item.actualBytes,
+          outcome: ['saved', 'missing', 'failed', 'pending'].includes(item.outcome) ? item.outcome : 'pending',
+          sha256: /^[a-f0-9]{64}$/.test(item.sha256 || '') ? item.sha256 : null,
+        })) };
+        await fs.writeFile(join(directory, `device-inventory-${Date.now()}-${randomBytes(4).toString('hex')}.json`), JSON.stringify(safe, null, 2), { flag: 'wx' });
+        return json(res, 200, { version: 1, spaceId: SPACE, items: safe.items.length });
+      }
       const id = match[2], expected = Number(req.headers['x-go-file-bytes']), mimeType = req.headers['content-type'];
       if (!Number.isSafeInteger(expected) || expected < 1 || expected > 120000000
         || !['video/mp4', 'video/quicktime'].includes(mimeType)) return json(res, 413, { error: 'Archivo fuera de los límites de recuperación.' });

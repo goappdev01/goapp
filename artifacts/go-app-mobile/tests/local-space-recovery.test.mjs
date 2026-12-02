@@ -42,6 +42,16 @@ test('recovery requires official ownership, preserves exact originals and isolat
     assert.equal((await fetch(base + SPACE + '/video-1')).status, 404); // No unauthenticated downloads.
     assert.equal((await send('owner', original, original.length + 1)).status, 503);
     assert.equal((await readdir(join(root, SPACE))).filter(name => name.endsWith('.mp4')).length, 2);
+    const report = { version: 1, spaceId: SPACE, items: [{ id: 'video-1', name: 'video.MOV', available: true,
+      declaredBytes: original.length, actualBytes: original.length, outcome: 'saved', sha256: first.sha256,
+      extraPath: 'file:///never-persist-this' }] };
+    const inventoryResult = await fetch(base + SPACE + '/report', { method: 'POST', headers: {
+      Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify(report) });
+    assert.equal(inventoryResult.status, 200);
+    const inventoryFile = (await readdir(join(root, SPACE))).find(name => name.startsWith('device-inventory-'));
+    const inventory = JSON.parse(await readFile(join(root, SPACE, inventoryFile), 'utf8'));
+    assert.equal(inventory.items[0].sha256, first.sha256);
+    assert.equal(JSON.stringify(inventory).includes('file:///'), false);
   } finally {
     await new Promise(resolve => server.close(resolve));
     assert.ok(resolve(root).startsWith(resolve(tmpdir()) + sep));

@@ -35,9 +35,9 @@ for (const [videoIndex, inputArg] of inputs.entries()) {
     '-show_format', '-of', 'json', input], { encoding: 'utf8', windowsHide: true, timeout: 20_000 }));
   const stream = probe.streams.find(stream => stream.codec_type === 'video');
   if (!stream) throw Error('El archivo no contiene vídeo.');
-  const ptsProbe = JSON.parse(execFileSync(binary('ffprobe'), ['-v', 'error', '-select_streams', 'v:0',
+  const ptsProbe = JSON.parse(execFileSync(binary('ffprobe'), ['-v', 'error', '-threads', '1', '-select_streams', 'v:0',
     '-show_entries', 'frame=best_effort_timestamp_time', '-of', 'json', input],
-  { encoding: 'utf8', windowsHide: true, timeout: 30_000, maxBuffer: 8_000_000 }));
+  { encoding: 'utf8', windowsHide: true, timeout: 240_000, maxBuffer: 8_000_000 }));
   const pts = ptsProbe.frames.map(frame => Number(frame.best_effort_timestamp_time));
   if (!pts.length || pts.some(t => !Number.isFinite(t))) throw Error('Faltan tiempos reales de los fotogramas.');
   const rotation = stream.side_data_list?.find(data => Number.isFinite(data.rotation))?.rotation ?? Number(stream.tags?.rotate ?? 0);
@@ -55,7 +55,7 @@ for (const [videoIndex, inputArg] of inputs.entries()) {
   const ledger = { lastAt: -Infinity, spoken: {} };
   const qualitySignal = { reason: null, since: 0, lastAt: 0 };
   let pending = Buffer.alloc(0), decoded = 0, errorText = '', changedSampleAt = -Infinity;
-  const decoder = spawn(binary('ffmpeg'), ['-hide_banner', '-loglevel', 'error', '-nostdin', '-i', input,
+  const decoder = spawn(binary('ffmpeg'), ['-hide_banner', '-loglevel', 'error', '-nostdin', '-threads', '1', '-filter_threads', '1', '-i', input,
     '-map', '0:v:0', '-an', '-vf', `scale=${width}:${height},setsar=1`, '-fps_mode', 'passthrough',
     '-pix_fmt', 'rgba', '-f', 'rawvideo', 'pipe:1'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   decoder.stderr.on('data', chunk => { errorText += chunk.toString().slice(0, 1000); });

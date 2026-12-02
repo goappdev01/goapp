@@ -109,6 +109,8 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
   const materializeInFlight = useRef(false);
   const modelOpenInFlight = useRef(false);
   const splatOpenInFlight = useRef(false);
+  const recoveryAttempted = useRef(new Set<string>());
+  const recoveryInFlight = useRef(false);
   const request = useRef<{ id: string; name: string } | null>(null);
   const selected = spaces.find(row => row.id === selectedId) ?? null;
   activeScope.current = `${userId}:${selectedId ?? ""}`;
@@ -693,18 +695,32 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
   };
 
   const recoverOriginals = async () => {
-    if (!selected || busy) return;
+    if (!selected || busy || recoveryInFlight.current) return;
+    recoveryInFlight.current = true;
     const spaceId = selected.id;
     setBusy(true); setError(''); setRecoveryProgress('Conservando vídeos en PC1…');
     try {
       const queue = await spaceCaptureDraftStore.load(userId, spaceId);
       const result = await recoverCapturesOnPc1(userId, spaceId, [...queue, ...remote],
-        (done, total) => setRecoveryProgress(`Conservando vídeos · ${done}/${total}`));
-      setRecoveryProgress(`${result.saved} vídeos conservados en PC1${result.missing ? ` · ${result.missing} archivos no disponibles en este dispositivo` : ''}`);
-      if (result.failed) setError(`${result.failed} copias siguen pendientes. Los vídeos y su cola se conservan; puedes reintentar.`);
-    } catch (cause) { setError(errorText(cause)); setRecoveryProgress(null); }
-    finally { setBusy(false); }
+        (done, total) => { if (isActive(userId, spaceId)) setRecoveryProgress(`Conservando vídeos · ${done}/${total}`); });
+      if (isActive(userId, spaceId)) {
+        setRecoveryProgress(`${result.saved} vídeos conservados en PC1${result.missing ? ` · ${result.missing} archivos no disponibles en este dispositivo` : ''}`);
+        if (result.failed) setError(`${result.failed} copias siguen pendientes. Los vídeos y su cola se conservan; puedes reintentar.`);
+      }
+    } catch (cause) { if (isActive(userId, spaceId)) { setError(errorText(cause)); setRecoveryProgress(null); } }
+    finally { recoveryInFlight.current = false; setBusy(false); }
   };
+
+  // The owner explicitly authorised recovery of SALÓN's existing originals.
+  // Run once when their device opens this library, never loop or start reconstruction.
+  useEffect(() => {
+    if (!visible || purpose !== 'manage' || capturePage !== 'videos' || !selected || loading || busy
+      || !canRecoverCapturesOnPc1(selected.id) || !pending.length && !remote.length) return;
+    const scope = `${userId}:${selected.id}`;
+    if (recoveryAttempted.current.has(scope)) return;
+    recoveryAttempted.current.add(scope);
+    void recoverOriginals();
+  }, [visible, purpose, capturePage, selected?.id, userId, loading, busy, pending.length, remote.length]);
 
   const open = async (item: SpaceAttachment) => {
     if (!selected || busy) return;
@@ -771,7 +787,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
         paddingBottom: insets.bottom + (immersive ? 0 : 12), paddingHorizontal: immersive ? 0 : 16,
         gap: immersive ? 0 : 10 }]}>
       {!immersive && purpose === "manage" && <View style={styles.captureHeader}>
-        <Text accessibilityRole="header" style={styles.title}>Capturar espacio</Text>
+        <View style={styles.headerClearance}><Text accessibilityRole="header" style={[styles.title, styles.headerTitle]}>Capturar espacio</Text></View>
         <View style={styles.spaceStatus}>
           <Feather name={selected ? "home" : "map-pin"} size={16} color="#17365f" />
           <Text numberOfLines={1} style={styles.spaceStatusName}>{selected?.name ?? "Selecciona un espacio"}</Text>
@@ -781,7 +797,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
         </View>
       </View>}
       {!immersive && purpose === "visit" && <>
-        <View style={styles.row}><Text style={styles.title}>Espacios realistas</Text></View>
+        <View style={styles.headerClearance}><Text style={[styles.title, styles.headerTitle]}>Espacios realistas</Text></View>
         <ScrollView horizontal style={{ flexGrow: 0, marginVertical: 10 }} contentContainerStyle={{ gap: 8 }}>
           {spaces.map(space => <Pressable key={space.id} accessibilityRole="button" disabled={busy || loading}
             accessibilityLabel={`Abrir espacio privado ${space.name}`} onPress={() => setSelectedId(space.id)}
@@ -959,6 +975,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
           <View style={{ flex: 1 }}><Text style={styles.heading}>Vídeos guardados</Text>
             <Text numberOfLines={1} style={styles.subheading}>{selected.name}</Text></View>
         </View>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 8, paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
         {!!captureReviewNotice && <Text style={styles.note}>{captureReviewNotice}</Text>}
         {loading && <ActivityIndicator color="#087def" accessibilityLabel="Actualizando vídeos" />}
         {canRecoverCapturesOnPc1(selected.id) && <Pressable accessibilityRole="button" disabled={busy} busy={busy}
@@ -969,12 +986,12 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
           onPress={() => retry()} style={styles.retryAction}>
           <Feather name="refresh-cw" size={16} color="#17365f" />
           <Text style={styles.retryText}>Reintentar carga · {pending.length}</Text></Pressable>}
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 8, paddingBottom: 24 }}>
           {localModelCards}
           {[...remote.map(item => ({ item, uploaded: true })), ...pending.map(item => ({ item, uploaded: false }))]
-            .map(({ item, uploaded }) => <View key={item.id} style={styles.file}>
+            .map(({ item, uploaded }) => <View key={item.id} style={styles.videoCard}>
+              <View style={styles.videoIdentity}>
               <View style={styles.captureItemIcon}><Feather name="video" size={19} color="#17365f" /></View>
-              <View style={{ flex: 1, minWidth: 100 }}><Text style={styles.fileText} numberOfLines={1}>{item.name}</Text>
+              <View style={{ flex: 1, minWidth: 0 }}><Text style={styles.fileText}>{item.name}</Text>
                 <Text style={styles.note}>{uploaded ? "Vídeo guardado · privado" : "Pendiente de guardar"}</Text>
                 {!!videoInspections[`${userId}:${selected.id}:${item.id}`] && <Text style={styles.note}>
                   {(() => { const report = videoInspections[`${userId}:${selected.id}:${item.id}`];
@@ -982,17 +999,18 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
                       : report.horizontal ? "horizontal" : "vertical";
                     return `${Math.round(report.durationSeconds)} s · ${orientation} · ${report.acceptedWindows}/${report.reviewedWindows} intervalos comprobados`;
                   })()}
-                </Text>}</View>
+                </Text>}</View></View>
+              <View style={styles.videoActions}>
               <Pressable accessibilityRole="button" accessibilityLabel={`Revisar captura ${item.name}`}
                 disabled={busy} busy={checkingVideoId === item.id}
-                onPress={() => reviewSavedVideo(item, uploaded)} style={styles.small}>
+                onPress={() => reviewSavedVideo(item, uploaded)} style={[styles.small, styles.videoAction]}>
                 <Text style={styles.buttonText}>Revisar</Text></Pressable>
               {uploaded && ["video/mp4", "video/quicktime"].includes(item.mimeType)
                 && item.durationSeconds && item.width && item.height
                 && !jobs.some(row => row.source_media_id === item.id) &&
                 <Pressable accessibilityRole="button" accessibilityLabel={`Procesar ${item.name}`}
                   disabled={busy} busy={checkingVideoId === item.id || processingVideoId === item.id}
-                  onPress={() => reconstruct(item)} style={styles.small}>
+                  onPress={() => reconstruct(item)} style={[styles.small, styles.videoAction]}>
                   <Text style={styles.buttonText}>{checkingVideoId === item.id ? "Revisando…"
                     : processingVideoId === item.id ? "Solicitando…" : "Procesar"}</Text></Pressable>}
               {uploaded && retryAvailable && (() => {
@@ -1000,18 +1018,20 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
                 return prior && ["failed", "expired"].includes(prior.state) && !prior.result_media_id
                   ? <Pressable accessibilityRole="button" accessibilityLabel={`Autorizar otro intento para ${item.name}`}
                     disabled={busy} busy={checkingVideoId === item.id || processingVideoId === item.id}
-                    onPress={() => reconstruct(item, prior)} style={styles.small}>
+                    onPress={() => reconstruct(item, prior)} style={[styles.small, styles.videoAction]}>
                     <Text style={styles.buttonText}>Otro intento</Text></Pressable> : null;
               })()}
               <Pressable accessibilityRole="button" accessibilityLabel={`Ver ${item.name}`} disabled={busy}
-                onPress={() => open(item)} style={styles.small}><Text style={styles.buttonText}>Ver</Text></Pressable>
+                onPress={() => open(item)} style={[styles.small, styles.videoAction]}><Text style={styles.buttonText}>Ver</Text></Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${item.name}`} disabled={busy}
                 onPress={() => Alert.alert("Quitar vídeo", `¿Quitar ${item.name}?`, [
                   { text: "Cancelar", style: "cancel" }, { text: "Quitar", style: "destructive",
-                    onPress: () => { void remove(item, uploaded); } }])} style={styles.small}>
+                    onPress: () => { void remove(item, uploaded); } }])} style={[styles.small, styles.videoAction]}>
                 <Text style={styles.buttonText}>Quitar</Text></Pressable>
+              </View>
             </View>)}
-          {jobs.map(job => <View key={job.id} style={styles.file}>
+          {jobs.map(job => <View key={job.id} style={styles.videoCard}>
+            <View style={styles.videoIdentity}>
             <View style={[styles.captureItemIcon, (job.state === "failed" || job.state === "expired") && styles.captureItemError]}>
               <Feather name={job.state === "review" ? "check-circle" : job.state === "failed" || job.state === "expired"
                 ? "alert-circle" : "loader"} size={19} color={job.state === "failed" || job.state === "expired"
@@ -1024,16 +1044,18 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
                     : job.state === "failed" || job.state === "expired" ? "Reconstrucción fallida · vídeo conservado"
                       : "Revisión necesaria"}</Text>
               {job.state === "needs_review" && <Text style={styles.note}>Comprueba el estado antes de reintentar.</Text>}
-            </View>
+            </View></View>
+            <View style={styles.videoActions}>
             {job.state === "provider_ready" && <Pressable accessibilityRole="button" showActivity={false} disabled={busy}
               busy={materializingJobId === job.id} accessibilityState={{ busy: materializingJobId === job.id, disabled: busy }}
-              onPress={() => materialize(job)} style={styles.small}>
+              onPress={() => materialize(job)} style={[styles.small, styles.videoAction]}>
               {materializingJobId === job.id && <ActivityIndicator color="#fff" size="small" />}
               <Text style={styles.buttonText}>{materializingJobId === job.id ? "Guardando…" : "Guardar modelo"}</Text></Pressable>}
             {job.state === "review" && <Pressable accessibilityRole="button" showActivity={false} disabled={busy}
-              busy={openingJobId === job.id} onPress={() => openModel(job)} style={styles.small}>
+              busy={openingJobId === job.id} onPress={() => openModel(job)} style={[styles.small, styles.videoAction]}>
               {openingJobId === job.id && <ActivityIndicator size="small" color="#fff" />}
               <Text style={styles.buttonText}>{openingJobId === job.id ? "Abriendo…" : "Ver modelo"}</Text></Pressable>}
+            </View>
           </View>)}
           {!jobsLoading && !remote.length && !pending.length && !jobs.length &&
             <Text style={styles.emptyState}>Aún no hay vídeos guardados.</Text>}
@@ -1066,6 +1088,8 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
   title: { flex: 1, color: "#172d51", fontSize: 23, fontWeight: "800" },
   captureHeader: { gap: 7 },
+  headerClearance: { minHeight: 68, paddingHorizontal: 64, justifyContent: 'center' },
+  headerTitle: { flex: 0, textAlign: 'center' },
   spaceStatus: { minHeight: 34, borderRadius: 18, backgroundColor: "#eaf4fd", paddingHorizontal: 10,
     flexDirection: "row", alignItems: "center", gap: 7 },
   spaceStatusName: { flex: 1, minWidth: 40, color: "#17365f", fontSize: 13, fontWeight: "800" },
@@ -1095,7 +1119,11 @@ const styles = StyleSheet.create({
   primaryActionText: { color: "#fff", fontSize: 15, fontWeight: "800" },
   retryAction: { minHeight: 44, borderRadius: 12, paddingHorizontal: 12, gap: 8,
     flexDirection: "row", alignItems: "center", backgroundColor: "#eaf4fd" },
-  retryText: { color: "#17365f", fontSize: 13, fontWeight: "700" },
+  retryText: { flex: 1, color: "#17365f", fontSize: 13, fontWeight: "700" },
+  videoCard: { gap: 10, padding: 10, borderRadius: 12, backgroundColor: '#fff', borderWidth: 1, borderColor: '#dce7f2' },
+  videoIdentity: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  videoActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  videoAction: { flexGrow: 1, flexBasis: '46%', minWidth: 0, paddingVertical: 8 },
   captureItemIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: "#eaf4fd",
     alignItems: "center", justifyContent: "center" },
   captureItemError: { backgroundColor: "#fff0f1" },
@@ -1106,7 +1134,7 @@ const styles = StyleSheet.create({
     borderWidth: 1, paddingHorizontal: 12, color: "#29465e", backgroundColor: "#fff" },
   button: { minHeight: 44, borderRadius: 11, paddingHorizontal: 13, justifyContent: "center",
     alignItems: "center", backgroundColor: "#087def" },
-  buttonText: { color: "#FFFFFF", fontSize: 13, fontWeight: "700" },
+  buttonText: { color: "#FFFFFF", fontSize: 13, fontWeight: "700", textAlign: 'center', flexShrink: 1 },
   fileText: { color: "#17365f", fontSize: 13, fontWeight: "700" },
   tabText: { color: "#17365f", fontSize: 13, fontWeight: "700" },
   tab: { minHeight: 42, maxWidth: 180, paddingHorizontal: 13, borderRadius: 12, backgroundColor: "#e5f0fa",

@@ -12,6 +12,12 @@ test('phone recovery finds retained MOV originals behind prepared metadata, pres
   const files = new Map([[root + 'first.mov', { exists: true, size: 84682807 }],
     [root + 'pending.mp4', { exists: true, size: 120 }], [root + 'rejected.mov', { exists: true, size: 130 }]]);
   const uploads = [], progress = [];
+  const originalFetch = globalThis.fetch;
+  let inventory;
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, `http://100.105.48.111:8089/_go-spaces-local/recover/${SPACE}/report`);
+    inventory = JSON.parse(options.body); return new Response('{}', { status: 200 });
+  };
   globalThis.goRecoveryFixture = {
     constants: { expoConfig: { hostUri: '100.105.48.111:8089' } },
     fs: { documentDirectory: 'file:///fixture/', FileSystemUploadType: { BINARY_CONTENT: 0 },
@@ -56,10 +62,17 @@ test('phone recovery finds retained MOV originals behind prepared metadata, pres
     assert.equal(uploads[0].options.headers['Content-Type'], 'video/quicktime');
     assert.equal(uploads[0].options.headers['x-go-file-bytes'], '84682807');
     assert.deepEqual(progress.at(-1), [4, 4]);
+    assert.equal(inventory.items.length, 4);
+    assert.equal(inventory.items.find(row => row.id === 'first').actualBytes, 84682807);
+    assert.equal(inventory.items.find(row => row.id === 'first').outcome, 'saved');
+    assert.equal(inventory.items.find(row => row.id === 'missing').outcome, 'missing');
+    assert.equal(inventory.items.find(row => row.id === 'rejected').outcome, 'failed');
+    assert.equal(JSON.stringify(inventory).includes('file:///'), false);
     globalThis.goRecoveryFixture.session = async () => ({ user: { id: 'other' }, access_token: 'other-fixture' });
     await assert.rejects(api.recoverCapturesOnPc1('owner', SPACE, [item('pending')], () => {}), /sesión/);
     assert.equal(uploads.length, 3);
   } finally {
+    globalThis.fetch = originalFetch;
     delete globalThis.goRecoveryFixture;
     assert.ok(resolve(folder).startsWith(resolve(tmpdir()) + sep));
     await rm(folder, { recursive: true, force: true });
