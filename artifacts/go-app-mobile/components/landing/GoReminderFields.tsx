@@ -35,6 +35,6 @@ export function GoReminderFields({visible,identity,draft,onChange,onOpenClock,on
    <GoPressable testID="reminder-time" accessibilityRole="button" onPress={onOpenClock} style={{...field,flex:1,justifyContent:"center"}}><Text style={{color:"#fff"}}>{draft.time||"Hora"}</Text></GoPressable></View>
   {dates&&<View style={{height:310}}><GoNoteDatePicker compact value={draft.dateISO} onChange={dateISO=>{onChange({...draft,dateISO});setDates(false);}}/></View>}
   {!!error&&<Text accessibilityRole="alert" style={{color:"#fca5a5"}}>{error}</Text>}
-  <GoPressable testID="go-reminder-ai" accessibilityRole="button" onPress={onOpenAi} style={{minHeight:44,alignItems:"center",justifyContent:"center"}}><Text style={{color:"#fde047",fontWeight:"700"}}>GO IA</Text></GoPressable>
+  <GoPressable testID="go-reminder-ai" accessibilityRole="button" onPress={()=>{if(voice.status!=="idle")voice.abort();onOpenAi();}} style={{minHeight:44,alignItems:"center",justifyContent:"center"}}><Text style={{color:"#fde047",fontWeight:"700"}}>GO IA</Text></GoPressable>
  </View>;
 }

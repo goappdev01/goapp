@@ -17,7 +17,7 @@ async function reminderFixture(prepare){const s=surface(),container=h.document.c
 }
 test('spoken reminder is prepared as editable fields, with explicit ambiguity choices and no automatic save',async()=>{
  const calls=[],ui=await reminderFixture(async(text,options)=>{calls.push(options);return{patch:{title:'Llamar a Nelson',content:text,dateISO:'2026-12-04'},timeChoices:['10:00','22:00']};});
- try{await ui.emit('Recuérdame llamar a Nelson');assert.equal(ui.draft.title,'Llamar a Nelson');assert.equal(ui.draft.time,'');assert.equal(calls[0].localOnly,true);await ui.tap('reminder-time-choice-10:00');assert.equal(ui.draft.time,'10:00');await ui.tap('reminder-time');assert.ok(ui.calls.includes('clock'));assert.ok(!ui.calls.includes('save'));await ui.tap('go-reminder-ai');assert.ok(ui.calls.includes('ai'));}finally{await ui.close();}
+ try{await ui.emit('Recuérdame llamar a Nelson');assert.equal(ui.draft.title,'Llamar a Nelson');assert.equal(ui.draft.time,'');assert.equal(calls[0].localOnly,true);await ui.tap('reminder-time-choice-10:00');assert.equal(ui.draft.time,'10:00');await ui.tap('reminder-time');assert.ok(ui.calls.includes('clock'));assert.ok(!ui.calls.includes('save'));ui.voice.status='listening';await ui.render({});const before=ui.calls.length;await ui.tap('go-reminder-ai');assert.deepEqual(ui.calls.slice(before),['abort','ai']);}finally{await ui.close();}
 });
 test('late preparation cannot overwrite a manual edit or a different identity; closing aborts recognition',async()=>{
  for(const action of ['manual','identity','close']){let release;const gate=new Promise(r=>release=r),ui=await reminderFixture(()=>gate);
