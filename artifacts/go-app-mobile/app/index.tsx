@@ -1,3 +1,8 @@
+import {GoPressable} from "@/components/ui/GoPressable";
+import {GoCalculator} from "@/components/landing/GoCalculator";
+import {GoReminderFields} from "@/components/landing/GoReminderFields";
+import {LandingQuickTool} from "@/components/landing/LandingQuickTool";
+import {createGoTorchController,deviceTorchPort,openNativeGoCalculator} from "@/lib/goDeviceTools";
 import {SwipeableRow} from "@/components/ui/SwipeableRow";
 import { useGoDockPreference } from "@/hooks/useGoDockPreference";
 import {GoNavigationFloating} from "@/components/ui/GoNavigationFloating";
@@ -2965,6 +2970,14 @@ function HomeScreenContent() {
   // ── RECORDATORIO (RECUÉRDAME) ────────────────────────────────────────────
   const [remindOpen, setRemindOpen] = useState(false);
   const [remindText, setRemindText] = useState("");
+  const [remindTitle, setRemindTitle] = useState("");
+  const [remindSaving, setRemindSaving] = useState(false);
+  const [calculatorOpen, setCalculatorOpen] = useState(false);
+  const torchController=useMemo(()=>createGoTorchController(deviceTorchPort()),[]);
+  const [torchActive,setTorchActive]=useState(false);
+  const toggleLandingTorch=async()=>{try{setTorchActive(await torchController.toggle());}catch(error){setTorchActive(torchController.active);showToast((error as Error).message,"info");}};
+  useEffect(()=>{const sub=AppState.addEventListener("change",state=>{if(state!=="active")void torchController.stop().then(()=>setTorchActive(false)).catch(()=>showToast("Comprueba la linterna en los controles del dispositivo.","info"));});
+    return()=>{sub.remove();void torchController.stop().catch(()=>{});};},[torchController]);
   const [remindPreset, setRemindPreset] = useState<"15min" | "1h" | "tarde" | "manana" | null>(null);
   const [remindTime, setRemindTime] = useState("");
   const [remindDateISO, setRemindDateISO] = useState("");
@@ -4177,6 +4190,9 @@ function HomeScreenContent() {
   };
   const noteIdentity = completionIdentity;
   const noteIdentityRef = useRef(noteIdentity); noteIdentityRef.current = noteIdentity;
+  useEffect(()=>{setRemindOpen(false);setRemindTitle("");setRemindText("");setRemindTime("");setCalculatorOpen(false);
+    void torchController.stop().then(()=>setTorchActive(false)).catch(()=>{});
+  },[noteIdentity.scope?.userId,noteIdentity.scope?.context,torchController]);
   useEffect(() => {
     if (!notesOpen) { setNoteReminderPickerOpen(false); }
     if (notesOpen) noteStartLockRef.current = false;
@@ -4633,7 +4649,7 @@ function HomeScreenContent() {
     goSearchOpen || goProveedorOpen || pedidoTrackingOpen ||
     historialPedidosOpen || calReservasOpen || calPanelOpen ||
     clockOpen || monthGridOpen || cuentaOpen || silencedOpen || blockedOpen ||
-    goFabMenuOpen || qualitySheetVisible || comoLlegarOpen || remindOpen ||
+    goFabMenuOpen || qualitySheetVisible || comoLlegarOpen || remindOpen || calculatorOpen ||
     fullMsgOpen || aiSummaryOpen ||
     !nextAptMinimized ||                           // PRÓXIMA CITA panel fully expanded
     goPhase === "receiving";                       // Incoming GO message card
@@ -6304,7 +6320,7 @@ function HomeScreenContent() {
   //   BottomSheet). La cabecera/título superior se mantiene visible
   //   en todas las capas para no perder orientación.
   const anyOverlayOpen =
-    supportOpen ||
+    supportOpen || calculatorOpen || remindOpen ||
     aiOpen ||
     calOpen ||
     showBookingFromCal ||
@@ -6330,6 +6346,8 @@ function HomeScreenContent() {
     fieldSelectorOpen ||
     humanityOpen ||
     sportsEventsOpen;
+
+  useEffect(()=>{if(anyOverlayOpen)void torchController.stop().then(()=>setTorchActive(false)).catch(()=>showToast("Comprueba la linterna en los controles del dispositivo.","info"));},[anyOverlayOpen,torchController]);
 
   const userLandingVariant = resolveUserLandingVariant(goView.view, landingVisual.ready,
     !anyOverlayOpen && !goAuthOpen && !empresaOpen && !adminDashOpen && !rutasMode,
@@ -9093,14 +9111,24 @@ function HomeScreenContent() {
   };
 
   // ── RECORDATORIO — crea GO self y cierra el sheet ────────────────────────
+  const openDirectReminder = () => {
+    if(!noteIdentityRef.current.ready||!noteIdentityRef.current.scope){showToast("Espera a que se verifique tu cuenta.","info");return;}
+    setRemindTitle("");setRemindText("");setRemindTime("");setRemindPreset(null);
+    setRemindDateISO(formatISODate(getToday()));setRemindDateLabel(formatDayLabel(getToday()));setRemindOpen(true);
+  };
+  const openLandingCalculator=async()=>{if(!await openNativeGoCalculator())setCalculatorOpen(true);};
   const reminderSaveLock = useRef(false);
   const createReminder = async () => {
-    if (!remindTime || reminderSaveLock.current) return;
+    if (reminderSaveLock.current) return;
+    const reminderDay=remindDateISO||formatISODate(getToday());
+    if(!validNoteDate(reminderDay)||!validNoteTime(remindTime)){showToast("Revisa la fecha y la hora del recordatorio.","error");return;}
+    if(new Date(reminderDay+"T"+remindTime+":00").getTime()<=Date.now()){showToast("Elige una fecha y hora futuras.","error");return;}
+    if(!remindTitle.trim()&&!remindText.trim()){showToast("Escribe el título o contenido del recordatorio.","error");return;}
     const identity = noteIdentityRef.current, expected = identity.scope;
     if (!identity.ready || !expected) { showToast("Alarma no activada", "info"); return; }
     const active = () => noteIdentityRef.current.ready && noteIdentityRef.current.scope?.userId === expected.userId
       && noteIdentityRef.current.scope?.context === expected.context;
-    reminderSaveLock.current = true;
+    reminderSaveLock.current = true; setRemindSaving(true);
     const selfPhone = userGoPhone || "";
     const entry: typeof goLog[number] = {
       id: makeUid(),
@@ -9110,7 +9138,7 @@ function HomeScreenContent() {
       color: "#7c3aed",
       place: "",
       date: remindDateLabel,
-      dateISO: remindDateISO,
+      dateISO: reminderDay,
       time: remindTime,
       duration: "",
       contactName: "",
@@ -9125,7 +9153,8 @@ function HomeScreenContent() {
       receiverPhone: selfPhone,
       direction: "self" as any,
       estado: "programado" as any,
-      notes: remindText.trim() || t('label_reminder_text'),
+      notes: remindTitle.trim() || remindText.trim() || t('label_reminder_text'),
+      detail: remindTitle.trim() ? remindText.trim() : "",
       createdAt: Date.now(),
     } as typeof goLog[number];
     try {
@@ -9137,13 +9166,13 @@ function HomeScreenContent() {
       }, () => { if (!active()) throw new Error("GO_ALARM_inactive"); });
       if (!active()) return;
       setGoLog(getGoLogSnapshot());
-      setRemindOpen(false); setRemindText(""); setRemindTime(""); setRemindPreset(null);
+      setRemindOpen(false); setRemindTitle(""); setRemindText(""); setRemindTime(""); setRemindPreset(null);
       const reports = await refreshNativeTaskReminders(expected, true);
       if (active()) showToast(describeReminders(entry, reports), "info");
     } catch {
       await recordAlarmReconciliation([{ taskId: "", minutes: 0, status: "failed", cause: "persistence" }], expected.context, Platform.OS);
       if (active()) showToast("Alarma no activada", "info");
-    } finally { reminderSaveLock.current = false; }
+    } finally { reminderSaveLock.current = false; setRemindSaving(false); }
   };
 
   const addLogEntry = (
@@ -11613,6 +11642,9 @@ function HomeScreenContent() {
   // Nunca salta pasos ni cierra todo de golpe — cada pulsación retrocede
   // exactamente un nivel.
   const closeTopLayer = () => {
+    if(goChatOpen&&(calculatorOpen||remindOpen)){setGoChatOpen(false);return;}
+    if (calculatorOpen) { setCalculatorOpen(false); return; }
+    if (remindOpen) { setRemindOpen(false); return; }
     if (sportsEventsOpen) { setSportsEventsOpen(false); return; }
     // ── -1. CHECKOUT MARKETPLACE — retrocede a orbit normal ───────────────
     if (marketplaceCheckout !== null) {
@@ -11971,7 +12003,7 @@ function HomeScreenContent() {
   // The actual surface can be smaller than the window; other screens keep their geometry.
   const screen = !anyOverlayOpen && landingSurfaceSize ? landingSurfaceSize : landingWindow;
   const uiScaleFactor = anyOverlayOpen ? landingPresetScale(uiScale)
-    : fitLandingScale(uiScale, screen.width, screen.height, insets);
+    : fitLandingScale(uiScale, screen.width, screen.height, insets, true);
 
   // Bases en estandar (scale=1.0). Compacto y grande escalan linealmente.
   const goSize = Math.round(128 * uiScaleFactor);
@@ -13648,6 +13680,7 @@ function HomeScreenContent() {
     setDirectLandingExit(false);
   };
   const goDirectlyToLanding = () => {
+    setCalculatorOpen(false);setRemindOpen(false);
     spaceAiHomeOriginRef.current = false;
     adminModuleReturnRef.current = null;
     setAdminModulesLandingReturn(false);
@@ -14156,7 +14189,7 @@ function HomeScreenContent() {
     calibration: 0,
   });
   const compactLandingGeometry = compactLandingOrbit({
-    functional:true,
+    functional:true, directTools:true,
     goSize, orbitRadius, orbitSize: orbitBtnSize, orbitCount: INTENTS.length + 1, orbitVisible: true,
     satelliteRadius: microR, satelliteSize: microSz,
     satellites: visibleLandingSatelliteKeys(Object.keys(LANDING_SATELLITE_DEGREES), isUserV1Surface)
@@ -14192,10 +14225,12 @@ function HomeScreenContent() {
     !landingActionsSlot && landingHasActionSelector && (landingHasNext || landingHasChanges));
   const landingLowerOffsets = landingArrangement.offsets;
   const landingDisplayCloseRect = landingArrangement.closeRect;
+  const landingAdminAuthorized = authBootstrapComplete && !goAuthOpen && !!adminAccess.userId
+    && adminAccess.allowed && !adminAccess.checking && !adminAccess.unavailable;
   const landingNavigationCloseRect = (() => {
     const bounds = { x: insets.left, y: insets.top, width: screen.width-insets.left-insets.right, height: screen.height-insets.top-insets.bottom };
     const preferred = { ...landingDisplayCloseRect, x: handedness === "right" ? landingDisplayCloseRect.x-24 : landingDisplayCloseRect.x, y: landingDisplayCloseRect.y-24, width: 64, height: 64 };
-    const obstacles = [...(compactLandingActive?[...compactLandingGeometry.obstacles,...compactLandingGeometry.fixedObstacles]:landingOrbitObstacles),...closeHeaderObstacles,...closeReservedColumn,...(compactLandingActive?[compactLandingGeometry.help]:landingContentGeometry?[{...landingContentGeometry.help,y:landingContentGeometry.help.y+landingOffsetY}]:[])];
+    const obstacles = [...(landingAdminAuthorized && goView.isAdminView && shoppingShortcutVisible && compactLandingGeometry.espacios ? [compactLandingGeometry.espacios] : []),...(compactLandingActive?[...compactLandingGeometry.obstacles,...compactLandingGeometry.fixedObstacles]:landingOrbitObstacles),...closeHeaderObstacles,...closeReservedColumn,...(compactLandingActive?[compactLandingGeometry.help]:landingContentGeometry?[{...landingContentGeometry.help,y:landingContentGeometry.help.y+landingOffsetY}]:[])];
     // On narrow screens the close target can occupy the only corner between LIST and COMIDA.
     // Reserve that corner when it is otherwise clear, moving only the close target if needed.
     const list = compactLandingGeometry.obstacles.find(rect => rect.key === "list");
@@ -14231,11 +14266,10 @@ function HomeScreenContent() {
       [...compactLandingGeometry.obstacles, ...compactLandingGeometry.fixedObstacles,
         compactLandingGeometry.help, landingNavigationCloseRect], list, food);
   })();
-  const landingAdminAuthorized = authBootstrapComplete && !goAuthOpen && !!adminAccess.userId
-    && adminAccess.allowed && !adminAccess.checking && !adminAccess.unavailable;
   const landingAdminRect = landingAdminAuthorized && compactLandingActive && shoppingShortcutVisible && !adminDashOpen
     ? placeLandingAdmin({ circles: compactLandingGeometry.obstacles,
       obstacles: [...compactLandingGeometry.fixedObstacles, compactLandingGeometry.help, landingNavigationCloseRect,
+        ...(goView.isAdminView && compactLandingGeometry.espacios ? [compactLandingGeometry.espacios] : []),
         ...(landingShoppingRect ? [landingShoppingRect] : []), ...(landingActionsRootRect ? [landingActionsRootRect] : [])],
       bounds: { ...compactLandingGeometry.bounds, bottom: Math.min(compactLandingGeometry.bounds.bottom,
         landingOrbitSafeBounds({ surface: { ...screen, ...landingSurfaceOrigin }, viewport: landingWindow, insets }).bottom) },
@@ -14247,7 +14281,7 @@ function HomeScreenContent() {
     const sport = compactLandingGeometry.obstacles.find(rect => rect.key === "orbit-5");
     const go = compactLandingGeometry.obstacles.find(rect => rect.key === "GO");
     if (!settings || !sport || !go) return null;
-    return landingEspaciosPlacement(settings, sport, go, fourthLevel.touchSize,
+    return compactLandingGeometry.espacios ?? landingEspaciosPlacement(settings, sport, go, fourthLevel.touchSize,
       compactLandingBounds, [...compactLandingGeometry.obstacles,
         ...compactLandingGeometry.fixedObstacles, compactLandingGeometry.help,
         landingNavigationCloseRect, ...(landingShoppingRect ? [{ ...landingShoppingRect, key: "cart" }] : []),
@@ -18943,6 +18977,12 @@ function HomeScreenContent() {
             left={orbitWrapSize/2+compactLandingGeometry.anchored.reservations.x-compactLandingGeometry.center.x}
             top={orbitWrapSize/2+compactLandingGeometry.anchored.reservations.y-compactLandingGeometry.center.y}
             onPress={()=>{setOtrosOpen(false);openCalendarReservation();}}/>}
+          {compactLandingActive && !supportMode && shoppingShortcutVisible && compactLandingGeometry.directTools.map(rect=><LandingQuickTool
+            key={rect.key} kind={rect.key as "reminder"|"calculator"|"torch"} onAskAi={()=>openAi()}
+            label={rect.key==="reminder"?(lang==="en"?"Reminder":"Recordatorio"):rect.key==="calculator"?(lang==="en"?"Calculator":"Calculadora"):(lang==="en"?"Flashlight":"Linterna")}
+            touchSize={fourthLevel.touchSize} visualSize={fourthLevel.visualSize} active={rect.key==="torch"&&torchActive}
+            left={orbitWrapSize/2+rect.x-compactLandingGeometry.center.x} top={orbitWrapSize/2+rect.y-compactLandingGeometry.center.y}
+            onPress={rect.key==="reminder"?openDirectReminder:rect.key==="calculator"?openLandingCalculator:toggleLandingTorch}/>)}
           {landingAdminAuthorized && landingAdminRect && <LandingAdminShortcut
             touchSize={fourthLevel.touchSize} visualSize={fourthLevel.visualSize}
             left={orbitWrapSize / 2 + landingAdminRect.x - compactLandingGeometry.center.x}
@@ -21859,88 +21899,55 @@ function HomeScreenContent() {
         </View>
       </Modal>
 
+      <BottomSheet visible={calculatorOpen} onClose={()=>{if(goChatOpen)setGoChatOpen(false);else setCalculatorOpen(false);}}
+        blockPan={goChatOpen} modalOverlay={calculatorOpen&&goChatOpen?<GoScreenHost>{goChatScreen}</GoScreenHost>:undefined} title={lang==="en"?"Calculator":"Calculadora"} paddingBottom={paddingBottom+20} compactHeader dragToClose>
+        <GoCalculator key={noteIdentity.scope?.userId||"anonymous"} onOpenAi={()=>openAi()}/>
+      </BottomSheet>
+
       {/* ── RECUÉRDAME — panel compacto tras seleccionar hora en el reloj GO ── */}
       <BottomSheet
         visible={remindOpen}
-        onClose={() => { setRemindOpen(false); setRemindText(""); setRemindTime(""); setRemindPreset(null); }}
+        blockPan={goChatOpen}
+        modalOverlay={remindOpen&&goChatOpen?<GoScreenHost>{goChatScreen}</GoScreenHost>:undefined}
+        onClose={() => { if(goChatOpen){setGoChatOpen(false);return;}setRemindOpen(false); setRemindTitle(""); setRemindText(""); setRemindTime(""); setRemindPreset(null); }}
         title={t("panel_reminder")}
         paddingBottom={paddingBottom + 20}
-        compact
+        compactHeader
+        noteKeyboardScroll
         dragToClose
         onPanelHeightChange={setOverlayPanelHeight}
       >
         <View style={{ paddingHorizontal: 4, paddingBottom: 8, gap: 12 }}>
-          {/* Hora — toca para volver al reloj */}
-          <TouchableOpacity
-            onPress={() => {
-              Haptics.selectionAsync();
-              setRemindOpen(false);
-              const [hour, minute] = remindTime.split(":");
-              setClockH12(Number(hour) % 12 || 12);
-              setClockPeriod(remindTime ? (Number(hour) >= 12 ? "PM" : "AM") : null);
-              setClockPhase("hours");
-              setRemindMinuteDraft(minute || "00");
-              setRemindClockError("");
-              remindClockModeRef.current = true;
-              setRemindClockOpen(true);
-            }}
-            activeOpacity={0.8}
-            style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "rgba(255,255,255,0.05)", borderWidth: 1, borderColor: "rgba(255,255,255,0.12)", borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10 }}
-          >
-            <Text style={{ color: "#ffffff", fontSize: 26, fontWeight: "200", letterSpacing: 3 }}>
-              {localizeLabel(remindDateLabel)} · {remindTime}
-            </Text>
-            <Feather name="edit-2" size={12} color="rgba(255,255,255,0.35)" />
-          </TouchableOpacity>
-
-          {/* Campo texto + mic pegado a la derecha */}
-          <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
-            <TextInput
-              value={remindText}
-              onChangeText={setRemindText}
-              placeholder={t('remind_what')}
-              placeholderTextColor="rgba(255,255,255,0.25)"
-              maxLength={400}
-              multiline
-              scrollEnabled={remindInputHeight >= 140}
-              onContentSizeChange={(e) => {
-                const h = Math.min(140, Math.max(44, e.nativeEvent.contentSize.height + 24));
-                setRemindInputHeight(h);
-              }}
-              style={{ flex: 1, color: "#ffffff", fontSize: 15, fontWeight: "400", paddingHorizontal: 12, paddingTop: 12, paddingBottom: 12, borderRadius: 12, backgroundColor: "rgba(255,255,255,0.05)", borderWidth: 1, borderColor: remindText ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.08)", minHeight: 44, height: remindInputHeight, maxHeight: 140, textAlignVertical: "top" }}
-            />
-            {/* Mic — pegado al campo */}
-            <TouchableOpacity onPress={() => { Haptics.selectionAsync(); showToast(t('tap_go_to_speak')); }} activeOpacity={0.75} style={{ width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.05)", borderWidth: 1, borderColor: "rgba(255,255,255,0.12)", marginBottom: 0 }}>
-              <Feather name="mic" size={15} color="rgba(255,255,255,0.5)" />
-            </TouchableOpacity>
-          </View>
+          <GoReminderFields visible={remindOpen} identity={`${noteIdentity.scope?.userId||""}:${noteIdentity.scope?.context||""}`}
+            draft={{title:remindTitle,content:remindText,dateISO:remindDateISO,time:remindTime}}
+            onChange={draft=>{setRemindTitle(draft.title);setRemindText(draft.content);setRemindDateISO(draft.dateISO);setRemindTime(draft.time);if(validNoteDate(draft.dateISO))setRemindDateLabel(formatDayLabel(new Date(draft.dateISO+"T12:00:00")));}}
+            onOpenAi={()=>openAi(true)}
+            onOpenClock={()=>{setRemindOpen(false);const [hour,minute]=remindTime.split(":");setClockH12(Number(hour)%12||12);setClockPeriod(remindTime?(Number(hour)>=12?"PM":"AM"):null);setClockPhase("hours");setRemindMinuteDraft(minute||"00");setRemindClockError("");remindClockModeRef.current=true;setRemindClockOpen(true);}}/>
 
           {/* Fila de acciones: campanas + GUARDAR */}
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
             {/* Campana silenciosa */}
-            <TouchableOpacity
+            <GoPressable
               onPress={() => { Haptics.selectionAsync(); setRemindAlertType("discreta"); }}
-              activeOpacity={0.75}
-              style={{ width: 40, height: 40, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: remindAlertType === "discreta" ? "rgba(255,255,255,0.12)" : "#0e0e10", borderWidth: 1.5, borderColor: remindAlertType === "discreta" ? "#ffffff" : "rgba(255,255,255,0.2)" }}
+              style={{ width: 44, height: 44, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: remindAlertType === "discreta" ? "rgba(255,255,255,0.12)" : "#0e0e10", borderWidth: 1.5, borderColor: remindAlertType === "discreta" ? "#ffffff" : "rgba(255,255,255,0.2)" }}
             >
               <Feather name="bell-off" size={15} color={remindAlertType === "discreta" ? "#ffffff" : "rgba(255,255,255,0.45)"} />
-            </TouchableOpacity>
+            </GoPressable>
             {/* Campana sonido */}
-            <TouchableOpacity
+            <GoPressable
               onPress={() => { Haptics.selectionAsync(); setRemindAlertType("despertador"); }}
-              activeOpacity={0.75}
-              style={{ width: 40, height: 40, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: remindAlertType === "despertador" ? "#ffffff" : "#0e0e10", borderWidth: 1.5, borderColor: remindAlertType === "despertador" ? "#ffffff" : "rgba(255,255,255,0.2)" }}
+              style={{ width: 44, height: 44, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: remindAlertType === "despertador" ? "#ffffff" : "#0e0e10", borderWidth: 1.5, borderColor: remindAlertType === "despertador" ? "#ffffff" : "rgba(255,255,255,0.2)" }}
             >
               <Feather name="bell" size={15} color={remindAlertType === "despertador" ? "#0e0e10" : "rgba(255,255,255,0.45)"} />
-            </TouchableOpacity>
+            </GoPressable>
             {/* Guardar */}
-            <TouchableOpacity
+            <GoPressable busy={remindSaving} testID="reminder-confirm" accessibilityRole="button"
               onPress={createReminder}
-              activeOpacity={0.82}
+
               style={{ paddingVertical: 10, paddingHorizontal: 20, borderRadius: 10, backgroundColor: "#ffffff" }}
             >
-              <Text style={{ color: "#0e0e10", fontSize: 12, fontWeight: "700", letterSpacing: 0.8 }}>SAVE</Text>
-            </TouchableOpacity>
+              <Text style={{ color: "#0e0e10", fontSize: 12, fontWeight: "700", letterSpacing: 0.8 }}>{lang==="en"?"CONFIRM":"CONFIRMAR"}</Text>
+            </GoPressable>
           </View>
         </View>
       </BottomSheet>
@@ -22896,7 +22903,7 @@ function HomeScreenContent() {
 
 
       {/* GO CHAT SCREEN — asistente de reservas V1 */}
-      {!calOpen && !directLandingExit && !messagesOpen && goChatScreen}
+      {!calOpen && !directLandingExit && !messagesOpen && !calculatorOpen && !remindOpen && goChatScreen}
 
       {/* MENSAJES GO — pantalla de mensajería interna */}
       {!calOpen && !directLandingExit && !messageEntryId && messagesScreen}

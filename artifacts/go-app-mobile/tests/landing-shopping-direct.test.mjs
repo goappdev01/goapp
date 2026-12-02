@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const ts = require('typescript');
-const { fixture, devices } = require('./helpers/landing-qr-fixture.cjs');
+const { fixtureLegacy:fixture, devices } = require('./helpers/landing-qr-fixture.cjs');
 
 const separated = (a, b, gap = 3.9) => a.x + a.width + gap <= b.x || b.x + b.width + gap <= a.x
   || a.y + a.height + gap <= b.y || b.y + b.height + gap <= a.y;

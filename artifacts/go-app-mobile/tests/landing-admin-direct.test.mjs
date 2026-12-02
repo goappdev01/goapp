@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),ts=require('typescript');
-const {fixture,devices,source,ast,decl,transpile,load}=require('./helpers/landing-qr-fixture.cjs');
+const {fixtureLegacy:fixture,devices,source,ast,decl,transpile,load}=require('./helpers/landing-qr-fixture.cjs');
 const {placeLandingAdmin}=load('components/landing/landingAdminPlacement.ts');
 const {landingEspaciosPlacement}=load('components/landing/landingEspaciosPlacement.ts');
 const expression=name=>decl(name).initializer.getText(ast);

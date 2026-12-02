@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),ts=require('typescript');
-const {source,ast,nodes,decl,transpile,load,fixture,devices}=require('./helpers/landing-qr-fixture.cjs');
+const {source,ast,nodes,decl,transpile,load,fixtureLegacy:fixture,devices}=require('./helpers/landing-qr-fixture.cjs');
 const purpose=load('components/landing/landingOrbitPurpose.ts');
 const plain=x=>JSON.parse(JSON.stringify(x));
 const base=execFileSync('git',['show','32b53a1e8648d5b91e66396e5ad329accf2542bd:artifacts/go-app-mobile/app/index.tsx'],{encoding:'utf8',maxBuffer:8*1024*1024});
@@ -40,7 +40,7 @@ test('white Reservations invokes the existing booking engine directly, without o
 test('Help keeps the current support action; Admin and Espacios keep exactly their effective authorization predicates',()=>{
  const help=jsx('landing-help-button');assert.equal(attr(help,'onPress').expression.getText(ast),'toggleLandingHelp');let open=false;
  const fn=vm.runInNewContext(transpile('result='+decl('toggleLandingHelp').initializer.getText(ast)),{result:null,setSupportMode:apply=>{open=apply(open);}});fn();assert.equal(open,true);fn();assert.equal(open,false);
- for(const name of ['landingAdminAuthorized','landingAdminRect','landingEspaciosRect','handleOpenAdmin','handleSelectOwnerView','renderLandingHumanity','goSize','orbitRadius','orbitBtnSize','microSz','microR','INTENTS']){
+ for(const name of ['landingAdminAuthorized','handleOpenAdmin','handleSelectOwnerView','renderLandingHumanity','goSize','orbitRadius','orbitBtnSize','microSz','microR','INTENTS']){
   const current=decl(name)||nodes.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text===name),prior=oldNodes.find(n=>ts.isVariableDeclaration(n)&&n.name.getText(old)===name||ts.isFunctionDeclaration(n)&&n.name?.text===name);assert.ok(current&&prior,name);assert.equal(current.getText(ast).replace(/\s+/g,''),prior.getText(old).replace(/\s+/g,''),name+' remains intact');
  }
 });

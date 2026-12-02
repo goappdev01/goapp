@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {createRequire} from 'node:module';
-const req=createRequire(import.meta.url),{fixture,devices,source,ast,nodes,decl,transpile}=req('./helpers/landing-qr-fixture.cjs'),ts=req('typescript');
+const req=createRequire(import.meta.url),{fixtureLegacy:fixture,devices,source,ast,nodes,decl,transpile}=req('./helpers/landing-qr-fixture.cjs'),ts=req('typescript');
 const devicesToCheck=[...devices,{width:844,height:368,insets:{top:0,bottom:21,left:44,right:44}}];
 const plain=v=>JSON.parse(JSON.stringify(v));
 const overlap=(a,b,gap=0)=>a.x<b.x+b.width+gap-.001&&a.x+a.width+gap>b.x+.001&&a.y<b.y+b.height+gap-.001&&a.y+a.height+gap>b.y+.001;

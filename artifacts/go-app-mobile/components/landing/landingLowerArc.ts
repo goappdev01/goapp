@@ -1,3 +1,4 @@
+import { LANDING_SATELLITE_DEGREES } from "./landingResponsiveLayout";
 import { placeLandingExteriorSatellite } from "./landingEspaciosPlacement";
 type Rect = { x: number; y: number; width: number; height: number };
 type Point = { x: number; y: number };
@@ -71,7 +72,7 @@ export function landingOrbitSafeBounds({ surface, viewport, insets, calibration 
  * former help corner and AYUDA uses the exterior USUARIO–OTRO gap. Mirror the
  * complete composition as a unit; labels and icons are never flipped. */
 export function compactLandingOrbit(input: Omit<Input, "center" | "bounds"> & {
-  functional?: boolean; helpSize: number; alignment: "left" | "center" | "right"; bounds: Bounds; obstacles?: readonly Rect[]; preferredCenterX?: number;
+  functional?: boolean; directTools?: boolean; helpSize: number; alignment: "left" | "center" | "right"; bounds: Bounds; obstacles?: readonly Rect[]; preferredCenterX?: number;
 }) {
   const gap = 2;
   const canonical = landingOrbitNodes({ ...input, center: { x: 0, y: 0 } });
@@ -140,10 +141,44 @@ export function compactLandingOrbit(input: Omit<Input, "center" | "bounds"> & {
   // Retain the published placement guides for other satellites and floats.
   // Render only the refined anchors: they fit safely inside the same envelope
   // without triggering a re-layout of ADMIN, GO Espacios, cart or navigation.
-  return { center, help: move(help), reservations:upperHelp?move(booking):undefined,
+  const base = { center, help: move(help), reservations:upperHelp?move(booking):undefined,
     anchored: { help: anchoredHelp, reservations: upperHelp ? anchoredBooking : undefined },
     helpVisualSize: input.helpSize, obstacles: [...relative,...(upperHelp?[{...booking,key:"reservations"}]:[])].map(move), mirrored, gap, fixedObstacles: fixed, bounds,
     fitted: found && right - left <= bounds.right - bounds.left + .001
       && bottom - top <= bounds.bottom - bounds.top + .001,
     frame: { x: center.x + left, y: center.y + top, width: right - left, height: bottom - top } };
+  if (!input.directTools) return { ...base, directTools: [] as (Rect & { key:string })[], espacios: undefined as Rect | undefined, translation: {x:0,y:0} };
+  // New exterior controls share the existing circle-intersection engine.
+  // No diameter or angle changes: only the authorized minimal common translation.
+  const reach=localReach*2, unconstrained={left:center.x-reach,right:center.x+reach,top:center.y-reach,bottom:center.y+reach};
+  const exterior=(key:string,firstKey:string,secondKey:string)=>{
+    // A hidden slot may anchor geometry, but never becomes a control or hitbox.
+    const reference=(key:string)=>{
+      const existing=painted.find(n=>n.key===key);if(existing)return existing;
+      const degrees=LANDING_SATELLITE_DEGREES[key];if(degrees===undefined)return undefined;
+      const radians=degrees*Math.PI/180,size=input.satelliteSize;
+      return {key,x:center.x+(mirrored?-1:1)*Math.cos(radians)*input.satelliteRadius-size/2,
+        y:center.y+Math.sin(radians)*input.satelliteRadius-size/2,width:size,height:size};
+    };
+    const first=reference(firstKey),second=reference(secondKey);
+    if(!first||!second)return null;
+    const visual=placeLandingExteriorSatellite(first,second,painted[0],input.helpSize,unconstrained,painted);
+    if(!visual)return null;
+    const pad=(Math.max(44,input.helpSize)-input.helpSize)/2;
+    return {key,x:visual.x-pad,y:visual.y-pad,width:visual.width+2*pad,height:visual.height+2*pad};
+  };
+  const directTools=[exterior("reminder","bell","orbit-0"),exterior("calculator","contacts","orbit-4"),exterior("torch","orbit-2","map")]
+    .filter((r):r is Rect & {key:string}=>!!r);
+  const espacios=exterior("espacios","messages","orbit-5");
+  const footprint=[...base.obstacles,base.anchored.help,...directTools,...(espacios?[espacios]:[])];
+  const minX=Math.min(...footprint.map(r=>r.x)),maxX=Math.max(...footprint.map(r=>r.x+r.width));
+  const minY=Math.min(...footprint.map(r=>r.y)),maxY=Math.max(...footprint.map(r=>r.y+r.height));
+  const dx=maxX>bounds.right?bounds.right-maxX:minX<bounds.left?bounds.left-minX:0;
+  const dy=Math.min(0,bounds.bottom-maxY);
+  const translate=<T extends Rect>(r:T):T=>({...r,x:r.x+dx,y:r.y+dy});
+  return {...base,center:{x:center.x+dx,y:center.y+dy},help:translate(base.help),reservations:base.reservations?translate(base.reservations):undefined,
+    anchored:{help:translate(base.anchored.help),reservations:base.anchored.reservations?translate(base.anchored.reservations):undefined},
+    obstacles:[...base.obstacles.map(translate),...directTools.map(translate)],directTools:directTools.map(translate),espacios:espacios?translate(espacios):undefined,
+    translation:{x:dx,y:dy},frame:{x:minX+dx,y:minY+dy,width:maxX-minX,height:maxY-minY},
+    fitted:base.fitted&&minX+dx>=bounds.left-.001&&maxX+dx<=bounds.right+.001&&minY+dy>=bounds.top-.001};
 }

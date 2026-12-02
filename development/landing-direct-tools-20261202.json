@@ -1,0 +1,59 @@
+{
+  "mission": "Landing direct Reminder/Calculator/Flashlight accesses",
+  "date": "2026-12-02",
+  "baseMain": "71900c3ce6bf528420b160447bb1cc69f2bb8215",
+  "authorizations": [
+    "Minimal common upward/side translation while preserving relative circular geometry",
+    "GO Espacios between DEPORTE and CHAT",
+    "Minimal proportional common fit ONLY if the whole composition cannot fit; never individual sphere shrinking"
+  ],
+  "features": {
+    "reminder": "Existing reminder BottomSheet, writer, private GO record and native notification scheduler. Direct opening creates no note. Editable title/content/date/time; existing local GO interpreter prepares selected text without network or paid inference. Ambiguous10:00/22:00 remains an explicit choice. Existing native recognition adapter, with truthful Expo Go limitation and keyboard dictation/manual alternatives.",
+    "calculator": "Official generic Android MAIN/APP_CALCULATOR launch through optional already compiled ExpoIntentLauncher. Otherwise opens embedded arithmetic immediately. Bounded parser without eval/network; errors, percent, decimals, signs and result replacement. No new dependency.",
+    "torch": "White access and guarded controller only. This Expo Go/project has no GoDeviceTorch native bridge; pressing reports unavailability instead of pretending that LED is on. Native availability/setEnabled acknowledgements are required before highlighting active state; interruption/concurrency/off-refusal tested with isolated ports. Real LED switching is NOT delivered or physically verified in Expo Go.",
+    "ai": "Existing GO IA conversation reused inside tool presenter, preserving the unsaved draft and central consent/access/budget. GO IA button in forms and long press on direct tools. No second chat/model or automatic user-data transmission."
+  },
+  "geometry": "Reuse existing circle-intersection helper.2pt equal border gaps for each approved pair; one shared minimal translation. Existing responsive scale is adapted only when full outer white ring cannot fit. Geometry-only hidden slots do not render controls or grant access. Admin and Spaces keep effective authorization.",
+  "validation": {
+    "uniqueDirectedChecks": 202,
+    "initialRunPassed": 201,
+    "lastAffectedSubsetPassed": 114,
+    "typescript": "passed",
+    "diffCheck": "passed",
+    "persisted": "Actual GO store written and reopened in an isolated filesystem fixture, stable owner/title/content/date and one record under double confirmation; OS delivery mocked, not a physical notification.",
+    "ui": "React lifecycle interactions, manual-edit/session/close protection, arithmetic, existing note interpretation and native reminder scheduler regression.",
+    "sizes": "320/360/375/390/430 portrait and768/1024 tablet;3presets,both hands,3profiles; exact equal border gaps, safe bounds, no new circle/panel/float overlap.",
+    "visual": "Inspected geometry diagnostic from actual Home calculations. Not a native screenshot.",
+    "physical": "Pending Raul iPhone and Android/tablet checks. Native direct speech and LED require compatible independently compiled native capabilities; no build installed or paid."
+  },
+  "untouched": [
+    "PC1",
+    "8089 assigned copy",
+    "Tailscale",
+    "Railway configuration and API code",
+    "Supabase and data",
+    "Business/pilot/catalogue functionality",
+    "Authentication/roles",
+    "GO IA4USD budget and disabled booking tools"
+  ],
+  "newDependencies": 0,
+  "migrations": 0,
+  "paidInferences": 0,
+  "factoryActivated": false,
+  "backendDeployment": "No backend modification or migration needed. Railway exact deployment not inspected: connector/CLI/browser capability unavailable in this chat; no rebuild triggered by agent.",
+  "officialSourcesChecked": [
+    "https://docs.expo.dev/versions/latest/sdk/camera/",
+    "https://docs.expo.dev/versions/latest/sdk/intent-launcher/",
+    "https://raw.githubusercontent.com/expo/expo/sdk-58/packages/expo-intent-launcher/src/IntentLauncher.ts",
+    "https://developer.android.com/reference/android/content/Intent#CATEGORY_APP_CALCULATOR",
+    "https://docs.expo.dev/modules/get-started/"
+  ],
+  "ownerChecklist": [
+    "Reload exp://100.88.150.79:8088",
+    "Bell between NOTA and REUNION: fill or dictate through available device path; review ambiguous time and confirm only your intended reminder",
+    "Calculator between CONTACTO and FIESTA:2+3=5; GO IA/back retains calculation",
+    "Torch between CAFE and MAPA: Expo Go must report native capability absence, with no false active state",
+    "GO Espacios between DEPORTE and CHAT, same authorized screen",
+    "Check safe edges, both hands and large preset proportional fit"
+  ]
+}
