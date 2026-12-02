@@ -43,6 +43,9 @@ test('phone recovery finds retained MOV originals behind prepared metadata, pres
     const api = await import(pathToFileURL(modulePath).href);
     assert.equal(api.canRecoverCapturesOnPc1(SPACE), true);
     assert.equal(api.canRecoverCapturesOnPc1('22222222-2222-4222-8222-222222222222'), false);
+    globalThis.goRecoveryFixture.constants.expoConfig.hostUri = 'another-computer:8089';
+    assert.equal(api.canRecoverCapturesOnPc1(SPACE), false);
+    globalThis.goRecoveryFixture.constants.expoConfig.hostUri = '100.105.48.111:8089';
     const item = id => ({ id, kind: 'video', phase: null, name: id + '.MOV', mimeType: 'video/mp4', bytes: 38418233,
       fileKey: `go-espacios-demo/owner/${id}-prepared.mp4` });
     const queue = [item('first'), item('pending'), item('missing'), item('rejected')], before = JSON.stringify(queue);

@@ -6,8 +6,7 @@ import type { SpaceAttachment } from './spatialTypes';
 
 const SALON = '5111d445-783c-44e4-be07-0360014ae4af';
 export const canRecoverCapturesOnPc1 = (spaceId: string) => __DEV__ && spaceId === SALON
-  && typeof Constants.expoConfig?.hostUri === 'string'
-  && /^[a-zA-Z0-9.\[\]:-]+:8089$/.test(Constants.expoConfig.hostUri);
+  && Constants.expoConfig?.hostUri === '100.105.48.111:8089';
 
 /** Preserve originals; never remove a queue entry or authorise reconstruction. */
 export async function recoverCapturesOnPc1(userId: string, spaceId: string, items: SpaceAttachment[],

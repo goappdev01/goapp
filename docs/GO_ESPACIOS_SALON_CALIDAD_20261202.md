@@ -12,6 +12,8 @@ Es una copia preparada. Los metadatos conservan el hash del MOV original de 84.6
 
 Se incorpora recuperación optativa **solo en 8089 y para SALÓN**: «Conservar originales en PC1», en Vídeos guardados. Revalida el acceso contra la API oficial, copia el MOV/MP4 original por IDs de la cola/catálogo del espacio y devuelve recibos con tamaño y SHA-256. No borra archivos ni entradas de cola, no envía al proveedor, no cambia permisos. Reintentos idénticos no duplican el original; bytes diferentes se conservan separadamente. Archivos interrumpidos quedan como `.partial`, nunca como una copia completa. No hay ruta pública de descarga.
 
+El cliente restringe esta recuperación a la dirección autorizada `100.105.48.111:8089`; no se ofrece ni se envían credenciales a otros Metros/ordenadores.
+
 Destino privado: `%LOCALAPPDATA%\GO Espacios\recovered\<spaceId>`. La copia preparada ya está archivada y verificada. La recuperación de los pendientes necesita que el iPhone ejecute esta transferencia; Windows no puede leer por sí solo el sandbox de Expo Go.
 
 ## Defecto encontrado y corrección ejecutada
@@ -37,6 +39,8 @@ Comparación de las 1.395.282 esquinas: diferencia máxima `9,5367431640625e-7` 
 Se reutiliza la auditoría completa de los 2.323 fotogramas ya decodificados, sin repetirla. Selección de la mejor puntuación de detalle aceptada por cada medio segundo: **155 JPEG a resolución nativa 1920 × 1080**, sin escalarlos a 1280. Los originales y sus hashes permanecen intactos. Los umbrales de luz/detalle no rechazaron candidatos; esto no certifica enfoque óptico, solapamiento ni geometría. Se excluyen del procesamiento los demás candidatos temporales, no del vídeo conservado.
 
 Carpeta `salon-quality-20261202\best-1080`: manifiesto de cada fotograma con instante real, puntuación, tamaño y hash; base COLMAP independiente. Extracción SIFT CPU terminada; emparejamiento global en ejecución para intentar conectar más perspectivas que la pasada secuencial anterior. No se publicará una nueva geometría sin comprobar registro, texturas, alineación y visor. Los diez pendientes no se incluyen ficticiamente en este cálculo.
+
+Una instantánea SQLite coherente, leída sin modificar la base del cálculo, contiene 985 parejas con al menos 40 correspondencias verificadas e integridad `ok`. La reconstrucción provisional de esa instantánea registra 97 cámaras y 13.816 puntos en un solo componente, incluidas imágenes del inicio y del final. No es el resultado definitivo del emparejamiento global ni sustituye al modelo servido. Quedan `registration-snapshot.db`, `mapping-snapshot.log` y `sparse-snapshot/0` para reproducibilidad sin repetir esta prueba.
 
 ## Motores y límites contrastados
 
