@@ -2,8 +2,9 @@
  * GoOcrImportSheet
  * ─────────────────────────────────────────────────────────────────────────────
  * Modal unificado para importar servicios desde imagen, PDF o enlace web.
- * GO IA usa aquí el mismo revisor, pero su entrada queda bloqueada hasta que
- * exista un intérprete empresarial autorizado por el servidor.
+ * Restauración usa solo GO IA: autorización antes de seleccionar, interpretación
+ * automática del archivo aceptado y confirmación de productos en el mismo revisor.
+ * Los lectores compartidos de otras actividades se conservan.
  *
  * Fases:
  *   url_input  → (solo isUrl=true) El usuario pega/escribe la URL
@@ -90,6 +91,8 @@ export type GoOcrImportSheetProps = {
   sourceFile?: { source: "image" | "pdf"; mime: string; content_base64: string } | null;
   isUrl?:    boolean;
   isAi?: boolean;
+  automaticMenu?: boolean;
+  selectionId?: string;
   aiAvailable?: boolean;
   onTryAi?: () => Promise<void>;
   cameraMode?: boolean;
@@ -134,6 +137,7 @@ export function GoOcrImportSheet({
   sourceFile,
   isUrl = false,
   isAi = false,
+  automaticMenu = false, selectionId,
   aiAvailable = false,
   onTryAi,
   cameraMode = false, sourceBusy = false, inputBusy = false, sourceError = "", onCameraCaptured, onCameraClose, onChooseAiCamera,
@@ -170,6 +174,8 @@ export function GoOcrImportSheet({
   const aiRequestId=useRef<string | undefined>(undefined);
   const confirmPending=useRef(false);
   const interpretPending=useRef(false);
+  const automaticInFlight=useRef(new Set<string>());
+  const automaticRuns=useRef(new Map<string,Promise<CatalogImportCandidate[]>>());
   const currentKind=useRef(defaultKind); currentKind.current=defaultKind;
   useEffect(()=>{
     if(defaultKind==="product") setSvcs(rows=>rows.map(row=>row.kind==="product"?row:{...row,kind:"product"}));
@@ -227,7 +233,7 @@ export function GoOcrImportSheet({
   // ── Scan animation ────────────────────────────────────────────────────────
 
   useEffect(() => {
-    if (phase !== "processing") return;
+    if (phase !== "processing" || automaticMenu) return;
 
     const loop = Animated.loop(
       Animated.sequence([
@@ -243,7 +249,7 @@ export function GoOcrImportSheet({
     const hintInt = setInterval(() => setHintIdx(i => (i + 1) % hints.length), 1600);
 
     return () => { loop.stop(); clearInterval(hintInt); };
-  }, [phase]);
+  }, [phase,automaticMenu]);
 
   // ── Fade in review ────────────────────────────────────────────────────────
 
@@ -305,6 +311,30 @@ export function GoOcrImportSheet({
       setPhase("error");
     } finally { interpretPending.current=false; }
   };
+
+  const runMenuInterpretation = (retry = false) => {
+    if(!sourceFile || !selectionId) return Promise.resolve();
+    const key=[businessId,ownerScope?.ownerUserId,ownerScope?.document,selectionId].join(":");
+    const generation=++extractionGeneration.current;
+    setPhase("processing");setErrorMsg("");
+    let run=automaticRuns.current.get(key);
+    if(!run || retry && !automaticInFlight.current.has(key)) {
+      // Explicit retry reuses the same server idempotency key, including ambiguous connection failures.
+      automaticInFlight.current.add(key);
+      run=interpretCatalogWithGoAi(businessId,"",sourceFile,true,ownerScope,selectionId);
+      automaticRuns.current.set(key,run);
+      void run.then(()=>automaticInFlight.current.delete(key),()=>automaticInFlight.current.delete(key));
+      if(automaticRuns.current.size>2) automaticRuns.current.delete(automaticRuns.current.keys().next().value!);
+    }
+    return run.then(rows=>{if(generation===extractionGeneration.current)showCandidates(rows,sourceFile);},error=>{
+      if(generation===extractionGeneration.current){setErrorMsg(catalogImportErrorMessage(error,true));setPhase("error");}
+    });
+  };
+  useEffect(()=>{
+    if(!automaticMenu || !isAi || !visible || !sourceFile || !selectionId || cameraMode || inputBusy || sourceBusy) return;
+    void runMenuInterpretation();
+    return ()=>{extractionGeneration.current++;};
+  },[visible,businessId,ownerScope?.ownerUserId,ownerScope?.document,isAi,automaticMenu,selectionId,sourceFile,cameraMode,inputBusy,sourceBusy]);
 
   useEffect(()=>{aiRequestId.current=undefined;},[sourceFile]);
 
@@ -394,7 +424,7 @@ export function GoOcrImportSheet({
       ? (lang === "en" ? "From PDF"    : "Desde PDF")
       : (lang === "en" ? "From image"  : "Desde imagen");
   const headerTitle =
-    phase === "ai_input" ? (lang === "en" ? "Import with GO IA" : "Importar con GO IA") :
+    phase === "ai_input" ? (lang === "en" ? "Import with GO IA" : (automaticMenu ? "Leer carta con GO IA" : "Importar con GO IA")) :
     phase === "url_input"  ? (lang === "en" ? "Import from link"   : "Importar desde enlace") :
     phase === "processing" ? (lang === "en" ? "Importing catalogue" : "Importando catálogo")     :
     phase === "review"     ? (lang === "en" ? "Review and confirm"  : "Revisar y confirmar")   :
@@ -486,17 +516,34 @@ export function GoOcrImportSheet({
     </ScrollView>
   );
 
+  const renderPrivacy = () => <>
+      <GoPressable testID="catalog-ai-privacy" accessibilityRole="button" onPress={()=>setPrivacyOpen(v=>!v)} accessibilityState={{expanded:privacyOpen}} style={{minHeight:44,justifyContent:"center"}}>
+        <Text style={{color:sourceColor,fontSize:14,fontWeight:"700"}}>{lang === "en" ? "Privacy and conditions" : "Privacidad y condiciones"}</Text>
+      </GoPressable>
+      {privacyOpen && <View testID="catalog-ai-privacy-content" style={{backgroundColor:CARD,padding:12,borderRadius:12,marginBottom:12}}>
+        <Text style={{color:TEXT,fontSize:14,lineHeight:20}}>{lang === "en"
+          ? "To prepare an editable catalogue, GO sends only your instructions and selected image, or the selected PDF pages, through its server to the current processor, OpenAI. Processing starts only after the action authorised on this screen. Choose only catalogue content and exclude unnecessary personal information. Cancel or remove the attachment before interpreting. The request uses store:false; this does not guarantee zero retention by the processor. GO IA can make mistakes: check names, prices, currency and allergens before saving. Interpretation does not save products or make reservations."
+          : "Para preparar un catálogo editable, GO envía únicamente tus instrucciones y la imagen seleccionada, o las páginas seleccionadas del PDF, mediante su servidor al proveedor de procesamiento actual, OpenAI. El procesamiento solo comienza tras la acción autorizada en esta pantalla. Selecciona solo el catálogo y evita datos personales innecesarios. Puedes cancelar o quitar el adjunto antes de interpretar. La solicitud utiliza store:false; esto no garantiza retención cero por el proveedor. GO IA puede cometer errores: revisa nombres, precios, moneda y alérgenos antes de guardar. Interpretar no guarda productos ni realiza reservas."}</Text>
+      </View>}
+    </>;
+
   const renderAiInput = () => (
     <ScrollView style={s.urlScroll} contentContainerStyle={s.urlScrollContent}
       keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      {automaticMenu && <>
+        <Text testID="catalog-menu-consent" style={{color:TEXT,fontSize:14,lineHeight:20,marginBottom:6}}>{lang==="en"
+          ? "By choosing Camera, Gallery or PDF, you authorise GO IA to process the file you accept. Interpretation starts automatically."
+          : "Al elegir Cámara, Galería o PDF, autorizas a GO IA a procesar el archivo que aceptes. La interpretación comenzará automáticamente."}</Text>
+        {renderPrivacy()}
+      </>}
       <View style={{gap:8,marginBottom:12}}>
-        <GoPressable testID="catalog-ai-camera" accessibilityRole="button" disabled={inputBusy} onPress={onChooseAiCamera} style={s.retryBtn}>
+        <GoPressable testID="catalog-ai-camera" accessibilityRole="button" disabled={inputBusy || (automaticMenu && !aiAvailable)} onPress={onChooseAiCamera} style={s.retryBtn}>
           <Feather name="camera" size={18} color={sourceColor}/><Text style={s.retryBtnTxt}>{lang === "en" ? "Take photo" : "Fotografiar"}</Text>
         </GoPressable>
-        <GoPressable testID="catalog-ai-photo" accessibilityRole="button" disabled={inputBusy} onPress={onChooseAiImage} style={s.retryBtn}>
+        <GoPressable testID="catalog-ai-photo" accessibilityRole="button" disabled={inputBusy || (automaticMenu && !aiAvailable)} onPress={onChooseAiImage} style={s.retryBtn}>
           <Feather name="image" size={18} color={sourceColor}/><Text style={s.retryBtnTxt}>{lang === "en" ? "Choose from gallery" : "Seleccionar imagen de galería"}</Text>
         </GoPressable>
-        <GoPressable testID="catalog-ai-pdf" accessibilityRole="button" disabled={inputBusy} onPress={onChooseAiPdf} style={s.retryBtn}>
+        <GoPressable testID="catalog-ai-pdf" accessibilityRole="button" disabled={inputBusy || (automaticMenu && !aiAvailable)} onPress={onChooseAiPdf} style={s.retryBtn}>
           <Feather name="file-text" size={18} color={sourceColor}/><Text style={s.retryBtnTxt}>{lang === "en" ? "Attach PDF" : "Adjuntar PDF"}</Text>
         </GoPressable>
       </View>
@@ -506,6 +553,7 @@ export function GoOcrImportSheet({
           <Feather name="x" size={18} color={GRAY}/>
         </GoPressable>
       </View>}
+      {!automaticMenu && <>
       <Text style={{color:TEXT,fontSize:14,marginBottom:6}}>{lang === "en" ? "Optional instructions · type or dictate" : "Instrucciones opcionales · escribe o dicta"}</Text>
       <TextInput testID="catalog-ai-text" style={[s.svcNameInput,{minHeight:88,textAlignVertical:"top",marginBottom:12}]}
         multiline maxLength={4000} value={aiText} onChangeText={value=>{aiRequestId.current=undefined;setAiText(value);}}
@@ -516,24 +564,18 @@ export function GoOcrImportSheet({
       <Text testID="catalog-ai-consent-notice" style={{color:TEXT,fontSize:13,lineHeight:19,marginBottom:6}}>{lang === "en"
         ? "By pressing Interpret with GO IA, you authorise processing of the selected content."
         : "Al pulsar Interpretar con GO IA, autorizas el procesamiento del contenido seleccionado"}</Text>
-      <GoPressable testID="catalog-ai-privacy" accessibilityRole="button" onPress={()=>setPrivacyOpen(v=>!v)} accessibilityState={{expanded:privacyOpen}} style={{minHeight:44,justifyContent:"center"}}>
-        <Text style={{color:sourceColor,fontSize:14,fontWeight:"700"}}>{lang === "en" ? "Privacy and conditions" : "Privacidad y condiciones"}</Text>
-      </GoPressable>
-      {privacyOpen && <View testID="catalog-ai-privacy-content" style={{backgroundColor:CARD,padding:12,borderRadius:12,marginBottom:12}}>
-        <Text style={{color:TEXT,fontSize:14,lineHeight:20}}>{lang === "en"
-          ? "To prepare an editable catalogue, GO sends only your instructions and selected image, or the rows read from the PDF, through its server to the current processor, OpenAI. Nothing is sent to this processor until you press Interpret with GO IA. Choose only catalogue content and exclude unnecessary personal information. Cancel or remove the attachment before interpreting. The request uses store:false; this does not guarantee zero retention by the processor. GO IA can make mistakes: check names, prices, currency and allergens before saving. Interpretation does not save products or make reservations."
-          : "Para preparar un catálogo editable, GO envía únicamente tus instrucciones y la imagen seleccionada, o las filas leídas del PDF, mediante su servidor al proveedor de procesamiento actual, OpenAI. No se envía al proveedor hasta pulsar Interpretar con GO IA. Selecciona solo el catálogo y evita datos personales innecesarios. Puedes cancelar o quitar el adjunto antes de interpretar. La solicitud utiliza store:false; esto no garantiza retención cero por el proveedor. GO IA puede cometer errores: revisa nombres, precios, moneda y alérgenos antes de guardar. Interpretar no guarda productos ni realiza reservas."}</Text>
-      </View>}
+      {renderPrivacy()}
+      </>}
       {!aiAvailable && <Text accessibilityRole="alert" style={{ color: GRAY, fontSize: 13, marginBottom: 14 }}>
-        {lang === "en" ? "GO IA catalogue interpretation is not active. Nothing has been sent or saved. Use photo, PDF or web import instead."
-          : "La interpretación de catálogos con GO IA no está activa. No se ha enviado ni guardado nada. Puedes usar fotografía, PDF o web."}
+        {automaticMenu ? (lang==="en"?"GO IA is unavailable. Try later or add products manually. Nothing was sent or saved.":"GO IA no está disponible. Inténtalo más tarde o añade los productos manualmente. No se ha enviado ni guardado nada.") : (lang === "en" ? "GO IA catalogue interpretation is not active. Nothing has been sent or saved. Use photo, PDF or web import instead."
+          : "La interpretación de catálogos con GO IA no está activa. No se ha enviado ni guardado nada. Puedes usar fotografía, PDF o web.")}
       </Text>}
-      <GoPressable testID="catalog-ai-interpret" accessibilityRole="button" onPress={handleAiInterpret}
+      {!automaticMenu && <GoPressable testID="catalog-ai-interpret" accessibilityRole="button" onPress={handleAiInterpret}
         disabled={!aiAvailable || inputBusy || (!aiText.trim() && !sourceFile)}
         style={[s.analyzeBtn, (!aiAvailable || inputBusy || (!aiText.trim() && !sourceFile)) && s.analyzeBtnDisabled]}>
         <Feather name="message-circle" size={15} color="#fff" />
         <Text style={s.analyzeBtnTxt}>{lang === "en" ? "Interpret with GO IA" : "Interpretar con GO IA"}</Text>
-      </GoPressable>
+      </GoPressable>}
     </ScrollView>
   );
 
@@ -548,7 +590,9 @@ export function GoOcrImportSheet({
     ? (isUrl ? "Analysing link"   : isPdf ? "Reading PDF"   : "Analysing image")
     : (isUrl ? "Analizando enlace" : isPdf ? "Leyendo PDF"  : "Analizando imagen");
 
-  const renderProcessing = () => (
+  const renderProcessing = () => automaticMenu ? <View style={s.processingWrap}>
+    <Text accessibilityLiveRegion="polite" testID="catalog-menu-processing" style={s.processingTitle}>{lang==="en"?"GO IA is interpreting your menu…":"GO IA está interpretando tu carta…"}</Text>
+  </View> : (
     <View style={s.processingWrap}>
       <View style={s.docOuter}>
         <View style={[s.docIllus, { height: DOC_H }]}>
@@ -620,10 +664,10 @@ export function GoOcrImportSheet({
                     onContentSizeChange={e=>{const height=Math.max(44,Math.ceil(e.nativeEvent.contentSize.height));if(Math.abs(height-(svc.nameHeight??44))>1)patchSvc(svc.id,{nameHeight:height});}}
                     onChangeText={v=>patchSvc(svc.id,{name:v})}
                     placeholder={lang === "en" ? "Name" : "Nombre"} placeholderTextColor={DIM} editable={!saving} />
-                  <View style={[s.priceField,narrowRow && {maxWidth:"100%"}]}>
+                  <View style={[s.priceField,!svc.priceInput.trim() && {backgroundColor:"#FFF3B0",borderColor:"#9A6700",borderWidth:2},narrowRow && {maxWidth:"100%"}]}>
                     <TextInput testID={`catalog-price-${index}`} accessibilityLabel={`${lang === "en" ? "Price" : "Precio"} ${svc.name}`}
                       style={s.priceInput} value={svc.priceInput} onChangeText={v=>patchSvc(svc.id,{priceInput:v})}
-                      keyboardType="decimal-pad" placeholder="—" placeholderTextColor={DIM} editable={!saving} selectTextOnFocus />
+                      keyboardType="decimal-pad" placeholder={lang==="en"?"Missing":"Falta"} placeholderTextColor={DIM} editable={!saving} selectTextOnFocus />
                     <Text style={s.metaUnit}>€</Text>
                   </View>
                 </View>
@@ -705,7 +749,10 @@ export function GoOcrImportSheet({
         <Feather name="refresh-cw" size={14} color={BLUE} />
         <Text style={s.retryBtnTxt}>{lang === "en" ? "Try again" : "Intentar de nuevo"}</Text>
       </GoPressable>}
-      {isAi && <GoPressable onPress={() => setPhase("ai_input")} style={s.retryBtn}>
+      {isAi && automaticMenu && sourceFile && <GoPressable testID="catalog-menu-retry" onPress={()=>runMenuInterpretation(true)} style={s.retryBtn}>
+        <Text style={s.retryBtnTxt}>{lang==="en"?"Retry with this file":"Reintentar con este archivo"}</Text>
+      </GoPressable>}
+      {isAi && <GoPressable testID="catalog-source-change" onPress={() => setPhase("ai_input")} style={s.retryBtn}>
         <Feather name="edit-2" size={14} color={BLUE} />
         <Text style={s.retryBtnTxt}>{lang === "en" ? "Review request" : "Revisar solicitud"}</Text>
       </GoPressable>}
@@ -730,7 +777,7 @@ export function GoOcrImportSheet({
       statusBarTranslucent
     >
       {cameraMode && onCameraCaptured && onCameraClose ? <View style={{flex:1,paddingTop:insets.top,paddingBottom:insets.bottom,backgroundColor:"#111827"}}>
-        <CatalogCameraCapture onClose={onCameraClose} onCaptured={onCameraCaptured}/>
+        <CatalogCameraCapture confirmPhoto={automaticMenu} onClose={onCameraClose} onCaptured={onCameraCaptured}/>
       </View> : <KeyboardAvoidingView style={s.overlay} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <Animated.View
           style={[

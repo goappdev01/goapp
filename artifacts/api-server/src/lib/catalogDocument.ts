@@ -118,6 +118,32 @@ async function imageServices(path: string, timeout = 20000): Promise<ImportedSer
   catch(error) {if(primary.rows.length) return primary.rows;throw error;}
 }
 
+/** PDF pages use the same bounded vision input as photos. No text extraction or classic OCR. */
+export async function catalogVisionPdf(mime:string, encoded:string):Promise<string[]> {
+  const bytes=catalogDocumentBytes("pdf",mime,encoded);
+  if(active>=2) throw new CatalogImportError("CATALOG_BUSY","Hay otra lectura en curso. Inténtalo en un momento.");
+  active++;let directory:string|undefined;
+  try {
+    directory=await mkdtemp(join(tmpdir(),"go-catalog-"));
+    const source=join(directory,"selected.pdf"),deadline=Date.now()+45000;
+    await writeFile(source,bytes,{mode:0o600});
+    const info=await run("pdfinfo",[source]);
+    const pages=Number(info.stdout.match(/^Pages:\s*(\d+)/mi)?.[1]??0);
+    // At most 3 * 3,000 image tokens + the existing text/output bounds stay below the same $0.05 call ceiling.
+    if(!Number.isInteger(pages)||pages<1||pages>3) throw new CatalogImportError("CATALOG_VISION_PDF_PAGES","Selecciona un PDF de hasta 3 páginas. Puedes dividir la carta en varios archivos.");
+    const images:string[]=[];
+    for(let page=1;page<=pages;page++) {
+      if(deadline-Date.now()<1000) throw new CatalogImportError("CATALOG_TIMEOUT","No se pudo preparar el PDF a tiempo. Conserva el archivo y reintenta.");
+      const prefix=join(directory,`page-${page}`);
+      await run("pdftoppm",["-f",String(page),"-l",String(page),"-singlefile","-scale-to","2600","-jpeg",source,prefix],Math.min(15000,deadline-Date.now()));
+      const image=await readFile(`${prefix}.jpg`);
+      if(image.length>MAX_BYTES) throw new CatalogImportError("CATALOG_FILE_INVALID","Divide el PDF en páginas más pequeñas.");
+      images.push(`data:image/jpeg;base64,${image.toString("base64")}`);
+    }
+    return images;
+  } finally {try {if(directory)await rm(directory,{recursive:true,force:true});}finally{active--;}}
+}
+
 async function readPages(path: string, directory: string): Promise<{ services: ImportedService[]; ocrPages: number }> {
   const deadline = Date.now() + 90_000;
   const { stdout } = await run("pdfinfo", [path]);
