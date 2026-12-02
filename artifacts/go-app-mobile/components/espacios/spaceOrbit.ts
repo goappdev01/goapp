@@ -6,16 +6,20 @@ export const SPACE_ORBIT_ACTIONS = [
   { id: "incidents", label: "Incidencias", icon: "alert-circle" },
   { id: "photos", label: "Fotografías", icon: "image" },
   { id: "documents", label: "Documentos", icon: "file-text" },
-  { id: "calendar", label: "Calendario y avisos", icon: "calendar" },
+  { id: "calendar", label: "Calendario", icon: "calendar" },
 ] as const;
 
 export const SPACE_CAPTURE_ORBIT_ACTIONS = [
   { id: "guided", label: "Captura guiada", icon: "video" },
   { id: "record", label: "Grabar vídeo", icon: "camera" },
-  { id: "upload", label: "Importar vídeos", icon: "upload" },
-  { id: "videos", label: "Vídeos guardados", icon: "film" },
-  { id: "process", label: "Reconstruir", icon: "box" },
 ] as const;
+
+/** Labels are deliberate whole-word lines, never an arbitrary wrap inside a word. */
+export const spaceOrbitLabelLines = (label: string) => label.trim().split(/\s+/);
+export function spaceOrbitLabelFont(diameter: number, label: string) {
+  const longest = Math.max(...spaceOrbitLabelLines(label).map(word => word.length));
+  return Math.min(diameter >= 95 ? 18 : 16, (diameter - 12) / Math.max(3, longest * 0.53));
+}
 
 export type SpaceOrbitAction = typeof SPACE_ORBIT_ACTIONS[number]["id"];
 export type SpaceViewMode = "landing" | "spaces" | "plans" | "model" | "plan" | "photos";
@@ -35,10 +39,13 @@ export const SPACE_CAPTURE_NAV_CLEARANCE = 152;
 
 /** Full-size GO landing orbit. Fit the eight touch circles before choosing their radius. */
 export function spaceOrbitLayout(width: number, height: number) {
-  const diameter = Math.min(112, Math.max(64, width * 0.26));
+  // Eight equally spaced circles: neighbour distance = 2r·sin(π/8).
+  // Fit their diameter and a 6px gap within the width, never stretch the orbit.
+  const sine = Math.sin(Math.PI / 8);
+  const diameter = Math.min(112, Math.max(64, (sine * (width - 8) - 6) / (1 + sine)));
   const radius = Math.min(169, Math.max(78, (width - diameter - 8) / 2));
   // Match GO Compras' prominent centre while retaining eight points of clear orbit access.
-  const goDiameter = Math.min(196, width * 0.46, 2 * (radius - diameter / 2 - 8));
+  const goDiameter = Math.min(196, width * 0.46, 2 * (radius - diameter / 2 - 2));
   const centerX = width / 2;
   // Keep the complete orbit at the bottom of the scrollable area.
   const bottomInset = 16;
@@ -56,7 +63,7 @@ export function spaceOrbitPositions(width: number, height = 600) {
   });
 }
 
-/** Five real capture actions, with no redundant space selector or creation action. */
+/** Two capture actions. Video management has its own main destination. */
 export function spaceCaptureOrbitLayout(width: number) {
   const diameter = Math.min(106, Math.max(64, width * 0.25));
   const radius = Math.min(145, Math.max(84, (width - diameter - 12) / 2));

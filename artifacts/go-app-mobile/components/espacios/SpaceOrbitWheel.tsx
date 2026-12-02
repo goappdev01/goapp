@@ -3,6 +3,7 @@ import { View, Text, useWindowDimensions } from "react-native";
 import { GoPressable as Pressable } from "@/components/ui/GoPressable";
 import { Feather } from "@expo/vector-icons";
 import { GoAiIdentity } from "@/components/ai/GoAiIdentity";
+import { SpaceOrbitLabel } from './SpaceOrbitLabel';
 import { spaceCaptureOrbitLayout, spaceCaptureOrbitPositions,
   spaceOrbitLayout, spaceOrbitPositions } from "./spaceOrbit";
 
@@ -54,12 +55,7 @@ export function SpaceOrbitWheel({ actions, variant, onAction, onGoAi, badgeCount
           alignItems: "center", justifyContent: "center", paddingHorizontal: 3, gap: 2 }}>
         <Feather name={action.icon} size={isCapture ? (diameter >= 70 ? 24 : 21)
           : (diameter >= 80 ? 27 : 23)} color="#17365f" />
-        <Text numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.9}
-          style={{ width: "100%", color: "#17365f", fontSize: isCapture
-            ? diameter >= 90 ? 13 : 11 : diameter >= 95 ? 14 : 11,
-            lineHeight: diameter >= 95 ? 16 : 13,
-            fontWeight: "800", textAlign: "center" }}>
-          {action.label}</Text>
+        <SpaceOrbitLabel label={action.label} diameter={diameter} />
         {!!count && <View style={{ position: "absolute", right: -1, top: -1, minWidth: 21, height: 21,
           borderRadius: 11, backgroundColor: "#087deb", paddingHorizontal: 3,
           justifyContent: "center", alignItems: "center" }}><Text style={{ color: "#fff", fontSize: 10,

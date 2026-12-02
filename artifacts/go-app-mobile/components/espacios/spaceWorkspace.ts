@@ -1,5 +1,5 @@
 export type WorkspacePage = 'workspace' | 'home' | 'spaces' | 'create' | 'videos' | 'player' | 'file'
-  | 'visit' | 'viewer' | 'incidents' | 'plans' | 'photos' | 'documents' | 'calendar' | 'management';
+  | 'visit' | 'viewer' | 'incident' | 'incidents' | 'plans' | 'photos' | 'documents' | 'calendar' | 'management';
 export type WorkspacePreferences = { activeSpaceId: string | null; models: Record<string, string> };
 type Storage = { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void> };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;

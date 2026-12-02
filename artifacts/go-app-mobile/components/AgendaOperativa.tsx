@@ -2,6 +2,8 @@ import { traceCalendarDrag } from "./calendarDragDiagnostics";
 import { BookingPhaseAvailability } from "./booking/BookingPhaseAvailability";
 import type { LayoutChangeEvent, ScrollViewInstance, ViewInstance } from "react-native";
 import { useGoCalendarEntries } from "@/hooks/useGoCalendarEntries";
+import { GoPressable } from '@/components/ui/GoPressable';
+import { spaceCalendarEventColors } from '@/components/espacios/spaceCalendarPresentation';
 import { CONFIG_PANEL_KEYS, useConfigPanelPreference } from "@/hooks/useConfigPanelPreference";
 import { GoCalendarSlot } from "@/components/ui/GoCalendarSlot";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -334,6 +336,7 @@ export type AgendaBoardProps = {
   goLog: GoEntry[];
   /** Read-only events from hosted modules; never enter goLog's mutation/drag paths. */
   externalEvents?: readonly { id: string; dateISO: string; title: string; description: string; source: string }[];
+  externalOnly?: boolean;
   onOpenExternalEvent?: (id: string) => void;
   archiveNotes?: GoEntry[];
   onOpenNote?: (entry:GoEntry)=>void;
@@ -748,6 +751,7 @@ export function AgendaBoard({
   selection,
   goLog: calendarEntries,
   externalEvents = [],
+  externalOnly = false,
   onOpenExternalEvent,
   archiveNotes,
   onOpenNote,
@@ -801,7 +805,8 @@ export function AgendaBoard({
   dragEnabled = true,
   dragOverlayRef,
 }: AgendaBoardProps) {
-  const goLog = useGoCalendarEntries(calendarEntries);
+  const allGoLog = useGoCalendarEntries(calendarEntries);
+  const goLog = useMemo(() => externalOnly ? [] : allGoLog, [externalOnly, allGoLog]);
   const [searchOpen, setSearchOpen] = useState(false);
   const dragInsets = useSafeAreaInsets();
   const dragEnabledRef = useRef(dragEnabled);
@@ -2579,13 +2584,14 @@ export function AgendaBoard({
     const dayExternalEvents = col.dateISO && !col.isRetrasados && !col.isEliminados && !col.isCustom
       ? externalEvents.filter(event => event.dateISO === col.dateISO) : [];
     const renderExternalEvents = () => dayExternalEvents.length ? <View testID={`calendar-external-${col.dateISO}`} style={{ padding: 5, gap: 5 }}>
-      {dayExternalEvents.map(event => <Pressable key={event.id} accessibilityRole="button"
+      {dayExternalEvents.map(event => <GoPressable key={event.id} accessibilityRole="button"
         accessibilityLabel={`${event.title}. Abrir incidencia en GO Espacios`}
         onPress={() => onOpenExternalEvent?.(event.id)}
-        style={{ minHeight: 44, borderRadius: 9, borderWidth: 1, borderColor: "#4A80BD", backgroundColor: "#13243A", padding: 8, justifyContent: "center" }}>
+        style={{ minHeight: 44, borderRadius: 9, borderWidth: 1, ...spaceCalendarEventColors(event.source), borderLeftWidth: 5,
+          borderLeftColor: spaceCalendarEventColors(event.source).borderColor, padding: 8, justifyContent: "center" }}>
         <Text numberOfLines={2} style={{ color: "#F5F9FF", fontSize: 12, fontWeight: "700" }}>{event.title}</Text>
         {!!event.description && <Text numberOfLines={1} style={{ color: "#BDD3EC", fontSize: 10 }}>{event.description}</Text>}
-      </Pressable>)}
+      </GoPressable>)}
     </View> : null;
 
     const isToday       = !col.isRetrasados && !col.isCustom && !col.isEliminados && col.dateISO === todayISO;

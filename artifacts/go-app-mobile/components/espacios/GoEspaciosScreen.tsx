@@ -117,6 +117,10 @@ export function GoEspaciosScreen() {
   const [overviewToken, setOverviewToken] = useState(0);
   const [sceneStatus, setSceneStatus] = useState<"loading" | "ready" | "error">("loading");
   const [viewMode, setViewMode] = useState<SpaceViewMode>("landing");
+  const [illustrationTrail, setIllustrationTrail] = useState<SpaceViewMode[]>([]);
+  const navigateIllustration = (next: SpaceViewMode) => {
+    setIllustrationTrail(current => current.at(-1) === next ? current : [...current, next]); setViewMode(next);
+  };
   const [references, setReferences] = useState<SpaceReference[]>([]);
   const [selectedReferenceId, setSelectedReferenceId] = useState<string | null>(null);
   const [referenceBusy, setReferenceBusy] = useState(false);
@@ -527,7 +531,7 @@ export function GoEspaciosScreen() {
   };
   const focus = (item: SpaceIncident) => {
     setAnchor(null); setEditing(null); setListOpen(false); setNoticesOpen(false);
-    setViewMode("model");
+    navigateIllustration("model");
     setFocusRequest({ key: Date.now(), camera: item.anchor.camera });
   };
   useEffect(() => {
@@ -552,7 +556,7 @@ export function GoEspaciosScreen() {
     begin(item.anchor, item);
   }, [allowed, loaded, linkedIncidentId, incidents]);
   const enterRoomFromPlan = (room: RoomId) => {
-    setViewMode("model");
+    navigateIllustration("model");
     setFocusRequest({ key: Date.now(), camera: { position: ROOM_SPAWNS[room], yaw: ROOM_VIEW_YAW[room], pitch: 0 } });
   };
   const openNotice = (noticeId: string, incidentId: string) => {
@@ -614,7 +618,7 @@ export function GoEspaciosScreen() {
 
   const openModel = () => {
     setSceneError(""); setSceneStatus("loading");
-    setViewMode("model"); setOverviewToken(value => value + 1);
+    navigateIllustration("model"); setOverviewToken(value => value + 1);
   };
 
   if (!allowed) return <View style={[styles.denied, { paddingTop: insets.top + 24 }]}>
@@ -628,7 +632,7 @@ export function GoEspaciosScreen() {
   return <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
     {(viewMode === "spaces" || viewMode === "plans") && <SpaceEntryPanel section={viewMode}
       onCapture={() => openCapture("manage")} onHouse={() => setViewMode("plans")}
-      onPlan={() => setViewMode("plan")} onModel={openModel}
+      onPlan={() => navigateIllustration("plan")} onModel={openModel}
       onDocuments={() => setDocumentsOpen(true)} onPhotos={() => setViewMode('photos')}
       onIncidents={() => setListOpen(true)} onNotices={() => setNoticesOpen(true)}
       onRealistic={() => openCapture("visit")} />}
@@ -694,8 +698,8 @@ export function GoEspaciosScreen() {
     </View>}
     {!captureOpen && <SpaceFloatingNavigation screenKey={viewMode}
       backLabel={viewMode === "landing" ? "Volver a GO" : undefined} onBack={() => {
-      if (viewMode === 'model' || viewMode === 'plan' || viewMode === 'photos') setViewMode('plans');
-      else { setViewMode('landing'); setCaptureOpen(true); }
+      if (illustrationTrail.length > 1) { const trail = illustrationTrail.slice(0, -1); setIllustrationTrail(trail); setViewMode(trail[trail.length - 1]); }
+      else { setViewMode('landing'); setIllustrationTrail([]); setCaptureOpen(true); }
     }} onExit={exitModule} />}
     {access.userId && <SpaceCapturePanel visible={captureOpen && focused} userId={access.userId} purpose={capturePurpose} initialLocation={captureLocation}
       onClose={goBack}
@@ -706,7 +710,9 @@ export function GoEspaciosScreen() {
         setCaptureOpen(false);
         if (action === 'commercial') setCommercialOpen(true);
         if (action === 'templates') setTemplatesOpen(true);
-        if (action === 'illustration') setViewMode('plans');
+        if (action === 'illustration') { setViewMode('plans'); setIllustrationTrail(['plans']); }
+        if (action === 'illustration2d') { setViewMode('plan'); setIllustrationTrail(['plan']); }
+        if (action === 'illustration3d') { setSceneError(''); setSceneStatus('loading'); setViewMode('model'); setIllustrationTrail(['model']); setOverviewToken(value => value + 1); }
       }}
       onGoAi={() => router.push({ pathname: "/", params: {
         openSpaceAi: "espacios", spaceAiToken: String(Date.now()) } })} />}

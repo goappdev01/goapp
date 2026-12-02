@@ -25,7 +25,9 @@ import { getBusinessDemoSetupState } from "@/data/businessDemoStore";
 import { createDemoBookingRepository, createDemoCatalogBookingRepository } from "@/data/demoBookingRepository";
 import { DemoCustomerCalendar } from "@/components/booking/DemoCustomerCalendar";
 import type { GoEntry } from "@/components/AgendaOperativa";
-import { loadHostedSpaceCalendar, type HostedSpaceCalendarEvent } from "@/components/espacios/goSpaceGateway";
+import { loadHostedSpaceCalendar, loadPrivateCaptureSpaces, type HostedSpaceCalendarEvent, type PrivateCaptureSpace } from "@/components/espacios/goSpaceGateway";
+import { SpaceCalendarModeControl } from '@/components/espacios/SpaceCalendarModeControl';
+import { selectSpaceCalendarEvents, type SpaceCalendarScope } from '@/components/espacios/spaceCalendarPresentation';
 import { useGoLog } from "@/hooks/useGoLog";
 import { CONFIG_PANEL_KEYS, useConfigPanelPreference } from "@/hooks/useConfigPanelPreference";
 import { useBookingModulePublication } from "@/hooks/useBookingModulePublication";
@@ -4544,6 +4546,9 @@ function HomeScreenContent() {
   const openedSpaceCalendarToken = useRef<string | null>(null);
   const spaceCalendarOriginRef = useRef(false);
   const spaceCalendarIdRef = useRef<string | null>(null);
+  const [spaceCalendarScope, setSpaceCalendarScope] = useState<SpaceCalendarScope>('spaces');
+  const [spaceCalendarFilter, setSpaceCalendarFilter] = useState<string | null>(null);
+  const [spaceCalendarSpaces, setSpaceCalendarSpaces] = useState<PrivateCaptureSpace[]>([]);
   const spaceCalendarReturnPendingRef = useRef(false);
   const wasCalendarOpenRef = useRef(false);
   const finishSpaceCalendarReturn = () => {
@@ -4559,6 +4564,7 @@ function HomeScreenContent() {
     openedSpaceCalendarToken.current = calendarToken;
     spaceCalendarOriginRef.current = true;
     spaceCalendarIdRef.current = typeof spaceCalendarId === 'string' && /^[a-f0-9-]{36}$/i.test(spaceCalendarId) ? spaceCalendarId : null;
+    setSpaceCalendarScope('spaces'); setSpaceCalendarFilter(spaceCalendarIdRef.current); setDemoCustomerCalendarSelected(false);
     setCalOpen(true);
     router.setParams({ openGoCalendar: "", calendarToken: "", spaceCalendarId: "" });
   }, [openGoCalendar, calendarToken, goView.view, adminAccess.allowed, adminAccess.checking]);
@@ -4585,11 +4591,17 @@ function HomeScreenContent() {
     const year = Number(calBgViewMonth.slice(0, 4));
     if (!Number.isInteger(year)) return () => { active = false; };
     void loadHostedSpaceCalendar(userId, `${year - 1}-01-01`, `${year + 1}-12-31`)
-      .then(events => { if (active) setSpaceCalendarEvents(spaceCalendarOriginRef.current && spaceCalendarIdRef.current
-        ? events.filter(event => event.spaceDbId === spaceCalendarIdRef.current) : events); })
+      .then(events => { if (active) setSpaceCalendarEvents(events); })
       .catch(error => { if (active) setSpaceCalendarError(error instanceof Error ? error.message : "No se pudo consultar GO Espacios."); });
     return () => { active = false; };
   }, [calOpen, calBgViewMonth, goView.view, adminAccess.allowed, adminAccess.checking, adminAccess.userId]);
+  useEffect(() => {
+    if (!calOpen || !spaceCalendarOriginRef.current || !adminAccess.allowed || !adminAccess.userId) return;
+    let active = true;
+    loadPrivateCaptureSpaces(adminAccess.userId).then(spaces => { if (active) setSpaceCalendarSpaces(spaces); })
+      .catch(() => { if (active) setSpaceCalendarError('No se pudieron consultar los espacios.'); });
+    return () => { active = false; };
+  }, [calOpen, adminAccess.allowed, adminAccess.userId]);
   const closeFieldSelectorPanel = () => {
     setFieldSelectorOpen(false);
     setFsLocationExpanded(false);
@@ -20525,7 +20537,7 @@ function HomeScreenContent() {
             {demoCustomerCalendarSelected ? (demoBookingRepository
               ? <View style={{ flex: 1 }}><DemoCustomerCalendar toolsControl={renderCalendarToolsToggle()} viewMode={calBgViewMode} onViewModeChange={changeCalendarView} showHours={calBgShowHours} density={calBgDensity} calSizeKey={calSize} calDayNightMode={calBgDayNightMode} dragEnabled={calOpen && !monthGridOpen && !calReservasOpen && !showBookingFromCal} dragOverlayRef={calendarDragOverlay} onGoToLanding={goDirectlyToLanding} renderMessageScreen={renderEntryMessageScreen} scrollToTodayToken={calScrollToTodayToken} onOpenMessage={(entry, back) => openEntryMessage(entry, back, true)} onResolveEntry={resolveEntry} canResolveEntry={canResolveEntry} handedness={handedness} repository={demoBookingRepository} entries={customerBookings.entries} onProposeChange={entry=>openBookingProposal(entry)} onDropBooking={(entry,destination)=>dropBookingProposal(entry,destination,"customer")} onAcceptProposal={acceptProposal} onRejectProposal={rejectProposal} focus={demoCalendarFocus} onPersonal={() => setDemoCustomerCalendarSelected(false)} /></View>
               : <Text style={{color:"#ffffff",padding:16}}>Verificando autorización del propietario…</Text>) : (<AgendaBoard
-                searchable
+                searchable={!(spaceCalendarOriginRef.current && spaceCalendarScope === 'spaces')}
                 dragEnabled={calOpen && !monthGridOpen && !calReservasOpen && !showBookingFromCal}
                 dragOverlayRef={calendarDragOverlay}
                 renderHeader={monthNavigation => (<View testID="calendar-header"
@@ -20549,7 +20561,8 @@ function HomeScreenContent() {
                   if (isBusinessMode && id.startsWith("go_booking_cli_")) return false;
                   return true;
                 }).map(e => cambiosOpen && e.id === currentReceivedIdRef.current ? landingCurrentEntry(e) : e)}
-                externalEvents={spaceCalendarEvents}
+                externalOnly={spaceCalendarOriginRef.current && spaceCalendarScope === 'spaces'}
+                externalEvents={selectSpaceCalendarEvents(spaceCalendarEvents, spaceCalendarOriginRef.current ? spaceCalendarFilter : null)}
                 onOpenExternalEvent={id => {
                   const event = spaceCalendarEvents.find(item => item.id === id);
                   if (!event) return;
@@ -20579,14 +20592,14 @@ function HomeScreenContent() {
                 scrollToTodayToken={calScrollToTodayToken}
                 scrollToDateToken={calScrollToDateTarget}
                 highlightEntryId={calHighlightEntryId}
-                archiveNotes={completionIdentity.ready&&completionIdentity.scope?personalGoLog.filter(entry=>isArchivedNote(entry)&&noteInScope(entry,completionIdentity.scope!)&&!entry.deleted):[]}
+                archiveNotes={spaceCalendarOriginRef.current && spaceCalendarScope === 'spaces' ? [] : completionIdentity.ready&&completionIdentity.scope?personalGoLog.filter(entry=>isArchivedNote(entry)&&noteInScope(entry,completionIdentity.scope!)&&!entry.deleted):[]}
                 onOpenNote={openUnifiedNote} onMoveNote={moveNoteDestination} renderNote={renderExistingNote}
                 onMoveItem={moveGoToDay}
                 onOpenMoveFlow={openMoveFlow}
                 onDropBooking={(entry,destination)=>dropBookingProposal(entry,destination,entry.businessBooking?"business":"customer")}
-                onCreateTaskAtTime={openCalendarSlotTask}
-                onReserveAtTime={openCalendarReservation}
-                onAddEntry={openCalendarDayNote}
+                onCreateTaskAtTime={spaceCalendarOriginRef.current && spaceCalendarScope === 'spaces' ? undefined : openCalendarSlotTask}
+                onReserveAtTime={spaceCalendarOriginRef.current && spaceCalendarScope === 'spaces' ? undefined : openCalendarReservation}
+                onAddEntry={spaceCalendarOriginRef.current && spaceCalendarScope === 'spaces' ? undefined : openCalendarDayNote}
                 onSelectDay={(dateISO) => {
                   Haptics.selectionAsync();
                   const todayISOCal = formatISODate(getToday());
@@ -20597,6 +20610,7 @@ function HomeScreenContent() {
                   setDateDraft(label);
                   setDate(label);
                   setDateISO(dateISO);
+                  if (spaceCalendarOriginRef.current && spaceCalendarScope === 'spaces') return;
                   // Regla de flujo V1: bifurcar por contacto seleccionado
                   const _hasContactDay = !!(contactName.trim() || phone.trim());
                   if (_hasContactDay && !calFlow.isActive) {
@@ -20773,7 +20787,9 @@ function HomeScreenContent() {
               />
             )}
             {/* Acciones principales: Nueva tarea · HOY · RESERVAR · GO */}
-            <View testID="calendar-actions" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6, paddingHorizontal: 2, paddingTop: 2, marginBottom: 0 }}>
+            {spaceCalendarOriginRef.current && <SpaceCalendarModeControl scope={spaceCalendarScope} onScope={setSpaceCalendarScope}
+              spaces={spaceCalendarSpaces} spaceId={spaceCalendarFilter} onSpace={setSpaceCalendarFilter} />}
+            <View testID="calendar-actions" style={{ display: spaceCalendarOriginRef.current && spaceCalendarScope === 'spaces' ? 'none' : 'flex', flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6, paddingHorizontal: 2, paddingTop: 2, marginBottom: 0 }}>
 
               {/* Keep reservation and AI together; the ADMIN shortcut lives in the header. */}
               <View testID="calendar-primary-actions" style={{ flexDirection: "row", alignItems: "center", gap: 5, flexGrow: 1, flexBasis: calQuickCreateOpen ? 222 : 271, minWidth: calQuickCreateOpen ? 222 : 271 }}>

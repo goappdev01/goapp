@@ -1,26 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import vm from 'node:vm';
-const require = createRequire(import.meta.url), ts = require('typescript');
-const source = readFileSync('app/index.tsx','utf8');
-const tree = ts.createSourceFile('index.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
-let callback;
-function visit(node) {
-  if (ts.isArrowFunction(node) && node.getText(tree).startsWith('events =>') && node.getText(tree).includes('spaceCalendarIdRef.current')) callback = node;
-  ts.forEachChild(node,visit);
-}
-visit(tree);
-test('the existing GO calendar filters the selected space, preserves event IDs and leaves other origins unchanged', () => {
-  assert.ok(callback);
-  const events = [{ id:'actuation-1',spaceDbId:'salon' },{ id:'deadline-1',spaceDbId:'cocina' }];
-  let actual;
-  const scope = { exports:{}, active:true, spaceCalendarOriginRef:{current:true},spaceCalendarIdRef:{current:'salon'},
-    setSpaceCalendarEvents: value => { actual=value; } };
-  vm.runInNewContext(ts.transpileModule('exports.apply='+callback.getText(tree), { compilerOptions:{target:ts.ScriptTarget.ES2022} }).outputText,scope);
-  scope.exports.apply(events); assert.deepEqual(actual,[events[0]]);
-  scope.spaceCalendarOriginRef.current=false; scope.exports.apply(events); assert.strictEqual(actual,events);
-  scope.spaceCalendarOriginRef.current=true; scope.spaceCalendarIdRef.current=null; scope.exports.apply(events); assert.strictEqual(actual,events);
-  scope.active=false; actual=null; scope.exports.apply(events); assert.equal(actual,null,'a closed calendar ignores stale responses');
+import { selectSpaceCalendarEvents, spaceCalendarEventColors, GO_SPACES_CALENDAR_COLOR } from '../components/espacios/spaceCalendarPresentation.ts';
+import lifecycle from './helpers/react-lifecycle.cjs';
+const { evaluate, React } = lifecycle;
+const presentation = evaluate('components/espacios/spaceCalendarPresentation.ts');
+const { SpaceCalendarModeControl } = evaluate('components/espacios/SpaceCalendarModeControl.tsx', {
+ 'react-native': { View:'View',Text:'Text' }, '@/components/ui/GoPressable':{GoPressable:'Button'},
+ './SpaceChoicePicker':{SpaceChoicePicker:'Picker'},'./spaceCalendarPresentation':presentation,
+});
+test('personal and independent views share event identity, selected-space filter and a constant accent', () => {
+ const events=[{id:'one',spaceDbId:'salon'},{id:'two',spaceDbId:'cocina'}];
+ assert.strictEqual(selectSpaceCalendarEvents(events,null),events);
+ assert.strictEqual(selectSpaceCalendarEvents(events,'salon')[0],events[0]);
+ assert.equal(spaceCalendarEventColors('go-espacios').borderColor,GO_SPACES_CALENDAR_COLOR);
+ assert.equal(spaceCalendarEventColors('other').borderColor,'#4A80BD');
+ const calls=[];const panel=SpaceCalendarModeControl({scope:'spaces',spaceId:'salon',spaces:[{id:'salon',name:'SALÓN'}],onScope:value=>calls.push(value),onSpace:value=>calls.push(value)});
+ const walk=node=>!node||typeof node!=='object'?[]:[node,...React.Children.toArray(node.props?.children).flatMap(walk)];
+ const controls=walk(panel);for(const id of ['personal','spaces'])controls.find(n=>n.props?.testID==='space-calendar-scope-'+id).props.onPress();
+ controls.find(n=>n.type==='Picker').props.onChange('');assert.deepEqual(calls,['personal','spaces',null]);
+ const agenda=readFileSync('components/AgendaOperativa.tsx','utf8');
+ assert.ok(agenda.includes('externalOnly ? [] : allGoLog'));assert.ok(agenda.includes('spaceCalendarEventColors(event.source)'));
+ const root=readFileSync('app/index.tsx','utf8');assert.ok(root.includes("externalOnly={spaceCalendarOriginRef.current && spaceCalendarScope === 'spaces'}"));
+ assert.ok(root.includes('selectSpaceCalendarEvents(spaceCalendarEvents'));
 });

@@ -22,13 +22,17 @@ const spaces = [{ id: salon, name: 'SALÓN', import_key: `go-capture-${salon}` }
 const item = { id: 'video-one', kind: 'video', mimeType: 'video/mp4', name: 'original.mp4', bytes: 26000000, durationSeconds: 77 };
 const model = { id: 'model', spaceId: salon, versionId: version, modelVersion: 'colmap-1234567890123456', name: 'SALÓN · texturas', partial: true };
 const anchor = { spaceId: salon, versionId: version, location: { mode: 'mesh3d', calibratedMeters: false, point: { x: 1, y: 2, z: 3 } } };
-const incident = { id: 'incident', space_id: salon, record: { id: 'incident', number: 1, title: 'Grieta', description: 'Pared', status: 'pendiente', anchor: { modelVersion: model.modelVersion }, spatialAnchor: anchor } };
+const incident = { id: 'incident', space_id: salon, revision: 0, record: { id: 'incident', number: 1, title: 'Grieta', description: 'Pared', status: 'pendiente', priority: 'media', anchor: { modelVersion: model.modelVersion }, spatialAnchor: anchor } };
 const gateway = {
   reconstructionRetryAvailable: async () => false,
   loadPrivateCaptureSpaces: async () => spaces,
   loadHostedCaptureMedia: async (_user, id) => { calls.push(['media', id]); return id === salon ? [item] : []; },
   loadSpaceReconstructionJobs: async () => [],
   loadModelIncidents: async (_user, id) => { calls.push(['incidents', id]); return id === salon ? [incident] : []; },
+  saveModelIncident: async (user, space, record, request, revision) => {
+    assert.equal(space,salon);assert.equal(revision,incident.revision);assert.deepEqual(record.spatialAnchor,anchor);
+    incident.record=record;incident.revision++;calls.push(['save-incident',record.status]);return incident;
+  },
 };
 const imports = {
   'react-native': rn, '@react-native-async-storage/async-storage': memory,
@@ -65,7 +69,8 @@ const get = key => { assert.ok(registry.has(key), `Missing ${key}`); return regi
 test('real workspace routes preserve account, player/library, model and incident version across Back', async () => {
   const element = document.createElement('div'); let root = createRoot(element);
   const render = userId => root.render(React.createElement(SpaceCapturePanel, { visible: true, userId,
-    onClose: () => calls.push(['back-to-go']), onExit: () => calls.push(['exit']), onGoAi: () => {} }));
+    onClose: () => calls.push(['back-to-go']), onExit: () => calls.push(['exit']), onGoAi: () => {},
+    onExternal: action => calls.push(['external', action]) }));
   await flush(() => render('raul'));
   assert.ok(element.textContent.includes('Mis espacios'));
   await flush(() => get('navigation').onBack()); assert.ok(calls.some(call => call[0] === 'back-to-go'));
@@ -74,15 +79,37 @@ test('real workspace routes preserve account, player/library, model and incident
   assert.equal(choices.length, 2);
   await flush(() => get('space-choice-'+salon).onPress());
   assert.ok(element.textContent.includes('SALÓN'));
+  await flush(() => get('space-active-orbit').onAction('capture'));
+  assert.deepEqual(Array.from(get('space-capture-orbit').actions, action => action.id), ['guided','record']);
+  assert.equal(registry.has('space-import-video'),false);
+  await flush(() => get('navigation').onBack());
+  await flush(() => get('space-active-orbit').onAction('incidents'));
+  await flush(() => get('space-edit-incident-incident').onPress());
+  assert.equal(calls.some(call=>call[0]==='model-open'),false,'editing does not need to load the model');
+  await flush(() => get('choice-Estado').onChange('resuelta'));
+  await flush(() => get('space-save-point').onPress());
+  assert.ok(calls.some(call=>call[0]==='save-incident'&&call[1]==='resuelta'));
+  assert.equal(get('navigation').screenKey,'incidents');
+  await flush(() => get('navigation').onBack());
+  await flush(() => get('space-active-orbit').onAction('plan'));
+  assert.equal(get('files').usage, 'plan');
+  await flush(() => get('files').onDemo('2d'));
+  await flush(() => get('files').onDemo('3d'));
+  assert.deepEqual(calls.filter(call => call[0] === 'external').map(call => call[1]), ['illustration2d', 'illustration3d']);
+  await flush(() => get('navigation').onBack());
   await flush(() => get('space-active-orbit').onAction('videos'));
   await flush(() => get('Ver original.mp4').onPress());
   assert.equal(get('player').uri, 'file:///private/original.mp4');
   assert.ok(!calls.some(call => call[0] === 'share'), 'View must not open Sharing');
   await flush(() => get('navigation').onBack());
-  assert.ok(element.textContent.includes('Vídeos guardados'));
+  assert.ok(element.textContent.includes('Vídeos'));
   await flush(() => get('navigation').onBack());
   await flush(() => get('space-active-orbit').onAction('visit'));
   assert.equal(get('real-model-proxy').versionId, version);
+  await flush(() => get('real-model-proxy').dom.onMessage({nativeEvent:{data:JSON.stringify({type:'GO_SPACE_MODEL',kind:'selection',value:anchor})}}));
+  assert.equal(get('navigation').screenKey,'incident');
+  await flush(() => get('navigation').onBack());
+  assert.equal(get('navigation').screenKey,'viewer');
   const opened = calls.filter(call => call[0] === 'model-open').length;
   await flush(() => get('navigation').onBack());
   await flush(() => get('space-active-orbit').onAction('incidents'));

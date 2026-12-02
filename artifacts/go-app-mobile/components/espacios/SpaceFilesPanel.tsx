@@ -10,10 +10,11 @@ import type { SpaceReference } from './spaceReferenceStoreCore';
 import { createSpaceReferenceStore } from './spaceReferenceStoreCore';
 
 /** Existing private reference API, scoped to the real selected space, never to the sample house. */
-export function SpaceFilesPanel({ userId, spaceId, usage, onOpen, onLayer }: {
+export function SpaceFilesPanel({ userId, spaceId, usage, onOpen, onLayer, onDemo }: {
   userId: string; spaceId: string; usage: SpaceReference['usage'];
   onOpen: (item: SpaceReference) => Promise<void>;
   onLayer: (back: (() => void) | null) => void;
+  onDemo?: (mode: '2d' | '3d') => void;
 }) {
   const [rows, setRows] = useState<SpaceReference[]>([]);
   const [loading, setLoading] = useState(true), [error, setError] = useState('');
@@ -79,10 +80,9 @@ export function SpaceFilesPanel({ userId, spaceId, usage, onOpen, onLayer }: {
       } else await onOpen(item);
     } catch { if (token === generation.current) setError('No se pudo abrir el archivo. Se conserva en tu espacio.'); }
   };
-  return <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, gap: 12, paddingBottom: 160 }} keyboardShouldPersistTaps="handled">
+  return <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, gap: 12, paddingBottom: 80 }} keyboardShouldPersistTaps="handled">
     <Text style={{ color: '#17365f', fontSize: 22, fontWeight: '800' }}>
       {usage === 'plan' ? 'Planos' : usage === 'photo' ? 'Fotografías' : 'Documentos'}</Text>
-    {usage === 'plan' && <Text style={{ color: '#416b8d' }}>Plano 2D · planos importados y distribución de estancias</Text>}
     {loading && <ActivityIndicator color="#087deb" />}
     {!!error && <Text accessibilityRole="alert" style={{ color: '#a32932' }}>{error}</Text>}
     {preview ? <Image source={{ uri: preview }} resizeMode="contain" style={{ width: '100%', height: 420 }} />
@@ -91,8 +91,17 @@ export function SpaceFilesPanel({ userId, spaceId, usage, onOpen, onLayer }: {
         <Text style={{ color: '#17365f', fontWeight: '700' }}>{row.attachment.name}</Text>
         {row.documentType && <Text style={{ color: '#416b8d' }}>{{ manual: 'Manual', certificate: 'Certificado', warranty: 'Garantía', other: 'Documento' }[row.documentType]}</Text>}
       </GoPressable>)}
-    <GoPressable onPress={importFile} style={{ marginTop: 'auto', minHeight: 48, padding: 14, borderRadius: 14, backgroundColor: '#087deb' }}>
+    <View style={{ marginTop: 'auto', gap: 10 }}>
+    {usage === 'plan' && onDemo && <View style={{ flexDirection: 'row', gap: 10 }}>
+      {(['2d','3d'] as const).map(mode => <GoPressable key={mode} testID={`space-demo-plan-${mode}`} onPress={() => onDemo(mode)}
+        style={{ flex: 1, minHeight: 56, borderRadius: 14, padding: 12, backgroundColor: '#eaf4fd' }}>
+        <Text style={{ color: '#17365f', fontWeight: '800', textAlign: 'center' }}>{mode === '2d' ? 'Plano DEMO 2D' : 'DEMO 3D'}</Text>
+        <Text style={{ color: '#416b8d', textAlign: 'center' }}>Casa · 88 m²</Text>
+      </GoPressable>)}
+    </View>}
+    <GoPressable onPress={importFile} style={{ minHeight: 48, padding: 14, borderRadius: 14, backgroundColor: '#087deb' }}>
       <Text style={{ color: '#fff', textAlign: 'center', fontWeight: '800' }}>{pending.current ? 'Reintentar guardado' : usage === 'plan' ? 'Importar plano' : usage === 'photo' ? 'Añadir fotografía' : 'Añadir documento'}</Text>
     </GoPressable>
+    </View>
   </ScrollView>;
 }
