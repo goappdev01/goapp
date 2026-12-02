@@ -13,6 +13,11 @@ export type DemoBookingSuggestion = {
   partySize?: number;
 };
 
+export function demoBookingSpeech(answer: string, suggestions: DemoBookingSuggestion[]) {
+  return [answer, ...suggestions.map(({ business, service, startsAt, partySize }) =>
+    `${business}. ${service}, a las ${startsAt.slice(11, 16)}${partySize ? `, para ${partySize} comensales` : ""}.`)].join(" ");
+}
+
 const bookingWords = /\b(?:demo|reserv\w*|cit(?:a|as)|huecos?|disponibilidad|peluquerias?|restaurantes?|mesas?)\b/;
 const words = (value: string) => normalize(value).replace(/[^a-z0-9]+/g, " ").trim();
 const hasPhrase = (text: string, phrase: string) => !!phrase && ` ${text} `.includes(` ${phrase} `);

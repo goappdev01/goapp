@@ -1,6 +1,7 @@
 import { GoScreenCloseSurface, GoScreenCloseGuide } from "@/components/ui/GoScreenCloseSurface";
 import { GoScreenModal as Modal } from "@/components/ui/GoScreenModal";
 import type { ScrollViewInstance } from "react-native";
+import { GoPressable } from "@/components/ui/GoPressable";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { AssistantCloseControls } from "./AssistantCloseControls";
 import { GoAiLimitNotice } from "./GoAiLimitNotice";
@@ -53,7 +54,7 @@ import {
 
 export interface BookingAssistantProps {
   /** Read-only consultation; no booking/task dispatcher or automatic draft replacement. */
-  consultation?:{scopeKey:string;title:string;sourceText:string;cancelRequest?:number;controls?:React.ReactNode;conversationActions?:React.ReactNode;settings?:React.ReactNode;compactConversation?:boolean;noticeVisible?:boolean;messages?:{id:string|number;role:string;text:string}[];messageAction?:(message:{id:string|number;role:string;text:string})=>React.ReactNode;voiceOptions?:BookingVoiceOptions;voiceEnabled?:boolean;errorMessage?:(error:unknown)=>string;onInterrupt?:()=>void;navigationKey?:string;introduction?:string;respond?:(question:string,source:string)=>Promise<{answer:string;draft?:string}>;onAcceptDraft?:(draft:string,baseline:string)=>void;speaking?:boolean;completed?:boolean};
+  consultation?:{scopeKey:string;title:string;sourceText:string;cancelRequest?:number;controls?:React.ReactNode;conversationActions?:React.ReactNode;settings?:React.ReactNode;compactConversation?:boolean;noticeVisible?:boolean;messages?:{id:string|number;role:string;text:string}[];messageAction?:(message:{id:string|number;role:string;text:string})=>React.ReactNode;voiceOptions?:BookingVoiceOptions;voiceEnabled?:boolean;reviewVoiceText?:boolean;errorMessage?:(error:unknown)=>string;onInterrupt?:()=>void;navigationKey?:string;introduction?:string;respond?:(question:string,source:string)=>Promise<{answer:string;draft?:string}>;onAcceptDraft?:(draft:string,baseline:string)=>void;speaking?:boolean;completed?:boolean};
   uiScale?: "compacto" | "estandar" | "grande";
   visible: boolean;
   listenRequest?: number;
@@ -105,7 +106,7 @@ export function BookingAssistantScreen({
   const [conversationLayout, setConversationLayout] = useState({ width: 0, height: 0 });
   const [conversationMeasurement, setConversationMeasurement] = useState({ height: 0, messages: -1 });
   const voice = useBookingVoice((text, isZone) => {
-    if(consultation){setInput(text);void consult(text);}
+    if(consultation){setInput(text);if(!consultation.reviewVoiceText)void consult(text);}
     else if (isZone) {
       a.setPlaceQuery(text);
       a.setPanel("zone");
@@ -270,15 +271,18 @@ export function BookingAssistantScreen({
         ? "Transcribiendo…"
         : "";
   const micDisabled =
-    !consultation?.compactConversation&&!listening && ((!!a.busy&&!consultation?.onInterrupt) || voice.status === "preparing" || voice.status === "transcribing");
+    (consultation?.reviewVoiceText && !!a.busy) ||
+    (!consultation?.compactConversation&&!listening && ((!!a.busy&&!consultation?.onInterrupt) || voice.status === "preparing" || voice.status === "transcribing"));
   const saving = ["Guardando en GO…", "Confirmando reserva…", "Cancelando reserva…"].includes(a.busy);
   const panelState = { ...a, reset };
-  const dock = consultation?.voiceEnabled === false ? null : (
+  const dock = consultation?.voiceEnabled === false ? (consultation.compactConversation
+    ? <GoAiIdentity testID="central-ai-passive-identity" size={goSize} activity={goActivity}/>
+    : null) : (
     <View style={consultation?{flexDirection:"row",alignItems:"center"}:[s.dock,{justifyContent:"center"}]}>
-                <TouchableOpacity
+                <GoPressable
                   accessibilityRole="button"
                   accessibilityLabel={
-                    listening ? "Detener escucha y enviar" : consultation?.compactConversation&&(voice.status==="preparing"||voice.status==="transcribing")?"Interrumpir escucha":"Escuchar con GO"
+                    listening ? consultation?.reviewVoiceText ? "Detener escucha y revisar el texto" : "Detener escucha y enviar" : consultation?.compactConversation&&(voice.status==="preparing"||voice.status==="transcribing")?"Interrumpir escucha":"Escuchar con GO"
                   }
                   accessibilityState={{
                     selected: listening,
@@ -300,7 +304,7 @@ export function BookingAssistantScreen({
                   style={[s.dockButton, s.goButton, { width: goSize, minWidth: goSize, maxWidth: goSize, minHeight: goSize, height: goSize, borderRadius: goSize / 2, paddingVertical:0, gap:0, backgroundColor:"transparent", borderWidth:0, overflow:"visible" },consultation&&{marginHorizontal:0}]}
                 >
                   <GoAiIdentity size={goSize} activity={goActivity} expression={a.phase==="review"?"confirmation":consultation?"informative":"friendly"}/>
-                </TouchableOpacity>
+                </GoPressable>
 
       {!consultation&&(voice.status === "preparing" || voice.status === "transcribing") && <TouchableOpacity
         accessibilityRole="button" accessibilityLabel="Parar captura de micrófono" onPress={() => voice.abort()}
@@ -774,7 +778,7 @@ export function BookingAssistantScreen({
           <GoAiLimitNotice uiScale={uiScale} visible={visible&&(consultation?.noticeVisible??true)} dismissible={!!consultation?.compactConversation} autoDismissMs={consultation?.noticeVisible===undefined?undefined:7000} appearance={consultation?.compactConversation?"light":undefined}/>
           {!consultation && dock}
           </View>
-          {consultation&&<GoNavigationFloating screenKey={consultation.navigationKey??"support-assistant"} pointerEvents={toolsOpen&&!!consultation.settings?"none":"box-none"} safeArea={false} handedness={handedness} keyboardVisible={keyboardVisible} keyboardResponsive protectedBottom={footerHeight+(keyboardVisible?10:0)} width={consultation.compactConversation?Math.max(64,goSize):goSize+72} height={consultation.voiceEnabled===false?72:consultation.compactConversation?goSize+72:Math.max(64,goSize)}><View testID="support-assistant-thumb-controls" style={{flexDirection:consultation.compactConversation?"column":handedness==="left"?"row-reverse":"row",alignItems:consultation.compactConversation?"center":"flex-end",gap:8}}>
+          {consultation&&<GoNavigationFloating screenKey={consultation.navigationKey??"support-assistant"} pointerEvents={toolsOpen&&!!consultation.settings?"none":"box-none"} safeArea={false} handedness={handedness} keyboardVisible={keyboardVisible} keyboardResponsive protectedBottom={footerHeight+(keyboardVisible?10:0)} width={consultation.compactConversation?Math.max(64,goSize):goSize+72} height={consultation.compactConversation?goSize+72:consultation.voiceEnabled===false?72:Math.max(64,goSize)}><View testID="support-assistant-thumb-controls" style={{flexDirection:consultation.compactConversation?"column":handedness==="left"?"row-reverse":"row",alignItems:consultation.compactConversation?"center":"flex-end",gap:8}}>
             {dock}<GoCloseButton level="panel" appearance="light" keyboardVisible={keyboardVisible} disabled={saving} accessibilityLabel={keyboardVisible?"Ocultar teclado":consultation.navigationKey?"Volver a GO":"Volver a AYUDA"} onPress={consultationBack}/>
           </View></GoNavigationFloating>}
           </View>

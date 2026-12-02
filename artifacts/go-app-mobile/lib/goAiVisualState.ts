@@ -9,11 +9,11 @@ export function assistantActivity(input: {
   completed?: boolean;
   error?: boolean;
 }): GoAiActivity {
-  if (input.error) return "error";
   if (input.voice === "listening") return "listening";
   if (input.voice === "preparing") return "entry";
   if (input.voice === "transcribing") return "processing";
   if (input.speaking) return "speaking";
+  if (input.error) return "error";
   if (input.busy) return typeof input.busy === "string" && /^(Guardando|Confirmando|Cancelando)/.test(input.busy) ? "executing" : "processing";
   if (input.completed) return "completed";
   return "available";
