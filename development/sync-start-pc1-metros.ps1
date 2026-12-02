@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
-  [switch]$CheckOnly
+  [switch]$CheckOnly,
+  [int]$OnlyPort = 0
 )
 
 $ErrorActionPreference = 'Stop'
@@ -86,6 +87,48 @@ function Get-SourceState {
   return [pscustomobject]@{ Name = $Name; Repo = $root; Branch = $branch; Head = $head; Dirty = $dirty }
 }
 
+function Read-DotEnvValue {
+  param([string]$Path, [string]$Name)
+  if (-not (Test-Path -LiteralPath $Path)) { throw "Required local config is missing: $Path" }
+  $entries = @(Get-Content -LiteralPath $Path | Where-Object {
+    $_ -match ('^\s*' + [regex]::Escape($Name) + '\s*=')
+  })
+  if ($entries.Count -ne 1) { throw "Expected exactly one $Name entry in $Path." }
+  $match = [regex]::Match($entries[0], '^\s*[^=]+\s*=\s*(.*)\s*$')
+  if (-not $match.Success) { throw "Invalid $Name entry in $Path." }
+  $value = $match.Groups[1].Value.Trim()
+  if ($value.Length -ge 2 -and (($value.StartsWith('"') -and $value.EndsWith('"')) -or
+      ($value.StartsWith("'") -and $value.EndsWith("'")))) {
+    $value = $value.Substring(1, $value.Length - 2)
+  }
+  if (-not $value) { throw "$Name is empty in $Path." }
+  return $value
+}
+
+function Get-Pc1PublicMetroConfig {
+  $dotenv = Join-Path $mainMobile '.env.local'
+  $apiValue = Read-DotEnvValue $dotenv 'EXPO_PUBLIC_API_URL'
+  $bridgeValue = Read-DotEnvValue $dotenv 'EXPO_PUBLIC_GO_BRIDGE_URL'
+  $apiUri = [uri]$apiValue
+  $bridgeUri = [uri]$bridgeValue
+  if (-not $apiUri.IsAbsoluteUri -or $apiUri.Scheme -ne 'https' -or
+      $apiUri.Host -ne 'goapp-api-production.up.railway.app' -or
+      $apiUri.AbsolutePath.TrimEnd('/') -ne '/api' -or $apiUri.UserInfo -or $apiUri.Query -or $apiUri.Fragment) {
+    throw 'EXPO_PUBLIC_API_URL does not match the authorized Railway API endpoint.'
+  }
+  if (-not $bridgeUri.IsAbsoluteUri -or $bridgeUri.Scheme -ne 'https' -or
+      -not $bridgeUri.Host.EndsWith('.ts.net', [System.StringComparison]::OrdinalIgnoreCase) -or
+      $bridgeUri.AbsolutePath.TrimEnd('/') -ne '/remote/v2' -or $bridgeUri.UserInfo -or
+      $bridgeUri.Query -or $bridgeUri.Fragment) {
+    throw 'EXPO_PUBLIC_GO_BRIDGE_URL is not a valid private GO bridge endpoint.'
+  }
+  return [pscustomobject]@{
+    ApiUrl = $apiUri.GetLeftPart([System.UriPartial]::Path).TrimEnd('/')
+    ApiHost = $apiUri.Host
+    BridgeUrl = $bridgeUri.GetLeftPart([System.UriPartial]::Path).TrimEnd('/')
+  }
+}
+
 $allowedRoots = @($mainMobile, $spacesMobile)
 $targets = @(
   [pscustomobject]@{
@@ -99,10 +142,15 @@ $targets = @(
     Markers = @('landing-go-espacios-shortcut', 'Open Admin GO', 'Muestras visuales capturadas durante el vídeo', 'space-capture-orbit')
   }
 )
+if ($OnlyPort -ne 0 -and $OnlyPort -notin @(8088, 8089)) {
+  throw 'OnlyPort must be 8088, 8089, or 0 for both.'
+}
+$selectedTargets = if ($OnlyPort -eq 0) { $targets } else { @($targets | Where-Object Port -eq $OnlyPort) }
+$publicMetroConfig = Get-Pc1PublicMetroConfig
 
 # Preflight every listener first. A foreign process prevents all changes.
 $ownerSnapshot = @()
-foreach ($target in $targets) {
+foreach ($target in $selectedTargets) {
   $ownerSnapshot += Get-PortMetroOwners -Port $target.Port -AllowedRoots $target.AllowedRoots
 }
 
@@ -120,14 +168,18 @@ if ($CheckOnly) {
   $mainRef = Invoke-GitText $mainRepo @('rev-parse', 'origin/main')
   $spacesMainRef = Invoke-GitText $spacesRepo @('rev-parse', 'origin/main')
   $spacesContainsMain = Test-GitAncestor $spacesRepo $spacesMainRef $spacesState.Head
-  foreach ($target in $targets) {
+  foreach ($target in $selectedTargets) {
     $actual = @($ownerSnapshot | Where-Object Port -eq $target.Port)
     [pscustomobject]@{
       Port = $target.Port
+      ExpectedBranch = if ($target.Name -eq 'MAIN') { $mainState.Branch } else { $spacesState.Branch }
       ExpectedRoot = $target.MobileRoot
       CurrentRoot = if ($actual.Count) { $actual[0].Root } else { '(not running)' }
+      PID = if ($actual.Count) { $actual[0].PID } else { $null }
       SourceHead = if ($target.Name -eq 'MAIN') { $mainState.Head } else { $spacesState.Head }
       OriginMain = if ($target.Name -eq 'MAIN') { $mainRef } else { $spacesMainRef }
+      ApiHost = $publicMetroConfig.ApiHost
+      BridgeConfigured = [bool]$publicMetroConfig.BridgeUrl
       GoSpacesContainsMain = if ($target.Name -eq 'GO Espacios') { $spacesContainsMain } else { $null }
     } | Format-List
   }
@@ -143,7 +195,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $mainRepo '.git')) -or
 Invoke-GitText $mainRepo @('fetch', 'origin', 'main') | Out-Null
 $mainState = Get-SourceState 'MAIN' $mainRepo
 $latestMain = Invoke-GitText $mainRepo @('rev-parse', 'origin/main')
-if ($mainState.Head -ne $latestMain) {
+if ($mainState.Head -ne $latestMain -and $OnlyPort -ne 8089) {
   if (-not (Test-GitAncestor $mainRepo $mainState.Head $latestMain)) {
     throw 'Local MAIN has unique commits or diverged. No checkout or Metro was changed.'
   }
@@ -153,18 +205,25 @@ if ($mainState.Head -ne $latestMain) {
 # Integrate official MAIN into the feature worktree only when clean; keep this branch separate from MAIN.
 $spacesState = Get-SourceState 'GO Espacios' $spacesRepo
 $spacesMain = Invoke-GitText $spacesRepo @('rev-parse', 'origin/main')
-if (-not (Test-GitAncestor $spacesRepo $spacesMain $spacesState.Head)) {
+if (($OnlyPort -eq 0 -or $OnlyPort -eq 8089) -and -not (Test-GitAncestor $spacesRepo $spacesMain $spacesState.Head)) {
   Invoke-GitText $spacesRepo @('merge', '--no-ff', '--no-edit', 'origin/main') | Out-Null
 }
 foreach ($source in @((Get-SourceState 'MAIN' $mainRepo), (Get-SourceState 'GO Espacios' $spacesRepo))) {
   if ($source.Dirty) { throw "$($source.Name) became dirty during sync; refusing to stop or restart Metros." }
 }
-foreach ($target in $targets) {
+foreach ($target in $selectedTargets) {
   $cli = Join-Path $target.MobileRoot 'node_modules\expo\bin\cli'
   if (-not (Test-Path -LiteralPath $cli)) { throw "Expo CLI missing in $($target.Name); no Metro was stopped." }
 }
 
-foreach ($target in $targets) {
+$previousApiUrl = [Environment]::GetEnvironmentVariable('EXPO_PUBLIC_API_URL', 'Process')
+$previousBridgeUrl = [Environment]::GetEnvironmentVariable('EXPO_PUBLIC_GO_BRIDGE_URL', 'Process')
+$previousPackagerHost = [Environment]::GetEnvironmentVariable('REACT_NATIVE_PACKAGER_HOSTNAME', 'Process')
+$env:EXPO_PUBLIC_API_URL = $publicMetroConfig.ApiUrl
+$env:EXPO_PUBLIC_GO_BRIDGE_URL = $publicMetroConfig.BridgeUrl
+$env:REACT_NATIVE_PACKAGER_HOSTNAME = $tailscaleHost
+try {
+foreach ($target in $selectedTargets) {
   $cli = Join-Path $target.MobileRoot 'node_modules\expo\bin\cli'
   foreach ($owner in @($ownerSnapshot | Where-Object Port -eq $target.Port)) {
     Stop-Process -Id $owner.PID -ErrorAction Stop
@@ -176,7 +235,6 @@ foreach ($target in $targets) {
     }
   }
 
-  $env:REACT_NATIVE_PACKAGER_HOSTNAME = $tailscaleHost
   $expoDir = Join-Path $target.MobileRoot '.expo'
   if (-not (Test-Path -LiteralPath $expoDir)) { New-Item -ItemType Directory -Path $expoDir | Out-Null }
   $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
@@ -198,6 +256,12 @@ foreach ($target in $targets) {
   }
   $bundle = Invoke-WebRequest -Uri $bundleUrl.AbsoluteUri -UseBasicParsing -TimeoutSec 240
   if ([int]$bundle.StatusCode -ne 200) { throw "Metro $($target.Port) bundle returned HTTP $([int]$bundle.StatusCode)." }
+  if (-not $bundle.Content.Contains($publicMetroConfig.ApiUrl)) {
+    throw "Metro $($target.Port) bundle does not contain the authorized public API base."
+  }
+  if (-not $bundle.Content.Contains($publicMetroConfig.BridgeUrl)) {
+    throw "Metro $($target.Port) bundle does not contain the configured GO bridge endpoint."
+  }
   foreach ($marker in $target.Markers) {
     if (-not $bundle.Content.Contains($marker)) { throw "Metro $($target.Port) bundle is missing required code marker '$marker'." }
   }
@@ -207,6 +271,12 @@ foreach ($target in $targets) {
     Port = $target.Port; PID = $started.Id; Source = $target.Name; Root = $target.MobileRoot
     SourceHead = $sourceHead; Runtime = $manifest.runtimeVersion; BundleStatus = [int]$bundle.StatusCode
     BundleBytes = [System.Text.Encoding]::UTF8.GetByteCount($bundle.Content)
-    MarkersVerified = $target.Markers.Count; Stdout = $stdout; Stderr = $stderr
+    MarkersVerified = $target.Markers.Count; ApiBaseVerified = $true; BridgeEndpointVerified = $true
+    Stdout = $stdout; Stderr = $stderr
   } | Format-List
+}
+} finally {
+  [Environment]::SetEnvironmentVariable('EXPO_PUBLIC_API_URL', $previousApiUrl, 'Process')
+  [Environment]::SetEnvironmentVariable('EXPO_PUBLIC_GO_BRIDGE_URL', $previousBridgeUrl, 'Process')
+  [Environment]::SetEnvironmentVariable('REACT_NATIVE_PACKAGER_HOSTNAME', $previousPackagerHost, 'Process')
 }
