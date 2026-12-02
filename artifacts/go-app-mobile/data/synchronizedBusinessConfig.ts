@@ -53,7 +53,7 @@ export async function loadSynchronizedBusinessConfig(businessId: string, userId:
       catalogProducts: items.filter(row => row.catalogKind === "product"),
       services: services.map(row => ({ name: row.title, description: row.description, duration: row.durationMinutes, price: row.price,
         category: typeof row.catalogMetadata?.category === "string" ? row.catalogMetadata.category : undefined,
-        capacity: row.customerCapacity, timing: row.timing, photoUri: row.photoUri })),
+        capacity: row.customerCapacity, timing: row.timing, photoUri: row.photoUri, photoUris:row.photoUris,catalogId:row.id })),
       plantillaItems: staff.length ? [{ id: "synchronized-staff", label: "Profesionales", emoji: "", count: staff.length,
         staffIds: staff.map(row => row.id), staffNames: staff.map(row => row.name),
         staffServices: staff.map(row => services.filter(service => row.serviceIds?.includes(service.id)).map(service => service.title)) }] : [],

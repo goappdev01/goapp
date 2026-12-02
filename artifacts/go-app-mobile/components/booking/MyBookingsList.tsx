@@ -6,6 +6,7 @@ import {
   getAuthenticatedUserId,
   getMyBookings,
 } from "@/data/booking";
+import {BookingDesignPhotos} from "./BookingDesignPhotos";
 import type { DemoBookingRepository } from "@/data/demoBookingRepository";
 
 function formatBookingDate(booking: Booking): string {
@@ -82,6 +83,7 @@ export function MyBookingsList({ visible, demoRepository }: { visible: boolean; 
               <Text style={styles.meta} numberOfLines={1}>
                 {statusLabel(booking.status)}
               </Text>
+              <BookingDesignPhotos businessId={booking.businessId} designSelections={booking.designSelections} services={booking.services}/>
             </View>
           </View>
         ))

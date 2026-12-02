@@ -8,6 +8,7 @@ export type BookingChangeSelection = {
   bookingId: string;
   business: Business; item: BookableItem; services: BookingService[]; staff?: Staff;
   peopleCount?: number;
+  designSelections?: Booking["designSelections"];
   durationMinutes: number; timeline?: BookingTimeline;
   rootIds?: string[]; selectedAssociationIds?: string[]; totalPrice?: number;
 };
@@ -57,6 +58,7 @@ export function bookingChangeSelection(entry: GoEntry, original?: Partial<Bookin
     services: services.map(service => ({ ...service, price: service.price ?? 0 })),
     staff: staffId ? { id: staffId, businessId: entry.businessId, name: entry.professionalName || "Profesional asignado", active: true } : undefined,
     durationMinutes: minutes, timeline, peopleCount: original?.peopleCount,
+    designSelections: entry.bookingDesignSelections ?? original?.designSelections,
     rootIds: entry.bookingCatalog?.rootIds?.length ? entry.bookingCatalog.rootIds : original?.catalogSnapshot?.rootIds?.length ? original.catalogSnapshot.rootIds : ids,
     selectedAssociationIds: entry.bookingCatalog?.selectedAssociationIds ?? original?.catalogSnapshot?.selectedAssociationIds,
     totalPrice: entry.bookingCatalog?.totalPrice ?? entry.bookingTotalPrice ?? original?.catalogSnapshot?.totalPrice ?? original?.totalPrice ?? timeline?.totalPrice,

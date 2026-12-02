@@ -14,7 +14,7 @@ export function adjacentDemoCompanyId(companies: Array<DemoCompany & { placehold
   return index < 0 ? undefined : active[index + direction]?.id;
 }
 /** Directory for existing isolated owner documents, through the supplied persistence adapter. */
-export function createBusinessDemoCatalog(options: { ownerUserId: string; storage: Storage; canUse: () => boolean; initialConfig: BusinessConfig; serverBookings?: boolean }) {
+export function createBusinessDemoCatalog(options: { ownerUserId: string; storage: Storage; canUse: () => boolean; initialConfig: BusinessConfig; serverBookings?: boolean; canonicalBookingActivities?: readonly string[] }) {
   const key = businessDemoStorageKey(options.ownerUserId) + ":catalog";
   let document: Document = { version: 1, ownerUserId: options.ownerUserId, selected: "legacy", companies: [{ id: "legacy", name: "", archived: false, createdAt: 0 }] };
   // Only the original document may use its compatibility seed. New businesses
@@ -62,8 +62,16 @@ export function createBusinessDemoCatalog(options: { ownerUserId: string; storag
     let id = uuid(); while (document.companies.some(company => company.id === id)) id = uuid();
     const company = { id, name: trimmed, archived: false, createdAt: Date.now() };
     // Persist the isolated draft before making it selectable. Never reset the selected business.
+    const activitySeed = seedFor(company);
+    // Uñas drafts must not inherit generic weekday/hours examples as if Paula had supplied them.
+    if (activity?.subId === "unas") {
+      activitySeed.activeDays = [];
+      activitySeed.openFrom = "";
+      activitySeed.openTo = "";
+      activitySeed.daySchedules = {};
+    }
     const draft = createBusinessDemoStore({ ...options, companyId: id, keepBackup: true,
-      initialConfig: { ...seedFor(company), businessName: "" } });
+      initialConfig: { ...activitySeed, businessName: "" } });
     await draft.updateConfig(activity ? { ...activity, plantillaItems: initPlantillaItems(activity.subId),
       services: (SUGGESTED_SERVICES[activity.subId] ?? []).map(service => ({ ...service })),
       hairCatalogReviewRequired: activity.subId === "peluqueria" } : { businessName: trimmed });

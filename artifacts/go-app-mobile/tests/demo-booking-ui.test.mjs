@@ -41,13 +41,13 @@ function fixture({clock,real=false,sectors,context="USER",ownerAccess=false,init
   class BookingApiError extends Error{}
   const booking={BookingApiError,computeRefundInfo:()=>({isFree:true}),getAuthenticatedUserId:()=>live("getAuthenticatedUserId")};
   for(const name of ["cancelBooking","claimSlot","createHold","getAllSlots","getActivebusinesses","getBookableItems","getStaff","searchBusinesses","getMyBookings"])booking[name]=()=>live(name);
-  const mocks={"@/components/ui/GoNavigationFloating":{GoNavigationFloating:"GoNavigationFloating"},"@/components/ui/GoCloseButton":{GoCloseButton:"GoCloseButton"},
+  const mocks={"@/components/ui/GoPressable":{GoPressable:"GoPressable"},"./BookingDesignPhotos":{BookingDesignPhotos:"BookingDesignPhotos"},"@/data/bookingDesignChoice":pure("data/bookingDesignChoice.ts"),"@/components/ui/GoNavigationFloating":{GoNavigationFloating:"GoNavigationFloating"},"@/components/ui/GoCloseButton":{GoCloseButton:"GoCloseButton"},
     "@/components/ui/GoNavigationHand":{GoNavigationHand:{}},
     "@workspace/api-zod":modulePublicationPolicy,
     "@/hooks/useBookingModulePublication":loadModulePublicationHook(React,{context,owner:ownerAccess}),
     "./CatalogComplementSelector":{CatalogComplementSelector:()=>null,CatalogQuoteBreakdown:"CatalogQuoteBreakdown"},
     "./PartialPaymentSummary":{PartialPaymentSummary:"PartialPaymentSummary"},
-    "./CatalogPhotoView":{CatalogItemPhoto:"CatalogItemPhoto",CatalogPhotoToggle:"CatalogPhotoToggle",useCatalogPhotoPreference:()=>{const [showPhotos,choose]=React.useState(false);return{showPhotos,choose};}},
+    "./CatalogPhotoView":{CatalogItemPhoto:"CatalogItemPhoto",CatalogPhotoToggle:"CatalogPhotoToggle",hasCatalogPhoto:item=>!!item.photoUri,useCatalogPhotoPreference:()=>{const [showPhotos,choose]=React.useState(false);return{showPhotos,choose};}},
     "@/data/demoCatalogPhotos":{demoCatalogPhotoSource:()=>undefined},
     "@/data/catalogAssociations":pure("data/catalogAssociations.ts",{"./booking":booking}),
     "@/data/bookingDiscounts":pure("data/bookingDiscounts.ts",{"./booking":booking,"./catalogAssociations":pure("data/catalogAssociations.ts",{"./booking":booking})}),
@@ -528,4 +528,34 @@ test('the same lower-right action in Proponer cambio sends one proposal and pres
  await pressAtAction(tree,button(tree,'ENVIAR PROPUESTA'),{width:390,height:763,x:350,y:650});
  assert.equal(drafts.length,1);assert.equal(f.store.getSnapshot().bookings.length,1);assert.equal(f.store.getSnapshot().reservations.length,1);
  const {changeProposal,...saved}=f.store.getSnapshot().bookings[0];assert.deepEqual(JSON.parse(JSON.stringify(saved)),JSON.parse(before));assert.equal(changeProposal.time,'10:00');assert.deepEqual(f.liveCalls,[]);
+});
+
+test('Uñas selects an optional photo on the existing service and carries it unchanged through hold and confirmation',async()=>{
+ const f=fixture({ownerAccess:true,context:'ADMIN'});await f.configure();
+ const refs=['go-storage:owner/'+owner+'/legacy/22222222-2222-4222-8222-222222222222.jpg','go-storage:owner/'+owner+'/legacy/33333333-3333-4333-8333-333333333333.jpg'];
+ await setReservableServices(f,[{name:'Manicura DEMO',duration:45,price:25,photoUri:refs[0],photoUris:refs}],{subId:'unas',businessName:'GO Uñas Prueba'});
+ const item=(await f.repo.getBookableItems(f.store.businessId))[0],inputs=[],create=f.repo.createHold;
+ f.repo.createHold=async input=>{inputs.push(JSON.parse(JSON.stringify(input)));return create(input);};
+ let tree=await services(f);const photo=nodes(tree).find(node=>node.type==='CatalogItemPhoto'&&node.props.item.id===item.id);assert.equal(typeof photo.props.onChooseDesign,'function');photo.props.onChooseDesign(refs[1]);tree=f.render(f.Overlay,f.props);
+ assert.equal(control(tree,'booking-service-'+item.id).props.accessibilityState.checked,true);assert.match(text(control(tree,'booking-services-total')),/45\s+min/);assert.match(text(control(tree,'booking-services-total')),/25/);
+ await button(tree,'save').props.onPress();tree=f.render(f.Overlay,f.props);await button(tree,'Raul 1 GO PRUEBA').props.onPress();f.render(f.Overlay,f.props);await turn();tree=f.render(f.Overlay,f.props);await button(tree,'09:00').props.onPress();tree=f.render(f.Overlay,f.props);
+ assert.deepEqual(inputs[0].designSelections,[{serviceId:item.id,photoRef:refs[1]}]);assert.equal(inputs[0].bookableItemId,item.id);assert.equal(inputs[0].catalogSnapshot.totalPrice,25);assert.equal(inputs[0].endDatetime,'2030-01-07T09:45:00');
+ assert.ok(nodes(tree).some(node=>node.type==='BookingDesignPhotos'&&node.props.designSelections?.[0]?.photoRef===refs[1]));
+ await button(tree,'BIZ_CONFIRM_BOOKING_BTN').props.onPress();tree=f.render(f.Overlay,f.props);const saved=f.store.getSnapshot().bookings[0];assert.equal(saved.status,'CONFIRMED');assert.deepEqual(JSON.parse(JSON.stringify(saved.designSelections)),[{serviceId:item.id,photoRef:refs[1]}]);assert.equal(saved.staffId,inputs[0].staffId);assert.equal(f.store.getSnapshot().config.services.length,1);assert.deepEqual(f.liveCalls,[]);
+});
+test('deselecting a Uñas service clears its design and no-photo does not deselect the service',async()=>{
+ const f=fixture({ownerAccess:true,context:'ADMIN'});await f.configure();const ref='go-storage:owner/'+owner+'/legacy/22222222-2222-4222-8222-222222222222.jpg';await setReservableServices(f,[{name:'Manicura DEMO',duration:45,price:25,photoUri:ref,photoUris:[ref]}],{subId:'unas'});const item=(await f.repo.getBookableItems(f.store.businessId))[0];let tree=await services(f);
+ const photo=()=>nodes(tree).find(node=>node.type==='CatalogItemPhoto'&&node.props.item.id===item.id);photo().props.onChooseDesign(ref);tree=f.render(f.Overlay,f.props);photo().props.onChooseDesign(undefined);tree=f.render(f.Overlay,f.props);assert.equal(control(tree,'booking-service-'+item.id).props.accessibilityState.checked,true);assert.equal(photo().props.selectedPhotoRef,undefined);
+ photo().props.onChooseDesign(ref);tree=f.render(f.Overlay,f.props);control(tree,'booking-service-'+item.id).props.onPress();tree=f.render(f.Overlay,f.props);tree=f.render(f.Overlay,f.props);control(tree,'booking-service-'+item.id).props.onPress();tree=f.render(f.Overlay,f.props);assert.equal(photo().props.selectedPhotoRef,undefined);
+ f.render(f.Overlay,{...f.props,visible:false});tree=f.render(f.Overlay,f.props);await turn();tree=f.render(f.Overlay,f.props);assert.equal(nodes(tree).some(node=>node.type==='CatalogItemPhoto'&&node.props.selectedPhotoRef),false);
+});
+
+test('changing time retains a historical design read-only even when its photo is no longer in the active gallery',async()=>{
+ const f=fixture({ownerAccess:true,context:'ADMIN'});await f.configure();const oldRef='go-storage:owner/'+owner+'/legacy/22222222-2222-4222-8222-222222222222.jpg',currentRef='go-storage:owner/'+owner+'/legacy/33333333-3333-4333-8333-333333333333.jpg';await setReservableServices(f,[{name:'Manicura DEMO',duration:45,price:25,photoUri:currentRef,photoUris:[currentRef]}],{subId:'unas'});
+ const item=(await f.repo.getBookableItems(f.store.businessId))[0],business=(await f.repo.getActiveBusinesses())[0],staff=(await f.repo.getStaff(f.store.businessId))[0],props={...f.props,changeSelection:{bookingId:'saved-booking',business,item,services:[{id:item.id,title:item.title,durationMinutes:45,price:25}],rootIds:[item.id],durationMinutes:45,staff,designSelections:[{serviceId:item.id,photoRef:oldRef}]}};
+ f.render(f.Overlay,props);await turn();f.render(f.Overlay,props);await turn();let tree=f.render(f.Overlay,props);const photo=nodes(tree).find(node=>node.type==='CatalogItemPhoto'&&node.props.item.id===item.id);assert.equal(photo.props.onChooseDesign,undefined);assert.equal(photo.props.selectedPhotoRef,oldRef);assert.equal(control(tree,'booking-design-clear-'+item.id),undefined);await button(tree,'save').props.onPress();tree=f.render(f.Overlay,props);assert.ok(button(tree,'Raul 1 GO PRUEBA'),'an unavailable historical photo must not block a time-only change');
+});
+
+test('Uñas without photographs can reserve the same service without any chosen design',async()=>{
+ const f=fixture({ownerAccess:true,context:'ADMIN'});await f.configure();await setReservableServices(f,[{name:'Manicura sin fotos',duration:45,price:25}],{subId:'unas'});let tree=await services(f);await button(tree,'Manicura sin fotos').props.onPress();tree=f.render(f.Overlay,f.props);await button(tree,'save').props.onPress();tree=f.render(f.Overlay,f.props);await button(tree,'Raul 1 GO PRUEBA').props.onPress();f.render(f.Overlay,f.props);await turn();tree=f.render(f.Overlay,f.props);await button(tree,'09:00').props.onPress();tree=f.render(f.Overlay,f.props);await button(tree,'BIZ_CONFIRM_BOOKING_BTN').props.onPress();const saved=f.store.getSnapshot().bookings[0];assert.equal(saved.status,'CONFIRMED');assert.deepEqual(JSON.parse(JSON.stringify(saved.designSelections??[])),[]);assert.equal(saved.endDatetime,'2030-01-07T09:45:00');assert.deepEqual(f.liveCalls,[]);
 });

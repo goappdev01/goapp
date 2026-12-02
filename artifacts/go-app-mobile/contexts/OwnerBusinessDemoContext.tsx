@@ -55,7 +55,7 @@ export function OwnerBusinessDemoProvider({ children, initialConfig }: {
       normalizeLocal: async (id,raw) => createBusinessDemoStore({ ownerUserId: userId, companyId: id === "legacy" ? undefined : id,
         canUse, initialConfig, storage: { getItem: async () => raw, setItem: async () => { throw new Error("El original local es de solo lectura."); } } }).validateSnapshot(raw),
     });
-    return createBusinessDemoCatalog({ ownerUserId: userId, storage, initialConfig, serverBookings: false, canUse });
+    return createBusinessDemoCatalog({ ownerUserId: userId, storage, initialConfig, serverBookings: false, canonicalBookingActivities: ["unas"], canUse });
   }, [admin.userId, initialConfig]);
   const store = catalog?.getSelectedStore();
   const [catalogReady, setCatalogReady] = useState<BusinessDemoCatalog>();

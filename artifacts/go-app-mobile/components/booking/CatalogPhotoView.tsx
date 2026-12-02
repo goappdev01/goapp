@@ -3,6 +3,8 @@ import { Alert, Modal, Text, TouchableOpacity, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Image } from "expo-image";
 import { catalogPhotoSource } from "@/data/demoCatalogPhotos";
+import {GoPressable} from "@/components/ui/GoPressable";
+import {catalogDesignReferences} from "@/data/bookingDesignChoice";
 import { onSessionChanged } from "@/lib/sessionEvents";
 import { getAuthenticatedUserId, getCatalogPhotoPreference, getCatalogPhotoUrl,
   isCatalogStorageReference, saveCatalogPhotoPreference, type BookableItem } from "@/data/booking";
@@ -12,7 +14,8 @@ type PhotoItem = Pick<BookableItem, "id" | "businessId" | "title" | "type" | "ph
 const signedUrls = new Map<string, { url: string; until: number }>();
 
 export function hasCatalogPhoto(item: PhotoItem): boolean {
-  return !!catalogPhotoSource(item) || isCatalogStorageReference(item.photoUri);
+  return !!catalogPhotoSource(item) || isCatalogStorageReference(item.photoUri)
+    || !!item.photoUris?.some(reference => isCatalogStorageReference(reference) || !!catalogPhotoSource({ ...item, photoUri: reference }));
 }
 
 export function useCatalogPhotoSource(item: PhotoItem, enabled = true): number | { uri: string } | undefined {
@@ -74,16 +77,18 @@ export function CatalogPhotoToggle({ showPhotos, choose, ready = true }: { showP
   </View>;
 }
 
-export function CatalogItemPhoto({ item, enabled, absolute = false, size = 54 }: { item: BookableItem; enabled: boolean; absolute?: boolean; size?: number }) {
-  const source = useCatalogPhotoSource(item, enabled);
+export function CatalogItemPhoto({ item, enabled, absolute = false, size = 54,selectedPhotoRef,onChooseDesign }: { item: BookableItem; enabled: boolean; absolute?: boolean; size?: number;selectedPhotoRef?:string;onChooseDesign?:(photoRef?:string)=>void }) {
+  const photos=catalogDesignReferences(item);
+  const primaryPhotoRef=selectedPhotoRef&&photos.includes(selectedPhotoRef)?selectedPhotoRef:item.photoUri??photos[0];
+  const source = useCatalogPhotoSource({...item,photoUri:primaryPhotoRef}, enabled);
   const [expanded, setExpanded] = useState(false);
   const [index,setIndex]=useState(0);
-  const photos=item.photoUris?.length?item.photoUris:item.photoUri&&item.photoUri!=="none"?[item.photoUri]:[];
+  useEffect(()=>setIndex(current=>Math.min(current,Math.max(0,photos.length-1))),[item.id,photos.join("|")]);
   const enlarged=useCatalogPhotoSource({...item,photoUri:photos[index]??item.photoUri},expanded);
   if (!source) return null;
   return <>
     <TouchableOpacity testID={`catalog-photo-${item.id}`} accessibilityRole="button" accessibilityLabel={`Ampliar fotografía de ${item.title}`}
-      onPress={event => { event?.stopPropagation?.(); setExpanded(true); }}
+      onPress={event => { event?.stopPropagation?.(); setIndex(Math.max(0,photos.indexOf(selectedPhotoRef??primaryPhotoRef??"")));setExpanded(true); }}
       style={[{ width: size, height: size, borderRadius: 9, overflow: "hidden", minWidth: 44, minHeight: 44 }, absolute && { position: "absolute", left: 8, top: 8, zIndex: 2 }]}>
       <Image source={source} style={{ width: size, height: size }} contentFit="cover" accessibilityLabel={`Fotografía de ${item.title}`} />
     </TouchableOpacity>
@@ -91,6 +96,7 @@ export function CatalogItemPhoto({ item, enabled, absolute = false, size = 54 }:
       <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.94)", justifyContent: "center", padding: 20 }}>
         <Image source={enlarged??source} contentFit="contain" style={{ width: "100%", height: "72%" }} accessibilityLabel={`Fotografía ampliada de ${item.title}`} />
         {photos.length>1&&<View style={{flexDirection:"row",justifyContent:"space-between",gap:12}}><TouchableOpacity accessibilityLabel="Fotografía anterior" disabled={index===0} onPress={()=>setIndex(v=>Math.max(0,v-1))} style={{padding:14}}><Text style={{color:"white"}}>‹</Text></TouchableOpacity><Text style={{color:"white"}}>{index+1} / {photos.length}</Text><TouchableOpacity accessibilityLabel="Fotografía siguiente" disabled={index>=photos.length-1} onPress={()=>setIndex(v=>Math.min(photos.length-1,v+1))} style={{padding:14}}><Text style={{color:"white"}}>›</Text></TouchableOpacity></View>}
+        {onChooseDesign&&<View style={{gap:8}}><GoPressable testID={"catalog-design-choose-"+item.id} accessibilityRole="button" accessibilityLabel={"Elegir este diseño para "+item.title} disabled={!photos[index]} onPress={()=>{onChooseDesign(photos[index]);setExpanded(false);}} style={{minHeight:48,padding:12,borderRadius:10,backgroundColor:"#E7F3EB",alignItems:"center",justifyContent:"center"}}><Text style={{color:"#174D3C",fontWeight:"700"}}>{selectedPhotoRef===photos[index]?"Diseño elegido":"Elegir este diseño"}</Text></GoPressable><GoPressable testID={"catalog-design-none-"+item.id} accessibilityRole="button" onPress={()=>{onChooseDesign(undefined);setExpanded(false);}} style={{minHeight:44,alignItems:"center",justifyContent:"center"}}><Text style={{color:"#FFF"}}>Continuar sin diseño elegido</Text></GoPressable><Text style={{color:"#FFF",fontSize:12,textAlign:"center"}}>La fotografía no cambia el precio ni la duración del servicio.</Text></View>}
         <TouchableOpacity testID="catalog-photo-close" accessibilityRole="button" accessibilityLabel="Cerrar fotografía y volver al catálogo"
           onPress={() => setExpanded(false)} style={{ minHeight: 48, alignItems: "center", justifyContent: "center" }}>
           <Text style={{ color: "#FFFFFF", fontSize: 17, fontWeight: "700" }}>Cerrar</Text>

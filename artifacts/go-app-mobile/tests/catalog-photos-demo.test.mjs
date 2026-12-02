@@ -9,7 +9,8 @@ import vm from "node:vm";
 const require = createRequire(path.join(process.cwd(), "package.json"));
 const ts = require("typescript");
 const compile = file => ts.transpileModule(readFileSync(file,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React,esModuleInterop:true,target:ts.ScriptTarget.ES2022}}).outputText;
-const load = (file,imports) => {const exports={};vm.runInNewContext(compile(file),{exports,require:key=>key in imports?imports[key]:key.startsWith("../assets/catalog-demo/")?key:(()=>{throw Error("Unexpected dependency "+key)})(),console});return exports;};
+const load = (file,imports) => {imports={"@/components/ui/GoPressable":{GoPressable:"button"},"@/data/bookingDesignChoice":loadDesignChoice(),...imports};const exports={};vm.runInNewContext(compile(file),{exports,require:key=>key in imports?imports[key]:key.startsWith("../assets/catalog-demo/")?key:(()=>{throw Error("Unexpected dependency "+key)})(),console});return exports;};
+function loadDesignChoice(){const exports={};vm.runInNewContext(compile("data/bookingDesignChoice.ts"),{exports});return exports;}
 const photos=load("data/demoCatalogPhotos.ts",{});
 const names=["corte-caballero","corte-senora","tinte-coloracion","peinado-secado","mechas-tratamiento","paella-valenciana","tortilla-patatas","croquetas","patatas-bravas","gazpacho","churros-chocolate"];
 const titles=["Corte caballero","Corte señora","Tinte / coloración","Peinado y secado","Mechas / tratamiento","Paella valenciana","Tortilla de patatas","Croquetas","Patatas bravas","Gazpacho","Churros con chocolate"];

@@ -52,6 +52,7 @@ function remoteInput<T extends Omit<Booking,"id"|"status"|"holdExpiresAt"|"payme
   return {...input,registeredSourceId:source.sourceId,businessId:source.businessId,bookableItemId:linked(source.serviceLinks,input.bookableItemId,true),
     staffId:input.staffId ? linked(source.staffLinks,input.staffId,true) : undefined,
     services:input.services?.map(service=>({...service,id:linked(source.serviceLinks,service.id,true)})),
+    designSelections:input.designSelections?.map(choice=>({...choice,serviceId:linked(source.serviceLinks,choice.serviceId,true)})),
     catalogSnapshot:input.catalogSnapshot ? quoteIds(input.catalogSnapshot,source,true) : undefined};
 }
 function localBooking(row: Booking, source:Source, data:BusinessDemoData):DemoBooking {
@@ -65,6 +66,7 @@ function localBooking(row: Booking, source:Source, data:BusinessDemoData):DemoBo
   return {...old,...row,startDatetime,endDatetime,id:old?.id ?? row.id,serverBookingId:row.id,businessId:source.sourceId,staffId,
     bookableItemId:linked(source.serviceLinks,row.bookableItemId,false),
     services:row.services?.map(service=>({...service,id:linked(source.serviceLinks,service.id,false)})),
+    designSelections:row.designSelections?.map(choice=>({...choice,serviceId:linked(source.serviceLinks,choice.serviceId,false)})),
     catalogSnapshot:row.catalogSnapshot ? quoteIds(row.catalogSnapshot,source,false) : old?.catalogSnapshot, paymentStatus:old?.paymentStatus ?? row.paymentStatus, receipt:{...row.receipt,...old?.receipt},
     professionalName:row.receipt?.staffName ?? old?.professionalName,serviceTitle:row.receipt?.serviceName ?? old?.serviceTitle,
     elementId:old?.elementId ?? element.id,source:old?.source ?? "customer",createdAt:old?.createdAt ?? Date.now(),

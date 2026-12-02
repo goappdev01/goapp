@@ -22,6 +22,7 @@ export function customerBookingEntry(booking: Booking, business: Business, item:
         bookingCategory: business.category,
         bookingCatalog: booking.catalogSnapshot,
         bookingServices: booking.services,
+        bookingDesignSelections: booking.designSelections,
         bookingPartySize: booking.restaurantPartySize,
         bookingTotalPrice: booking.totalPrice, bookingCurrency: booking.currency,
         bookingPaymentTerms: booking.paymentTermsSnapshot, bookingPaymentStatus: booking.paymentStatus,

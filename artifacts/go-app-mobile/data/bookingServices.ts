@@ -91,3 +91,25 @@ export function bookingServiceIds(booking: Pick<Booking, "bookableItemId" | "ser
 export function staffSupportsBookingServices(staff: Pick<Staff, "active" | "serviceIds">, ids: readonly string[]) {
   return staff.active && !!staff.serviceIds?.length && ids.length>0 && ids.every(id => staff.serviceIds!.includes(id));
 }
+
+
+/** Validate the same optional design contract before the private repository writes a reservation. */
+export function validateLocalBookingDesignSelections(catalog: readonly BookableItem[], serviceIds: readonly string[], notes: unknown, value: unknown): NonNullable<Booking["designSelections"]> {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 32) throw Error("Revisa el diseño seleccionado para cada servicio.");
+  const seen = new Set<string>();
+  const selections: NonNullable<Booking["designSelections"]> = [];
+  for (const choice of value) {
+    if (!choice || typeof choice !== "object" || Array.isArray(choice) || Object.keys(choice).length !== 2
+      || Object.keys(choice).some(key => key !== "serviceId" && key !== "photoRef") || typeof choice.serviceId !== "string"
+      || typeof choice.photoRef !== "string" || !serviceIds.includes(choice.serviceId) || seen.has(choice.serviceId)) throw Error("Revisa el diseño seleccionado para cada servicio.");
+    const item = catalog.find(item => item.id === choice.serviceId && item.active && item.visible);
+    if (!item || !(item.photoUri === choice.photoRef || item.photoUris?.includes(choice.photoRef))
+      || !/^(?:demo-catalog:[a-z0-9_-]+|go-storage:(?:owner\/)?[a-z0-9_\/-]+\.(?:jpg|png))$/i.test(choice.photoRef)) throw Error("El diseño ya no está disponible en este servicio. Vuelve a elegirlo.");
+    seen.add(choice.serviceId); selections.push({ serviceId: choice.serviceId, photoRef: choice.photoRef });
+  }
+  selections.sort((left, right) => left.serviceId < right.serviceId ? -1 : left.serviceId > right.serviceId ? 1 : 0);
+  if (selections.length && ("GO-DESIGN/1:" + JSON.stringify({ version: 1, notes: notes ?? null, designSelections: selections })).length > 4000)
+    throw Error("El diseño y las notas superan el límite de la reserva. Acorta las notas antes de confirmar.");
+  return selections;
+}

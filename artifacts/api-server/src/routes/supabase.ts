@@ -1,3 +1,4 @@
+import { prepareBookingDesignNotes } from "../lib/bookingDesignSelections";
 import {requireBookingGapPolicy} from "../lib/bookingGapPolicy";
 import { createHash } from "node:crypto";
 import { Router, type IRouter, type Request, type Response } from "express";
@@ -422,6 +423,9 @@ router.post("/bookings", async (req: Request, res: Response) => {
   }
 
   if(!await requireBookingGapPolicy(req,res))return;
+  const design = await prepareBookingDesignNotes(req, res, business_id, req.body.service_ids ?? [service_id], notes, req.body.design_selections);
+  if (!design.ok) return;
+  req.body = { ...req.body, notes: design.notes };
   if (req.body.service_ids !== undefined) {
     await createServiceBooking(req, res, authorization, authUser.id);
     return;
@@ -461,7 +465,7 @@ router.post("/bookings", async (req: Request, res: Response) => {
       starts_at,
       ends_at,
       status: status === "PENDING" ? "PENDING" : "CONFIRMED",
-      notes: notes ?? null,
+      notes: design.notes,
     }),
   });
   const body = await response.text();

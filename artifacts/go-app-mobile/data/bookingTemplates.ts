@@ -52,15 +52,8 @@ export const BOOKING_TEMPLATES: Record<string, BookingTemplate> = {
     { name: "Antonio", emoji: "✂️", services: [] },
   ]),
 
-  unas: T("unas", "Uñas", "💅", "#EC4899", [
-    { title: "Manicura", durationMinutes: 45, customerCapacity: 1, price: 20 },
-    { title: "Pedicura", durationMinutes: 60, customerCapacity: 1, price: 28 },
-    { title: "Uñas acrílicas", durationMinutes: 90, customerCapacity: 1, price: 45 },
-    { title: "Uñas de gel", durationMinutes: 75, customerCapacity: 1, price: 38 },
-  ], [
-    { name: "Carmen", emoji: "💅", services: [] },
-    { name: "Elena",  emoji: "💅", services: [] },
-  ]),
+  // Keep the activity visible without inventing bookable services or professionals.
+  unas: T("unas", "Uñas", "💅", "#eab308", [], []),
 
   masajes: T("masajes", "Masajes", "💆", "#EC4899", [
     { title: "Masaje relajante (60 min)", durationMinutes: 60, customerCapacity: 1, price: 50 },

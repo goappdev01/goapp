@@ -1,4 +1,4 @@
-import { summarizeBookingServices, bookingServiceIds, staffSupportsBookingServices, bookingPaymentTerms } from "./bookingServices";
+import { summarizeBookingServices, bookingServiceIds, staffSupportsBookingServices, bookingPaymentTerms, validateLocalBookingDesignSelections } from "./bookingServices";
 import { localCatalogQuote } from "./bookingServices";
 import type { CatalogAssociation, CatalogQuote } from "./catalogAssociations";
 import type { BusinessConfig } from "@/contexts/GoBusinessConfigContext";
@@ -84,6 +84,7 @@ function createLocalDemoBookingRepository(store: BusinessDemoStore, options: Rep
     if (!dateValid(dateISO) || !businessFor(data) || !Number.isInteger(peopleCount) || peopleCount < 1 || peopleCount > 40) return [];
     if (serviceIds[0] !== itemId) return [];
     requireSupportedTiming(data.config,serviceIds);
+
     let item: BookableItem;
     try { item = summarizeBookingServices(servicesFor(data.config), serviceIds).item; } catch { return []; }
     const member = id ? staffFor(data.config).find(person => person.id === id) : undefined; if (id && !member) return [];
@@ -109,6 +110,7 @@ function createLocalDemoBookingRepository(store: BusinessDemoStore, options: Rep
       time: booking.startDatetime.slice(11,16), endDatetime: booking.endDatetime,
       durationMinutes: (Date.parse(booking.endDatetime)-Date.parse(booking.startDatetime))/60000,
       serviceId: booking.bookableItemId, services: booking.services && clone(booking.services), staffId: booking.staffId, professionalName: booking.professionalName,
+      designSelections: booking.designSelections && clone(booking.designSelections),
       status: ["CANCELLED", "REJECTED"].includes(booking.status) ? "cancelada" : "confirmada", createdAt: booking.createdAt ?? now(), notes: booking.notes,
     };
     if (index >= 0) data.reservations[index] = reservation; else data.reservations.push(reservation);
@@ -119,14 +121,16 @@ function createLocalDemoBookingRepository(store: BusinessDemoStore, options: Rep
     return store.transactBookings(data => {
     requireBusiness(input.businessId);
     if (input.customerId !== store.ownerUserId) throw new Error("La reserva DEMO requiere el UUID de su propietario.");
+    const serviceIds = bookingServiceIds(input);
+    const designSelections = validateLocalBookingDesignSelections(servicesFor(data.config), serviceIds, input.notes, input.designSelections);
     const existing = input.id ? data.bookings.find(booking => booking.id === input.id) : undefined;
     if (existing && (existing.bookableItemId !== input.bookableItemId || JSON.stringify(bookingServiceIds(existing)) !== JSON.stringify(bookingServiceIds(input)) || existing.startDatetime !== input.startDatetime || existing.endDatetime !== input.endDatetime
       || existing.staffId !== input.staffId || existing.elementId !== input.elementId || existing.unitsReserved !== input.unitsReserved
-      || existing.peopleCount !== input.peopleCount || (existing.notes ?? "") !== (input.notes ?? "")))
+      || existing.peopleCount !== input.peopleCount || (existing.notes ?? "") !== (input.notes ?? "") || JSON.stringify(existing.designSelections ?? []) !== JSON.stringify(designSelections)))
       throw new Error("No se puede sustituir una reserva DEMO por otra selección.");
     if (existing?.status === "CONFIRMED" && input.status === "CONFIRMED") return { ok: true, booking: clone(existing) };
     if (!businessFor(data)) throw new Error("Completa la configuración DEMO antes de reservar.");
-    const serviceIds = bookingServiceIds(input);
+
     requireSupportedTiming(data.config,serviceIds);
     let selection: ReturnType<typeof summarizeBookingServices>;
     try { selection = summarizeBookingServices(servicesFor(data.config), serviceIds); } catch { throw new Error("Servicio DEMO no disponible."); }
@@ -160,7 +164,7 @@ function createLocalDemoBookingRepository(store: BusinessDemoStore, options: Rep
     if (existing?.paymentTermsSnapshot && JSON.stringify(existing.paymentTermsSnapshot) !== JSON.stringify(paymentTerms))
       throw Error("Las condiciones de pago cambiaron. Revisa el importe antes de confirmar.");
     const id = existing?.id ?? `demo_booking_${store.businessId}_${now()}_${Math.random().toString(36).slice(2,10)}`;
-    const booking: DemoBooking = { ...clone(input), ...(participant ? {receipt:{...input.receipt,customerName:participant.name,customerPhone:participant.phone}} : {}), id, customerId:store.ownerUserId, paymentStatus:"none", paymentTermsSnapshot:paymentTerms, elementId:existing?.elementId ?? resource.elementId,
+    const booking: DemoBooking = { ...clone(input), ...(input.designSelections !== undefined ? {designSelections} : {}), ...(participant ? {receipt:{...input.receipt,customerName:participant.name,customerPhone:participant.phone}} : {}), id, customerId:store.ownerUserId, paymentStatus:"none", paymentTermsSnapshot:paymentTerms, elementId:existing?.elementId ?? resource.elementId,
       staffId:existing?.staffId ?? resource.staff?.id, professionalName:existing?.professionalName ?? resource.staff?.name,
       ...(serviceIds.length > 1 || acceptedQuote ? { services: clone(selection.services) } : {}),
       ...(acceptedQuote ? { catalogSnapshot: clone(acceptedQuote) } : {}),

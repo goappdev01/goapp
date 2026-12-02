@@ -1,3 +1,4 @@
+import { prepareBookingDesignNotes } from "../lib/bookingDesignSelections";
 import {requireBookingGapPolicy} from "../lib/bookingGapPolicy";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { bearerHeader, supabaseRequest } from "../lib/supabase";
@@ -80,7 +81,7 @@ router.get("/booking-availability", async (req, res) => {
 router.post("/bookings/timeline", async (req, res) => {
   if (!/^Bearer \S+$/.test(req.header("authorization") ?? "")) { res.status(401).json({ error: "Authentication required" }); return; }
   const input = req.body;
-  const allowed = new Set(["business_id", "service_id", "service_ids", "staff_id", "customer_id", "starts_at", "ends_at", "request_key", "notes", "status", "expected_plan", "party_size"]);
+  const allowed = new Set(["business_id", "service_id", "service_ids", "staff_id", "customer_id", "starts_at", "ends_at", "request_key", "notes", "status", "expected_plan", "party_size", "design_selections"]);
   if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some(key => !allowed.has(key))
     || !id(input.business_id) || !serviceIds(input.service_ids) || !instant(input.starts_at)
     || input.staff_id != null && !id(input.staff_id) || input.customer_id != null && !id(input.customer_id)
@@ -96,9 +97,11 @@ router.post("/bookings/timeline", async (req, res) => {
   if (restaurant && (!Number.isInteger(input.party_size) || input.party_size < 1 || input.party_size > 40)) {
     res.status(400).json({ code: "BOOKING_INVALID_PARTY_SIZE" }); return;
   }
+  const design = await prepareBookingDesignNotes(req, res, input.business_id, input.service_ids, input.notes, input.design_selections);
+  if (!design.ok) return;
   await rpc(req, res, restaurant ? "go_create_restaurant_timeline_booking" : "go_create_timeline_booking", {
     p_business_id: input.business_id, p_service_ids: input.service_ids, p_starts_at: input.starts_at,
-    p_staff_id: input.staff_id ?? null, p_request_key: input.request_key, p_notes: input.notes ?? null,
+    p_staff_id: input.staff_id ?? null, p_request_key: input.request_key, p_notes: design.notes,
     p_status: input.status ?? "CONFIRMED", p_customer_id: input.customer_id ?? null,
     p_expected_plan: input.expected_plan ?? null, p_expected_end_at: input.ends_at ?? null,
     ...(restaurant ? { p_party_size: input.party_size } : {}),

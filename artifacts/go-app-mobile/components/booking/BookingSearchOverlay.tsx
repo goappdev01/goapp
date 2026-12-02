@@ -1,3 +1,4 @@
+import {GoPressable} from "@/components/ui/GoPressable";
 import {GoNavigationFloating} from "@/components/ui/GoNavigationFloating";
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
 import {GoNavigationHand} from "@/components/ui/GoNavigationHand";
@@ -23,6 +24,9 @@ import {
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { CatalogComplementSelector, CatalogQuoteBreakdown } from "./CatalogComplementSelector";
+import {BookingDesignPhotos} from "./BookingDesignPhotos";
+import {chooseCatalogDesign,reviewCatalogDesigns} from "@/data/bookingDesignChoice";
+import type {BookingDesignSelection} from "@/data/booking";
 import { CatalogItemPhoto, CatalogPhotoToggle, hasCatalogPhoto, useCatalogPhotoPreference } from "./CatalogPhotoView";
 import { PartialPaymentSummary } from "./PartialPaymentSummary";
 import { catalogBookingServices, isCatalogService, type CatalogQuote } from "@/data/catalogAssociations";
@@ -474,6 +478,9 @@ export function BookingSearchOverlay({
   const [items, setItems] = useState<BookableItem[]>([]);
   const [selectedItem, setSelectedItem] = useState<BookableItem | null>(null);
   const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([]);
+  const [designSelections,setDesignSelections]=useState<BookingDesignSelection[]>([]);
+  const [designError,setDesignError]=useState("");
+  useEffect(()=>{setDesignSelections(current=>{const next=current.filter(choice=>selectedServiceIds.includes(choice.serviceId));return next.length===current.length?current:next;});},[selectedServiceIds]);
   const [catalogQuote, setCatalogQuote] = useState<CatalogQuote | null>(null);
   const [selectedServices, setSelectedServices] = useState<BookingService[]>([]);
   const [availableDates, setAvailableDates] = useState<string[] | null>(null);
@@ -485,7 +492,7 @@ export function BookingSearchOverlay({
   const [selectedStaff, setSelectedStaff] = useState<Staff | null | "none">(null);
   const [selectedDate, setSelectedDate] = useState(isValidBookingDateISO(initialDateISO) ? initialDateISO : formatISODate(getToday()));
   const selectionScope = `${selectedBusiness?.id ?? ""}|${selectedServiceIds.join(",")}|${selectedStaff && selectedStaff !== "none" ? selectedStaff.id : "any"}|${restaurantBooking ? partySize : ""}`;
-  const slotScope = `${selectionScope}|${selectedServices.map(service=>service.id).join(",")}|${catalogQuote?.selectedAssociationIds.join(",") ?? ""}|${catalogQuote?.totalPrice ?? ""}|${selectedDate}|${visible}|${step}`;
+  const slotScope = `${selectionScope}|${selectedServices.map(service=>service.id).join(",")}|${catalogQuote?.selectedAssociationIds.join(",") ?? ""}|${catalogQuote?.totalPrice ?? ""}|${selectedDate}|${visible}|${step}|${JSON.stringify(designSelections)}`;
   const currentSlotScope = useRef(""); currentSlotScope.current = slotScope;
   const [slots, setSlots] = useState<SlotWithStatus[]>([]);
   useEffect(() => () => { currentSlotScope.current = ""; slotGeneration.current++; }, []);
@@ -531,7 +538,7 @@ export function BookingSearchOverlay({
       setResults([]);
       setSelectedBusiness(null);
       setSelectedItem(null);
-      setSelectedServiceIds([]); setSelectedServices([]); setAvailableDates(null); setSlotError("");
+      setSelectedServiceIds([]);setDesignSelections([]);setDesignError(""); setSelectedServices([]); setAvailableDates(null); setSlotError("");
       setStaffList([]);
       setSelectedStaff(null);
       setActiveHold(null); setProposalReview(null); setCatalogQuote(null);
@@ -541,7 +548,7 @@ export function BookingSearchOverlay({
       // Same business and the same Services > Professional > Slots > Review steps as Reservar.
       if (changeSelection) {
         setSelectedBusiness(changeSelection.business); setSelectedItem(null);
-        setSelectedServices(changeSelection.services); setSelectedServiceIds(changeSelection.rootIds ?? changeSelection.services.map(service => service.id));
+        setDesignSelections(changeSelection.designSelections??[]);setSelectedServices(changeSelection.services); setSelectedServiceIds(changeSelection.rootIds ?? changeSelection.services.map(service => service.id));
         setSelectedStaff(changeSelection.staff ?? "none"); setSlots([]); setStep("item");
       } else if (demoRepository) {
         demoRepository.getActiveBusinesses().then(all => {
@@ -631,7 +638,7 @@ export function BookingSearchOverlay({
     }
     if (selectedSubCategory && !visibleSectors.some(sector => sector.subs.some(sub => sub.id === selectedSubCategory))) setSelectedSubCategory(null);
     if (!changeSelection && selectedBusiness && !businessVisible(selectedBusiness)) {
-      setSelectedBusiness(null); setSelectedItem(null); setSelectedServiceIds([]); setStep("search");
+      setSelectedBusiness(null); setSelectedItem(null); setSelectedServiceIds([]);setDesignSelections([]);setDesignError(""); setStep("search");
     }
   }, [publication, internalAccess]);
 
@@ -755,7 +762,7 @@ export function BookingSearchOverlay({
     Haptics.selectionAsync().catch(() => {});
     setSelectedBusiness(b);
     setSelectedDate(isValidBookingDateISO(initialDateISO) ? initialDateISO : getDaysRange(1, demoRepository && !demoRepository.store.serverBookings ? undefined : b.timezone)[0]);
-    setItems([]); setSelectedItem(null); setSelectedServiceIds([]); setSelectedServices([]); setSelectedStaff(null); setSlots([]);
+    setItems([]); setSelectedItem(null); setSelectedServiceIds([]);setDesignSelections([]);setDesignError(""); setSelectedServices([]); setSelectedStaff(null); setSlots([]);
     if (!demoRepository) {
       onProviderSelected?.(b);
       recordBusinessVisit(b.id).catch(() => {});
@@ -768,8 +775,14 @@ export function BookingSearchOverlay({
     setSelectedServiceIds(ids => ids.includes(item.id) ? ids.filter(id => id !== item.id) : [...ids, item.id]);
   };
 
+  const handleChooseDesign=(item:BookableItem,photoRef?:string)=>{
+    const next=chooseCatalogDesign(designSelections,item,photoRef);setDesignSelections(next);setDesignError("");
+    if(photoRef)setSelectedServiceIds(ids=>ids.includes(item.id)?ids:[...ids,item.id]);
+  };
+
   const handleSaveServices = () => {
     if (!serviceSelection || restaurantBooking && !validPartySize) return;
+    try{if(!changeSelection)reviewCatalogDesigns(designSelections,items,selectedServiceIds);setDesignError("");}catch(error){setDesignError(error instanceof Error?error.message:"Revisa el diseño elegido.");return;}
     {
       if (!catalogQuote?.ready || catalogQuote.businessId !== selectedBusiness?.id || JSON.stringify(catalogQuote.rootIds) !== JSON.stringify(selectedServiceIds)) return;
       const services = catalogBookingServices(catalogQuote);
@@ -865,6 +878,7 @@ export function BookingSearchOverlay({
       const result = await (demoRepository?.createHold ?? createHold)({
         businessId: selectedBusiness.id,
         bookableItemId: selectedItem.id,
+        designSelections:reviewCatalogDesigns(designSelections,items,selectedServiceIds),
         ...(selectedServices.length ? { services: selectedServices } : {}),
         ...(timedQuote ? { catalogSnapshot: timedQuote } : {}),
         startInstant: slot.startInstant, endInstant: slot.endInstant, timingSnapshot: slot.timingSnapshot,
@@ -1076,6 +1090,7 @@ export function BookingSearchOverlay({
   };
 
   const handleClose = () => {
+    setDesignSelections([]);setDesignError("");
     if (activeHold) cancelSelectedBooking(activeHold.id);
     if (!demoRepository) onProviderSelected?.(null);
     onClose();
@@ -1105,7 +1120,7 @@ export function BookingSearchOverlay({
     setSearching(false);
     setSelectedBusiness(null);
     setSelectedItem(null);
-    setSelectedServiceIds([]); setSelectedServices([]); setSlots([]); setAvailableDates(null);
+    setSelectedServiceIds([]);setDesignSelections([]);setDesignError(""); setSelectedServices([]); setSlots([]); setAvailableDates(null);
     setStaffList([]);
     setSelectedStaff(null);
     setActiveHold(null);setProposalReview(null);
@@ -1545,7 +1560,8 @@ export function BookingSearchOverlay({
                         onPress={() => handleSelectItem(item)}
                         activeOpacity={0.72}
                       >
-                        <CatalogItemPhoto item={item} enabled={showPhotos} absolute size={108} />
+                        <CatalogItemPhoto item={item} enabled={showPhotos} absolute size={108} selectedPhotoRef={designSelections.find(choice=>choice.serviceId===item.id)?.photoRef} onChooseDesign={!changeSelection&&(canonicalBookingActivity(item.type)==="unas"||canonicalBookingActivity(selectedBusiness?.category)==="unas")?ref=>handleChooseDesign(item,ref):undefined} />
+                        {!changeSelection&&designSelections.some(choice=>choice.serviceId===item.id)&&<GoPressable testID={"booking-design-clear-"+item.id} accessibilityRole="button" accessibilityLabel={"Continuar sin diseño elegido para "+item.title} onPress={event=>{event.stopPropagation();handleChooseDesign(item);}} style={{minHeight:44,paddingVertical:8}}><Text style={{color:"#FFF",fontSize:12}}>Diseño elegido · Quitar selección</Text></GoPressable>}
                         {compactServices ? <>
                         <View style={s.compactServiceRow}>
                           <Text style={[s.serviceTitle, s.compactServiceName]}>{trSector(item.title, lang)}</Text>
@@ -1619,6 +1635,7 @@ export function BookingSearchOverlay({
                         <Text style={[s.servicePrice, { color: accentColor }]}>{new Intl.NumberFormat(lang === "en" ? "en-GB" : "es-ES", { style: "currency", currency: "EUR" }).format(item.price)}</Text>
                       </View>)}
                     </View>}
+                    {!!designError&&<Text accessibilityRole="alert" style={s.emptyText}>{designError}</Text>}
                     {selectedBusiness && <CatalogComplementSelector initialSelected={changeSelection && JSON.stringify(selectedServiceIds)===JSON.stringify(changeSelection.rootIds ?? changeSelection.services.map(service=>service.id))?changeSelection.selectedAssociationIds:undefined} businessId={selectedBusiness.id} rootIds={selectedServiceIds} onChange={setCatalogQuote} repository={demoRepository} accentColor={accentColor} showTotal={!compactServices} showPhotos={showPhotos} />}
                     {serviceSelection && (compactServices ? <View testID="booking-services-total" style={s.servicesTotal}>
                       <Text style={[s.serviceTitle, s.servicesTotalPrice, { color: accentColor }]}>
@@ -1878,6 +1895,7 @@ export function BookingSearchOverlay({
               </View>
             )}
 
+            {step==="confirmed"&&confirmedBooking&&<BookingDesignPhotos businessId={confirmedBooking.businessId} designSelections={confirmedBooking.designSelections} services={confirmedBooking.services}/>}
             {/* ── STEP: HOLD ── */}
             {step === "hold" && reviewedSlot && selectedBusiness && selectedItem && (
               <View style={s.stepWrap}>
@@ -1934,6 +1952,7 @@ export function BookingSearchOverlay({
                         <Text style={s.summaryRowText}>{lang === "en" ? "Total outstanding" : "Total pendiente"} · {(paymentTerms.totalCents / 100).toFixed(2)} €</Text>
                       </View>}
                       {!simpleHairConfirmation && discountDetails}
+                      <BookingDesignPhotos businessId={selectedBusiness.id} designSelections={proposalReview?designSelections:activeHold?.designSelections} services={selectedServices}/>
                       {/* Profesional — siempre visible si fue elegido */}
                       {proLabel && (
                         <View style={[s.summaryRow, { marginTop: 6 }]}>

@@ -111,6 +111,7 @@ import { isCloudId } from "@/data/booking";
 import { isStableBookingId, serializeServiceConfiguration, validateBookingResources,
   validateBusinessTimezone, validateServiceTiming, type BookingResource } from "@/data/serviceTiming";
 import { readServiceWorkWait, serviceWorkWaitTotal, updateServiceWorkWait, type ServiceWorkWaitDraft } from "@/data/serviceWorkWait";
+import { nailsServiceInputValues, parseNailsDurationInput, parseNailsPriceInput } from "@/data/nailsServiceInput";
 
 function blockDemoExternal(lang: string) {
   Alert.alert(lang === "en" ? "Business" : "Empresa",
@@ -2855,12 +2856,31 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
   const photoBusinessId = demo?.businessId ?? config.businessId;
   const ownerScope: CatalogOwnerScope | undefined = demo ? {document:demo.documentKey,ownerUserId:demo.ownerUserId} : undefined;
 
-  type LocalSvc = SavedService & { id: string };
-  const serializeServices = (svcs: LocalSvc[]) => svcs.filter(service => service.name.trim())
-    .map(({ name, description, duration, price, capacity, category, timing, photoUri, photoUris, catalogId }) => ({ name, duration, price, capacity, catalogId, photoUris,
-      ...(category !== undefined ? { category } : {}), ...(description ? { description } : {}), ...(timing ? { timing } : {}),
-      ...((demo || isSharedCatalogPhotoReference(photoUri) || isCatalogStorageReference(photoUri) || photoUri === "none") && photoUri ? { photoUri } : {}) }));
+  type LocalSvc = SavedService & { id:string; durationInput?:string; priceInput?:string };
+  const manualNails=config.subId==="unas";
+  const manualErrors=useRef(new Map<string,"duration"|"price">());
+  const manualDraft=useRef<LocalSvc[]|null>(null);
+  const inputScope=[photoBusinessId,config.subId].join(":");
+  const manualScope=useRef(inputScope);
+  if(manualScope.current!==inputScope){manualScope.current=inputScope;manualErrors.current.clear();manualDraft.current=null;}
+  const [manualInputError,setManualInputError]=useState("");
+  const serializeServices = (svcs:LocalSvc[]) => {
+    if(manualNails){
+      manualDraft.current=svcs;manualErrors.current.clear();
+      for(const service of svcs.filter(service=>service.name.trim())){
+        const values=nailsServiceInputValues(service);if(values.invalid)manualErrors.current.set(service.id,values.invalid);
+      }
+    }
+    return svcs.filter(service=>service.name.trim()).map(service=>{
+      const {name,description,duration,price,capacity,category,timing,photoUri,photoUris,catalogId}=service;
+      const values=manualNails?nailsServiceInputValues(service):undefined;
+      return {name,duration:values?.duration??duration,price:values?.price??price,capacity,catalogId,photoUris,
+        ...(category!==undefined?{category}:{}),...(description?{description}:{}),...(timing?{timing}:{}),
+        ...((demo||isSharedCatalogPhotoReference(photoUri)||isCatalogStorageReference(photoUri)||photoUri==="none")&&photoUri?{photoUri}:{})};
+    });
+  };
   const saveServices = useCallback((services: SavedService[]) => {
+    if(manualNails&&manualErrors.current.size)return;
     const configuredServices = services.filter(service => service.name.trim());
     const checked = serializeServiceConfiguration(configuredServices, { resources: config.bookingResources ?? [] });
     const withPhotos = checked.map((service, index) => ({ ...service,
@@ -2868,19 +2888,38 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
       ...(configuredServices[index]?.category !== undefined ? { category: configuredServices[index].category } : {}),
       ...(configuredServices[index]?.photoUri ? { photoUri: configuredServices[index].photoUri } : {}) }));
     return demo ? demo.updateConfig({ services: withPhotos }) : updateConfig({ services: withPhotos });
-  }, [demo, updateConfig, config.bookingResources]);
-  const { draft: localSvcs, setValue: setLocalSvcs, flush } = useConfigArrayDraft<LocalSvc, SavedService>(
-    config.services, services => services.length > 0
-      ? services.map((service, index) => ({ ...service, id: `svc_${index}_${service.name}`, catalogId: demo ? catalogServiceId(demo.businessId,service) : service.catalogId, capacity: service.capacity ?? 1 }))
-      : [{ id: "svc_0", name: "", duration: 30, price: 0, capacity: 1 }], serializeServices, saveServices);
+  }, [demo, updateConfig, config.bookingResources, manualNails]);
+  const newService=(id:string):LocalSvc=>({id,name:"",duration:manualNails?0:30,price:0,capacity:1,...(manualNails?{durationInput:"",priceInput:""}:{})});
+  const { draft: localSvcs, setValue: setLocalSvcs, flush, getDraft } = useConfigArrayDraft<LocalSvc,SavedService>(
+    config.services,services=>{
+      // An older acknowledgement cannot replace a newer incomplete manual edit.
+      if(manualNails&&manualErrors.current.size&&manualDraft.current)return manualDraft.current;
+      return services.length?services.map((service,index)=>({...service,id:`svc_${index}_${service.name}`,
+        catalogId:demo?catalogServiceId(demo.businessId,service):service.catalogId,capacity:service.capacity??1})):[newService("svc_0")];
+    },serializeServices,saveServices);
   const [timingOpen, setTimingOpen] = useState<Record<string, boolean>>({});
   const invalidTiming = useRef(new Map<string, string>());
   const isTimingOpen = (service: LocalSvc) => timingOpen[service.id] ?? false;
   const flushServices = useCallback(async () => {
-    const error = invalidTiming.current.values().next().value;
-    if (error) throw new Error(error);
-    await flush();
-  }, [flush]);
+    const payload=manualNails?serializeServices(getDraft()):undefined;
+    const invalid=manualErrors.current.entries().next().value as [string,"duration"|"price"]|undefined;
+    if(manualNails&&invalid){
+      const name=getDraft().find(service=>service.id===invalid[0])?.name||"";
+      const message=invalid[1]==="duration"
+        ?(lang==="en"?"Enter a positive whole-minute duration for ":"Escribe una duración en minutos enteros mayor que cero para ")+name+"."
+        :(lang==="en"?"Enter the price for ":"Escribe el precio de ")+name+(lang==="en"?"; enter 0 for a free service.":"; escribe 0 si es gratuito.");
+      setManualInputError(message);throw new Error(message);
+    }
+    const error=invalidTiming.current.values().next().value;if(error)throw new Error(error);
+    setManualInputError("");await flush();
+    if(payload){
+      const current=demo?demo.getSnapshot().config.services:config.services;
+      // Entering explicit 0 can leave the numeric signature unchanged after a blocked incomplete draft.
+      const comparable=payload.map((service,index)=>current[index]?.catalogId===undefined?{...service,catalogId:undefined}:service);
+      const signature=(value:unknown)=>JSON.stringify(value,(_key,entry)=>entry&&typeof entry==="object"&&!Array.isArray(entry)?Object.fromEntries(Object.entries(entry).sort(([a],[b])=>a.localeCompare(b))):entry);
+      if(signature(comparable)!==signature(current))await saveServices(payload);
+    }
+  },[flush,getDraft,manualNails,lang,demo,config.services,saveServices]);
   const associatedCatalog = useServiceComplementCatalog(photoBusinessId, !!demo, true);
   useStepSave(saveRef, flushServices);
   useEffect(() => {
@@ -2897,7 +2936,7 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
   const aiCapabilityGeneration = useRef(0);
   const [ocrFile, setOcrFile] = useState<{ source: "image" | "pdf"; mime: string; content_base64: string } | null>(null);
 
-  const patchSvc = (id: string, patch: Partial<SavedService>) =>
+  const patchSvc = (id: string, patch: Partial<LocalSvc>) =>
     setLocalSvcs(prev => prev.map(s => s.id === id ? { ...s, ...patch } : s));
 
   const removeSvc = (id: string) => {
@@ -2907,7 +2946,7 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
   };
   const addSvc = () => {
     Haptics.selectionAsync().catch(() => {});
-    setLocalSvcs(prev => [...prev, { id: `svc_${Date.now()}`, name: "", duration: 30, price: 0, capacity: 1 }]);
+    setLocalSvcs(prev => [...prev, newService(`svc_${Date.now()}`)]);
   };
 
   const sources = useCatalogSources([photoBusinessId,ownerScope?.ownerUserId,ownerScope?.document].join(":"), {
@@ -2982,6 +3021,7 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
         {!!associatedCatalog.error &&
           <Text accessibilityRole="alert" style={{ color: "#B91C1C", fontSize: 12 }}>{associatedCatalog.error}</Text>}
 
+        {manualNails&&!!manualInputError&&<Text testID="nails-service-input-error" accessibilityRole="alert" style={{color:RED,fontSize:12}}>{manualInputError}</Text>}
         {localSvcs.map((svc, idx) => (
           <View key={svc.id} testID={"service-card-" + idx} style={[c.svcRow, { borderColor: color }]}>
             <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}><TextInput
@@ -2989,27 +3029,30 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
               style={[c.svcNameInput, { textAlign: "center", flex: 1, minWidth: 0 }]}
               value={trSector(svc.name, lang)}
               onChangeText={v => patchSvc(svc.id, { name: v })}
-              onBlur={() => { void flush().catch(() => {}); }}
+              onBlur={() => { void (manualNails?flushServices():flush()).catch(() => {}); }}
               placeholder={idx === 0 ? t("biz_service_placeholder_first") : t("biz_service_placeholder")}
               placeholderTextColor={DIM}
               returnKeyType="done"
             />
             {!!photoBusinessId && <CatalogPhotoButton id={svc.id} businessId={photoBusinessId} title={svc.name} type={config.subId ?? ""} photoUri={svc.photoUri} demo={!!demo} ownerScope={ownerScope} photoUris={svc.photoUris} onChange={async(value,photos) => {patchSvc(svc.id, { photoUri: value, photoUris:photos });await flushServices();}} />}</View>
             {config.subId === "peluqueria" && <TextInput style={[c.svcNameInput, { fontSize: 13 }]} value={svc.category ?? ""}
-              onChangeText={category => patchSvc(svc.id, { category })} onBlur={() => { void flush().catch(() => {}); }}
+              onChangeText={category => patchSvc(svc.id, { category })} onBlur={() => { void (manualNails?flushServices():flush()).catch(() => {}); }}
               accessibilityLabel={lang === "en" ? "Service category" : "Categoría del servicio"}
               placeholder={lang === "en" ? "Category" : "Categoría"} placeholderTextColor={DIM} />}
             {(config.subId !== "peluqueria" || svc.description !== undefined) && <TextInput style={[c.svcNameInput, { fontSize: 13 }]} value={svc.description ?? ""} onChangeText={description => patchSvc(svc.id, { description })}
               accessibilityLabel={config.subId === "peluqueria" ? (lang === "en" ? "Service description (optional)" : "Descripción del servicio (opcional)") : (lang === "en" ? "Complementary service (optional)" : "Servicio complementario (opcional)")}
-              onBlur={() => { void flush().catch(() => {}); }} placeholder={config.subId === "peluqueria" ? (lang === "en" ? "Service description (optional)" : "Descripción del servicio (opcional)") : (lang === "en" ? "Complementary service (optional)" : "Servicio complementario (opcional)")} placeholderTextColor={DIM} />}
+              onBlur={() => { void (manualNails?flushServices():flush()).catch(() => {}); }} placeholder={config.subId === "peluqueria" ? (lang === "en" ? "Service description (optional)" : "Descripción del servicio (opcional)") : (lang === "en" ? "Complementary service (optional)" : "Servicio complementario (opcional)")} placeholderTextColor={DIM} />}
             <View style={c.svcMeta}>
               {!isTimingOpen(svc) && <View style={c.numBox}>
                 <TextInput
                   style={[c.numInput, { minWidth: 0 }]}
-                  value={String(svc.duration)}
+                  testID={"service-duration-"+idx}
+                  accessibilityLabel={(lang==="en"?"Duration in minutes: ":"Duración en minutos: ")+svc.name}
+                  placeholder={manualNails?(lang==="en"?"Duration":"Duración"):undefined}
+                  value={manualNails?svc.durationInput??String(svc.duration):String(svc.duration)}
                   editable={svc.timing?.mode !== "phases"}
-                  onChangeText={v => patchSvc(svc.id, { duration: /^\d+$/.test(v.trim()) ? Number(v) : 0 })}
-                  onBlur={() => { void flush().catch(() => {}); }}
+                  onChangeText={v => patchSvc(svc.id, manualNails?{durationInput:v,duration:parseNailsDurationInput(v)??svc.duration}:{duration:/^\d+$/.test(v.trim())?Number(v):0})}
+                  onBlur={() => { void (manualNails?flushServices():flush()).catch(() => {}); }}
                   selectTextOnFocus
                   keyboardType="numeric"
                   returnKeyType="done"
@@ -3019,13 +3062,15 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
               <View style={c.numBox}>
                 <TextInput
                   style={[c.numInput, { minWidth: 0 }]}
-                  value={svc.price ? String(svc.price) : ""}
-                  onChangeText={v => patchSvc(svc.id, { price: parseFloat(v) || 0 })}
-                  onBlur={() => { void flush().catch(() => {}); }}
+                  testID={"service-price-"+idx}
+                  accessibilityLabel={(lang==="en"?"Service price: ":"Precio del servicio: ")+svc.name}
+                  value={manualNails?svc.priceInput??String(svc.price):svc.price?String(svc.price):""}
+                  onChangeText={v => patchSvc(svc.id,manualNails?{priceInput:v,price:parseNailsPriceInput(v)??svc.price}:{price:parseFloat(v)||0})}
+                  onBlur={() => { void (manualNails?flushServices():flush()).catch(() => {}); }}
                   selectTextOnFocus
                   keyboardType="numeric"
                   returnKeyType="done"
-                  placeholder="0"
+                  placeholder={manualNails?(lang==="en"?"Price":"Precio"):"0"}
                   placeholderTextColor={DIM}
                 />
                 <Text style={c.numUnit}>€</Text>
@@ -3035,7 +3080,7 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
                   style={[c.numInput, { minWidth: 0 }]}
                   value={String(svc.capacity ?? 1)}
                   onChangeText={v => patchSvc(svc.id, { capacity: parseInt(v) || 1 })}
-                  onBlur={() => { void flush().catch(() => {}); }}
+                  onBlur={() => { void (manualNails?flushServices():flush()).catch(() => {}); }}
                   selectTextOnFocus
                   keyboardType="numeric"
                   returnKeyType="done"
@@ -3052,7 +3097,7 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
               <ServiceAssociatedProducts serviceName={svc.name} catalog={associatedCatalog} beforeSave={flushServices} />}
             <ServiceTimingEditor service={svc} resources={config.bookingResources ?? []} expanded={isTimingOpen(svc)}
               onExpandedChange={expanded => setTimingOpen(previous => ({ ...previous, [svc.id]: expanded }))}
-              onApply={patch => patchSvc(svc.id, patch)}
+              onApply={patch => patchSvc(svc.id,manualNails?{...patch,durationInput:String(patch.duration)}:patch)}
               onValidityChange={message => { if (message) invalidTiming.current.set(svc.id, message); else invalidTiming.current.delete(svc.id); }} />
           </View>
         ))}

@@ -1,3 +1,4 @@
+import { prepareBookingDesignNotes } from "../lib/bookingDesignSelections";
 import {requireBookingGapPolicy} from "../lib/bookingGapPolicy";
 import { Router, type Request, type Response } from "express";
 import { bearerHeader, supabaseRequest } from "../lib/supabase";
@@ -93,12 +94,14 @@ router.post("/bookings/catalog", async (req, res) => {
     || typeof b.starts_at !== "string" || !/(Z|[+-]\d{2}:\d{2})$/.test(b.starts_at) || !Number.isFinite(Date.parse(b.starts_at)) || Date.parse(b.starts_at) % 60000 !== 0
     || b.ends_at != null && (typeof b.ends_at !== "string" || !Number.isFinite(Date.parse(b.ends_at)))
     || b.notes != null && (typeof b.notes !== "string" || b.notes.length > 4000)
-    || Object.keys(b).some(k => !["business_id", "root_ids", "selected_ids", "starts_at", "staff_id", "customer_id", "request_key", "expected_quote", "expected_plan", "ends_at", "notes", "party_size"].includes(k))) {
+    || Object.keys(b).some(k => !["business_id", "root_ids", "selected_ids", "starts_at", "staff_id", "customer_id", "request_key", "expected_quote", "expected_plan", "ends_at", "notes", "party_size", "design_selections"].includes(k))) {
     res.status(400).json({ error: "Reserva inválida." }); return;
   }
+  const design = await prepareBookingDesignNotes(req, res, b.business_id, b.expected_quote.serviceIds, b.notes, b.design_selections);
+  if (!design.ok) return;
   await call(req, res, restaurant ? "go_create_restaurant_catalog_booking" : "go_create_catalog_booking", { p_business_id: b.business_id, p_root_ids: b.root_ids, p_selected_ids: b.selected_ids,
     p_starts_at: b.starts_at, p_staff_id: b.staff_id ?? null, p_customer_id: b.customer_id ?? null, p_request_key: b.request_key,
-    p_expected_quote: b.expected_quote, p_expected_plan: b.expected_plan ?? null, p_expected_end: b.ends_at ?? null, p_notes: b.notes ?? null,
+    p_expected_quote: b.expected_quote, p_expected_plan: b.expected_plan ?? null, p_expected_end: b.ends_at ?? null, p_notes: design.notes,
     ...(restaurant ? { p_party_size: b.party_size } : {}) }, true);
 });
 export default router;

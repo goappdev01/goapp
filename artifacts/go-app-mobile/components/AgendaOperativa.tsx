@@ -1,4 +1,5 @@
 import { traceCalendarDrag } from "./calendarDragDiagnostics";
+import {BookingDesignPhotos} from "./booking/BookingDesignPhotos";
 import { BookingPhaseAvailability } from "./booking/BookingPhaseAvailability";
 import type { LayoutChangeEvent, ScrollViewInstance, ViewInstance } from "react-native";
 import { useGoCalendarEntries } from "@/hooks/useGoCalendarEntries";
@@ -234,6 +235,7 @@ export type GoEntry = {
   bookingResourceNames?: Record<string, string>;
   bookingCatalog?: import("@/data/catalogAssociations").CatalogQuote;
   bookingServices?: import("@/data/booking").Booking["services"];
+  bookingDesignSelections?: import("@/data/booking").Booking["designSelections"];
   bookingPartySize?: number;
   bookingTotalPrice?: number | null;
   bookingCurrency?: string;
@@ -2308,6 +2310,7 @@ export function AgendaBoard({
               </Text>
             )}
 
+            {reservation&&<BookingDesignPhotos businessId={item.businessId} designSelections={item.bookingDesignSelections} services={item.bookingServices} color={_textSecondary}/>}
             {reservation && <BookingPhaseAvailability entry={item} professionalId={bookingProfessionalId} color={_textSecondary} fontSize={subFont} />}
             {reservation && <GoEntryQuickActions entry={item} compact />}
             {!reservation && item.localResolutionStatus && <Text style={{color:eColor,fontSize:subFont,fontWeight:"700"}}>{item.localResolutionStatus==="done"?(lang==="en"?"DONE":"REALIZADA"):(lang==="en"?"PENDING":"PENDIENTE")}</Text>}
@@ -3532,6 +3535,7 @@ export function AgendaBoard({
               )}
             </View>
 
+            {!!bookingMsgEntry?.bookingDesignSelections?.length&&<View style={{paddingHorizontal:18,paddingBottom:10}}><BookingDesignPhotos businessId={bookingMsgEntry.businessId} designSelections={bookingMsgEntry.bookingDesignSelections} services={bookingMsgEntry.bookingServices}/></View>}
             {/* Booking ref chip — compact, auto-width */}
             {!!bookingMsgEntry && ((bookingMsgEntry as any).bookingDate || bookingMsgEntry.time) && (
               <View style={{ marginHorizontal: 18, marginBottom: 10, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10, backgroundColor: "rgba(255,255,255,0.05)", borderWidth: 1, borderColor: "rgba(255,255,255,0.08)", flexDirection: "row", gap: 8, flexWrap: "wrap", alignSelf: "flex-start" }}>

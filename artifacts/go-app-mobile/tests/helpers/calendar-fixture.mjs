@@ -69,6 +69,7 @@ export function fixture({ now, viewport = {width:390,height:844,fontScale:1}, pl
   }, { get: (target, key) => target[key] ?? key });
   const gestureChain = () => { const values={};const chain=new Proxy(values,{get:(target,key)=>key in target?target[key]:(...args)=>{target['_'+String(key)]=args[0];return chain;}});return chain; };
   const mocks = {
+    "./booking/BookingDesignPhotos":{BookingDesignPhotos:"BookingDesignPhotos"},
     react: { ...react, default: react },
     'react-native': native,
     '@/components/debug/OwnerContextIndicator': { OwnerContextModal: 'Modal' },

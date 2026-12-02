@@ -6,7 +6,7 @@ import type { GoEntry } from "@/components/AgendaOperativa";
 export type DemoReservation = FloorReservation & {
   dateISO?: string; durationMinutes?: number; endDatetime?: string; serviceId?: string; staffId?: string;
   bookingId?: string; customerId?: string; professionalName?: string;
-  changeProposal?: GoEntry["changeProposal"]; services?: Booking["services"];
+  changeProposal?: GoEntry["changeProposal"]; services?: Booking["services"]; designSelections?: Booking["designSelections"];
 };
 export type DemoBooking = Booking & { elementId?: string; professionalName?: string; serviceTitle?: string; createdAt?: number; source?: "floor" | "customer"; serverBookingId?: string };
 export type DemoBusinessClient = { id: string; name: string; favorite: boolean; observations: string; servicePreferences: string };
@@ -417,7 +417,7 @@ export function businessDemoStorageKey(ownerUserId: string, companyId?: string):
   return `go_owner_business_demo_v1:${ownerUserId.toLowerCase()}${companyId ? ":" + companyId.toLowerCase() : ""}`;
 }
 /** One owner-scoped local document. No live repositories, tokens or network fallbacks. */
-export function createBusinessDemoStore(options: { ownerUserId: string; storage: Storage; canUse: () => boolean; initialConfig: BusinessConfig; companyId?: string; keepBackup?: boolean; serverBookings?: boolean }) {
+export function createBusinessDemoStore(options: { ownerUserId: string; storage: Storage; canUse: () => boolean; initialConfig: BusinessConfig; companyId?: string; keepBackup?: boolean; serverBookings?: boolean; canonicalBookingActivities?: readonly string[] }) {
   const { ownerUserId, storage, canUse } = options;
   const key = businessDemoStorageKey(ownerUserId, options.companyId);
   const suffix = ownerUserId.toLowerCase() + (options.companyId ? "_" + options.companyId.toLowerCase() : "");
@@ -426,6 +426,7 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
   const freshConfig = (): BusinessConfig => ({ ...clone(options.initialConfig), businessId, isBusinessActive: false });
   const fresh = (): BusinessDemoData => ({ version: 1, ownerUserId, config: freshConfig(), plan: null, reservations: [], bookings: [], entries: [], preferences: {}, demoClients: clone(demoClientSeeds) });
   let snapshot = fresh(), loaded = false, observedRevision = -1;
+  const usesServerBookings = (config = snapshot.config) => options.serverBookings === true || options.canonicalBookingActivities?.includes(config.subId ?? "") === true;
   type ConfigBatch = { patch: Partial<BusinessConfig>; applied?: Partial<BusinessConfig>; promise: Promise<void>; tail?: Promise<unknown> };
   let configBatch: ConfigBatch | undefined, failedConfigPatch: Partial<BusinessConfig> | undefined;
   let configFailure: unknown;
@@ -464,7 +465,7 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
   const bookingForReservation = (reservation: DemoReservation): DemoBooking => {
     const start = stamp(reservation.dateISO ?? "", reservation.time), duration = reservation.durationMinutes ?? 30;
     return { id: reservationBookingId(reservation), businessId,
-      bookableItemId: reservation.serviceId ?? "demo_floor_service", services: reservation.services && clone(reservation.services), customerId: reservation.customerId ?? ownerUserId,
+      bookableItemId: reservation.serviceId ?? "demo_floor_service", services: reservation.services && clone(reservation.services), designSelections: reservation.designSelections && clone(reservation.designSelections), customerId: reservation.customerId ?? ownerUserId,
       staffId: reservation.staffId, elementId: reservation.elementId, professionalName: reservation.professionalName,
       startDatetime: start, endDatetime: reservation.endDatetime ?? addMinutes(start, duration), unitsReserved: 1, peopleCount: 1,
       status: reservation.status === "cancelada" ? "CANCELLED" : reservation.status === "confirmada" ? "CONFIRMED" : "HOLD",
@@ -480,6 +481,7 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
       endTime: (reservation.endDatetime ?? booking?.endDatetime)?.slice(11,16), duration: String(reservation.durationMinutes ?? 30),
       contactName: reservation.customerName === "Cliente DEMO local" ? "" : reservation.customerName, phone: booking?.receipt?.customerPhone || "", estado: booking?.changeProposal ? booking.changeProposal.proposedBy === "customer" ? "propuesto" : "propuesta_pendiente" : reservation.status === "confirmada" ? "aceptado" : reservation.status === "cancelada" ? "rechazado" : "pendiente",
       bookingCatalog: booking?.catalogSnapshot, bookingServices:booking?.services ?? reservation.services,
+      bookingDesignSelections: booking?.designSelections ?? reservation.designSelections,
       bookingTotalPrice: booking?.totalPrice, bookingCurrency: booking?.currency, bookingPerspective:"business",
       bookingPaymentTerms: booking?.paymentTermsSnapshot, bookingPaymentStatus: booking?.paymentStatus,
       bookingStatus: reservation.status, changeProposal: booking?.changeProposal, createdAt: reservation.createdAt, notes: reservation.notes, businessId, ownerUserId,
@@ -550,7 +552,7 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
     if (next.plan && floorChanged) {
       next.plan.persistenceRevision = (snapshot.plan?.persistenceRevision ?? 0) + 1;
     }
-    if(options.serverBookings && JSON.stringify(snapshot.bookings)!==JSON.stringify(next.bookings)){
+    if(usesServerBookings(next.config) && JSON.stringify(snapshot.bookings)!==JSON.stringify(next.bookings)){
       await (await import("./registeredBookingRepository")).validateRegisteredBookingChanges({ownerUserId,businessId},snapshot,next);assertAllowed();
     }
     if (options.keepBackup) { await storage.setItem(key + ":backup", JSON.stringify(snapshot)); assertAllowed(); }
@@ -587,7 +589,7 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
     configBatch = batch; configSave = batch.promise; return batch.promise;
   };
   const api = {
-    ownerUserId, businessId, planId, documentKey: options.companyId ?? "legacy", reservationBookingId, serverBookings: options.serverBookings === true,
+    ownerUserId, businessId, planId, documentKey: options.companyId ?? "legacy", reservationBookingId, get serverBookings(){ return usesServerBookings(); },
     getSnapshot: () => snapshot,
     // Validate an old document without entering its I/O queue (the remote adapter may already be loading that key).
     validateSnapshot: (raw: string) => { assertAllowed(); return clone(decode(raw)); },
@@ -667,7 +669,7 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
         const previous = data.reservations.find(value => value.id === reservation.id);
         const element = data.plan?.elements.find(value => value.id === reservation.elementId);
         const professional = professionals.find(person => businessDemoProfessionalElement(data, person)?.id === element?.id);
-        return { ...clone(reservation), customerId: ownerUserId, serviceId: reservation.serviceId ?? previous?.serviceId, services: clone(reservation.services ?? previous?.services ?? null) ?? undefined, durationMinutes: reservation.durationMinutes ?? previous?.durationMinutes ?? 30,
+        return { ...clone(reservation), customerId: ownerUserId, serviceId: reservation.serviceId ?? previous?.serviceId, services: clone(reservation.services ?? previous?.services ?? null) ?? undefined, designSelections: clone(previous?.designSelections ?? reservation.designSelections ?? null) ?? undefined, durationMinutes: reservation.durationMinutes ?? previous?.durationMinutes ?? 30,
           staffId: reservation.staffId ?? previous?.staffId ?? (previous ? undefined : professional?.id),
           professionalName: reservation.professionalName ?? previous?.professionalName ?? (previous ? undefined : professional?.name) };
       });

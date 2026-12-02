@@ -8,6 +8,53 @@ import type { BookingTimeline } from "./bookingTimeline";
 import type { CatalogQuote } from "./catalogAssociations";
 import { canonicalBookingActivity } from "@workspace/api-zod";
 
+
+export type BookingDesignSelection = { serviceId: string; photoRef: string };
+const bookingDesignPrefix = "GO-DESIGN/1:";
+const bookingDesignPhoto = /^(?:demo-catalog:[a-z0-9_-]{1,100}|go-storage:(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f-]{36}\.(?:jpg|png)|owner\/[0-9a-f-]{36}\/(?:legacy|[0-9a-f-]{36})\/[0-9a-f-]{36}\.(?:jpg|png)))$/i;
+/** Untrusted read data never grants access to the referenced photo. */
+export function normalizeBookingDesignSelections(value: unknown, serviceIds?: readonly string[]): BookingDesignSelection[] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 32) return null;
+  const seen = new Set<string>(), result: BookingDesignSelection[] = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry) || Object.keys(entry).length !== 2
+      || Object.keys(entry).some(key => key !== "serviceId" && key !== "photoRef")
+      || typeof entry.serviceId !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,1023}$/.test(entry.serviceId)
+      || typeof entry.photoRef !== "string" || entry.photoRef.length > 400 || !bookingDesignPhoto.test(entry.photoRef)
+      || seen.has(entry.serviceId) || serviceIds && !serviceIds.includes(entry.serviceId)) return null;
+    seen.add(entry.serviceId); result.push({ serviceId: entry.serviceId, photoRef: entry.photoRef });
+  }
+  return result.sort((left, right) => left.serviceId < right.serviceId ? -1 : left.serviceId > right.serviceId ? 1 : 0);
+}
+export function encodeBookingDesignNotes(notes: unknown, value: unknown, serviceIds?: readonly string[]): string | null {
+  if (notes != null && typeof notes !== "string") throw Error("Las notas de la reserva no son válidas.");
+  const selections = normalizeBookingDesignSelections(value, serviceIds);
+  if (!selections) throw Error("Revisa el diseño seleccionado para cada servicio.");
+  const human = notes == null ? null : notes as string;
+  const encoded = selections.length || human?.startsWith(bookingDesignPrefix)
+    ? bookingDesignPrefix + JSON.stringify({ version: 1, notes: human, designSelections: selections }) : human;
+  if (encoded !== null && encoded.length > 4000) throw Error("El diseño y las notas superan el límite de la reserva. Acorta las notas antes de confirmar.");
+  return encoded;
+}
+export function decodeBookingDesignNotes(value: unknown): { notes?: string; designSelections: BookingDesignSelection[] } {
+  const plain = { notes: typeof value === "string" ? value : undefined, designSelections: [] as BookingDesignSelection[] };
+  if (typeof value !== "string" || value.length > 4000 || !value.startsWith(bookingDesignPrefix)) return plain;
+  try {
+    const parsed = JSON.parse(value.slice(bookingDesignPrefix.length));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || Object.keys(parsed).length !== 3
+      || Object.keys(parsed).some(key => !["version", "notes", "designSelections"].includes(key))
+      || parsed.version !== 1 || parsed.notes !== null && typeof parsed.notes !== "string") return plain;
+    const selections = normalizeBookingDesignSelections(parsed.designSelections);
+    if (!selections) return plain;
+    return { notes: parsed.notes ?? undefined, designSelections: selections };
+  } catch { return plain; }
+}
+export function getBookingDesignSelections(booking: { designSelections?: unknown; notes?: unknown }): BookingDesignSelection[] {
+  return booking.designSelections !== undefined ? normalizeBookingDesignSelections(booking.designSelections) ?? []
+    : decodeBookingDesignNotes(booking.notes).designSelections;
+}
+
 // A request hint only: the server independently verifies live ADMIN membership.
 // Never persisted, and never forwarded for a different authenticated identity.
 let internalBookingIdentity: string | null = null;
@@ -88,6 +135,7 @@ export type AvailabilityWindow = {
 /** A reviewed catalogue choice on the existing proposal, never a new reservation. */
 export type BookingChangeChoice = {
   serviceIds: string[]; staffId?: string; professionalName?: string; durationMinutes: number;
+  designSelections?: BookingDesignSelection[];
   catalogSnapshot: CatalogQuote;
 };
 export type BookingChangeInput = { dateISO?:string;date?:string;time?:string;startsAt?:string;proposalId?:string;expectedRevision?:number;acceptFinancialTerms?:boolean;selection?:BookingChangeChoice };
@@ -101,6 +149,7 @@ export type BookingChangeProposal = {
 };
 export type BookingChangeEvent = { proposal: BookingChangeProposal; outcome: "accepted" | "rejected" | "countered" | "cancelled"; actor: "customer" | "business"; at: number };
 export type Booking = {
+  designSelections?: BookingDesignSelection[];
   paymentTermsSnapshot?: import("./bookingServices").BookingPaymentTerms;
   registeredSourceId?: string; // Owner-scoped registration hint; verified again by the server.
   totalPrice?: number | null;
@@ -493,7 +542,8 @@ function mapRemoteBooking(row: RemoteBooking): Booking {
     ...(row.restaurant_table_id ? { restaurantTableId: row.restaurant_table_id } : {}),
     status,
     paymentStatus: "none",
-    notes: row.notes ?? undefined,
+    notes: decodeBookingDesignNotes(row.notes).notes,
+    designSelections: decodeBookingDesignNotes(row.notes).designSelections,
     changeProposal: row.change_proposal ?? undefined,changeHistory: row.change_history,changeRevision:Number(row.change_revision ?? 0),
     serverStatus:row.status,
     receipt:{customerName:row.customer_name,customerPhone:row.customer_phone,businessName:row.business_name,businessPhone:row.business_phone,businessWhatsapp:row.business_whatsapp,address:row.business_address,timezone:row.timing_snapshot?.timezone ?? row.business_timezone,serviceName:row.timing_snapshot?.serviceDetails?.map(service=>service.title).join(" + ") || row.service_name,staffName:row.staff_name},
@@ -517,6 +567,7 @@ function remoteBookingPayload(candidate: Omit<Booking, "id"> & { id?: string }, 
     ends_at: new Date(candidate.endDatetime).toISOString(),
     status: candidate.status === "HOLD" ? "PENDING" : "CONFIRMED",
     notes: candidate.notes ?? null,
+    ...(candidate.designSelections !== undefined ? { design_selections: candidate.designSelections } : {}),
   };
 }
 
@@ -541,6 +592,8 @@ async function createRemoteBooking(candidate: Omit<Booking, "id"> & { id?: strin
     throw new BookingApiError("Selección de servicios no válida.", 400, "INVALID_SERVICES");
   }
   if (!candidate.id) throw new BookingApiError("Revisa la reserva antes de confirmar.", 400, "REQUEST_KEY_REQUIRED");
+  // Validate the complete persisted envelope before requesting any server write.
+  encodeBookingDesignNotes(candidate.notes, candidate.designSelections, serviceIds);
   await requireRemoteGapPolicy(customerId);
   await requireRemotePhasePolicy(customerId);
   const payload = await supabaseApiRequest<RemoteBooking[] | RemoteBooking>(
@@ -552,6 +605,7 @@ async function createRemoteBooking(candidate: Omit<Booking, "id"> & { id?: strin
         ...(candidate.catalogSnapshot ? { root_ids: candidate.catalogSnapshot.rootIds, selected_ids: candidate.catalogSnapshot.selectedAssociationIds, expected_quote: candidate.catalogSnapshot } : { service_ids: serviceIds, status: "CONFIRMED" }),
         starts_at: candidate.startInstant ?? new Date(candidate.startDatetime).toISOString(), staff_id: candidate.staffId ?? null,
         request_key: candidate.id, notes: candidate.notes ?? null, expected_plan: candidate.timingSnapshot,
+        ...(candidate.designSelections !== undefined ? { design_selections: candidate.designSelections } : {}),
         ...(candidate.restaurantPartySize !== undefined ? { party_size: candidate.restaurantPartySize } : {}),
         ends_at: candidate.endInstant,
         ...(isCloudId(candidate.customerId) && candidate.customerId !== customerId ? { customer_id: candidate.customerId } : {}) }),
