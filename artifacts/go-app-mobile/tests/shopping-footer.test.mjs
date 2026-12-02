@@ -4,7 +4,7 @@ import {shoppingFixture,shoppingUI} from './helpers/shopping-fixture.mjs';
 
 test('floating avoidance measures content and actions, leaving the shared auxiliary navigation space available',async()=>{
  const f=await shoppingFixture();let ui;try{
-  ui=await shoppingUI(f,{startList:false});
+  await f.open();ui=await shoppingUI(f,{startList:false});
   ui.geometry.set('shopping-layout-frame',[0,20,390,824]);
   ui.geometry.set('shopping-shortcut-row',[12,580,222,64]);
   ui.geometry.set('shopping-primary-actions',[12,652,366,68]);
@@ -28,7 +28,7 @@ test('floating avoidance measures content and actions, leaving the shared auxili
 for(const handedness of ['left','right'])for(const width of [320,390,844]){
  test(`shopping footer ${handedness} ${width}: thumb-side order, text-sized buttons and shared auxiliary navigation`,async()=>{
   const f=await shoppingFixture();let ui;try{
-   ui=await shoppingUI(f,{startList:false,handedness,width,height:width===844?390:844,fontScale:width===320?1.8:1});
+   await f.open();ui=await shoppingUI(f,{startList:false,handedness,width,height:width===844?390:844,fontScale:width===320?1.8:1});
    const footer=ui.hosts.get('shopping-thumb-controls'),actions=ui.hosts.get('shopping-primary-actions');
    assert.equal(actions.style[1].flexDirection,'row');
    assert.equal(Object.assign({},...actions.style.filter(Boolean)).flexWrap,'nowrap');

@@ -18,7 +18,7 @@ const discard=ui=>ui.run(()=>ui.alerts.at(-1).buttons.find(button=>button.text==
 const closed=ui=>ui.calls.filter(call=>call[0]==='close').length;
 test('catalog Back keeps both quantities, orbit Lista requires a decision, save survives closing and reopening',async()=>{
   const f=await shoppingFixture();let ui;try{
-    ui=await shoppingUI(f,{startList:false});await prepare(ui);
+    await f.open();ui=await shoppingUI(f,{startList:false});await prepare(ui);
     await ui.tap('shopping-back');assert.equal(ui.alerts.length,0);assert.ok(ui.hosts.has('shopping-catalog-save'));
     await ui.tap('shopping-subgroup-0');assertPrepared(ui);
     await home(ui);await ui.tap('shopping-list');
@@ -36,7 +36,7 @@ test('Mis listas cannot drop pending products or retarget them to another list w
   const f=await shoppingFixture();let ui;try{
     const origin=await f.open(),other=await f.api().createShoppingList(f.disk.scope,f.disk.active,'Viaje');
     await f.api().openShoppingNote(f.disk.scope,f.disk.active,origin.id);
-    ui=await shoppingUI(f,{startList:false});await prepare(ui);await home(ui);
+    await f.open();ui=await shoppingUI(f,{startList:false});await prepare(ui);await home(ui);
     await ui.tap('shopping-manage-lists');assert.match(ui.alerts.at(-1).message,/todavía no/);
     assert.equal(ui.hosts.has('shopping-list-select-'+other.id),false);assert.equal(closed(ui),0);await cancel(ui);
     await products(ui);assertPrepared(ui);await home(ui);await ui.tap('shopping-manage-lists');await discard(ui);await ui.idle();
@@ -52,7 +52,7 @@ test('Mis listas cannot drop pending products or retarget them to another list w
 });
 test('a selection followed immediately by close is protected before React renders the new checkbox',async()=>{
   const f=await shoppingFixture();let ui;try{
-    ui=await shoppingUI(f,{startList:false});await products(ui);
+    await f.open();ui=await shoppingUI(f,{startList:false});await products(ui);
     await ui.run(()=>{ui.hosts.get(pan).onPress();ui.hosts.get('shopping-close').onPress();});
     assert.equal(closed(ui),0);assert.match(ui.alerts.at(-1).message,/todavía no/);await cancel(ui);
     assert.equal(ui.hosts.get(pan).accessibilityState.checked,true);assert.equal(f.doc().items.length,0);

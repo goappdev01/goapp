@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';import {createRequire} from 'node:module
 const require=createRequire(import.meta.url),h=require('./unified-note-fixture.cjs');
 export async function shoppingFixture(){
  const disk=await h.diskFixture(),model=h.load('lib/shoppingNote.ts');
- const localSync={syncShopping:async()=>{},updateShoppingLog:(_scope,active,update)=>disk.store.updateGoLog(update,()=>{if(!active())throw Error('El contexto de compra ha cambiado.');}),
+ const localSync={inspectShopping:async(scope,active)=>{if(!active())throw Error("El contexto de compra ha cambiado.");const lists=(await disk.store.readGoLog()).filter(row=>disk.model.noteInScope(row,scope)&&row.note?.shopping!==undefined);const activeListId=await disk.storage.getItem("shopping_note:"+encodeURIComponent(scope.userId)+":"+encodeURIComponent(scope.context)+":active_list");return {lists,recovery:null,activeListId};},syncShopping:async()=>{},updateShoppingLog:(_scope,active,update)=>disk.store.updateGoLog(update,()=>{if(!active())throw Error('El contexto de compra ha cambiado.');}),
   selectShoppingList:async(scope,_active,id)=>{const key='shopping_note:'+encodeURIComponent(scope.userId)+':'+encodeURIComponent(scope.context)+':active_list';if(id)await disk.storage.setItem(key,id);else await disk.storage.removeItem(key);}};
  const api=()=>h.load('lib/shoppingNoteStore.ts',{'@react-native-async-storage/async-storage':disk.storage,'./goTaskAccess':disk.access,'./goLogStore':disk.store,'./unifiedNotes':disk.model,'./shoppingNote':model,'./shoppingSync':localSync});
  const open=(scope=disk.scope,active=disk.active)=>api().openShoppingNote(scope,active);
@@ -14,6 +14,8 @@ export async function shoppingFixture(){
 
 export async function shoppingUI(f,{handedness='right',width=390,height=844,fontScale=1,startList=true,nativeResponder=false,scope=f.disk.scope,ready=true,
  adminAccess={userId:null,allowed:false,checking:false,unavailable:false},goView={view:'USER',isAdminView:false}}={}){
+ // List-screen fixtures explicitly seed their synthetic destination before rendering; catalogue fixtures remain empty.
+ if(startList&&ready&&scope&&!f.disk.rows.some(row=>f.disk.model.noteInScope(row,scope)&&row.note?.shopping))await f.open(scope,()=>true);
  const {React}=h,hosts=new Map(),instances=new Map(),geometry=new Map(),gestures=new Map(),calls=[],alerts=[],frames=new Map();let frameId=0;
  const keyboard={visible:false,focused:null,listeners:new Map(),isVisible(){return this.visible;},addListener(name,fn){const set=this.listeners.get(name)||new Set();set.add(fn);this.listeners.set(name,set);return{remove:()=>set.delete(fn)};},
   show(){this.visible=true;for(const name of ['keyboardWillShow','keyboardDidShow'])for(const fn of this.listeners.get(name)||[])fn({});},

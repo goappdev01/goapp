@@ -9,7 +9,7 @@ for(const width of [296,366,406,720])for(const fontScale of [1,1.5,2])test(`thum
 });
 for(const handedness of ['left','right'])test(`Mis listas ${handedness}: no footer column or explanatory paragraph, voluntary floating position supported`,async()=>{
  const f=await shoppingFixture();let ui;try{
-  ui=await shoppingUI(f,{width:390,handedness,startList:false});await ui.tap('shopping-manage-lists');
+  await f.open();ui=await shoppingUI(f,{width:390,handedness,startList:false});await ui.tap('shopping-manage-lists');
   assert.equal(ui.hosts.has('shopping-navigation-space'),false);assert.equal(ui.hosts.get('shopping-dock-content').style,undefined);
   const nav=()=>ui.hosts.get('shopping-navigation-frame');assert.equal(nav().screenKey,'shopping-lists');assert.equal(nav().allowUserOverlap,true);assert.equal(nav().handedness,handedness);
   assert.ok(!ui.container.textContent.includes('Guardado en este dispositivo'));
@@ -29,7 +29,7 @@ for(const handedness of ['left','right'])test(`Mis listas ${handedness}: no foot
 
 test('native text measurements produce individually fitted pills and a fifth Lista step, not equal-width rectangles',async()=>{
  const f=await shoppingFixture();let ui;try{
-  ui=await shoppingUI(f,{width:390,startList:false});await ui.tap('shopping-manage-lists');
+  await f.open();ui=await shoppingUI(f,{width:390,startList:false});await ui.tap('shopping-manage-lists');
   const measured=[76,84,70,98,36];
   await ui.run(()=>{for(let i=0;i<5;i++)ui.hosts.get('shopping-list-action-measure-'+i).onTextLayout({nativeEvent:{lines:[{width:measured[i]}]}});});
   const geometry=layout.shoppingThumbMenu(366,1,'right',measured),flat=s=>Object.assign({},...s.filter(Boolean));
@@ -45,7 +45,7 @@ test('native text measurements produce individually fitted pills and a fifth Lis
 
 test('pill labels fit a single line inside their existing button without altering the measured arc',async()=>{
  const f=await shoppingFixture();let ui;try{
-  ui=await shoppingUI(f,{width:320,fontScale:2,startList:false});await ui.tap('shopping-manage-lists');
+  await f.open();ui=await shoppingUI(f,{width:320,fontScale:2,startList:false});await ui.tap('shopping-manage-lists');
   const flat=s=>Object.assign({},...s.filter(Boolean));
   const ids=['shopping-list-create','shopping-list-rename','shopping-list-share','shopping-list-delete'];
   const before=ids.map((_,i)=>({...ui.hosts.get('shopping-lists-action-'+i).style}));

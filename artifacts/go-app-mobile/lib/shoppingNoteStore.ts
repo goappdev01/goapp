@@ -5,7 +5,7 @@ import { assertTaskUser } from "./goTaskAccess";
 import { readGoLog } from "./goLogStore";
 import { buildNoteEntry, isNoteEntry, noteDraft, noteInScope } from "./unifiedNotes";
 import { applyShoppingOperation, emptyShopping, legacyShoppingCandidates, shoppingEditor, shoppingId, shoppingName, sameShoppingPresentation, suggestShoppingCategory, validateShopping, type ShoppingOperation } from "./shoppingNote";
-import { readShoppingRecoveryHistory, applyShoppingRecovery, selectShoppingList, syncShopping, updateShoppingLog } from "./shoppingSync";
+import { readShoppingRecoveryHistory, applyShoppingRecovery, selectShoppingList, syncShopping, updateShoppingLog, inspectShopping } from "./shoppingSync";
 import type { ShoppingRecoveryReview, ShoppingRecoveryChoices } from "./shoppingRecovery";
 
 export const shoppingNoteId=(scope:TaskScope)=>"shopping_note:"+encodeURIComponent(scope.userId)+":"+encodeURIComponent(scope.context);
@@ -50,23 +50,22 @@ export async function openShoppingNote(scope:TaskScope,active:()=>boolean,listId
   });
   const saved=await verified(entry,undefined,scope,active);await selectShoppingList(scope,active,saved.id);return saved;
 }
-/** Read access stays available during a conflict. This projection is never written or used to authorize a mutation. */
+/** Catalogue navigation is a pure read; a missing/deleted destination is not an empty replacement list. */
 export async function shoppingListsView(scope:TaskScope,active:()=>boolean){
-  await check(scope,active);let recovery:ShoppingRecoveryReview|null=null;
-  try{await syncShopping(scope,active);}catch(error){recovery=shoppingConflictReview(error);if(!recovery)throw error;}
-  await check(scope,active);
-  const lists=recovery?JSON.parse(JSON.stringify(recovery.merged)) as GoEntry[]:(await readGoLog()).filter(row=>noteInScope(row,scope)&&row.note?.shopping!==undefined);
-  for(const row of lists){if(!noteInScope(row,scope))throw Error("La lista no pertenece a esta cuenta.");validateShopping(row.note!.shopping!);}
-  const activeListId=recovery?.localActiveListId||await AsyncStorage.getItem(activeListKey(scope))||recovery?.remote.activeListId||undefined;
-  await check(scope,active);return {lists,recovery,activeListId};
+  await check(scope,active);const view=await inspectShopping(scope,active);await check(scope,active);return view;
 }
 export async function openShoppingView(scope:TaskScope,active:()=>boolean,listId?:string){
   const view=await shoppingListsView(scope,active),selected=listId||view.activeListId;
-  if(selected&&!view.lists.some(row=>row.id===selected))throw Error("No se encuentra la lista activa guardada. Se conservan las copias sin crear una sustitución.");
-  const existing=canonical(view.lists,scope,selected);
-  if(existing){if(!view.recovery&&view.activeListId!==existing.id)await selectShoppingList(scope,active,existing.id);await check(scope,active);return {...view,entry:existing};}
-  if(view.recovery)throw Error("Las listas se conservan. Revisa los cambios antes de crear otra lista.");
-  const entry=await openShoppingNote(scope,active,listId);return {...view,entry,lists:[entry,...view.lists]};
+  const requested=selected?view.lists.find(row=>row.id===selected):undefined;
+  const available=(row:GoEntry)=>!row.deleted&&row.estado!=="rechazado";
+  const candidate=selected?requested:view.lists.find(available);
+  const statusConflict=!!candidate&&view.recovery?.conflicts.some(field=>field.listId===candidate.id&&(field.path.length===0||field.path.length===1&&["deleted","estado"].includes(field.path[0])));
+  const entry=candidate&&available(candidate)&&!statusConflict?candidate:null;
+  return {...view,entry,unavailableListId:requested&&!available(requested)?requested.id:null};
+}
+/** Only a user's explicit list selection persists the active destination. Catalogue reads never call this. */
+export async function chooseShoppingList(scope:TaskScope,active:()=>boolean,listId:string){
+  await check(scope,active);await selectShoppingList(scope,active,listId);await check(scope,active);
 }
 /** A deleted shopping list remains in the trash until its owner explicitly confirms restoration. */
 export async function restoreShoppingNote(scope:TaskScope,active:()=>boolean,noteId:string):Promise<GoEntry>{

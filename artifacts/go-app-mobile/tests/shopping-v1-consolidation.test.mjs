@@ -37,7 +37,7 @@ test('checked items form a stable global upper block across categories; removal 
 
 test('category multiselection saves once to the active list, returns to Landing, and protects unsaved choices',async()=>{
  const f=await shoppingFixture();let ui;try{
-  ui=await shoppingUI(f,{startList:false});await ui.tap('shopping-orbit-bakery');await ui.tap('shopping-subgroup-0');
+  await f.open();ui=await shoppingUI(f,{startList:false});await ui.tap('shopping-orbit-bakery');await ui.tap('shopping-subgroup-0');
   await ui.tap('shopping-catalog-bakery-Pan común');await ui.tap('shopping-catalog-bakery-Baguette');
   assert.equal(f.doc().items.length,0);assert.equal(ui.hosts.get('shopping-catalog-bakery-Pan común').accessibilityState.checked,true);
   await ui.tap('shopping-back');assert.equal(ui.alerts.length,0);assert.ok(ui.hosts.has('shopping-catalog-save'));
@@ -116,7 +116,7 @@ test('an orphaned active key offers existing own lists for explicit recovery wit
   await f.api().runShoppingOperation(f.disk.scope,f.disk.active,{type:'addCatalog',operationId:'retained',products:[{name:'Manzanas',category:'produce'}]},row.id);
   const key=f.api().shoppingNoteId(f.disk.scope)+':active_list';await f.disk.storage.setItem(key,'missing');const writes=f.disk.writes;
   ui=await shoppingUI(f,{startList:false});assert.equal(f.disk.writes,writes);assert.equal(await f.disk.storage.getItem(key),'missing');
-  assert.ok(ui.hosts.has('shopping-recover-list-'+row.id));await ui.tap('shopping-recover-list-'+row.id);
+  assert.ok(ui.hosts.has('shopping-seven-orbits'));assert.equal(ui.hosts.has('shopping-error'),false);await ui.tap('shopping-manage-lists');assert.equal(await f.disk.storage.getItem(key),'missing');await ui.tap('shopping-list-select-'+row.id);
   assert.equal(await f.disk.storage.getItem(key),row.id);assert.match(ui.container.textContent,/Manzanas/);assert.equal(f.disk.rows.length,1);assert.equal(ui.hosts.has('shopping-error'),false);
  }finally{await ui?.close();f.disk.close();}
 });

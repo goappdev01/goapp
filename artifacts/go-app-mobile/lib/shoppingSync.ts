@@ -95,6 +95,16 @@ async function reconcile(scope: TaskScope, active: () => boolean) {
   if(confirmed)await remember(scope,confirmed,active);
 }
 
+/** A catalogue read never creates/restores lists or commits a projected merge. Writes keep reconcile's guards. */
+export async function inspectShopping(scope:TaskScope,active:()=>boolean){
+  return serialized(scope,async()=>{
+    assertActive(active);const remote=await readShoppingRemote(scope);assertActive(active);valid(remote.lists,scope);
+    const baseline=await marker(scope),local=scoped(await readGoLog(),scope);valid(local,scope);
+    const localActive=await AsyncStorage.getItem(activeKey(scope));assertActive(active);
+    const review=buildShoppingRecovery(local,remote,baseline,localActive);valid(review.merged,scope);
+    return {lists:review.merged,recovery:review.conflicts.length?review:null,activeListId:localActive||remote.activeListId||undefined};
+  });
+}
 export async function syncShopping(scope: TaskScope, active: () => boolean) {
   return serialized(scope,()=>reconcile(scope,active));
 }
