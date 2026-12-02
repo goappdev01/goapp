@@ -2,7 +2,7 @@ export type OrbitPoint = { x: number; y: number };
 export type OrbitRect = OrbitPoint & { width: number; height: number };
 export type OrbitBounds = { left: number; right: number; top: number; bottom: number };
 export type OrbitDragLayout = {
-  center: OrbitPoint; footprint: OrbitRect; bounds: OrbitBounds;
+  center: OrbitPoint; footprint: OrbitRect; bounds: OrbitBounds; paintedBottom?: number;
   viewport: { width: number; height: number }; surface: OrbitRect;
   alignment: "left" | "right" | "center"; preset: string;
 };
@@ -12,8 +12,8 @@ export type OrbitPosition = {
   alignment: OrbitDragLayout["alignment"]; preset: string; savedAt: string;
 };
 export const LANDING_ORBIT_POSITION_KEY = "go_landing_orbit_position_v1";
-export function landingOrbitPositionKey(account: string | null, alignment: OrbitDragLayout["alignment"]) {
-  return account ? `${LANDING_ORBIT_POSITION_KEY}:${encodeURIComponent(account)}:${alignment}` : null;
+export function landingOrbitPositionKey(account: string | null, alignment: OrbitDragLayout["alignment"], preset?: string) {
+  return account ? `${LANDING_ORBIT_POSITION_KEY}:${encodeURIComponent(account)}:${alignment}${preset ? ":" + encodeURIComponent(preset) : ""}` : null;
 }
 /** The union includes actual touch areas, including every white orbital shortcut, never external controls. */
 export function landingOrbitFootprint(rects: readonly OrbitRect[]): OrbitRect {
@@ -21,10 +21,18 @@ export function landingOrbitFootprint(rects: readonly OrbitRect[]): OrbitRect {
   return { x, y, width: Math.max(...rects.map(r => r.x + r.width)) - x,
     height: Math.max(...rects.map(r => r.y + r.height)) - y };
 }
+/** Manual Landing only: reclaim the bottom system inset without changing automatic or other screen bounds. */
+export function landingOrbitManualBounds(safeBounds: OrbitBounds, viewport: { height: number }, surface: { y: number }): OrbitBounds {
+  return { ...safeBounds, bottom: viewport.height - surface.y };
+}
+/** Invisible touch padding must not leave a gap between the last painted circle and the physical edge. */
+export function landingOrbitPaintedBottom(rects: readonly (OrbitRect & { visualSize: number })[]) {
+  return Math.max(...rects.map(rect => rect.y + (rect.height + rect.visualSize) / 2));
+}
 export function landingOrbitDragLimits(layout: OrbitDragLayout) {
   const { bounds: b, footprint: r } = layout;
   return { minX: b.left - r.x, maxX: b.right - r.x - r.width,
-    minY: b.top - r.y, maxY: b.bottom - r.y - r.height };
+    minY: b.top - r.y, maxY: b.bottom - (layout.paintedBottom ?? r.y + r.height) };
 }
 export function clampLandingOrbitOffset(point: OrbitPoint, limits: ReturnType<typeof landingOrbitDragLimits>): OrbitPoint {
   "worklet";

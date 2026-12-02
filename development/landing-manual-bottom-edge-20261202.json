@@ -1,0 +1,35 @@
+{
+  "mission": "Landing: liberar limite inferior solo durante ajuste manual",
+  "date": "2026-12-02",
+  "baseMain": "fe735a76956563b71a85442d9087971a66efe6a7",
+  "cause": [
+    "El layout del arrastre reutilizaba compactLandingBounds, cuyo limite inferior descuenta insets.bottom de iOS.",
+    "En compacto, el area tactil minima podia anadir unos puntos transparentes entre el circulo visible y el borde.",
+    "La clave de posicion contenia cuenta y alineacion, pero compartia preferencia entre los tres presets."
+  ],
+  "changes": [
+    "Solo los limites del arrastre manual usan ahora el borde inferior de la ventana medido en coordenadas del contenedor. No cambian las areas seguras comunes ni los anclajes automaticos.",
+    "El tope inferior se calcula sobre el ultimo circulo pintado. No reserva margenes invisibles. No cambia anchura, altura, radio ni separacion.",
+    "Posicion independiente por cuenta, alineacion y preset: compacto, estandar, grande.",
+    "Lectura compatible del registro anterior solo si corresponde al preset guardado. No borra, migra ni copia automaticamente las preferencias.",
+    "No se elige ni se desplaza automaticamente a una nueva posicion. El usuario decide y el guardado sigue ocurriendo exclusivamente al soltar."
+  ],
+  "verification": {
+    "directedTests": "25 pruebas superadas: borde fisico con insets de 0/20/34/48 puntos y origen de superficie desplazado; conjunto real en siete tamanos, tres presets, ambos lados y tres perfiles; geometria conservada; guardado/reapertura al borde y posiciones separadas por preset.",
+    "typescript": "tsc -p tsconfig.json --noEmit",
+    "diff": "git diff --check",
+    "native": "Transformacion Babel iOS y comprobacion del bundle servido por 8088. No se declaran gestos fisicos por estas pruebas.",
+    "pendingPhysical": "Raul ajusta desde iPhone cada uno de los tres tamanos, comprueba el borde inferior y cierra/reabre GO. No se fija ninguna posicion definitiva."
+  },
+  "unchanged": [
+    "GO IA y el toque corto",
+    "Motor de arrastre y traslacion unitaria",
+    "Dimensiones, proporciones, distribucion orbital",
+    "HUMANITY, ADMIN, QR y paneles externos",
+    "Areas seguras de las demas pantallas",
+    "PC1, 8089, Tailscale, API, backend, Supabase",
+    "Fabrica apagada"
+  ],
+  "dependenciesAdded": false,
+  "paidCalls": 0
+}

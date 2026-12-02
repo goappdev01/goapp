@@ -41,3 +41,22 @@ test('save failure is reported without a false success, remains movable and acce
  const s=memory(),write=s.setItem;let fail=true;s.setItem=async(...args)=>{if(fail)throw Error('Disk unavailable');return write(...args);};const f=await mount(s);try{await f.event('onStart',{translationX:0,translationY:0});await f.event('onUpdate',{translationX:-20,translationY:-40});await f.event('onEnd');await f.settle();assert.equal(f.logs.length,0);assert.match(f.errors[0],/No se pudo guardar/);fail=false;await f.event('onStart',{translationX:0,translationY:0});await f.event('onUpdate',{translationX:-10,translationY:-10});await f.event('onEnd');assert.equal(s.writes.length,1);assert.equal(f.logs.length,1);
  }finally{await f.close();}
 });
+
+test('three sizes keep independently chosen positions through switches and independent reopenings',async()=>{
+ const s=memory(),positions={compacto:[-10,-30],estandar:[-25,-60],grande:[-45,-100]},f=await mount(s);
+ try{for(const [preset,[x,y]]of Object.entries(positions)){await f.render({layout:{...layout,preset}});await f.event('onStart',{translationX:0,translationY:0});await f.event('onUpdate',{translationX:x,translationY:y});await f.event('onEnd');}
+ for(const [preset,[x,y]]of Object.entries(positions)){await f.render({layout:{...layout,preset}});assert.deepEqual(n.plain(f.api.style()),{transform:[{translateX:x},{translateY:y}]});}
+ assert.equal(s.writes.length,3);assert.equal(new Set(s.writes.map(([key])=>key)).size,3);
+ }finally{await f.close();}
+ for(const [preset,[x,y]]of Object.entries(positions)){const next=await mount(s,{layout:{...layout,preset}});try{assert.deepEqual(n.plain(next.api.style()),{transform:[{translateX:x},{translateY:y}]});}finally{await next.close();}}
+});
+test('legacy last position is recovered only for its recorded size, without rewriting or duplicating it',async()=>{
+ const s=memory(),oldKey=model.landingOrbitPositionKey('isolated-A','right'),old=JSON.stringify(model.recordLandingOrbitPosition(layout,{x:-35,y:-70}));s.data.set(oldKey,old);const f=await mount(s);
+ try{assert.deepEqual(n.plain(f.api.style()),{transform:[{translateX:-35},{translateY:-70}]});assert.equal(s.writes.length,0);await f.render({layout:{...layout,preset:'grande'}});assert.deepEqual(n.plain(f.api.style()),{transform:[{translateX:0},{translateY:0}]});assert.equal(s.writes.length,0);await f.render({layout});assert.deepEqual(n.plain(f.api.style()),{transform:[{translateX:-35},{translateY:-70}]});assert.equal(s.data.get(oldKey),old);
+ }finally{await f.close();}
+});
+test('physical bottom position is saved/recovered precisely without reintroducing the safe inset',async()=>{
+ const s=memory(),manual={...layout,bounds:model.landingOrbitManualBounds(layout.bounds,layout.viewport,layout.surface),paintedBottom:layout.footprint.y+layout.footprint.height-3.5},f=await mount(s,{layout:manual});
+ try{await f.event('onStart',{translationX:0,translationY:0});await f.event('onUpdate',{translationX:0,translationY:9999});assert.equal(f.api.style().transform[1].translateY+manual.paintedBottom,800);await f.event('onEnd');}finally{await f.close();}
+ const next=await mount(s,{layout:manual});try{assert.equal(next.api.style().transform[1].translateY+manual.paintedBottom,800);assert.equal(s.writes.length,1);}finally{await next.close();}
+});

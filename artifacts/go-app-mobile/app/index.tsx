@@ -1,5 +1,5 @@
 import {useLandingOrbitDrag} from "@/hooks/useLandingOrbitDrag";
-import {landingOrbitFootprint} from "@/components/landing/landingOrbitPosition";
+import {landingOrbitFootprint,landingOrbitManualBounds,landingOrbitPaintedBottom} from "@/components/landing/landingOrbitPosition";
 import {LandingSocialPanel} from "@/components/landing/LandingSocialPanel";
 import {landingAccessRect,placeLandingAdminCorner} from "@/components/landing/landingAccessPlacement";
 import {GoPressable} from "@/components/ui/GoPressable";
@@ -14377,7 +14377,16 @@ function HomeScreenContent() {
     footprint:landingOrbitFootprint([...compactLandingGeometry.obstacles.filter(rect=>rect.key!=="reservations"),
       supportRect,...[compactLandingGeometry.anchored.reservations,landingShoppingRect,landingSocialRect,landingEspaciosRect]
         .filter((rect):rect is NonNullable<typeof rect>=>!!rect)]),
-    bounds:compactLandingBounds,viewport:{width:landingWindow.width,height:landingWindow.height},
+    // Manual movement reaches the physical window edge. Shared Safe Area/default geometry stays unchanged.
+    bounds:landingOrbitManualBounds(compactLandingBounds,landingWindow,landingSurfaceOrigin),
+    paintedBottom:landingOrbitPaintedBottom([
+      ...compactLandingGeometry.obstacles.filter(rect=>rect.key!=="reservations").map(rect=>({...rect,
+        visualSize:rect.key==="GO"?goSize:rect.key.startsWith("orbit-")?orbitBtnSize:
+          ["reminder","calculator","torch"].includes(rect.key)?fourthLevel.visualSize:microSz})),
+      ...[supportRect,compactLandingGeometry.anchored.reservations,landingShoppingRect,landingSocialRect,landingEspaciosRect]
+        .filter((rect):rect is NonNullable<typeof rect>=>!!rect).map(rect=>({...rect,visualSize:fourthLevel.visualSize})),
+    ]),
+    viewport:{width:landingWindow.width,height:landingWindow.height},
     surface:{...landingSurfaceOrigin,width:screen.width,height:screen.height},alignment:landingAlignment,preset:uiScale,
   };
   const landingOrbitDrag = useLandingOrbitDrag({

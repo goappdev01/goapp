@@ -30,7 +30,7 @@ test('serialized actual disk writes survive independent store instances; slower 
  const independent=model.createLandingOrbitPositionStore(storage);assert.deepEqual(plain(model.restoreLandingOrbitOffset(await independent.read('isolated'),layout)),{x:-30,y:-60});
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
-for(const d of [...h.devices,{width:360,height:800,insets:{top:24,bottom:24,left:0,right:0}},{width:768,height:1024,insets:{top:24,bottom:20,left:0,right:0}}])test(`whole actual orbit ${d.width}x${d.height}: all buttons remain visible, same distances, external controls independent`,()=>{
+for(const d of [...h.devices,{width:360,height:800,insets:{top:24,bottom:24,left:0,right:0}},{width:768,height:1024,insets:{top:24,bottom:20,left:0,right:0}}])test(`whole actual orbit ${d.width}x${d.height}: painted buttons reach physical bottom, geometry and external controls unchanged`,()=>{
  for(const hand of ['left','right'])for(const preset of ['compacto','estandar','grande'])for(const profile of ['USER','ADMIN','BUSINESS']){
  const f=h.fixture(d,preset,profile,hand),g=f.compactLandingGeometry,scope={...f.ctx,...f,landingWindow:d,landingSurfaceOrigin:{x:0,y:0},screen:d,uiScale:preset,landingAlignment:hand,...model};
  const l=vm.runInNewContext(h.transpile('result='+h.decl('landingOrbitDragLayout').initializer.getText(h.ast)),scope),limits=model.landingOrbitDragLimits(l);
@@ -38,8 +38,9 @@ for(const d of [...h.devices,{width:360,height:800,insets:{top:24,bottom:24,left
  const actual=[...g.obstacles.filter(r=>r.key!=='reservations'),f.supportRect,...[g.anchored.reservations,f.landingShoppingRect,f.landingSocialRect,f.landingEspaciosRect].filter(Boolean)];
  const external=JSON.stringify([f.landingAdminRect,f.humanityPlacement,f.landingQrPosition,f.landingDisplayPanels]);
  for(const request of [{x:-9999,y:-9999},{x:9999,y:9999},{x:-5,y:-40}]){const p=model.clampLandingOrbitOffset(request,limits),shifted=actual.map(r=>moved(r,p));
- for(const r of shifted)assert.ok(r.x>=l.bounds.left-.001&&r.y>=l.bounds.top-.001&&r.x+r.width<=l.bounds.right+.001&&r.y+r.height<=l.bounds.bottom+.001);
+ for(const r of shifted)assert.ok(r.x>=l.bounds.left-.001&&r.y>=l.bounds.top-.001&&r.x+r.width<=l.bounds.right+.001&&r.y+(r.height+(r.key==='GO'?f.ctx.goSize:r.key?.startsWith('orbit-')?f.ctx.orbitBtnSize:r.key&&!(['reminder','calculator','torch'].includes(r.key))?f.ctx.microSz:f.ctx.fourthLevel.visualSize))/2<=l.bounds.bottom+.001);
  for(let i=1;i<actual.length;i++){assert.equal(shifted[i].width,actual[i].width);assert.equal(shifted[i].height,actual[i].height);assert.ok(Math.abs((shifted[i].x-shifted[0].x)-(actual[i].x-actual[0].x))<.001);assert.ok(Math.abs((shifted[i].y-shifted[0].y)-(actual[i].y-actual[0].y))<.001);}}
+ assert.ok(Math.abs(l.paintedBottom+limits.maxY+f.ctx.landingSurfaceOrigin.y-d.height)<.001,'actual last circle reaches physical bottom in every preset');
  assert.equal(JSON.stringify([f.landingAdminRect,f.humanityPlacement,f.landingQrPosition,f.landingDisplayPanels]),external);
  }
 });
@@ -66,4 +67,20 @@ test('all previous short-tap and non-Landing long-press branches remain exactly 
  const old=name=>button.attributes.properties.find(p=>p.name?.getText(ast)===name).initializer.expression.getText(ast),normalize=text=>text.replace(/\s+/g,'');
  assert.equal(normalize(attr('onPress').replace('if (landingOrbitDrag.blocksTap()) return;','')),normalize(old('onPress')));
  assert.equal(normalize(attr('onLongPress').replace('if (landingOrbitDrag.holdToMove) { landingOrbitDrag.suppressTap(); return; }','')),normalize(old('onLongPress')));
+});
+
+test('manual bottom removes exactly the inset and touch-padding gap, without mutating Safe Area or choosing a position',()=>{
+ for(const bottom of [0,20,34,48])for(const origin of [0,47]){
+  const safe={left:0,right:390,top:51-origin,bottom:844-bottom-origin},before=JSON.stringify(safe),b=model.landingOrbitManualBounds(safe,{height:844},{y:origin});
+  assert.equal(b.bottom,844-origin);assert.equal(b.bottom-safe.bottom,bottom);assert.equal(JSON.stringify(safe),before);assert.equal(b.top,safe.top);assert.equal(b.left,safe.left);assert.equal(b.right,safe.right);
+  const touch={x:100,y:700,width:44,height:44},visual=37,paintedBottom=model.landingOrbitPaintedBottom([{...touch,visualSize:visual}]);
+  const l={...layout,bounds:b,footprint:touch,paintedBottom},max=model.landingOrbitDragLimits(l).maxY;
+  assert.equal(paintedBottom+max+origin,844);assert.equal(touch.y+max+(touch.height+visual)/2+origin,844);
+ }
+ const previous=model.recordLandingOrbitPosition(layout,{x:-20,y:12});const next={...layout,bounds:model.landingOrbitManualBounds(layout.bounds,layout.viewport,layout.surface)};
+ assert.deepEqual(plain(model.restoreLandingOrbitOffset(previous,next)),{x:-20,y:12},'relaxing bottom never snaps the chosen position downward');
+});
+test('three preset keys are independent; two-argument key remains compatible for non-destructive recovery',()=>{
+ const keys=['compacto','estandar','grande'].map(p=>model.landingOrbitPositionKey('A','right',p));assert.equal(new Set(keys).size,3);
+ assert.equal(model.landingOrbitPositionKey('A','right'),'go_landing_orbit_position_v1:A:right');assert.ok(keys.every(k=>k!==model.landingOrbitPositionKey('A','right')));
 });

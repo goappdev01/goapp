@@ -13,7 +13,7 @@ export function useLandingOrbitDrag({ account, layout, enabled, parentGesture, o
   account: string | null; layout: OrbitDragLayout; enabled: boolean; parentGesture: ReturnType<typeof Gesture.Pan>;
   onError: (message: string) => void; onRelease?: () => void;
 }) {
-  const key = landingOrbitPositionKey(account, layout.alignment), signature = JSON.stringify(layout);
+  const key = landingOrbitPositionKey(account, layout.alignment, layout.preset), signature = JSON.stringify(layout);
   const [loadedKey, setLoadedKey] = useState<string | null>(null), [dragging, setDragging] = useState(false);
   const preferred = useRef<{ key: string; record: OrbitPosition | null } | null>(null);
   const live = useRef({ key, layout, onError, signature, onRelease }); live.current = { key, layout, onError, signature, onRelease };
@@ -29,7 +29,13 @@ export function useLandingOrbitDrag({ account, layout, enabled, parentGesture, o
     const revision = ++epoch.current;
     preferred.current = null; started.value = false; x.value = 0; y.value = 0; setDragging(false);
     if (!key) { setLoadedKey(null); return; }
-    void store.read(key).then(record => {
+    void store.read(key).then(async record => {
+      if (record) return record;
+      // Preserve the last pre-size preference only for its actual size. Never copy it to other presets or rewrite it.
+      const legacyKey = landingOrbitPositionKey(account, layout.alignment);
+      const legacy = legacyKey ? await store.read(legacyKey) : null;
+      return legacy?.preset === layout.preset ? legacy : null;
+    }).then(record => {
       if (revision !== epoch.current || live.current.key !== key || !mounted.current) return;
       preferred.current = { key, record };
       const point = restoreLandingOrbitOffset(record, live.current.layout); x.value = point.x; y.value = point.y;
