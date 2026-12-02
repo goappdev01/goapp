@@ -90,7 +90,9 @@ $allowedRoots = @($mainMobile, $spacesMobile)
 $targets = @(
   [pscustomobject]@{
     Port = 8088; Name = 'MAIN'; MobileRoot = $mainMobile; AllowedRoots = $allowedRoots
-    Markers = @('landing-go-espacios-shortcut', 'Open Admin GO', 'Muestras visuales capturadas durante el vídeo')
+    # MAIN carries the published entry point and the base guided-capture flow.
+    # Worktree-only copy/UX markers are verified on 8089 below.
+    Markers = @('landing-go-espacios-shortcut', 'Open Admin GO', 'Captura guiada')
   },
   [pscustomobject]@{
     Port = 8089; Name = 'GO Espacios'; MobileRoot = $spacesMobile; AllowedRoots = $allowedRoots
