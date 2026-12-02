@@ -114,5 +114,5 @@ test('the existing Admin GO panel, protected routes and user-switch wording rema
  const translations=fs.readFileSync('i18n/translations.ts','utf8');assert.match(translations,/context_change: "Cambiar de usuario"/);assert.match(translations,/context_change: "Switch user"/);
  assert.ok(!translations.includes('context_change: "Cambiar de contexto"'));
  const ui=fs.readFileSync('components/landing/LandingAdminShortcut.tsx','utf8');assert.match(ui,/LandingFourthLevelShortcut/);assert.match(ui,/name="shield"/);assert.match(ui,/ADMIN<\/Text>/);
- const shared=fs.readFileSync('components/landing/LandingFourthLevelShortcut.tsx','utf8');assert.match(shared,/"#DFE5EC"/);assert.match(shared,/width: touchSize/);
+ const shared=fs.readFileSync('components/landing/LandingFourthLevelShortcut.tsx','utf8');assert.match(shared,/LANDING_SPECIAL_ORBIT_GRADIENT/);assert.match(fs.readFileSync("components/landing/landingOrbitPurpose.ts","utf8"),/"#DFE5EC"/);assert.match(shared,/width: touchSize/);
 });

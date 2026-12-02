@@ -116,7 +116,7 @@ test('Landing opens the existing GO Compras product orbit and closes directly ba
   assert.ok(source.includes('if(shoppingFromLanding.current){shoppingFromLanding.current=false;setNotesOpen(false)'));
   assert.match(source, /<LandingFourthLevelShortcut\s+testID="landing-shopping-shortcut"/);
   const pearl = fs.readFileSync('components/landing/LandingFourthLevelShortcut.tsx', 'utf8');
-  assert.match(pearl, /colors=\{\["#FFFFFF", "#F1F4F8", "#DFE5EC"\]\}/);
+  assert.match(pearl,/colors=\{LANDING_SPECIAL_ORBIT_GRADIENT\}/);
   const cartArt = fs.readFileSync('components/landing/LandingShoppingCart.tsx', 'utf8');
   assert.match(cartArt, /stroke="#07111F"/);
   assert.doesNotMatch(cartArt, /stroke="#FFFFFF"/);

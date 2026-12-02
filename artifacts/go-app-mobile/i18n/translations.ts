@@ -590,6 +590,7 @@ const es = {
   // ── SATÉLITES — etiquetas de la capa externa orbital ─────────────────
   orbit_note:    "NOTA",
   orbit_list:    "LISTA",
+  orbit_calendar: "CALENDARIO",
   orbit_date:    "RESERVAS",
   orbit_contact: "CONTACTO",
   orbit_chat:    "CHAT",
@@ -2271,6 +2272,7 @@ const en: typeof es = {
   // ── SATELLITES — outer orbital layer labels ───────────────────────────
   orbit_note:    "NOTE",
   orbit_list:    "LIST",
+  orbit_calendar: "CALENDAR",
   orbit_date:    "BOOKINGS",
   orbit_contact: "CONTACT",
   orbit_chat:    "CHAT",

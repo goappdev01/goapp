@@ -1,3 +1,4 @@
+import { placeLandingExteriorSatellite } from "./landingEspaciosPlacement";
 type Rect = { x: number; y: number; width: number; height: number };
 type Point = { x: number; y: number };
 type Node = Point & { key: string; radius: number };
@@ -66,23 +67,31 @@ export function landingOrbitSafeBounds({ surface, viewport, insets, calibration 
   };
 }
 
-/** Pack AYUDA into the corner between VIAJE and RESERVAS. The same relative
- * geometry is mirrored as a unit; labels/icons are never visually flipped. */
+/** Keep the existing rings. In the functional Landing, RESERVAS occupies the
+ * former help corner and AYUDA uses the exterior USUARIO–OTRO gap. Mirror the
+ * complete composition as a unit; labels and icons are never flipped. */
 export function compactLandingOrbit(input: Omit<Input, "center" | "bounds"> & {
-  helpSize: number; alignment: "left" | "center" | "right"; bounds: Bounds; obstacles?: readonly Rect[]; preferredCenterX?: number;
+  functional?: boolean; helpSize: number; alignment: "left" | "center" | "right"; bounds: Bounds; obstacles?: readonly Rect[]; preferredCenterX?: number;
 }) {
   const gap = 2;
   const canonical = landingOrbitNodes({ ...input, center: { x: 0, y: 0 } });
   const travel = canonical.find(n => n.key === "orbit-3")!;
   const reservations = canonical.find(n => n.key === "calendar")!;
-  const help = { x: travel.x + travel.radius + gap,
+  const booking = { x: travel.x + travel.radius + gap,
     y: reservations.y + reservations.radius + gap, width: Math.max(44, input.helpSize), height: Math.max(44, input.helpSize) };
   const mirrored = input.alignment === "left";
-  if (mirrored) help.x = -help.x - help.width;
+  const user=canonical.find(n=>n.key==="mas"),other=canonical.find(n=>n.key==="orbit-7"),go=canonical[0];
+  const rect=(n:Node)=>({key:n.key,x:n.x-n.radius,y:n.y-n.radius,width:n.radius*2,height:n.radius*2});
+  const localReach=Math.max(input.satelliteRadius+input.satelliteSize/2,
+    input.orbitRadius+input.orbitSize/2,input.goSize/2)+booking.width*2;
+  const upperHelp=input.functional&&user&&other ? placeLandingExteriorSatellite(rect(user),rect(other),rect(go),booking.width,
+    {left:-localReach,right:localReach,top:-localReach,bottom:localReach},canonical.map(n=>({...rect(n),key:undefined}))) : null;
+  const help=upperHelp??{...booking};
+  if (mirrored) {help.x=-help.x-help.width;booking.x=-booking.x-booking.width;}
   const nodes = mirrored ? canonical.map(n => ({ ...n, x: -n.x })) : canonical;
   const relative = nodes.map(n => ({ key: n.key, x: n.x - n.radius, y: n.y - n.radius,
     width: n.radius * 2, height: n.radius * 2 }));
-  const all = [...relative, help];
+  const all = [...relative, help,...(upperHelp?[{...booking,key:"reservations"}]:[])];
   const left = Math.min(...all.map(r => r.x)), right = Math.max(...all.map(r => r.x + r.width));
   const top = Math.min(...all.map(r => r.y)), bottom = Math.max(...all.map(r => r.y + r.height));
   // Keep the existing side breathing room when it fits. On narrow surfaces
@@ -110,7 +119,7 @@ export function compactLandingOrbit(input: Omit<Input, "center" | "bounds"> & {
     center.x=cx; center.y=cy; found=true; break;
   } if (found) break; }
   const move = <T extends Rect>(r: T): T => ({ ...r, x: r.x + center.x, y: r.y + center.y });
-  return { center, help: move(help), helpVisualSize: input.helpSize, obstacles: relative.map(move), mirrored, gap, fixedObstacles: fixed, bounds,
+  return { center, help: move(help), reservations:upperHelp?move(booking):undefined, helpVisualSize: input.helpSize, obstacles: [...relative,...(upperHelp?[{...booking,key:"reservations"}]:[])].map(move), mirrored, gap, fixedObstacles: fixed, bounds,
     fitted: found && right - left <= bounds.right - bounds.left + .001
       && bottom - top <= bounds.bottom - bounds.top + .001,
     frame: { x: center.x + left, y: center.y + top, width: right - left, height: bottom - top } };

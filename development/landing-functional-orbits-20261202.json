@@ -1,0 +1,69 @@
+{
+  "mission": "PC2 GO Landing: black internal management / white direct-special actions",
+  "date": "2026-12-02",
+  "baseMainAndServed8088": "32b53a1e8648d5b91e66396e5ad329accf2542bd",
+  "continuity": "Continued the existing codex/landing-functional-orbits-20261202 worktree; preserved its unfinished changes and the dirty original agent checkout. No reinstall, reset, deletion, PC1 worktree change or factory activation.",
+  "changes": [
+    "Shared semantic contract: USUARIO/AJUSTES/NOTA/LISTA/MAPA/CALENDARIO/CHAT/CONTACTO remain dark internal-management satellites. Cart/RESERVAS/GO ESPACIOS/ADMIN/AYUDA use the existing smaller pearl-white finish, a common visual diameter and minimum44pt touch targets.",
+    "CALENDARIO replaces the former RESERVAS label at exactly the same22.5degree satellite angle, radius and diameter. It directly opens the personal Calendar, without invoking the contact-based create flow.",
+    "RESERVAS occupies the former AYUDA corner beside VIAJE/CALENDARIO, anchored by the existing neighbouring geometry and using the existing booking entry. The identical BookingSearchOverlay instance and all its callbacks are relocated outside the Calendar modal so it can be opened from Landing; no duplicate booking engine or route.",
+    "AYUDA moves to the exterior USUARIO/OTRO gap using the existing exterior-satellite placement helper. Same current support action; white dimensions match ADMIN/cart/GO Espacios.",
+    "The entire group fits the actual screen/surface safe floor and mirrors as one unit. No central or main sphere diameter/radius changes, no individually reduced category, no fixed device coordinates. The actual safe area can constrain descent.",
+    "Visible information rows lift only when required to clear actual exterior shortcuts. Float exclusion uses displayed information rectangles and the AYUDA target; computed clearance never writes user position preferences.",
+    "Use the shared GoPressable feedback in the existing white-shortcut component. Spanish/English Calendar label added."
+  ],
+  "preservedBySourceComparison": [
+    "INTENTS and seven coloured category definitions",
+    "GO size, main orbit radius/diameter, internal-satellite size/radius",
+    "effective ADMIN authorization predicate, handler and server-protected existing panel",
+    "GO Espacios authorization predicate and route",
+    "HUMANITY renderer",
+    "existing complete booking-overlay props, repositories, create/cancel/return callbacks",
+    "GO IA, catalogue import, restaurants, hairdresser pilots, data/persistence/authentication"
+  ],
+  "validation": {
+    "directedPassCount": 78,
+    "testFiles": [
+      "landing-functional-orbits.test.mjs",
+      "landing-help-anchor.test.mjs",
+      "landing-admin-direct.test.mjs",
+      "landing-shopping-direct.test.mjs",
+      "landing-satellite-labels.test.mjs"
+    ],
+    "tested": "Actual Home AST callbacks/geometry, direct Calendar vs Reservations, unchanged booking implementation, support action, administrative permissions/loading/session switch/revocation through isolated profiles, dimensions, white finish, iPhone320/375/390/430 and landscape, presets and both hands, collision-free actual panel areas.",
+    "typescriptMobile": "passed",
+    "gitDiffCheck": "passed",
+    "visualDiagnostic": "Actual Home geometry exported at320/390/430 widths and both hands; rendered as an explicitly labelled diagnostic diagram, not a native screenshot. Revealed and corrected a narrow-screen shortcut/panel overlap.",
+    "browserVisual": "Unavailable: CUA reported Local browser access is unavailable for this chat for Chrome and IAB. No browser restrictions bypassed. Temporary localhost preview stopped.",
+    "historicalTests": "An additional historical booking-search/surgical suite has14pre-existing failures reproduced unchanged in the clean32b53a1 base: missing isolated-fixture bindings(changeSelection/supportOrbitRect) and outdated exact baselines. No production-function changes made to address those unrelated stale tests; no claim that every repository test passes.",
+    "physical": "PENDING Raul iPhone visual/touch approval and authenticated entry/return checks. Automated permissions/route tests are not physical validation."
+  },
+  "integration": {
+    "sharedFiles": "app/index.tsx has localized label/layout hunks plus a move of the SAME booking JSX block. Landing helpers and fixtures isolated. Compare against32b53a1 and merge normally on the other computer; no reset/cherry-pick over uncommitted work.",
+    "backendChanges": false,
+    "migrations": 0,
+    "newDependencies": 0,
+    "paidInferences": 0,
+    "railway": "No backend changes or migration required. Existing GitHub source integration may build on MAIN push; exact deployment verification depends on authorized tooling availability.",
+    "publication": "Exact SHA / remote / served iOS bundle-source comparisons recorded separately after commit."
+  },
+  "untouched": [
+    "PC1",
+    "8089 frozen assigned copy",
+    "Tailscale",
+    "Supabase",
+    "API server code",
+    "credentials/roles",
+    "Nelson work",
+    "pilots",
+    "factory remains off"
+  ],
+  "ownerChecklist": [
+    "Reload PC2 exp://100.88.150.79:8088",
+    "CALENDARIO black opens personal Calendar and returns",
+    "RESERVAS white by VIAJE/CALENDARIO opens reservation search directly and returns without creating a reservation",
+    "AYUDA white by USUARIO/OTRO opens and exits existing support mode",
+    "ADMIN/GO Espacios retain existing authorization; GO IA and other circles unchanged",
+    "Check bottom safe area and panel/float clearance in right/left preference"
+  ]
+}

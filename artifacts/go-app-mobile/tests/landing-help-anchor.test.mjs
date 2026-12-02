@@ -10,16 +10,16 @@ const overlap=(a,b,gap=0)=>a.x<b.x+b.width+gap-.001&&a.x+a.width+gap>b.x+.001&&a
 const distance=(a,b)=>Math.hypot(a.x+a.width/2-b.x-b.width/2,a.y+a.height/2-b.y-b.height/2)-(a.width+b.width)/2;
 function frame(d,preset,profile,alignment,base=alignment==='left'?'left':'right') {return fixture(d,preset,profile,base,{landingAlignment:alignment});}
 const wrap=transpile('result='+decl('wrapOrbital').initializer.getText(ast));
-for(const profile of ['USER','ADMIN','BUSINESS'])for(const preset of ['compacto','estandar','grande'])for(const alignment of ['right','left','center'])test(profile+'/'+preset+'/'+alignment+': compact shared envelope, AYUDA between neighbours and independent touch targets',()=>{
+for(const profile of ['USER','ADMIN','BUSINESS'])for(const preset of ['compacto','estandar','grande'])for(const alignment of ['right','left','center'])test(profile+'/'+preset+'/'+alignment+': compact shared envelope, white special orbits between their approved neighbours and independent touch targets',()=>{
  for(const d of devicesToCheck)for(const savedHand of alignment==='center'?['left','right']:[alignment]){
   const f=frame(d,preset,profile,alignment,savedHand),g=f.compactLandingGeometry,h=g.help;
   assert.ok(g.fitted,JSON.stringify({d,profile,preset,alignment}));assert.deepEqual(plain(h),plain(f.supportRect));
-  assert.equal(g.helpVisualSize,f.ctx.microSz);assert.equal(h.width,Math.max(44,f.ctx.microSz));assert.equal(h.height,h.width);
+  assert.equal(g.helpVisualSize,Math.round(f.ctx.microSz*.88));assert.equal(h.width,Math.max(44,g.helpVisualSize));assert.equal(h.height,h.width);
   const travel=g.obstacles.find(n=>n.key==='orbit-3'),reservations=g.obstacles.find(n=>n.key==='calendar');assert.ok(travel&&reservations);
-  assert.ok(Math.abs(h.y-reservations.y-reservations.height-2)<.001);
-  assert.ok(Math.abs(alignment==='left'?travel.x-h.x-h.width-2:h.x-travel.x-travel.width-2)<.001);
+  const booking=g.reservations;assert.ok(booking);assert.ok(Math.abs(booking.y-reservations.y-reservations.height-2)<.001);
+  assert.ok(Math.abs(alignment==='left'?travel.x-booking.x-booking.width-2:booking.x-travel.x-travel.width-2)<.001);
   for(const r of g.obstacles)assert.ok(!overlap(h,r,1.99),'AYUDA touch area is independent of '+r.key);
-  assert.ok(distance(h,travel)<=h.width*.3,'AYUDA stays visually close to VIAJE');assert.ok(distance(h,reservations)<=h.width*.15);
+  assert.ok(distance(booking,travel)<=booking.width*.3,'RESERVAS stays visually close to VIAJE');assert.ok(distance(booking,reservations)<=booking.width*.15);
   assert.ok(g.frame.x>=g.bounds.left-.001&&g.frame.x+g.frame.width<=g.bounds.right+.001);
   assert.ok(g.frame.y>=d.insets.top+4-.001);
   const bottomGap=g.bounds.bottom-g.frame.y-g.frame.height;
@@ -27,7 +27,7 @@ for(const profile of ['USER','ADMIN','BUSINESS'])for(const preset of ['compacto'
   if(bottomGap>.001){
    assert.ok([...g.obstacles,h].some(r=>g.fixedObstacles.some(o=>overlap({...r,y:r.y+.1},o,1.999))),'even 0.1pt lower would overlap an existing fixed target');
   }
-  const count=(f.landingArrangement.obstacles??f.landingOrbitObstacles.slice(1)).length,fixed=f.supportObstacles.slice(count);
+  const fixed=[...g.fixedObstacles,...[f.landingDisplayPanels.commands,f.landingDisplayPanels.region].map(rect=>{const root=f.toLandingRootRect(rect);return {...root,y:root.y+f.landingOffsetY};}),...(f.landingActionsRootRect?[f.landingActionsRootRect]:[])];
   for(const r of [...g.obstacles,h])for(const o of fixed)assert.ok(!overlap(r,o,1.99),'upper blocks and controls stay clear');
   for(const r of [...g.obstacles,h,...fixed])assert.ok(!overlap(f.landingNavigationCloseRect,r),'existing back target stays independently tappable');
   const qr={x:f.landingQrPosition.x-f.closeQrHit,y:f.landingQrPosition.y-f.closeQrHit,width:f.closeQrSize+2*f.closeQrHit,height:f.closeQrSize+2*f.closeQrHit};
@@ -68,7 +68,7 @@ test('real AYUDA, VIAJE and RESERVAS callbacks retain their independent actions'
  let intent=null,usage={},calendar=0;const primaryFn=vm.runInNewContext(transpile('result='+primaryAction),{result:null,it:{key:'viaje'},setIntentByKey:key=>{intent=key;},setSatUseCounts:fn=>{usage=fn(usage);},AsyncStorage:{setItem:()=>Promise.resolve()}});primaryFn();assert.equal(intent,'viaje');assert.equal(usage.orbit,1);assert.equal(support,false);
  const calendarDef=nodes.find(n=>ts.isObjectLiteralExpression(n)&&n.properties.some(p=>p.name?.getText(ast)==='key'&&p.initializer?.text==='calendar')&&n.properties.some(p=>p.name?.getText(ast)==='onPress'));
  const action=calendarDef.properties.find(n=>n.name?.getText(ast)==='onPress').initializer.getText(ast);
- const calendarFn=vm.runInNewContext(transpile('result='+action),{result:null,Haptics:{selectionAsync(){}},setOtrosOpen(){},openCal(){calendar++;}});calendarFn();assert.equal(calendar,1);assert.equal(intent,'viaje');
+ const calendarFn=vm.runInNewContext(transpile('result='+action),{result:null,Haptics:{selectionAsync(){}},setOtrosOpen(){},setCalOpen(open){if(open)calendar++;}});calendarFn();assert.equal(calendar,1);assert.equal(intent,'viaje');
  assert.ok(source.includes('useGoDockPreference(handedness, true)'),'Landing reuses the stored left/center/right preference');
 });
 
@@ -90,11 +90,10 @@ test('size and hand changes recompute AYUDA synchronously from the same effectiv
   let prior=0;
   for(const preset of ['compacto','estandar','grande']){
    const f=frame(device,preset,profile,alignment),g=f.compactLandingGeometry;
-   const scope={...f,...f.ctx,compactLandingActive:true};
-   const size=prop('size',scope);assert.equal(size,Math.round(50*f.scale));assert.ok(size>prior);prior=size;
-   assert.ok(Math.abs(size/f.ctx.goSize-50/128)<.008,'AYUDA/GO proportion only differs by whole-point rounding');
-   assert.equal(f.supportRect.width,Math.max(44,size));assert.equal(prop('iconSize',scope),Math.round(22*f.scale));
-   assert.equal(prop('labelSize',scope),Math.max(8,Math.round(8*f.scale)));
+   const scope={...f,...f.ctx,compactLandingActive:true,fourthLevel:{visualSize:g.helpVisualSize}};
+   const size=prop('visualSize',scope);assert.equal(size,Math.round(f.ctx.microSz*.88));assert.ok(size>prior);prior=size;
+   assert.ok(Math.abs(size/f.ctx.goSize-44/128)<.008,'AYUDA/GO proportion only differs by whole-point rounding');
+   assert.equal(f.supportRect.width,Math.max(44,size));assert.equal(attrs.properties.find(p=>p.name?.getText(ast)==='icon').initializer.text,'message-circle');
    assert.ok(Math.abs(g.frame.y+g.frame.height-g.bounds.bottom)<.001,'no unused space below the real envelope');
    assert.equal(g.bounds.bottom,818,'system safe bottom is preserved without an extra lift');
   }
@@ -115,7 +114,7 @@ test('all 27 combinations fit a navigator surface that already excludes system i
   for(const profile of ['USER','ADMIN','BUSINESS'])for(const preset of ['compacto','estandar','grande'])for(const alignment of ['right','left','center']){
    const f=fixture({...surface,insets},preset,profile,alignment==='left'?'left':'right',{landingAlignment:alignment,landingWindow:{width:393,height:852},landingSurfaceOrigin:{x:surface.x,y:surface.y}}),g=f.compactLandingGeometry;
    assert.ok(g.fitted);assert.ok(Math.abs(g.frame.y+g.frame.height-surface.height)<.001,'the navigator has already protected the lower inset');
-   assert.equal(g.helpVisualSize,Math.round(50*f.scale));
+   assert.equal(g.helpVisualSize,Math.round(f.ctx.microSz*.88));
    for(const r of [...g.obstacles,g.help])assert.ok(r.y+r.height<=surface.height+.001&&r.x>=-.001&&r.x+r.width<=surface.width+.001);
   }
  }
