@@ -1,3 +1,4 @@
+import {GoPressable} from "@/components/ui/GoPressable";
 import {GoNavigationFloating} from "@/components/ui/GoNavigationFloating";
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
 import React, { useState, useRef, useEffect, useMemo } from "react";
@@ -253,7 +254,7 @@ export function EmpresaPanel({ visible, onClose, initialModulo, onModuloChange, 
   const canOpenAdmin = !previewReadOnly && isAdminView && adminAccess.allowed;
   const { config: businessConfig, resetConfig, demo: businessDemo } = useBusinessConfig();
   const demo = preview && Boolean(businessDemo);
-  const { locationReturn, clearLocationReturn } = useOwnerBusinessDemo();
+  const { locationReturn, clearLocationReturn, syncProblem, retrySync } = useOwnerBusinessDemo();
   const closePanel = () => { if (demo) clearLocationReturn(); onClose(); };
   const demoTitle = "GO Empresa";
   const showPreviewUnavailable = () => Alert.alert(demo ? demoTitle : t("biz_preview_title"),
@@ -527,8 +528,20 @@ export function EmpresaPanel({ visible, onClose, initialModulo, onModuloChange, 
           </View>
         )}
 
+        {preview && syncProblem && (
+          <View testID="business-sync-problem" accessibilityLiveRegion="polite"
+            style={{ marginHorizontal: 16, marginBottom: 8, padding: 12, borderRadius: 12, backgroundColor: "#FFF4D6", borderWidth: 1, borderColor: "#926B16" }}>
+            <Text style={{ color: "#292013", fontSize: 14 }}>{lang === "en"
+              ? "Your businesses could not be synchronized. Your data has been preserved. Check your connection and try again."
+              : "No se pudieron sincronizar tus empresas. Los datos se conservan. Comprueba la conexión y vuelve a intentarlo."}</Text>
+            <GoPressable onPress={retrySync} accessibilityRole="button" style={{ paddingVertical: 10, alignSelf: "flex-start" }}>
+              <Text style={{ color: "#292013", fontWeight: "700" }}>{lang === "en" ? "Retry synchronization" : "Reintentar sincronización"}</Text>
+            </GoPressable>
+          </View>
+        )}
+
         {/* ── Content area ── */}
-        {modulo === "home" ? (
+        {preview && syncProblem ? null : modulo === "home" ? (
           <ScrollView
             style={s.homeScroll}
             showsVerticalScrollIndicator={false}

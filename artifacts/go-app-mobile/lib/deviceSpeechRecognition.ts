@@ -7,6 +7,25 @@ type NativeRecognition={isRecognitionAvailable:()=>boolean;supportsOnDeviceRecog
   start:(options:object)=>void;stop:()=>void;abort:()=>void;
   addListener:(name:string,listener:(event:any)=>void)=>{remove:()=>void}};
 
+const unavailableMessage = "Dictado no disponible. Puedes escribir.";
+
+function localRecognitionModule(): NativeRecognition | null {
+  try {
+    if (isRunningInExpoGo()) {
+      if (__DEV__) console.info("[GO IA voz] Expo Go no incluye el módulo nativo de voz.");
+      return null;
+    }
+    const native = requireOptionalNativeModule<NativeRecognition>("ExpoSpeechRecognition");
+    if (native?.isRecognitionAvailable() && native.supportsOnDeviceRecognition()) return native;
+    if (__DEV__) console.info("[GO IA voz] Reconocimiento local no disponible en esta compilación o dispositivo.");
+  } catch (error) {
+    if (__DEV__) console.info("[GO IA voz] No se pudo comprobar el módulo nativo.", error);
+  }
+  return null;
+}
+
+export function deviceSpeechRecognitionAvailable() { return localRecognitionModule() !== null; }
+
 /** Uses only an already compiled local recognizer. Never records files or calls a paid/network fallback. */
 export function createDeviceSpeechRecognition(locale:string):DeviceSpeechPort{
   let module:NativeRecognition|null=null,subscriptions:{remove:()=>void}[]=[],generation=0;
@@ -14,11 +33,9 @@ export function createDeviceSpeechRecognition(locale:string):DeviceSpeechPort{
   const abort=()=>{generation++;clean();try{module?.abort();}catch{}module=null;};
   return {abort,stop:()=>{module?.stop();},async start(callbacks){
     abort();const epoch=generation;
-    if(isRunningInExpoGo())throw Error("Expo Go no incluye reconocimiento de voz directo. Puedes escribir o usar el dictado del teclado. Escuchar al pulsar GO necesita una compilación nativa con reconocimiento local; no se ha contratado audio de pago.");
-    module=requireOptionalNativeModule<NativeRecognition>("ExpoSpeechRecognition");
-    if(!module)throw Error("Esta compilación no incluye reconocimiento de voz nativo. Puedes escribir o usar el dictado del teclado; no se ha iniciado una grabación.");
+    module=localRecognitionModule();
+    if(!module)throw Error(unavailableMessage);
     const native=module;
-    if(!native.isRecognitionAvailable()||!native.supportsOnDeviceRecognition())throw Error("El reconocimiento local no está disponible en este dispositivo o idioma. Puedes escribir o usar el dictado del teclado. No se enviará audio a un servicio externo.");
     const permission=await native.requestMicrophonePermissionsAsync();if(epoch!==generation)return;
     if(!permission.granted)throw Error(permission.canAskAgain===false?"El permiso del micrófono está denegado. Puedes cambiarlo en los ajustes del dispositivo o escribir.":"Permite el acceso al micrófono para hablar con GO o continúa escribiendo.");
     let finalText="",finished=false;

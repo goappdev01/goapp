@@ -33,11 +33,17 @@ export function landingCommandSlots(frame: HumanityRect) {
 export const LANDING_COMMAND_ORDER = ["changes", "visit", "task"] as const;
 
 /** Prefer the frozen close position, changing only the minimum needed for its touch area. */
-export function placeLandingClose(preferred: HumanityRect, bounds: HumanityRect, obstacles: readonly HumanityRect[], hitSlop = 8) {
+export function placeLandingClose(preferred: HumanityRect, bounds: HumanityRect, obstacles: readonly (HumanityRect & { circular?: boolean })[], hitSlop = 8, circular = false) {
   const valid = (rect: HumanityRect) => {
     const touch = { x: rect.x - hitSlop, y: rect.y - hitSlop, width: rect.width + hitSlop * 2, height: rect.height + hitSlop * 2 };
     if (touch.x < bounds.x || touch.y < bounds.y || touch.x + touch.width > bounds.x + bounds.width || touch.y + touch.height > bounds.y + bounds.height) return false;
-    return !obstacles.some(o => touch.x < o.x + o.width + 2 && touch.x + touch.width + 2 > o.x && touch.y < o.y + o.height + 2 && touch.y + touch.height + 2 > o.y);
+    return !obstacles.some(o => {
+      if (!circular) return touch.x < o.x + o.width + 2 && touch.x + touch.width + 2 > o.x && touch.y < o.y + o.height + 2 && touch.y + touch.height + 2 > o.y;
+      const cx=touch.x+touch.width/2,cy=touch.y+touch.height/2,radius=touch.width/2;
+      if(o.circular)return Math.hypot(cx-o.x-o.width/2,cy-o.y-o.height/2)<radius+o.width/2+2-.001;
+      const dx=cx-Math.max(o.x,Math.min(cx,o.x+o.width)),dy=cy-Math.max(o.y,Math.min(cy,o.y+o.height));
+      return Math.hypot(dx,dy)<radius+2-.001;
+    });
   };
   if (valid(preferred)) return preferred;
   let best: HumanityRect | null = null, bestScore = Infinity;

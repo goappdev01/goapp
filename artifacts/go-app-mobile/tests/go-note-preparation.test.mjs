@@ -69,3 +69,9 @@ test('closing or changing identity ignores a delayed prepared result and preserv
  release({patch:{content:'No debe aplicarse'},notice:'Respuesta tardía'});await ui.idle();assert.doesNotMatch(ui.container.textContent,/Respuesta tardía/);assert.notEqual(ui.hosts.get('note-content').value,'No debe aplicarse');
  }finally{await ui.close();}}
 });
+
+
+test('direct reminder prepares spoken date/time with the existing parser and no API call or automatic save',async()=>{
+ const p=preparation({ai:true}),result=await p.prepare('Recuérdame mañana a las diez que tengo que llamar a Nelson',{localOnly:true});
+ assert.equal(result.patch.dateISO,'2027-12-30');assert.equal(result.patch.time,undefined);assert.deepEqual(Array.from(result.timeChoices),['10:00','22:00']);assert.match(result.patch.content,/Nelson/);assert.equal(p.calls.length,0);const exact=await p.prepare('Recuérdame mañana a las diez de la mañana que tengo que llamar a Nelson',{localOnly:true});assert.equal(exact.patch.time,'10:00');assert.equal(p.calls.length,0);
+});

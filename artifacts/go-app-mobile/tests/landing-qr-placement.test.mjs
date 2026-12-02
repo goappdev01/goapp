@@ -27,11 +27,12 @@ for(const profile of ['ADMIN','BUSINESS','USER'])for(const preset of ['compacto'
    for(const minimized of [true,false]){const other=fixture(d,preset,profile,hand,{nextAptMinimized:minimized,landingNextHeight:minimized?46:480,landingPendingHeight:400});assert.deepEqual({...other.landingQrPosition},{...f.landingQrPosition},'content/open panel cannot move QR or rings');}
   }
  });
-test('ADMIN keeps the USER relative AYUDA anchor and places QR clear of its extra satellites',()=>{
+test('ADMIN keeps USER AYUDA in the approved USER-OTHER gap and QR clear of its extra satellites',()=>{
  for(const d of devices.filter(device=>device.width>=375&&device.width<500))for(const hand of ['right','left']){
   const f=fixture(d,'estandar','ADMIN',hand),user=fixture(d,'estandar','USER',hand),h=f.supportRect,q=f.landingQrPosition;
   assert.deepEqual(JSON.parse(JSON.stringify(relative(f,h))),JSON.parse(JSON.stringify(relative(user,user.supportRect))));
-  assert.ok(hand==='right'?h.x>=d.width/2:h.x<d.width/2);
+  assert.deepEqual({...h},{...f.compactLandingGeometry.anchored.help});
+  assert.ok(hand==='right'?h.x<d.width/2:h.x>=d.width/2);
   assert.ok(h.y>=d.height/2&&q.y>=d.height/2);
   assert.ok(!overlaps({x:q.x-f.closeQrHit,y:q.y-f.closeQrHit,width:f.closeQrSize+2*f.closeQrHit,height:f.closeQrSize+2*f.closeQrHit},h));
  }
@@ -48,7 +49,7 @@ test('the common Landing buttons and AYUDA retain the same geometry across profi
   }
  }
 });
-test('the photographed 393 Ãƒâ€” 852 Landing keeps QR opposite AYUDA in both hand modes',()=>{
+test('the photographed 393 x 852 Landing keeps QR fixed and AYUDA in its approved orbital gap',()=>{
  const d={width:393,height:852,insets:{top:59,bottom:34,left:0,right:0}};
  for(const hand of ['right','left']){
   const f=fixture(d,'estandar','USER',hand),help=f.supportRect,button=f.render(),hit=button.props.hitSlop;
@@ -56,7 +57,8 @@ test('the photographed 393 Ãƒâ€” 852 Landing keeps QR opposite AYUDA in b
   const qr={x:f.landingQrPosition.x-slop.left,y:f.landingQrPosition.y-slop.top,
     width:button.props.style.width+slop.left+slop.right,height:button.props.style.height+slop.top+slop.bottom};
   assert.ok(f.landingCornerPair,'both targets fit without moving an active orbit');
-  assert.ok(hand==='right'?help.x>qr.x+qr.width&&help.x>=300:qr.x>help.x+help.width&&help.x<=60);
+  assert.deepEqual({...help},{...f.compactLandingGeometry.anchored.help});
+  assert.ok(hand==='right'?help.x<d.width/2:help.x>=d.width/2);
   assert.ok(help.y>=d.height*.5&&qr.y>=d.height*.85);
   assert.ok(help.y+help.height<=d.height-d.insets.bottom,'AYUDA preserves the measured safe bottom');
   assert.equal(f.landingQrPosition.y,780,'QR shares the measured safe floor');

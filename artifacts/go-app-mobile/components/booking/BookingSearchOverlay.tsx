@@ -309,6 +309,8 @@ export type BookingSearchOverlayProps = {
   /** Owner-authorized local test data. Never falls back to live booking or agenda writes. */
   demoRepository?: DemoBookingRepository;
   initialBusinessId?: string;
+  initialDemoServiceId?: string;
+  initialDemoPartySize?: number;
   /** Optional local calendar date to preselect without changing the existing booking steps. */
   initialDateISO?: string;
   onDemoGoToBooking?: (dateISO: string, timeHHMM: string, entryId: string) => void;
@@ -342,6 +344,8 @@ export function BookingSearchOverlay({
   onGoToBooking,
   demoRepository,
   initialBusinessId,
+  initialDemoServiceId,
+  initialDemoPartySize,
   initialDateISO,
   onDemoGoToBooking,
   thumbSearch = false,
@@ -463,7 +467,7 @@ export function BookingSearchOverlay({
   const [searching, setSearching] = useState(false);
   const [selectedBusiness, setSelectedBusiness] = useState<Business | null>(null);
   const [partyText, setPartyText] = useState("2");
-  const restaurantBooking = !demoRepository && canonicalBookingActivity(selectedBusiness?.category) === "restaurante";
+  const restaurantBooking = !demoRepository?.store.serverBookings && canonicalBookingActivity(selectedBusiness?.category) === "restaurante";
   const partySize = restaurantBooking ? (changeSelection?.peopleCount ?? Number(partyText)) : 1;
   const validPartySize = Number.isInteger(partySize) && partySize >= 1 && partySize <= 40;
   const [recentBizs, setRecentBizs] = useState<Business[]>([]);
@@ -518,6 +522,7 @@ export function BookingSearchOverlay({
   useEffect(() => {
     let current = true;
     if (visible) {
+      if (demoRepository) setPartyText(String(initialDemoPartySize ?? 1));
       setSelectedDate(isValidBookingDateISO(initialDateISO) ? initialDateISO : formatISODate(getToday()));
       setStep("search");
       setQuery("");
@@ -544,7 +549,12 @@ export function BookingSearchOverlay({
           const available = all.filter(businessVisible);
           setRecentBizs(available);
           const initial = initialBusinessId && available.find(business => business.id === initialBusinessId);
-          if (initial && !initial.setupMissingSteps?.length) { setSelectedBusiness(initial); setSelectedDate(isValidBookingDateISO(initialDateISO) ? initialDateISO : getDaysRange(1)[0]); setStep("item"); }
+          if (initial && !initial.setupMissingSteps?.length) {
+            setSelectedBusiness(initial);
+            setSelectedDate(isValidBookingDateISO(initialDateISO) ? initialDateISO : getDaysRange(1)[0]);
+            if (initialDemoServiceId) setSelectedServiceIds([initialDemoServiceId]);
+            setStep("item");
+          }
         }).catch(() => { if (current) setRecentBizs([]); });
       } else {
         getRecentBusinessIds(5).then(async (ids) => {
@@ -574,7 +584,7 @@ export function BookingSearchOverlay({
       }).start();
     }
     return () => { current = false; };
-  }, [visible, demoRepository, initialBusinessId, initialDateISO, changeSelection]);
+  }, [visible, demoRepository, initialBusinessId, initialDemoServiceId, initialDemoPartySize, initialDateISO, changeSelection]);
 
   useEffect(() => {
     if (!visible || step !== "search") return;
@@ -688,6 +698,7 @@ export function BookingSearchOverlay({
       selectedDate,
       staffId,
       selectedServices.map(service => service.id),
+      restaurantBooking ? partySize : undefined,
     ) : changeSelection
       ? (await getTimelineAvailability(selectedBusiness.id, selectedServices.map(service => service.id), selectedDate, staffId, { changeBookingId:changeSelection.bookingId, ...(restaurantBooking?{partySize}:{}) })).slots
       : restaurantBooking
@@ -816,7 +827,7 @@ export function BookingSearchOverlay({
         // Revalidate the chosen plan, rather than asking for another assignment.
         const staffId=selectedStaff && selectedStaff!=="none"?selectedStaff.id:slot.staffId;
         const fresh=demoRepository
-          ? await demoRepository.getAllSlots(selectedBusiness.id,selectedItem.id,selectedDate,staffId,selectedServices.map(service=>service.id))
+          ? await demoRepository.getAllSlots(selectedBusiness.id,selectedItem.id,selectedDate,staffId,selectedServices.map(service=>service.id),restaurantBooking?partySize:undefined)
           : (await getTimelineAvailability(selectedBusiness.id,selectedServices.map(service=>service.id),selectedDate,staffId,{...(restaurantBooking?{partySize}:{}),changeBookingId:changeSelection.bookingId})).slots;
         if(scope!==currentSlotScope.current)return;
         setSlots(fresh);
@@ -863,7 +874,7 @@ export function BookingSearchOverlay({
         endDatetime: slot.endDatetime,
         unitsReserved: 1,
         peopleCount: partySize,
-        ...(restaurantBooking ? { restaurantPartySize: partySize } : {}),
+        ...(restaurantBooking && !demoRepository ? { restaurantPartySize: partySize } : {}),
       });
       if (scope !== currentSlotScope.current) {
         if (result.ok) await cancelSelectedBooking(result.booking.id).catch(() => {});
@@ -893,7 +904,7 @@ export function BookingSearchOverlay({
       try {
         const staffId=proposalReview.selection.staffId;
         const fresh=demoRepository
-          ? await demoRepository.getAllSlots(selectedBusiness.id,selectedItem.id,selectedDate,staffId,selectedServices.map(service=>service.id))
+          ? await demoRepository.getAllSlots(selectedBusiness.id,selectedItem.id,selectedDate,staffId,selectedServices.map(service=>service.id),restaurantBooking?partySize:undefined)
           : (await getTimelineAvailability(selectedBusiness.id,selectedServices.map(service=>service.id),selectedDate,staffId,{...(restaurantBooking?{partySize}:{}),changeBookingId:changeSelection.bookingId})).slots;
         if(scope!==currentSlotScope.current)return;
         const slot=proposalReview.slot;

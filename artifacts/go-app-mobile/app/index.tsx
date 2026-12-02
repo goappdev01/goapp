@@ -1,3 +1,15 @@
+import {LandingHumanityShortcut} from "@/components/landing/LandingHumanityShortcut";
+import {landingHumanityCorner} from "@/components/landing/landingHumanityCorner";
+import {landingApprovedCornerControls} from "@/components/landing/landingApprovedCornerControls";
+import {useLandingOrbitDrag,readSavedLandingOrbitPositions} from "@/hooks/useLandingOrbitDrag";
+import {landingOrbitFootprint,landingOrbitManualBounds,landingOrbitPaintedBottom} from "@/components/landing/landingOrbitPosition";
+import {LandingSocialPanel} from "@/components/landing/LandingSocialPanel";
+import {landingAccessRect,placeLandingAdminCorner} from "@/components/landing/landingAccessPlacement";
+import {GoPressable} from "@/components/ui/GoPressable";
+import {GoCalculator} from "@/components/landing/GoCalculator";
+import {GoReminderFields} from "@/components/landing/GoReminderFields";
+import {LandingQuickTool} from "@/components/landing/LandingQuickTool";
+import {createGoTorchController,deviceTorchPort,openNativeGoCalculator} from "@/lib/goDeviceTools";
 import {SwipeableRow} from "@/components/ui/SwipeableRow";
 import { useGoDockPreference } from "@/hooks/useGoDockPreference";
 import {GoNavigationFloating} from "@/components/ui/GoNavigationFloating";
@@ -194,6 +206,8 @@ import {
 } from "@/components/auth/LoginRegisterPanel";
 import { GoAdminDashboard } from "@/components/empresa/GoAdminDashboard";
 import { ADMIN_MODULE_REVIEW, type AdminModuleDestination } from "@workspace/api-zod";
+import { LANDING_INTERNAL_ORBIT_BACKGROUND } from "@/components/landing/landingOrbitPurpose";
+import { LandingSpecialShortcut } from "@/components/landing/LandingSpecialShortcut";
 import { LandingAdminShortcut } from "@/components/landing/LandingAdminShortcut";
 import { placeLandingAdmin } from "@/components/landing/landingAdminPlacement";
 import { VerificacionEmpresaPanel } from "@/components/auth/VerificacionEmpresaPanel";
@@ -2636,6 +2650,7 @@ function HomeScreenContent() {
   const [demoCustomerCalendarSelected, setDemoCustomerCalendarSelected] = useState(false);
   const [demoCalendarFocus, setDemoCalendarFocus] = useState<{ dateISO: string; timeHHMM: string; entryId: string; token: number }>();
   const [demoInitialBusinessId, setDemoInitialBusinessId] = useState<string>();
+  const [centralDemoSelection, setCentralDemoSelection] = useState<{ownerId: string; businessId: string; serviceId: string; dateISO: string; partySize?: number}>();
   const [commercialInitialBusinessId, setCommercialInitialBusinessId] = useState<string>();
   const commercialHandled = useRef("");
   const demoCalendarOwnerRef = useRef(adminAccess.userId);
@@ -2963,6 +2978,15 @@ function HomeScreenContent() {
   // ── RECORDATORIO (RECUÉRDAME) ────────────────────────────────────────────
   const [remindOpen, setRemindOpen] = useState(false);
   const [remindText, setRemindText] = useState("");
+  const [remindTitle, setRemindTitle] = useState("");
+  const [remindSaving, setRemindSaving] = useState(false);
+  const [calculatorOpen, setCalculatorOpen] = useState(false);
+  const [socialOpen,setSocialOpen]=useState(false);
+  const torchController=useMemo(()=>createGoTorchController(deviceTorchPort()),[]);
+  const [torchActive,setTorchActive]=useState(false);
+  const toggleLandingTorch=async()=>{try{setTorchActive(await torchController.toggle());}catch(error){setTorchActive(torchController.active);showToast((error as Error).message,"info");}};
+  useEffect(()=>{const sub=AppState.addEventListener("change",state=>{if(state!=="active")void torchController.stop().then(()=>setTorchActive(false)).catch(()=>showToast("Comprueba la linterna en los controles del dispositivo.","info"));});
+    return()=>{sub.remove();void torchController.stop().catch(()=>{});};},[torchController]);
   const [remindPreset, setRemindPreset] = useState<"15min" | "1h" | "tarde" | "manana" | null>(null);
   const [remindTime, setRemindTime] = useState("");
   const [remindDateISO, setRemindDateISO] = useState("");
@@ -4175,6 +4199,9 @@ function HomeScreenContent() {
   };
   const noteIdentity = completionIdentity;
   const noteIdentityRef = useRef(noteIdentity); noteIdentityRef.current = noteIdentity;
+  useEffect(()=>{setRemindOpen(false);setRemindTitle("");setRemindText("");setRemindTime("");setCalculatorOpen(false);setSocialOpen(false);
+    void torchController.stop().then(()=>setTorchActive(false)).catch(()=>{});
+  },[noteIdentity.scope?.userId,noteIdentity.scope?.context,torchController]);
   useEffect(() => {
     if (!notesOpen) { setNoteReminderPickerOpen(false); }
     if (notesOpen) noteStartLockRef.current = false;
@@ -4445,6 +4472,17 @@ function HomeScreenContent() {
   const [reservasNavDay, setReservasNavDay] = useState<string | null>(null);
   const [showBookingFromCal, setShowBookingFromCal] = useState(false);
   useEffect(() => {
+    if (!centralDemoSelection || adminAccess.checking) return;
+    if (centralDemoSelection.ownerId !== demoBookingRepository?.ownerUserId) {
+      setShowBookingFromCal(false);
+      setCentralDemoSelection(undefined);
+      return;
+    }
+    // Let the GO IA presenter finish dismissing before opening the booking modal on iOS.
+    const timer = setTimeout(() => setShowBookingFromCal(true), Platform.OS === "ios" ? 350 : 0);
+    return () => clearTimeout(timer);
+  }, [centralDemoSelection, adminAccess.checking, demoBookingRepository]);
+  useEffect(() => {
     if (!commercialCode || !adminAccess.userId || adminAccess.checking || !goView.loaded
       || commercialHandled.current === `${commercialCode}:${commercialRef ?? ""}:${adminAccess.userId}`) return;
     let current = true;
@@ -4622,7 +4660,7 @@ function HomeScreenContent() {
   // to avoid the Temporal Dead Zone issue.
   const proximaCitaExpandedRef = useRef(false);
   const anyOperationalPanelOpen =
-    contactOpen || agendaOpOpen || otrosOpen || calOpen || modeOpen ||
+    contactOpen || agendaOpOpen || otrosOpen || calOpen || showBookingFromCal || modeOpen ||
     messagesOpen || humanityOpen || notesOpen || optionsOpen || respondOpen ||
     empresaOpen || mapOpen || listOpen || suggestOpen || proposalListOpen ||
     cancelOpen || cancelSuccessOpen || receivedDetailOpen || !!lateSheetGo ||
@@ -4631,7 +4669,7 @@ function HomeScreenContent() {
     goSearchOpen || goProveedorOpen || pedidoTrackingOpen ||
     historialPedidosOpen || calReservasOpen || calPanelOpen ||
     clockOpen || monthGridOpen || cuentaOpen || silencedOpen || blockedOpen ||
-    goFabMenuOpen || qualitySheetVisible || comoLlegarOpen || remindOpen ||
+    goFabMenuOpen || qualitySheetVisible || comoLlegarOpen || remindOpen || calculatorOpen || socialOpen ||
     fullMsgOpen || aiSummaryOpen ||
     !nextAptMinimized ||                           // PRÓXIMA CITA panel fully expanded
     goPhase === "receiving";                       // Incoming GO message card
@@ -6302,9 +6340,10 @@ function HomeScreenContent() {
   //   BottomSheet). La cabecera/título superior se mantiene visible
   //   en todas las capas para no perder orientación.
   const anyOverlayOpen =
-    supportOpen ||
+    supportOpen || calculatorOpen || remindOpen || socialOpen ||
     aiOpen ||
     calOpen ||
+    showBookingFromCal ||
     listOpen ||
     agendaOpOpen ||
     messagesOpen ||
@@ -6327,6 +6366,8 @@ function HomeScreenContent() {
     fieldSelectorOpen ||
     humanityOpen ||
     sportsEventsOpen;
+
+  useEffect(()=>{if(anyOverlayOpen)void torchController.stop().then(()=>setTorchActive(false)).catch(()=>showToast("Comprueba la linterna en los controles del dispositivo.","info"));},[anyOverlayOpen,torchController]);
 
   const userLandingVariant = resolveUserLandingVariant(goView.view, landingVisual.ready,
     !anyOverlayOpen && !goAuthOpen && !empresaOpen && !adminDashOpen && !rutasMode,
@@ -9090,14 +9131,24 @@ function HomeScreenContent() {
   };
 
   // ── RECORDATORIO — crea GO self y cierra el sheet ────────────────────────
+  const openDirectReminder = () => {
+    if(!noteIdentityRef.current.ready||!noteIdentityRef.current.scope){showToast("Espera a que se verifique tu cuenta.","info");return;}
+    setRemindTitle("");setRemindText("");setRemindTime("");setRemindPreset(null);
+    setRemindDateISO(formatISODate(getToday()));setRemindDateLabel(formatDayLabel(getToday()));setRemindOpen(true);
+  };
+  const openLandingCalculator=async()=>{if(!await openNativeGoCalculator())setCalculatorOpen(true);};
   const reminderSaveLock = useRef(false);
   const createReminder = async () => {
-    if (!remindTime || reminderSaveLock.current) return;
+    if (reminderSaveLock.current) return;
+    const reminderDay=remindDateISO||formatISODate(getToday());
+    if(!validNoteDate(reminderDay)||!validNoteTime(remindTime)){showToast("Revisa la fecha y la hora del recordatorio.","error");return;}
+    if(new Date(reminderDay+"T"+remindTime+":00").getTime()<=Date.now()){showToast("Elige una fecha y hora futuras.","error");return;}
+    if(!remindTitle.trim()&&!remindText.trim()){showToast("Escribe el título o contenido del recordatorio.","error");return;}
     const identity = noteIdentityRef.current, expected = identity.scope;
     if (!identity.ready || !expected) { showToast("Alarma no activada", "info"); return; }
     const active = () => noteIdentityRef.current.ready && noteIdentityRef.current.scope?.userId === expected.userId
       && noteIdentityRef.current.scope?.context === expected.context;
-    reminderSaveLock.current = true;
+    reminderSaveLock.current = true; setRemindSaving(true);
     const selfPhone = userGoPhone || "";
     const entry: typeof goLog[number] = {
       id: makeUid(),
@@ -9107,7 +9158,7 @@ function HomeScreenContent() {
       color: "#7c3aed",
       place: "",
       date: remindDateLabel,
-      dateISO: remindDateISO,
+      dateISO: reminderDay,
       time: remindTime,
       duration: "",
       contactName: "",
@@ -9122,7 +9173,8 @@ function HomeScreenContent() {
       receiverPhone: selfPhone,
       direction: "self" as any,
       estado: "programado" as any,
-      notes: remindText.trim() || t('label_reminder_text'),
+      notes: remindTitle.trim() || remindText.trim() || t('label_reminder_text'),
+      detail: remindTitle.trim() ? remindText.trim() : "",
       createdAt: Date.now(),
     } as typeof goLog[number];
     try {
@@ -9134,13 +9186,13 @@ function HomeScreenContent() {
       }, () => { if (!active()) throw new Error("GO_ALARM_inactive"); });
       if (!active()) return;
       setGoLog(getGoLogSnapshot());
-      setRemindOpen(false); setRemindText(""); setRemindTime(""); setRemindPreset(null);
+      setRemindOpen(false); setRemindTitle(""); setRemindText(""); setRemindTime(""); setRemindPreset(null);
       const reports = await refreshNativeTaskReminders(expected, true);
       if (active()) showToast(describeReminders(entry, reports), "info");
     } catch {
       await recordAlarmReconciliation([{ taskId: "", minutes: 0, status: "failed", cause: "persistence" }], expected.context, Platform.OS);
       if (active()) showToast("Alarma no activada", "info");
-    } finally { reminderSaveLock.current = false; }
+    } finally { reminderSaveLock.current = false; setRemindSaving(false); }
   };
 
   const addLogEntry = (
@@ -11610,6 +11662,10 @@ function HomeScreenContent() {
   // Nunca salta pasos ni cierra todo de golpe — cada pulsación retrocede
   // exactamente un nivel.
   const closeTopLayer = () => {
+    if(socialOpen){setSocialOpen(false);return;}
+    if(goChatOpen&&(calculatorOpen||remindOpen)){setGoChatOpen(false);return;}
+    if (calculatorOpen) { setCalculatorOpen(false); return; }
+    if (remindOpen) { setRemindOpen(false); return; }
     if (sportsEventsOpen) { setSportsEventsOpen(false); return; }
     // ── -1. CHECKOUT MARKETPLACE — retrocede a orbit normal ───────────────
     if (marketplaceCheckout !== null) {
@@ -11968,7 +12024,7 @@ function HomeScreenContent() {
   // The actual surface can be smaller than the window; other screens keep their geometry.
   const screen = !anyOverlayOpen && landingSurfaceSize ? landingSurfaceSize : landingWindow;
   const uiScaleFactor = anyOverlayOpen ? landingPresetScale(uiScale)
-    : fitLandingScale(uiScale, screen.width, screen.height, insets);
+    : fitLandingScale(uiScale, screen.width, screen.height, insets, true);
 
   // Bases en estandar (scale=1.0). Compacto y grande escalan linealmente.
   const goSize = Math.round(128 * uiScaleFactor);
@@ -13471,12 +13527,11 @@ function HomeScreenContent() {
     // Inner Animated.View: centered within the dock, translated by pan.
     //   pan = (0,0) → orbital center at dock center = bottom-right anchor.
     //   pan.x < 0 → moved left; pan.y < 0 → moved up.
-    // Overflow remains visible. The Landing position is anchored and cannot
-    // be moved by touch; `pan` is reserved for existing safe-layout anchors.
+    // One translation moves the complete Landing; legacy pan still owns other layers.
     return (
-      <View
-        pointerEvents="box-none"
-        style={{
+      <Reanimated.View
+        testID="landing-orbital-group" pointerEvents="box-none"
+        style={[{
           position: "absolute",
           ...(compactLandingActive ? {
             left: compactLandingGeometry.center.x - systemBoundingRadius,
@@ -13484,7 +13539,7 @@ function HomeScreenContent() {
           } : { bottom: insets.bottom + SYSTEM_MARGIN_Y - landingOffsetY, right: dockRight }),
           width: systemBoundingRadius * 2,
           height: systemBoundingRadius * 2,
-        }}
+        }, compactLandingActive ? landingOrbitDrag.style : undefined]}
       >
         <Animated.View
           style={{
@@ -13505,7 +13560,7 @@ function HomeScreenContent() {
         >
           {inner}
         </Animated.View>
-      </View>
+      </Reanimated.View>
     );
   };
 
@@ -13645,6 +13700,7 @@ function HomeScreenContent() {
     setDirectLandingExit(false);
   };
   const goDirectlyToLanding = () => {
+    setCalculatorOpen(false);setRemindOpen(false);setSocialOpen(false);
     spaceAiHomeOriginRef.current = false;
     adminModuleReturnRef.current = null;
     setAdminModulesLandingReturn(false);
@@ -14150,14 +14206,15 @@ function HomeScreenContent() {
   const landingControlHand = compactLandingActive ? (landingAlignment === "left" ? "left" : "right") : handedness;
   const compactLandingBounds = landingOrbitSafeBounds({
     surface: { ...screen, ...landingSurfaceOrigin }, viewport: landingWindow, insets,
-    calibration: screen.height > screen.width ? 20 : 0,
+    calibration: 0,
   });
   const compactLandingGeometry = compactLandingOrbit({
+    functional:true, directTools:true,
     goSize, orbitRadius, orbitSize: orbitBtnSize, orbitCount: INTENTS.length + 1, orbitVisible: true,
     satelliteRadius: microR, satelliteSize: microSz,
     satellites: visibleLandingSatelliteKeys(Object.keys(LANDING_SATELLITE_DEGREES), isUserV1Surface)
       .filter(key => key !== "payment").map(key => ({ key, degrees: LANDING_SATELLITE_DEGREES[key] })),
-    helpSize: microSz, alignment: landingAlignment,
+    helpSize: landingFourthLevelSize(microSz).visualSize, alignment: landingAlignment,
     // Only painted controls constrain the orbit. Legacy information/selector rectangles
     // are laid out AFTER this footprint and must not push it upwards.
     obstacles: [...closeHeaderObstacles,
@@ -14180,18 +14237,20 @@ function HomeScreenContent() {
   const landingSelectorFloor = landingBaseFrame.virtual ? undefined
     : (compactLandingActive ? compactLandingGeometry.frame.y - landingOffsetY : landingOrbitTop) - 8;
   const landingActionsRootRect = compactLandingActive && !landingBaseFrame.virtual
-    ? landingActionsBesideNote(compactLandingGeometry.obstacles,compactLandingBounds,compactLandingGeometry.mirrored) : null;
+    ? landingActionsBesideNote([...compactLandingGeometry.obstacles,{...compactLandingGeometry.help,key:"help"}],compactLandingBounds,compactLandingGeometry.mirrored) : null;
   const landingActionsSlot = landingActionsRootRect ? {...landingActionsRootRect,
     x:landingActionsRootRect.x-(landingBaseFrame.virtual?landingBaseFrame.left:0),
     y:landingActionsRootRect.y-landingOffsetY-(landingBaseFrame.virtual?landingBaseFrame.top:0)} : undefined;
-  const landingDisplayPanels = landingActionPanelFrames(landingPanels, landingSelectorFloor,
+  const landingProvisionalPanels = landingActionPanelFrames(landingPanels, landingSelectorFloor,
     !landingActionsSlot && landingHasActionSelector && (landingHasNext || landingHasChanges));
   const landingLowerOffsets = landingArrangement.offsets;
   const landingDisplayCloseRect = landingArrangement.closeRect;
+  const landingAdminAuthorized = authBootstrapComplete && !goAuthOpen && !!adminAccess.userId
+    && adminAccess.allowed && !adminAccess.checking && !adminAccess.unavailable;
   const landingNavigationCloseRect = (() => {
     const bounds = { x: insets.left, y: insets.top, width: screen.width-insets.left-insets.right, height: screen.height-insets.top-insets.bottom };
     const preferred = { ...landingDisplayCloseRect, x: handedness === "right" ? landingDisplayCloseRect.x-24 : landingDisplayCloseRect.x, y: landingDisplayCloseRect.y-24, width: 64, height: 64 };
-    const obstacles = [...(compactLandingActive?[...compactLandingGeometry.obstacles,...compactLandingGeometry.fixedObstacles]:landingOrbitObstacles),...closeHeaderObstacles,...closeReservedColumn,...(compactLandingActive?[compactLandingGeometry.help]:landingContentGeometry?[{...landingContentGeometry.help,y:landingContentGeometry.help.y+landingOffsetY}]:[])];
+    const obstacles = [...(landingAdminAuthorized && goView.isAdminView && shoppingShortcutVisible && compactLandingGeometry.espacios ? [compactLandingGeometry.espacios] : []),...(compactLandingActive?[...compactLandingGeometry.obstacles,...compactLandingGeometry.fixedObstacles]:landingOrbitObstacles),...closeHeaderObstacles,...closeReservedColumn,...(compactLandingActive?[compactLandingGeometry.help]:landingContentGeometry?[{...landingContentGeometry.help,y:landingContentGeometry.help.y+landingOffsetY}]:[])];
     // On narrow screens the close target can occupy the only corner between LIST and COMIDA.
     // Reserve that corner when it is otherwise clear, moving only the close target if needed.
     const list = compactLandingGeometry.obstacles.find(rect => rect.key === "list");
@@ -14203,7 +14262,10 @@ function HomeScreenContent() {
         compactLandingGeometry.bounds, obstacles, list, food) : null;
     const cornerFits = cartCorner && cartCorner.x >= bounds.x && cartCorner.y >= bounds.y
       && cartCorner.x + cartSize <= bounds.x + bounds.width && cartCorner.y + cartSize <= bounds.y + bounds.height;
-    const closeObstacles = cornerFits ? [...obstacles, cartCorner] : obstacles;
+    const displayedInformation = [landingProvisionalPanels.commands,landingProvisionalPanels.region].map(rect=>{
+      const root=toLandingRootRect(rect);return {...root,y:root.y+landingOffsetY};
+    });
+    const closeObstacles = [...obstacles,...displayedInformation,...(landingActionsRootRect?[landingActionsRootRect]:[]),...(cornerFits?[cartCorner]:[])];
     const normal = placeLandingClose(preferred, bounds, closeObstacles, compactLandingActive ? 0 : 8);
     if (normal) return normal;
     if (compactLandingActive) {
@@ -14224,11 +14286,10 @@ function HomeScreenContent() {
       [...compactLandingGeometry.obstacles, ...compactLandingGeometry.fixedObstacles,
         compactLandingGeometry.help, landingNavigationCloseRect], list, food);
   })();
-  const landingAdminAuthorized = authBootstrapComplete && !goAuthOpen && !!adminAccess.userId
-    && adminAccess.allowed && !adminAccess.checking && !adminAccess.unavailable;
-  const landingAdminRect = landingAdminAuthorized && compactLandingActive && shoppingShortcutVisible && !adminDashOpen
+  const landingSocialSlotRect = compactLandingActive && shoppingShortcutVisible && !adminDashOpen
     ? placeLandingAdmin({ circles: compactLandingGeometry.obstacles,
       obstacles: [...compactLandingGeometry.fixedObstacles, compactLandingGeometry.help, landingNavigationCloseRect,
+        ...(goView.isAdminView && compactLandingGeometry.espacios ? [compactLandingGeometry.espacios] : []),
         ...(landingShoppingRect ? [landingShoppingRect] : []), ...(landingActionsRootRect ? [landingActionsRootRect] : [])],
       bounds: { ...compactLandingGeometry.bounds, bottom: Math.min(compactLandingGeometry.bounds.bottom,
         landingOrbitSafeBounds({ surface: { ...screen, ...landingSurfaceOrigin }, viewport: landingWindow, insets }).bottom) },
@@ -14240,12 +14301,20 @@ function HomeScreenContent() {
     const sport = compactLandingGeometry.obstacles.find(rect => rect.key === "orbit-5");
     const go = compactLandingGeometry.obstacles.find(rect => rect.key === "GO");
     if (!settings || !sport || !go) return null;
-    return landingEspaciosPlacement(settings, sport, go, fourthLevel.touchSize,
+    return compactLandingGeometry.espacios ?? landingEspaciosPlacement(settings, sport, go, fourthLevel.touchSize,
       compactLandingBounds, [...compactLandingGeometry.obstacles,
         ...compactLandingGeometry.fixedObstacles, compactLandingGeometry.help,
         landingNavigationCloseRect, ...(landingShoppingRect ? [{ ...landingShoppingRect, key: "cart" }] : []),
-        ...(landingAdminRect ? [{ ...landingAdminRect, key: "admin" }] : [])]);
+        ...(landingSocialSlotRect ? [{ ...landingSocialSlotRect, key: "social" }] : [])]);
   })();
+  // Actual exterior shortcuts may extend above the main ring on narrow devices.
+  // Raise only the existing information rows enough to clear those painted controls.
+  const landingDisplayPanels = landingActionPanelFrames(landingPanels,
+    compactLandingActive && !landingBaseFrame.virtual
+      ? Math.min(landingSelectorFloor ?? Infinity,...[landingSocialSlotRect,landingEspaciosRect,landingShoppingRect]
+        .filter((rect):rect is NonNullable<typeof rect>=>!!rect).map(rect=>rect.y-landingOffsetY-8))
+      : landingSelectorFloor,
+    !landingActionsSlot && landingHasActionSelector && (landingHasNext || landingHasChanges));
   const qrBase = {
     company: { x: landingCenter.x + Math.cos(LANDING_SATELLITE_DEGREES.mas * Math.PI / 180) * microR - Math.max(44, microSz) / 2,
       y: landingCenter.y + landingOffsetY + Math.sin(LANDING_SATELLITE_DEGREES.mas * Math.PI / 180) * microR - Math.max(44, microSz) / 2,
@@ -14293,7 +14362,7 @@ function HomeScreenContent() {
   const legacySupportRect = helpOverlapsAdminSatellite
     ? supportOrbitRect(screen.width, screen.height, insets, handedness, 44, allCornerHelpObstacles)
     : sharedHelpCandidate;
-  const supportRect = compactLandingActive ? compactLandingGeometry.help : landingContentGeometry
+  const supportRect = compactLandingActive ? compactLandingGeometry.anchored.help : landingContentGeometry
     ? { ...landingContentGeometry.help, y: landingContentGeometry.help.y + landingArrangement.offsetY }
     : legacySupportRect;
   const toggleLandingHelp = () => setSupportMode(active => !active);
@@ -14304,92 +14373,69 @@ function HomeScreenContent() {
   const landingQrPosition = { x: landingControlHand === "left" ? compactLandingBounds.right - 8 - closeQrSize - closeQrHit : compactLandingBounds.left + 8 + closeQrHit,
     y: compactLandingBounds.bottom - closeQrSize - closeQrHit };
 
+  const landingCornerAdminSlot = compactLandingActive && shoppingShortcutVisible ? placeLandingAdminCorner({
+    bounds:compactLandingBounds,size:fourthLevel.touchSize,
+    globe:landingInlineHumanity?inlineHumanityRect:humanityPlacement?{...humanityPlacement,y:humanityPlacement.y+landingOffsetY}:null,
+    obstacles:[...compactLandingGeometry.obstacles.filter(rect=>rect.key!=="reservations").map(rect=>({...rect,circular:true})),...compactLandingGeometry.fixedObstacles,{...compactLandingGeometry.anchored.help,circular:true},
+      ...(compactLandingGeometry.anchored.reservations?[{...compactLandingGeometry.anchored.reservations,circular:true}]:[]),
+      ...(landingSocialSlotRect?[{...landingSocialSlotRect,circular:true}]:[]),...(landingEspaciosRect?[{...landingEspaciosRect,circular:true}]:[]),...(landingShoppingRect?[{...landingShoppingRect,circular:true}]:[]),
+      landingNavigationCloseRect,{x:landingQrPosition.x-closeQrHit,y:landingQrPosition.y-closeQrHit,width:closeQrSize+2*closeQrHit,height:closeQrSize+2*closeQrHit},
+      ...[landingDisplayPanels.commands,landingDisplayPanels.region].map(rect=>{const box=toLandingRootRect(rect);return {...box,y:box.y+landingOffsetY};}),
+      ...(landingActionsRootRect?[landingActionsRootRect]:[])],
+  }):null;
+  const landingAccessSlots={orbital:landingSocialSlotRect,lowerLeft:landingCornerAdminSlot};
+  const landingAdminRect=landingAdminAuthorized&&compactLandingActive&&shoppingShortcutVisible&&!adminDashOpen?landingAccessRect("admin",landingAccessSlots):null;
+  const landingSocialRect=compactLandingActive&&shoppingShortcutVisible&&!adminDashOpen?landingAccessRect("social",landingAccessSlots):null;
+
+  const landingHumanityFixedRect=landingHumanityCorner({...landingSurfaceOrigin,width:screen.width,height:screen.height},landingWindow,insets);
+  const landingFixedControlAnchors=landingApprovedCornerControls({preset:uiScale,qr:landingQrPosition,admin:landingAdminRect,
+    qrSize:closeQrSize,qrHit:closeQrHit,physicalBottom:landingWindow.height-landingSurfaceOrigin.y,leftEdge:compactLandingBounds.left+8});
+  const [copyingLandingPosition,setCopyingLandingPosition]=useState(false);
+  const landingPositionCopyLock=useRef(false);
+  const copyLandingPositions=async()=>{
+    if(!__DEV__||!landingAdminAuthorized||landingPositionCopyLock.current)return;
+    landingPositionCopyLock.current=true;setCopyingLandingPosition(true);
+    try{
+      const identity=await captureAuthIdentity();
+      if(!identity||identity.userId!==adminAccess.userId)throw Error("No se pudo verificar la cuenta activa.");
+      const data=await readSavedLandingOrbitPositions(identity.userId,landingAlignment);
+      if(!await isAuthIdentityCurrent(identity))throw Error("La sesión ha cambiado.");
+      await Clipboard.setStringAsync(JSON.stringify(data));
+      showToast("Posiciones copiadas. Pégalas en el chat de Codex.","success");
+    }catch(error){showToast((error as Error).message||"No se pudieron copiar las posiciones.","error");}
+    finally{landingPositionCopyLock.current=false;setCopyingLandingPosition(false);}
+  };
+  const landingOrbitDragLayout = {
+    center:compactLandingGeometry.center,
+    footprint:landingOrbitFootprint([...compactLandingGeometry.obstacles.filter(rect=>rect.key!=="reservations"),
+      supportRect,...[compactLandingGeometry.anchored.reservations,landingShoppingRect,landingSocialRect,landingEspaciosRect]
+        .filter((rect):rect is NonNullable<typeof rect>=>!!rect)]),
+    // Manual movement reaches the physical window edge. Shared Safe Area/default geometry stays unchanged.
+    bounds:landingOrbitManualBounds(compactLandingBounds,landingWindow,landingSurfaceOrigin),
+    paintedBottom:landingOrbitPaintedBottom([
+      ...compactLandingGeometry.obstacles.filter(rect=>rect.key!=="reservations").map(rect=>({...rect,
+        visualSize:rect.key==="GO"?goSize:rect.key.startsWith("orbit-")?orbitBtnSize:
+          ["reminder","calculator","torch"].includes(rect.key)?fourthLevel.visualSize:microSz})),
+      ...[supportRect,compactLandingGeometry.anchored.reservations,landingShoppingRect,landingSocialRect,landingEspaciosRect]
+        .filter((rect):rect is NonNullable<typeof rect>=>!!rect).map(rect=>({...rect,visualSize:fourthLevel.visualSize})),
+    ]),
+    viewport:{width:landingWindow.width,height:landingWindow.height},
+    surface:{...landingSurfaceOrigin,width:screen.width,height:screen.height},alignment:landingAlignment,preset:uiScale,
+  };
+  const landingOrbitDrag = useLandingOrbitDrag({
+    account:completionIdentity.ready?(completionIdentity.scope?.userId||"device"):null,
+    layout:landingOrbitDragLayout,parentGesture:universalSwipeGesture,onRelease:scheduleResumeBreath,
+    enabled:compactLandingActive&&shoppingShortcutVisible&&!supportMode&&!voiceActive&&kbHeight===0,
+    onError:message=>showToast(message,"error"),
+  });
+
   // Keep the approved header reservation: relocating QR must not shift panels or confirmations.
   const landingHeaderControls = [
     { x: closeQrX, y: closeQrY - landingOffsetY, width: closeQrSize, height: closeQrSize },
     ...(landingInlineHumanity ? [inlineHumanityRect] : []),
   ];
-  const renderLandingHumanity = (placement: HumanityRect & { globe: number }) => (
-        <TouchableOpacity
-          activeOpacity={0.82}
-          onPress={() => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-            setHumanityOpen(true);
-          }}
-          style={{
-            position: "absolute",
-            left: placement.x,
-            top: placement.y + landingOffsetY,
-            width: placement.width,
-            height: placement.height,
-            borderRadius: placement.globe / 2,
-            zIndex: 9990,
-            shadowColor: "#1d6fa8",
-            shadowOpacity: 0.55,
-            shadowRadius: 14,
-            shadowOffset: { width: 0, height: 0 },
-            elevation: 12,
-            alignItems: "center",
-            justifyContent: "flex-start",
-            paddingTop: 5,
-            overflow: "visible",
-          }}
-        >
-          {/* Glow ring */}
-          <View
-            pointerEvents="none"
-            style={{
-              position: "absolute",
-              top: 2,
-              width: placement.globe + 6,
-              height: placement.globe + 6,
-              borderRadius: (placement.globe + 6) / 2,
-              borderWidth: 1.2,
-              borderColor: "rgba(80,180,255,0.28)",
-            }}
-          />
-          {/* Cinematic Earth globe — photorealistic satellite image */}
-          <View style={{
-            width: placement.globe,
-            height: placement.globe,
-            borderRadius: placement.globe / 2,
-            overflow: "hidden",
-            borderWidth: 1,
-            borderColor: "rgba(100,200,255,0.30)",
-          }}>
-            <Image
-              source={require("../assets/images/humanity_globe.png")}
-              style={{ width: placement.globe, height: placement.globe }}
-              resizeMode="cover"
-            />
-            {/* Atmospheric limb glow */}
-            <View
-              pointerEvents="none"
-              style={{
-                position: "absolute",
-                top: 0, left: 0, right: 0, bottom: 0,
-                borderRadius: placement.globe / 2,
-                borderWidth: Math.round(placement.globe * 0.055),
-                borderColor: "rgba(80,180,255,0.22)",
-              }}
-            />
-          </View>
-          {/* Label */}
-          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={{
-            position: "absolute",
-            bottom: 0,
-            width: "100%",
-            color: "rgba(255,255,255,0.72)",
-            fontSize: 9,
-            lineHeight: 12,
-            fontWeight: "700",
-            letterSpacing: 0.4,
-            textAlign: "center",
-          }}>
-            HUMANITY
-          </Text>
-        </TouchableOpacity>
-  );
+  const renderLandingHumanity = (placement: HumanityRect & { globe: number }) => <LandingHumanityShortcut placement={placement}
+    onPress={()=>{Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(()=>{});setHumanityOpen(true);}}/>;
   const openCompletionChange = (entry: CompletionEntry) => {
     try {
       const scope = actionCompletion.scope;
@@ -14492,6 +14538,18 @@ function HomeScreenContent() {
         onGoToLanding={goDirectlyToLanding}
         visible={goChatOpen}
         spaceIncidentId={spaceAiIncidentId}
+        demoBookings={goView.loaded && (goView.view === "USER" || goView.view === "ADMIN") && adminAccess.isOwner ? {
+          repository: demoBookingRepository,
+          activityEnabled: activity => bookingActivityEnabled(activity, bookingPublication, bookingInternalAccess),
+          open: suggestion => {
+            if (!demoBookingRepository || demoBookingRepository.ownerUserId !== adminAccess.userId) return;
+            setGoChatOpen(false);
+            setMessagesOpen(false);
+            setSpaceAiIncidentId(null);
+            setCommercialInitialBusinessId(undefined);
+            setCentralDemoSelection({ ownerId: demoBookingRepository.ownerUserId, ...suggestion });
+          },
+        } : undefined}
         listenRequest={goChatListenRequest}
         uiScale={uiScale}
         handedness={handedness}
@@ -14909,7 +14967,6 @@ function HomeScreenContent() {
         )}
       </View>
 
-      {landingInlineHumanity && renderLandingHumanity(inlineHumanityRect)}
       <LandingContentViewport frame={landingFrame} offsetY={landingOffsetY} closingGesture={universalSwipeGesture}>
       {landingActionsOpen && (() => {
         const space = landingScrollPanelSpace({panel:landingDisplayPanels.region,frame:landingFrame,insets:landingInformationInsets,
@@ -15727,8 +15784,8 @@ function HomeScreenContent() {
         const qrHit = Math.max(6, (44 - BTN_SZ) / 2);
         const touchSize = BTN_SZ + 2 * qrHit;
         const touchTop = qrHit;
-        const initialLeft = landingQrPosition.x - qrHit;
-        const initialTop = landingQrPosition.y - touchTop;
+        const initialLeft = landingFixedControlAnchors.qr.x - qrHit;
+        const initialTop = landingFixedControlAnchors.qr.y - touchTop;
         return (
           <View testID="landing-qr-fixed-host" pointerEvents="box-none"
             style={{position:"absolute",left:initialLeft,top:initialTop,width:touchSize,height:touchSize,zIndex:80}}>
@@ -17075,9 +17132,14 @@ function HomeScreenContent() {
                 }}
               />
             )}
-            <TouchableOpacity
-              onPressIn={() => { if (!voiceActive) pauseBreath(); }}
+            <GestureDetector gesture={landingOrbitDrag.gesture}>
+            <View testID="landing-go-drag-handle" collapsable={false}>
+            <GoPressable testID="landing-go-button"
+              accessibilityRole="button" accessibilityLabel="GO"
+              accessibilityHint={landingOrbitDrag.holdToMove?(lang==="en"?"Hold half a second and drag to move all orbits":"Mantén medio segundo y arrastra para mover todas las órbitas"):undefined}
+              onPressIn={() => { landingOrbitDrag.startTouch(); if (!voiceActive) pauseBreath(); }}
               onPress={() => {
+                if (landingOrbitDrag.blocksTap()) return;
                 if (supportMode) {
                   setSupportKind("help"); setSupportOpen(true); setSupportAiRequest(value=>value+1);
                 } else if (voiceActive) {
@@ -17108,6 +17170,7 @@ function HomeScreenContent() {
                 }
               }}
               onLongPress={() => {
+                if (landingOrbitDrag.holdToMove) { landingOrbitDrag.suppressTap(); return; }
                 if (supportMode) {
                   setSupportKind("help"); setSupportOpen(true); setSupportAiRequest(value=>value+1);
                 } else if (!voiceActive) {
@@ -17120,8 +17183,7 @@ function HomeScreenContent() {
                   }
                 }
               }}
-              delayLongPress={450}
-              activeOpacity={0.9}
+              delayLongPress={landingOrbitDrag.holdToMove?500:450}
               style={[
                 styles.goButton,
                 voiceActive
@@ -17149,6 +17211,7 @@ function HomeScreenContent() {
                       borderWidth: 2,
                       borderColor: "#ffffff",
                     },
+                landingOrbitDrag.dragging&&{borderColor:"#FBBF24"},
               ]}
             >
               {voiceActive ? (
@@ -17280,7 +17343,9 @@ function HomeScreenContent() {
                   )}
                 </>
               )}
-            </TouchableOpacity>
+            </GoPressable>
+            </View>
+            </GestureDetector>
           </Animated.View>
 
 
@@ -18079,11 +18144,11 @@ function HomeScreenContent() {
                 key: "calendar",
                 deg: 22.5,
                 icon: "calendar",
-                label: t('orbit_date'),
+                label: t('orbit_calendar'),
                 onPress: () => {
                   Haptics.selectionAsync();
                   setOtrosOpen(false);
-                  openCal();
+                  setCalOpen(true);
                 },
               },
               // ─── CONTACTOS (67.5°) — entre VIAJE y FIESTA ────────────────
@@ -18458,7 +18523,7 @@ function HomeScreenContent() {
                     ? "rgba(30,110,80,0.18)"
                     : memActive
                     ? "rgba(201,168,76,0.14)"
-                    : "#080810";
+                    : LANDING_INTERNAL_ORBIT_BACKGROUND;
 
                   const shadowColor  = isNoteStep ? "#b89cff" : isEmpresaSetupStep ? "#3DC88C" : memActive ? "#C9A84C" : rutasMode ? "#a5f3fc" : "#ffffff";
                   const shadowOpacity = ctxReplace ? 0.60 : isNoteStep ? 0.90 : isEmpresaSetupStep ? 0.85 : memActive ? 0.80 : rutasMode ? 0.55 : 0.32;
@@ -18808,7 +18873,7 @@ function HomeScreenContent() {
                                 minimumFontScale={0.7}
                                 style={{
                                   color: isOrigin ? "rgba(255,255,255,0.35)" : "#ffffff",
-                                  fontSize: _labelFs + 2,
+                                  fontSize: _labelFs,
                                   fontFamily: "Inter_700Bold", fontWeight: "800",
                                   letterSpacing: -0.3,
                                   textAlign: "center",
@@ -18922,12 +18987,23 @@ function HomeScreenContent() {
             );
           })()}
 
-          {landingAdminAuthorized && landingAdminRect && <LandingAdminShortcut
+          {compactLandingActive && !supportMode && shoppingShortcutVisible && compactLandingGeometry.anchored.reservations && <LandingSpecialShortcut
+            testID="landing-reservations-shortcut" label={t('orbit_date')}
             touchSize={fourthLevel.touchSize} visualSize={fourthLevel.visualSize}
-            left={orbitWrapSize / 2 + landingAdminRect.x - compactLandingGeometry.center.x}
-            top={orbitWrapSize / 2 + landingAdminRect.y - compactLandingGeometry.center.y}
-            label={lang === "en" ? "Open Admin GO" : "Abrir Admin GO"}
-            onPress={() => { Haptics.selectionAsync().catch(() => {}); void handleOpenAdmin(); }}/>}
+            left={orbitWrapSize/2+compactLandingGeometry.anchored.reservations.x-compactLandingGeometry.center.x}
+            top={orbitWrapSize/2+compactLandingGeometry.anchored.reservations.y-compactLandingGeometry.center.y}
+            onPress={()=>{setOtrosOpen(false);openCalendarReservation();}}/>}
+          {compactLandingActive && !supportMode && shoppingShortcutVisible && compactLandingGeometry.directTools.map(rect=><LandingQuickTool
+            key={rect.key} kind={rect.key as "reminder"|"calculator"|"torch"} onAskAi={()=>openAi()}
+            label={rect.key==="reminder"?(lang==="en"?"Reminder":"Recordatorio"):rect.key==="calculator"?(lang==="en"?"Calculator":"Calculadora"):(lang==="en"?"Flashlight":"Linterna")}
+            touchSize={fourthLevel.touchSize} visualSize={fourthLevel.visualSize} active={rect.key==="torch"&&torchActive}
+            left={orbitWrapSize/2+rect.x-compactLandingGeometry.center.x} top={orbitWrapSize/2+rect.y-compactLandingGeometry.center.y}
+            onPress={rect.key==="reminder"?openDirectReminder:rect.key==="calculator"?openLandingCalculator:toggleLandingTorch}/>)}
+          {landingSocialRect && <LandingSpecialShortcut testID="landing-social-shortcut" label={t('orbit_social')} icon="share-2"
+            touchSize={fourthLevel.touchSize} visualSize={fourthLevel.visualSize}
+            left={orbitWrapSize/2+landingSocialRect.x-compactLandingGeometry.center.x}
+            top={orbitWrapSize/2+landingSocialRect.y-compactLandingGeometry.center.y}
+            onPress={()=>setSocialOpen(true)}/>}
           {shoppingShortcutVisible && landingShoppingRect && <LandingFourthLevelShortcut
             testID="landing-shopping-shortcut"
             label={lang === "en" ? "Open GO Shopping" : "Abrir GO Compras"}
@@ -21211,15 +21287,242 @@ function HomeScreenContent() {
             if(actor==="business")returnToBookingCompany();
           }}
         />
-        {/* ── GO BOOKING — búsqueda de proveedor y reserva ──────────── */}
-        <BookingSearchOverlay
+
+
+        {/* ── CLOCK BOTTOM SHEET — reloj analógico táctil ─────────────── */}
+        {clockOpen && !noteScheduleActive && (() => {
+          const NUM_R = 82;
+          const FACE = CLOCK_R * 2;
+          const positions = Array.from({ length: 12 }, (_, i) => {
+            const n = i + 1;
+            const angle = n * 30 * Math.PI / 180;
+            const x = CLOCK_R + NUM_R * Math.sin(angle) - 18;
+            const y = CLOCK_R - NUM_R * Math.cos(angle) - 18;
+            return { n, x, y };
+          });
+          const handAngle = clockPhase === "hours" ? clockH12 * 30 : clockMins * 6;
+          const handLength = clockPhase === "hours" ? 62 : 72;
+          return (
+            <>
+              <Pressable
+                style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.5)" }}
+                onPress={Keyboard.dismiss}
+              />
+              <KeyboardAvoidingView pointerEvents="box-none" behavior={Platform.OS==="ios"?"padding":"height"} style={StyleSheet.absoluteFill}>
+              <Animated.View style={{ marginTop:"auto", transform: [{ translateY: clockSlide }] }}>
+                <View style={{ backgroundColor: BACKGROUND_MASTER.baseColor, borderTopLeftRadius: 24, borderTopRightRadius: 24, borderWidth: 1, borderColor: "rgba(255,255,255,0.1)", paddingLeft: 18, paddingRight: Math.max(insets.right + 28, 28), paddingTop: 14, paddingBottom: paddingBottom + 16 }}>
+
+                  {/* Handle */}
+                  <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.2)", alignSelf: "center", marginBottom: 14 }} />
+
+                  {/* HORA GRANDE — centrada, protagonista */}
+                  <View style={{ alignItems: "center", marginBottom: 6 }}>
+                    <Text style={{ color: "#ffffff", fontSize: 52, fontWeight: "100", letterSpacing: 4 }}>
+                      {String(clockH12).padStart(2, "0")}:{calFlow.clockMinuteDraft.padStart(2,"0")}
+                    </Text>
+                    {/* Fase: HORA / MINUTOS — con botón de retroceso */}
+                    <TouchableOpacity
+                      hitSlop={12}
+                      onPress={() => clockPhase === "minutes" ? calFlow.goBackToHours() : null}
+                      style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4 }}
+                    >
+                      {clockPhase === "minutes" && <Feather name="chevron-left" size={12} color="rgba(255,255,255,0.5)" />}
+                      <Text style={{ color: "rgba(255,255,255,0.45)", fontSize: 10, fontFamily: "Inter_700Bold", fontWeight: "800", letterSpacing: 1.6 }}>
+                        {clockPhase === "hours" ? "HORA" : "MINUTOS"}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  {/* Zona inferior: reloj desplazado a la izquierda + controles — zona derecha libre para botones flotantes */}
+                  <View style={{ flexDirection: "row", justifyContent: "flex-end", alignItems: "flex-end" }}>
+
+                    {/* Columna única: SALTAR + AM/PM arriba, reloj abajo.
+                        paddingRight crea zona segura derecha (≥80px desde borde pantalla). */}
+                    <View style={{ alignItems: "flex-end", flexShrink: 0, paddingRight: 52 }}>
+
+                      {/* Fila superior: SALTAR HORA + AM + PM inline */}
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 10 }}>
+
+                        {/* SALTAR HORA */}
+                        <TouchableOpacity
+                          onPress={() => {
+                            Haptics.selectionAsync();
+                            if (qdFlowActiveRef.current) {
+                              qdCapTimeRef.current = "";
+                              setTimeDraft("");
+                              setClockOpen(false);
+                              setCalOpen(false);
+                              qdReturnToSelector();
+                            } else {
+                              calFlow.skipTime();
+                            }
+                          }}
+                          activeOpacity={0.7}
+                          style={{
+                            paddingHorizontal: 8,
+                            paddingVertical: 8,
+                            borderRadius: 10,
+                            borderWidth: 1,
+                            borderColor: "rgba(255,255,255,0.15)",
+                            backgroundColor: "rgba(255,255,255,0.04)",
+                          }}
+                        >
+                          <Text style={{ color: "rgba(255,255,255,0.45)", fontSize: 9, fontFamily: "Inter_700Bold", fontWeight: "800", letterSpacing: 0.8 }}>{t('skip_time_label')}</Text>
+                        </TouchableOpacity>
+
+                        {/* AM / PM */}
+                        {(["AM", "PM"] as const).map((p) => {
+                          const active = clockPeriod === p;
+                          return (
+                            <TouchableOpacity
+                              key={p}
+                              onPress={() => {
+                                Haptics.selectionAsync();
+                                if (remindClockModeRef.current) {
+                                  // RECUÉRDAME mode: AM/PM tap is the final confirmation
+                                  setClockPeriod(p);
+                                  const h24 = (clockH12 % 12) + (p === "PM" ? 12 : 0);
+                                  const t = `${String(h24).padStart(2, "0")}:${String(clockMins).padStart(2, "0")}`;
+                                  setRemindTime(t);
+                                  remindClockModeRef.current = false;
+                                  closeClock(() => setRemindOpen(true));
+                                } else {
+                                  calFlow.setPeriodDraft(active ? null : p);
+                                }
+                              }}
+                              activeOpacity={0.75}
+                              style={{
+                                width: 52, height: 44, borderRadius: 12,
+                                alignItems: "center", justifyContent: "center",
+                                borderWidth: active ? 2 : 1,
+                                borderColor: active ? "#ffffff" : calFlow.calError === "Selecciona AM o PM para continuar" ? "#fde047" : "rgba(255,255,255,0.25)",
+                                backgroundColor: active ? "#ffffff" : "#0e0e10",
+                              }}
+                            >
+                              <Text style={{ color: active ? "#0e0e10" : "rgba(255,255,255,0.85)", fontSize: 13, fontWeight: "800", letterSpacing: 0.8 }}>{p}</Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+
+                      {!!calFlow.calError && <Text accessibilityRole="alert" style={{color:"#fde047",marginBottom:8}}>{calFlow.calError}</Text>}
+                      {clockPhase === "minutes" ? (
+                        <View style={{width:FACE,gap:10,alignItems:"flex-end"}}>
+                          <GoMinuteInput testID="calendar-clock-minute" value={calFlow.clockMinuteDraft}
+                            onChangeText={calFlow.setClockMinuteDraft}
+                            style={{color:"#fff",fontSize:28,textAlign:"center",width:72,minHeight:48,borderColor:"#aaa",borderWidth:1,borderRadius:12}} />
+                          <TouchableOpacity testID="calendar-clock-continue" accessibilityRole="button" accessibilityLabel="Continuar con la hora seleccionada" activeOpacity={0.75} onPress={()=>{Keyboard.dismiss();calFlow.commitClock();}} style={{width:156,minHeight:48,justifyContent:"center",alignItems:"center",borderRadius:13,borderWidth:1,borderColor:"#20A171",backgroundColor:"#00845A",shadowColor:"#000",shadowOffset:{width:0,height:2},shadowOpacity:0.22,shadowRadius:4,elevation:3}}>
+                            <Text style={{color:"#fff",fontWeight:"800",letterSpacing:0.5}}>CONTINUAR</Text>
+                          </TouchableOpacity>
+                        </View>
+                      ) : <View
+                        onStartShouldSetResponder={() => true}
+                        onMoveShouldSetResponder={() => true}
+                        onResponderGrant={(e) => handleClockTouch(e.nativeEvent.locationX, e.nativeEvent.locationY, false)}
+                        onResponderMove={(e) => handleClockTouch(e.nativeEvent.locationX, e.nativeEvent.locationY, false)}
+                        onResponderRelease={(e) => handleClockTouch(e.nativeEvent.locationX, e.nativeEvent.locationY, true)}
+                        style={{ width: FACE, height: FACE, position: "relative" }}
+                      >
+                        <View style={{ position: "absolute", top: 0, left: 0, width: FACE, height: FACE, borderRadius: CLOCK_R, borderWidth: 1, borderColor: "rgba(255,255,255,0.1)", backgroundColor: "rgba(255,255,255,0.04)" }} />
+
+                        {positions.map(({ n, x, y }) => {
+                          const isActive = clockPhase === "hours"
+                            ? clockH12 === n
+                            : clockMins === (n === 12 ? 0 : n * 5);
+                          const label = clockPhase === "hours"
+                            ? String(n)
+                            : `:${String(n === 12 ? 0 : n * 5).padStart(2, "0")}`;
+                          return (
+                            <View
+                              key={n}
+                              pointerEvents="none"
+                              style={{ position: "absolute", width: 36, height: 36, left: x, top: y, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: isActive ? intent.color : "transparent" }}
+                            >
+                              <Text style={{ color: isActive ? intent.textOnColor : "rgba(255,255,255,0.82)", fontSize: clockPhase === "hours" ? 13 : 11, fontWeight: isActive ? "700" : "400" }}>
+                                {label}
+                              </Text>
+                            </View>
+                          );
+                        })}
+
+                        {/* Manecilla */}
+                        <View
+                          pointerEvents="none"
+                          style={{ position: "absolute", width: 2, height: handLength * 2, left: CLOCK_R - 1, top: CLOCK_R - handLength, transform: [{ rotate: `${handAngle}deg` }] }}
+                        >
+                          <View style={{ width: 2, height: handLength, backgroundColor: "rgba(255,255,255,0.85)", borderRadius: 1 }} />
+                        </View>
+
+                        {/* Punto central */}
+                        <View pointerEvents="none" style={{ position: "absolute", width: 8, height: 8, borderRadius: 4, backgroundColor: "#ffffff", left: CLOCK_R - 4, top: CLOCK_R - 4 }} />
+                      </View>}
+                    </View>
+                  </View>
+                  <View testID="calendar-clock-footer-controls" style={{flexDirection:handedness==="left"?"row-reverse":"row",alignSelf:handedness==="left"?"flex-start":"flex-end",alignItems:"center",gap:12,marginTop:14}}>
+                    {spaceCalendarOriginRef.current && <GoCloseButton testID="space-calendar-clock-back" level="panel" touchSize={48} preserveTouchSize cornerRadius={16} iconSize={22}
+                      onPress={returnToSpaceCalendarOrigin} accessibilityLabel="Volver a GO Espacios" />}
+                    {!demoCustomerCalendarSelected && <TouchableOpacity
+                      testID="calendar-clock-open-date"
+                      accessibilityRole="button"
+                      accessibilityLabel={lang==="en"?"Open calendar":"Abrir calendario"}
+                      activeOpacity={0.7}
+                      onPress={()=>{Haptics.selectionAsync();calFlow.returnToDate();}}
+                      style={{width:48,height:48,borderRadius:16,backgroundColor:"#0e0e10",borderWidth:1.5,borderColor:"rgba(255,255,255,0.60)",alignItems:"center",justifyContent:"center"}}
+                    ><Feather name="calendar" size={20} color="#ffffff" /></TouchableOpacity>}
+                    <GoCloseButton testID="calendar-clock-close" level="container" touchSize={48} preserveTouchSize cornerRadius={16} iconSize={22}
+                      onPress={()=>{Haptics.selectionAsync();exitCalendarContainer();}}
+                      accessibilityLabel={lang==="en"?"Exit Calendar":"Salir de Calendario"} />
+                  </View>
+                </View>
+              </Animated.View>
+              </KeyboardAvoidingView>
+            </>
+          );
+        })()}
+
+          {/* 📅 RESERVAS — overlay completo dentro del Modal del calendario */}
+          {calReservasOpen && (
+            <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}>
+              <GoReservasConfigScreen onOpenMessage={openEntryMessage} onResolveEntry={resolveEntry} canResolveEntry={canResolveEntry}
+                onClose={() => setCalReservasOpen(false)}
+                onDropBooking={(entry,destination)=>dropBookingProposal(entry,destination,"business")}
+                onOpenGo={openAi}
+                onCreateTaskAtTime={openCalendarSlotTask}
+                dayNightMode={calBgDayNightMode}
+                onDayNightModeChange={(m) => { setCalBgDayNightMode(m); AsyncStorage.setItem("cal_day_night_mode_v1", m).catch(() => {}); }}
+                handedness={handedness}
+                onOpenCalendarPanel={() => {
+                  // Modo navegación: el hook cierra el grid tras la selección
+                  // y llama onDaySelect sin abrir el reloj.
+                  calFlow.openForNav({
+                    onDaySelect: (iso: string) => setReservasNavDay(iso),
+                  });
+                }}
+                onGoToLanding={() => { setCalReservasOpen(false); setCalOpen(false); }}
+                navigateToDayISO={reservasNavDay}
+                onNavigateDayConsumed={() => setReservasNavDay(null)}
+              />
+            </View>
+          )}
+
+          {calOpen && renderUnifiedNoteEditor()}
+          <GoBoardsPanel visible={boardsOpen && calOpen} onClose={() => setBoardsOpen(false)} manager={goBoards} fontScale={uiScaleFactor} handedness={handedness} />
+        </View>
+      </GoScreenHost>
+      </Modal>
+      {/* Same booking flow, accessible directly from Landing and from Calendar. */}
+      <BookingSearchOverlay
           thumbSearch={goView.view === "USER"}
           key={!commercialInitialBusinessId && demoBookingRepository ? "demo_" + demoBookingRepository.ownerUserId : "real"}
-          visible={showBookingFromCal && !adminAccess.checking && (!demoInitialBusinessId || !!demoBookingRepository)}
-          initialDateISO={bookingInitialDateISO ?? undefined}
+          visible={showBookingFromCal && !adminAccess.checking && (!demoInitialBusinessId || !!demoBookingRepository)
+            && (!centralDemoSelection || centralDemoSelection.ownerId === demoBookingRepository?.ownerUserId)}
+          initialDateISO={centralDemoSelection?.dateISO ?? bookingInitialDateISO ?? undefined}
+          initialDemoServiceId={centralDemoSelection?.serviceId}
+          initialDemoPartySize={centralDemoSelection?.partySize}
           demoRepository={commercialInitialBusinessId ? undefined : demoBookingRepository}
-          initialBusinessId={commercialInitialBusinessId ?? demoInitialBusinessId}
+          initialBusinessId={centralDemoSelection?.businessId ?? commercialInitialBusinessId ?? demoInitialBusinessId}
           onDemoGoToBooking={(dateISO, timeHHMM, entryId) => {
+            setCentralDemoSelection(undefined);
             setShowBookingFromCal(false);
             setBookingInitialDateISO(null);
             setDemoCalendarFocus({ dateISO, timeHHMM, entryId, token: Date.now() });
@@ -21227,8 +21530,9 @@ function HomeScreenContent() {
             setCalQuickCreateOpen(false); setCalPanelOpen(false); closeMonthGrid();
             setCalOpen(true);
           }}
-          onClose={() => { setShowBookingFromCal(false); setBookingInitialDateISO(null); setDemoInitialBusinessId(undefined); setCommercialInitialBusinessId(undefined); }}
+          onClose={() => { setCentralDemoSelection(undefined); setShowBookingFromCal(false); setBookingInitialDateISO(null); setDemoInitialBusinessId(undefined); setCommercialInitialBusinessId(undefined); }}
           onDismissAll={() => {
+            setCentralDemoSelection(undefined);
             // Paso 1: cerrar el modal interior (BookingSearchOverlay) inmediatamente.
             // Como usa animationType="none", se desmonta en el siguiente frame.
             setShowBookingFromCal(false);
@@ -21508,227 +21812,6 @@ function HomeScreenContent() {
           }}
         />
 
-        {/* ── CLOCK BOTTOM SHEET — reloj analógico táctil ─────────────── */}
-        {clockOpen && !noteScheduleActive && (() => {
-          const NUM_R = 82;
-          const FACE = CLOCK_R * 2;
-          const positions = Array.from({ length: 12 }, (_, i) => {
-            const n = i + 1;
-            const angle = n * 30 * Math.PI / 180;
-            const x = CLOCK_R + NUM_R * Math.sin(angle) - 18;
-            const y = CLOCK_R - NUM_R * Math.cos(angle) - 18;
-            return { n, x, y };
-          });
-          const handAngle = clockPhase === "hours" ? clockH12 * 30 : clockMins * 6;
-          const handLength = clockPhase === "hours" ? 62 : 72;
-          return (
-            <>
-              <Pressable
-                style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.5)" }}
-                onPress={Keyboard.dismiss}
-              />
-              <KeyboardAvoidingView pointerEvents="box-none" behavior={Platform.OS==="ios"?"padding":"height"} style={StyleSheet.absoluteFill}>
-              <Animated.View style={{ marginTop:"auto", transform: [{ translateY: clockSlide }] }}>
-                <View style={{ backgroundColor: BACKGROUND_MASTER.baseColor, borderTopLeftRadius: 24, borderTopRightRadius: 24, borderWidth: 1, borderColor: "rgba(255,255,255,0.1)", paddingLeft: 18, paddingRight: Math.max(insets.right + 28, 28), paddingTop: 14, paddingBottom: paddingBottom + 16 }}>
-
-                  {/* Handle */}
-                  <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.2)", alignSelf: "center", marginBottom: 14 }} />
-
-                  {/* HORA GRANDE — centrada, protagonista */}
-                  <View style={{ alignItems: "center", marginBottom: 6 }}>
-                    <Text style={{ color: "#ffffff", fontSize: 52, fontWeight: "100", letterSpacing: 4 }}>
-                      {String(clockH12).padStart(2, "0")}:{calFlow.clockMinuteDraft.padStart(2,"0")}
-                    </Text>
-                    {/* Fase: HORA / MINUTOS — con botón de retroceso */}
-                    <TouchableOpacity
-                      hitSlop={12}
-                      onPress={() => clockPhase === "minutes" ? calFlow.goBackToHours() : null}
-                      style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4 }}
-                    >
-                      {clockPhase === "minutes" && <Feather name="chevron-left" size={12} color="rgba(255,255,255,0.5)" />}
-                      <Text style={{ color: "rgba(255,255,255,0.45)", fontSize: 10, fontFamily: "Inter_700Bold", fontWeight: "800", letterSpacing: 1.6 }}>
-                        {clockPhase === "hours" ? "HORA" : "MINUTOS"}
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-
-                  {/* Zona inferior: reloj desplazado a la izquierda + controles — zona derecha libre para botones flotantes */}
-                  <View style={{ flexDirection: "row", justifyContent: "flex-end", alignItems: "flex-end" }}>
-
-                    {/* Columna única: SALTAR + AM/PM arriba, reloj abajo.
-                        paddingRight crea zona segura derecha (≥80px desde borde pantalla). */}
-                    <View style={{ alignItems: "flex-end", flexShrink: 0, paddingRight: 52 }}>
-
-                      {/* Fila superior: SALTAR HORA + AM + PM inline */}
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 10 }}>
-
-                        {/* SALTAR HORA */}
-                        <TouchableOpacity
-                          onPress={() => {
-                            Haptics.selectionAsync();
-                            if (qdFlowActiveRef.current) {
-                              qdCapTimeRef.current = "";
-                              setTimeDraft("");
-                              setClockOpen(false);
-                              setCalOpen(false);
-                              qdReturnToSelector();
-                            } else {
-                              calFlow.skipTime();
-                            }
-                          }}
-                          activeOpacity={0.7}
-                          style={{
-                            paddingHorizontal: 8,
-                            paddingVertical: 8,
-                            borderRadius: 10,
-                            borderWidth: 1,
-                            borderColor: "rgba(255,255,255,0.15)",
-                            backgroundColor: "rgba(255,255,255,0.04)",
-                          }}
-                        >
-                          <Text style={{ color: "rgba(255,255,255,0.45)", fontSize: 9, fontFamily: "Inter_700Bold", fontWeight: "800", letterSpacing: 0.8 }}>{t('skip_time_label')}</Text>
-                        </TouchableOpacity>
-
-                        {/* AM / PM */}
-                        {(["AM", "PM"] as const).map((p) => {
-                          const active = clockPeriod === p;
-                          return (
-                            <TouchableOpacity
-                              key={p}
-                              onPress={() => {
-                                Haptics.selectionAsync();
-                                if (remindClockModeRef.current) {
-                                  // RECUÉRDAME mode: AM/PM tap is the final confirmation
-                                  setClockPeriod(p);
-                                  const h24 = (clockH12 % 12) + (p === "PM" ? 12 : 0);
-                                  const t = `${String(h24).padStart(2, "0")}:${String(clockMins).padStart(2, "0")}`;
-                                  setRemindTime(t);
-                                  remindClockModeRef.current = false;
-                                  closeClock(() => setRemindOpen(true));
-                                } else {
-                                  calFlow.setPeriodDraft(active ? null : p);
-                                }
-                              }}
-                              activeOpacity={0.75}
-                              style={{
-                                width: 52, height: 44, borderRadius: 12,
-                                alignItems: "center", justifyContent: "center",
-                                borderWidth: active ? 2 : 1,
-                                borderColor: active ? "#ffffff" : calFlow.calError === "Selecciona AM o PM para continuar" ? "#fde047" : "rgba(255,255,255,0.25)",
-                                backgroundColor: active ? "#ffffff" : "#0e0e10",
-                              }}
-                            >
-                              <Text style={{ color: active ? "#0e0e10" : "rgba(255,255,255,0.85)", fontSize: 13, fontWeight: "800", letterSpacing: 0.8 }}>{p}</Text>
-                            </TouchableOpacity>
-                          );
-                        })}
-                      </View>
-
-                      {!!calFlow.calError && <Text accessibilityRole="alert" style={{color:"#fde047",marginBottom:8}}>{calFlow.calError}</Text>}
-                      {clockPhase === "minutes" ? (
-                        <View style={{width:FACE,gap:10,alignItems:"flex-end"}}>
-                          <GoMinuteInput testID="calendar-clock-minute" value={calFlow.clockMinuteDraft}
-                            onChangeText={calFlow.setClockMinuteDraft}
-                            style={{color:"#fff",fontSize:28,textAlign:"center",width:72,minHeight:48,borderColor:"#aaa",borderWidth:1,borderRadius:12}} />
-                          <TouchableOpacity testID="calendar-clock-continue" accessibilityRole="button" accessibilityLabel="Continuar con la hora seleccionada" activeOpacity={0.75} onPress={()=>{Keyboard.dismiss();calFlow.commitClock();}} style={{width:156,minHeight:48,justifyContent:"center",alignItems:"center",borderRadius:13,borderWidth:1,borderColor:"#20A171",backgroundColor:"#00845A",shadowColor:"#000",shadowOffset:{width:0,height:2},shadowOpacity:0.22,shadowRadius:4,elevation:3}}>
-                            <Text style={{color:"#fff",fontWeight:"800",letterSpacing:0.5}}>CONTINUAR</Text>
-                          </TouchableOpacity>
-                        </View>
-                      ) : <View
-                        onStartShouldSetResponder={() => true}
-                        onMoveShouldSetResponder={() => true}
-                        onResponderGrant={(e) => handleClockTouch(e.nativeEvent.locationX, e.nativeEvent.locationY, false)}
-                        onResponderMove={(e) => handleClockTouch(e.nativeEvent.locationX, e.nativeEvent.locationY, false)}
-                        onResponderRelease={(e) => handleClockTouch(e.nativeEvent.locationX, e.nativeEvent.locationY, true)}
-                        style={{ width: FACE, height: FACE, position: "relative" }}
-                      >
-                        <View style={{ position: "absolute", top: 0, left: 0, width: FACE, height: FACE, borderRadius: CLOCK_R, borderWidth: 1, borderColor: "rgba(255,255,255,0.1)", backgroundColor: "rgba(255,255,255,0.04)" }} />
-
-                        {positions.map(({ n, x, y }) => {
-                          const isActive = clockPhase === "hours"
-                            ? clockH12 === n
-                            : clockMins === (n === 12 ? 0 : n * 5);
-                          const label = clockPhase === "hours"
-                            ? String(n)
-                            : `:${String(n === 12 ? 0 : n * 5).padStart(2, "0")}`;
-                          return (
-                            <View
-                              key={n}
-                              pointerEvents="none"
-                              style={{ position: "absolute", width: 36, height: 36, left: x, top: y, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: isActive ? intent.color : "transparent" }}
-                            >
-                              <Text style={{ color: isActive ? intent.textOnColor : "rgba(255,255,255,0.82)", fontSize: clockPhase === "hours" ? 13 : 11, fontWeight: isActive ? "700" : "400" }}>
-                                {label}
-                              </Text>
-                            </View>
-                          );
-                        })}
-
-                        {/* Manecilla */}
-                        <View
-                          pointerEvents="none"
-                          style={{ position: "absolute", width: 2, height: handLength * 2, left: CLOCK_R - 1, top: CLOCK_R - handLength, transform: [{ rotate: `${handAngle}deg` }] }}
-                        >
-                          <View style={{ width: 2, height: handLength, backgroundColor: "rgba(255,255,255,0.85)", borderRadius: 1 }} />
-                        </View>
-
-                        {/* Punto central */}
-                        <View pointerEvents="none" style={{ position: "absolute", width: 8, height: 8, borderRadius: 4, backgroundColor: "#ffffff", left: CLOCK_R - 4, top: CLOCK_R - 4 }} />
-                      </View>}
-                    </View>
-                  </View>
-                  <View testID="calendar-clock-footer-controls" style={{flexDirection:handedness==="left"?"row-reverse":"row",alignSelf:handedness==="left"?"flex-start":"flex-end",alignItems:"center",gap:12,marginTop:14}}>
-                    {spaceCalendarOriginRef.current && <GoCloseButton testID="space-calendar-clock-back" level="panel" touchSize={48} preserveTouchSize cornerRadius={16} iconSize={22}
-                      onPress={returnToSpaceCalendarOrigin} accessibilityLabel="Volver a GO Espacios" />}
-                    {!demoCustomerCalendarSelected && <TouchableOpacity
-                      testID="calendar-clock-open-date"
-                      accessibilityRole="button"
-                      accessibilityLabel={lang==="en"?"Open calendar":"Abrir calendario"}
-                      activeOpacity={0.7}
-                      onPress={()=>{Haptics.selectionAsync();calFlow.returnToDate();}}
-                      style={{width:48,height:48,borderRadius:16,backgroundColor:"#0e0e10",borderWidth:1.5,borderColor:"rgba(255,255,255,0.60)",alignItems:"center",justifyContent:"center"}}
-                    ><Feather name="calendar" size={20} color="#ffffff" /></TouchableOpacity>}
-                    <GoCloseButton testID="calendar-clock-close" level="container" touchSize={48} preserveTouchSize cornerRadius={16} iconSize={22}
-                      onPress={()=>{Haptics.selectionAsync();exitCalendarContainer();}}
-                      accessibilityLabel={lang==="en"?"Exit Calendar":"Salir de Calendario"} />
-                  </View>
-                </View>
-              </Animated.View>
-              </KeyboardAvoidingView>
-            </>
-          );
-        })()}
-
-          {/* 📅 RESERVAS — overlay completo dentro del Modal del calendario */}
-          {calReservasOpen && (
-            <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}>
-              <GoReservasConfigScreen onOpenMessage={openEntryMessage} onResolveEntry={resolveEntry} canResolveEntry={canResolveEntry}
-                onClose={() => setCalReservasOpen(false)}
-                onDropBooking={(entry,destination)=>dropBookingProposal(entry,destination,"business")}
-                onOpenGo={openAi}
-                onCreateTaskAtTime={openCalendarSlotTask}
-                dayNightMode={calBgDayNightMode}
-                onDayNightModeChange={(m) => { setCalBgDayNightMode(m); AsyncStorage.setItem("cal_day_night_mode_v1", m).catch(() => {}); }}
-                handedness={handedness}
-                onOpenCalendarPanel={() => {
-                  // Modo navegación: el hook cierra el grid tras la selección
-                  // y llama onDaySelect sin abrir el reloj.
-                  calFlow.openForNav({
-                    onDaySelect: (iso: string) => setReservasNavDay(iso),
-                  });
-                }}
-                onGoToLanding={() => { setCalReservasOpen(false); setCalOpen(false); }}
-                navigateToDayISO={reservasNavDay}
-                onNavigateDayConsumed={() => setReservasNavDay(null)}
-              />
-            </View>
-          )}
-
-          {calOpen && renderUnifiedNoteEditor()}
-          <GoBoardsPanel visible={boardsOpen && calOpen} onClose={() => setBoardsOpen(false)} manager={goBoards} fontScale={uiScaleFactor} handedness={handedness} />
-        </View>
-      </GoScreenHost>
-      </Modal>
 
 
       {/* ── PANEL DIAGNÓSTICO BOOKING (TEMPORAL) ─────────────────────────
@@ -21836,88 +21919,59 @@ function HomeScreenContent() {
         </View>
       </Modal>
 
+      <BottomSheet visible={socialOpen} onClose={()=>setSocialOpen(false)} title={t('orbit_social')} paddingBottom={paddingBottom+12} compactHeader dragToClose containerBg="#11141D">
+        <LandingSocialPanel handedness={handedness} lang={lang}/>
+      </BottomSheet>
+
+      <BottomSheet visible={calculatorOpen} onClose={()=>{if(goChatOpen)setGoChatOpen(false);else setCalculatorOpen(false);}}
+        blockPan={goChatOpen} modalOverlay={calculatorOpen&&goChatOpen?<GoScreenHost>{goChatScreen}</GoScreenHost>:undefined} title={lang==="en"?"Calculator":"Calculadora"} paddingBottom={paddingBottom+20} compactHeader dragToClose>
+        <GoCalculator key={noteIdentity.scope?.userId||"anonymous"} onOpenAi={()=>openAi()}/>
+      </BottomSheet>
+
       {/* ── RECUÉRDAME — panel compacto tras seleccionar hora en el reloj GO ── */}
       <BottomSheet
         visible={remindOpen}
-        onClose={() => { setRemindOpen(false); setRemindText(""); setRemindTime(""); setRemindPreset(null); }}
+        blockPan={goChatOpen}
+        modalOverlay={remindOpen&&goChatOpen?<GoScreenHost>{goChatScreen}</GoScreenHost>:undefined}
+        onClose={() => { if(goChatOpen){setGoChatOpen(false);return;}setRemindOpen(false); setRemindTitle(""); setRemindText(""); setRemindTime(""); setRemindPreset(null); }}
         title={t("panel_reminder")}
         paddingBottom={paddingBottom + 20}
-        compact
+        compactHeader
+        noteKeyboardScroll
         dragToClose
         onPanelHeightChange={setOverlayPanelHeight}
       >
         <View style={{ paddingHorizontal: 4, paddingBottom: 8, gap: 12 }}>
-          {/* Hora — toca para volver al reloj */}
-          <TouchableOpacity
-            onPress={() => {
-              Haptics.selectionAsync();
-              setRemindOpen(false);
-              const [hour, minute] = remindTime.split(":");
-              setClockH12(Number(hour) % 12 || 12);
-              setClockPeriod(remindTime ? (Number(hour) >= 12 ? "PM" : "AM") : null);
-              setClockPhase("hours");
-              setRemindMinuteDraft(minute || "00");
-              setRemindClockError("");
-              remindClockModeRef.current = true;
-              setRemindClockOpen(true);
-            }}
-            activeOpacity={0.8}
-            style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "rgba(255,255,255,0.05)", borderWidth: 1, borderColor: "rgba(255,255,255,0.12)", borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10 }}
-          >
-            <Text style={{ color: "#ffffff", fontSize: 26, fontWeight: "200", letterSpacing: 3 }}>
-              {localizeLabel(remindDateLabel)} · {remindTime}
-            </Text>
-            <Feather name="edit-2" size={12} color="rgba(255,255,255,0.35)" />
-          </TouchableOpacity>
-
-          {/* Campo texto + mic pegado a la derecha */}
-          <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
-            <TextInput
-              value={remindText}
-              onChangeText={setRemindText}
-              placeholder={t('remind_what')}
-              placeholderTextColor="rgba(255,255,255,0.25)"
-              maxLength={400}
-              multiline
-              scrollEnabled={remindInputHeight >= 140}
-              onContentSizeChange={(e) => {
-                const h = Math.min(140, Math.max(44, e.nativeEvent.contentSize.height + 24));
-                setRemindInputHeight(h);
-              }}
-              style={{ flex: 1, color: "#ffffff", fontSize: 15, fontWeight: "400", paddingHorizontal: 12, paddingTop: 12, paddingBottom: 12, borderRadius: 12, backgroundColor: "rgba(255,255,255,0.05)", borderWidth: 1, borderColor: remindText ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.08)", minHeight: 44, height: remindInputHeight, maxHeight: 140, textAlignVertical: "top" }}
-            />
-            {/* Mic — pegado al campo */}
-            <TouchableOpacity onPress={() => { Haptics.selectionAsync(); showToast(t('tap_go_to_speak')); }} activeOpacity={0.75} style={{ width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.05)", borderWidth: 1, borderColor: "rgba(255,255,255,0.12)", marginBottom: 0 }}>
-              <Feather name="mic" size={15} color="rgba(255,255,255,0.5)" />
-            </TouchableOpacity>
-          </View>
+          <GoReminderFields visible={remindOpen} identity={`${noteIdentity.scope?.userId||""}:${noteIdentity.scope?.context||""}`}
+            draft={{title:remindTitle,content:remindText,dateISO:remindDateISO,time:remindTime}}
+            onChange={draft=>{setRemindTitle(draft.title);setRemindText(draft.content);setRemindDateISO(draft.dateISO);setRemindTime(draft.time);if(validNoteDate(draft.dateISO))setRemindDateLabel(formatDayLabel(new Date(draft.dateISO+"T12:00:00")));}}
+            onOpenAi={()=>openAi(true)}
+            onOpenClock={()=>{setRemindOpen(false);const [hour,minute]=remindTime.split(":");setClockH12(Number(hour)%12||12);setClockPeriod(remindTime?(Number(hour)>=12?"PM":"AM"):null);setClockPhase("hours");setRemindMinuteDraft(minute||"00");setRemindClockError("");remindClockModeRef.current=true;setRemindClockOpen(true);}}/>
 
           {/* Fila de acciones: campanas + GUARDAR */}
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
             {/* Campana silenciosa */}
-            <TouchableOpacity
+            <GoPressable
               onPress={() => { Haptics.selectionAsync(); setRemindAlertType("discreta"); }}
-              activeOpacity={0.75}
-              style={{ width: 40, height: 40, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: remindAlertType === "discreta" ? "rgba(255,255,255,0.12)" : "#0e0e10", borderWidth: 1.5, borderColor: remindAlertType === "discreta" ? "#ffffff" : "rgba(255,255,255,0.2)" }}
+              style={{ width: 44, height: 44, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: remindAlertType === "discreta" ? "rgba(255,255,255,0.12)" : "#0e0e10", borderWidth: 1.5, borderColor: remindAlertType === "discreta" ? "#ffffff" : "rgba(255,255,255,0.2)" }}
             >
               <Feather name="bell-off" size={15} color={remindAlertType === "discreta" ? "#ffffff" : "rgba(255,255,255,0.45)"} />
-            </TouchableOpacity>
+            </GoPressable>
             {/* Campana sonido */}
-            <TouchableOpacity
+            <GoPressable
               onPress={() => { Haptics.selectionAsync(); setRemindAlertType("despertador"); }}
-              activeOpacity={0.75}
-              style={{ width: 40, height: 40, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: remindAlertType === "despertador" ? "#ffffff" : "#0e0e10", borderWidth: 1.5, borderColor: remindAlertType === "despertador" ? "#ffffff" : "rgba(255,255,255,0.2)" }}
+              style={{ width: 44, height: 44, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: remindAlertType === "despertador" ? "#ffffff" : "#0e0e10", borderWidth: 1.5, borderColor: remindAlertType === "despertador" ? "#ffffff" : "rgba(255,255,255,0.2)" }}
             >
               <Feather name="bell" size={15} color={remindAlertType === "despertador" ? "#0e0e10" : "rgba(255,255,255,0.45)"} />
-            </TouchableOpacity>
+            </GoPressable>
             {/* Guardar */}
-            <TouchableOpacity
+            <GoPressable busy={remindSaving} testID="reminder-confirm" accessibilityRole="button"
               onPress={createReminder}
-              activeOpacity={0.82}
+
               style={{ paddingVertical: 10, paddingHorizontal: 20, borderRadius: 10, backgroundColor: "#ffffff" }}
             >
-              <Text style={{ color: "#0e0e10", fontSize: 12, fontWeight: "700", letterSpacing: 0.8 }}>SAVE</Text>
-            </TouchableOpacity>
+              <Text style={{ color: "#0e0e10", fontSize: 12, fontWeight: "700", letterSpacing: 0.8 }}>{lang==="en"?"CONFIRM":"CONFIRMAR"}</Text>
+            </GoPressable>
           </View>
         </View>
       </BottomSheet>
@@ -21998,7 +22052,8 @@ function HomeScreenContent() {
             const CAT_GAP     = listGoSize === "compacto" ?  3 : listGoSize === "grande" ?  5 :  4;
             const ROW_GAP     = listGoSize === "compacto" ?  4 : listGoSize === "grande" ?  8 :  6;
             const GAP_CTRL    = listGoSize === "compacto" ?  6 : listGoSize === "grande" ? 10 :  8;
-            const GAP_CLUSTER = listGoSize === "compacto" ?  4 : listGoSize === "grande" ?  8 :  6;             // ────────────────────────────────────────────────────────────────
+            const GAP_CLUSTER = listGoSize === "compacto" ?  4 : listGoSize === "grande" ?  8 :  6;
+             // ────────────────────────────────────────────────────────────────
             // Orden FIJO — sin reordenamiento dinámico.
             // La posición de cada botón es siempre la misma para crear
             // memoria muscular y evitar confusión.
@@ -22872,7 +22927,7 @@ function HomeScreenContent() {
 
 
       {/* GO CHAT SCREEN — asistente de reservas V1 */}
-      {!calOpen && !directLandingExit && !messagesOpen && goChatScreen}
+      {!calOpen && !directLandingExit && !messagesOpen && !calculatorOpen && !remindOpen && goChatScreen}
 
       {/* MENSAJES GO — pantalla de mensajería interna */}
       {!calOpen && !directLandingExit && !messageEntryId && messagesScreen}
@@ -24846,22 +24901,24 @@ function HomeScreenContent() {
 
 
       {!anyOverlayOpen && !goAuthOpen && !empresaOpen && !adminDashOpen && !rutasMode && kbHeight === 0 && (
-        <View testID="landing-support-orbit" style={{position:"absolute",left:supportRect.x,top:supportRect.y,width:supportRect.width,height:supportRect.height,alignItems:"center",justifyContent:"center",zIndex:100,
-          paddingTop:!compactLandingActive&&!supportMode&&landingCornerPair?1:0}}>
+        <Reanimated.View testID="landing-support-orbit" style={[{position:"absolute",left:supportRect.x,top:supportRect.y,width:supportRect.width,height:supportRect.height,alignItems:"center",justifyContent:"center",zIndex:100,
+          paddingTop:!compactLandingActive&&!supportMode&&landingCornerPair?1:0}, compactLandingActive ? landingOrbitDrag.helpStyle : undefined]}>
           {supportMode ? <GoCloseButton level="container" preserveTouchSize touchSize={supportRect.width} accessibilityLabel="Salir del modo ayuda" onPress={toggleLandingHelp}/> : (
-            <TouchableOpacity testID="landing-help-button" accessibilityRole="button" accessibilityLabel="AYÚDANOS A MEJORAR" onPress={toggleLandingHelp} activeOpacity={1}
-              style={{width:supportRect.width,height:supportRect.height,alignItems:"center",justifyContent:"center"}}>
-              <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-                <PremiumOrbitBtn color="#4A80BD" selected={false} onPress={toggleLandingHelp} icon="message-circle"
-                  label="AYUDA" size={compactLandingActive ? compactLandingGeometry.helpVisualSize : supportRect.width-(landingCornerPair?1:0)} iconSize={compactLandingActive ? Math.round(22*uiScaleFactor) : 22} labelSize={compactLandingActive ? Math.max(8,Math.round(8*uiScaleFactor)) : 8} labelSpacing={0} paddingH={compactLandingActive ? Math.round(6*uiScaleFactor) : 6}/>
-              </View>
-            </TouchableOpacity>
+            <LandingSpecialShortcut testID="landing-help-button" label="AYUDA" icon="message-circle"
+              left={0} top={0} touchSize={supportRect.width} visualSize={fourthLevel.visualSize} onPress={toggleLandingHelp}/>
+
           )}
-        </View>
+        </Reanimated.View>
       )}
+      {landingAdminAuthorized && landingAdminRect && <View testID="landing-admin-corner" pointerEvents="box-none" style={{position:"absolute",left:landingFixedControlAnchors.admin!.x,top:landingFixedControlAnchors.admin!.y,width:fourthLevel.touchSize,height:fourthLevel.touchSize,zIndex:110}}>
+        <LandingAdminShortcut touchSize={fourthLevel.touchSize} visualSize={fourthLevel.visualSize}
+          left={0} top={0} label={lang==="en"?"Open Admin GO":"Abrir Admin GO"}
+          busy={copyingLandingPosition} onLongPress={__DEV__?()=>{void copyLandingPositions();}:undefined}
+          onPress={()=>{Haptics.selectionAsync().catch(()=>{});return handleOpenAdmin();}}/>
+      </View>}
       {/* HUMANITY retains its original slot whenever it fits. */}
-      {fullLandingArchitecture && !anyOverlayOpen && !rutasMode && kbHeight === 0 && orbitSecondLevel === null && humanityPlacement && (
-        renderLandingHumanity(humanityPlacement)
+      {fullLandingArchitecture && !anyOverlayOpen && !rutasMode && kbHeight === 0 && orbitSecondLevel === null && posReady && (
+        renderLandingHumanity(landingHumanityFixedRect)
       )}
       {/* ── HUMANITY GO — módulos globales del sistema ──────────────── */}
       <HumanityScreen

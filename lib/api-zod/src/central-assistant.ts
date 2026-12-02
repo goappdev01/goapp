@@ -15,6 +15,7 @@ export const centralProposalSchema=z.object({id:z.string().uuid(),state:z.enum([
   business:z.string().min(1).max(240),services:z.array(z.string().min(1).max(240)).min(1).max(32),
   startsAt:z.string().datetime({offset:true}),endsAt:z.string().datetime({offset:true}),
   total:z.number().finite().nonnegative(),currency:z.string().length(3),timezone:z.string().min(1).max(100),
+  professional:z.string().min(1).max(240).optional(),partySize:z.number().int().min(1).max(40).optional(),
 }).strict()}).strict();
 export type CentralProposal=z.infer<typeof centralProposalSchema>;
 /** Model-visible operations cannot execute a booking. Execution stays in GO's explicit confirmation route. */

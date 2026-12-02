@@ -15,7 +15,7 @@ function service(){const documents=new Map();let online=true,failDirectory=false
 }}}
 function instance(server,device=local()){
  const core=load('data/businessDemoStore.ts'),central=load('data/centralBusinessStorage.ts'),warnings=[];let authorized=true;
- const canUse=()=>authorized,storage=central.createCentralBusinessStorage({ownerUserId:owner,local:device,remote:server.transport,canUse,onRecoveryNotice:m=>warnings.push(m),
+ const canUse=()=>authorized,storage=central.createCentralBusinessStorage({ownerUserId:owner,local:device,remote:server.transport,canUse,onRecoveryDiagnostic:diagnostic=>warnings.push(diagnostic),
  normalizeLocal:async(id,raw)=>core.createBusinessDemoStore({ownerUserId:owner,companyId:id==='legacy'?undefined:id,storage:device,initialConfig:initial,canUse}).validateSnapshot(raw)});
  const make=()=>core.createBusinessDemoStore({ownerUserId:owner,companyId:company,storage,initialConfig:initial,keepBackup:true,canUse});
  const catalog=load('data/businessDemoCatalog.ts',{'./businessDemoStore':core,'./goSectorData':{}}).createBusinessDemoCatalog({ownerUserId:owner,storage,initialConfig:initial,canUse,serverBookings:false});
@@ -74,7 +74,7 @@ test('a missing primary record recovers an existing local backup without changin
  const server=service(),device=local(),original=await seedDevice(device);const key=prefix+':'+company;
  device.map.set(key+':backup',device.map.get(key));device.map.delete(key);device.map.set(prefix+':catalog:backup',device.map.get(prefix+':catalog'));device.map.delete(prefix+':catalog');const before=new Map(device.map),f=instance(server,device);
  await f.catalog.load();assert.equal(f.catalog.getSelectedStore().getSnapshot().config.businessName,'Restaurante preservado');assert.deepEqual(clone(f.catalog.getSelectedStore().getSnapshot().plan),original.plan);
- assert.match(f.warnings[0],/copia local anterior/);for(const [key,value]of before)assert.equal(device.map.get(key),value);
+ assert.ok(f.warnings.some(item=>item.code==='local_document_backup'));for(const [key,value]of before)assert.equal(device.map.get(key),value);
 });
 test('restaurant group capacity and area persist through the existing central adapter to a cold independent client',async()=>{
  const server=service(),device=local();await seedDevice(device);const a=instance(server,device);await a.storage.prepare();const key=prefix+':'+company,document=JSON.parse(await a.storage.getItem(key));
@@ -129,4 +129,48 @@ test('28 reviewed restaurant products survive durable central-storage restart an
   await b.transformConfig(config=>review.mergeReviewedBusinessCatalog(config,rows,b.businessId));
   const cold=instance(server).make();await cold.load();assert.deepEqual(clone(cold.getSnapshot().config.catalogProducts.map(p=>p.id)),clone(ids));assert.equal(cold.getSnapshot().config.catalogProducts.length,28);
  }finally{await db.close();await rm(dir,{recursive:true,force:true});}
+});
+
+
+test('historical differences are acknowledged once across cold starts without changing either business version',async()=>{
+ const server=service(),device=local();await seedDevice(device);await instance(server,device).catalog.load();
+ const latest=clone(server.documents.get(company));latest.revision++;latest.payload.config.businessName='Central authority';server.documents.set(company,latest);
+ device.map.delete(prefix+':'+company+':central-adopted');const original=device.map.get(prefix+':'+company),a=instance(server,device);
+ const before=JSON.stringify([...server.documents]);await Promise.all([a.storage.prepare(),a.storage.prepare(),a.catalog.load()]);
+ assert.equal(a.warnings.filter(item=>item.code==='local_version_preserved').length,1);assert.equal(device.map.get(prefix+':'+company),original);
+ assert.equal(JSON.stringify([...server.documents]),before);const b=instance(server,device);await b.catalog.load();
+ assert.equal(b.catalog.getSelectedStore().getSnapshot().config.businessName,'Central authority');assert.equal(b.warnings.length,0);
+ assert.equal(JSON.stringify([...server.documents]),before);assert.equal(device.map.get(prefix+':'+company),original);
+});
+test('a stale local legacy reference is diagnostic only and never creates an empty business beside valid central companies',async()=>{
+ const server=service(),source=local();await seedDevice(source);await instance(server,source).catalog.load();
+ const device=local(),historical={version:1,ownerUserId:owner,selected:'legacy',companies:[{id:'legacy',name:'Old unavailable document',archived:false,createdAt:0}]};
+ device.map.set(prefix+':catalog',JSON.stringify(historical));const before=JSON.stringify([...server.documents]),f=instance(server,device);
+ await f.catalog.load();await f.catalog.load();assert.equal(f.catalog.getSelectedId(),company);assert.equal(f.catalog.getSelectedStore().getSnapshot().config.completedSteps.length,8);
+ assert.equal(f.warnings.length,1);assert.equal(f.warnings[0].code,'local_document_unavailable');assert.equal(server.documents.has('legacy'),false);
+ assert.equal(JSON.stringify([...server.documents]),before);assert.equal(device.map.get(prefix+':catalog'),JSON.stringify(historical));
+});
+test('a missing centrally referenced company fails closed instead of returning or writing an empty configuration',async()=>{
+ const server=service(),source=local();await seedDevice(source);await instance(server,source).catalog.load();server.documents.delete(company);
+ const device=local(),before=JSON.stringify([...server.documents]),f=instance(server,device);
+ await assert.rejects(f.catalog.load(),/No se pudo recuperar una empresa guardada/);
+ await assert.rejects(f.make().updateConfig({businessName:'Must never replace the missing document'}),/No se pudo recuperar una empresa guardada/);
+ assert.equal(JSON.stringify([...server.documents]),before);assert.equal(device.map.size,0);
+});
+test('unreadable historical indexes and records cannot block valid central data or leak into diagnostics',async()=>{
+ const server=service(),source=local();await seedDevice(source);await instance(server,source).catalog.load();const central=JSON.stringify([...server.documents]);
+ for(const damaged of ['catalog','legacy','company']){
+  const device=local();if(damaged==='catalog')device.map.set(prefix+':catalog','broken private text');
+  else if(damaged==='legacy')device.map.set(prefix,'broken private text');
+  else {device.map.set(prefix+':catalog',source.map.get(prefix+':catalog'));device.map.set(prefix+':'+company,'broken private text');}
+  const f=instance(server,device);await f.catalog.load();assert.equal(f.catalog.getSelectedId(),company);
+  assert.ok(f.warnings.length);assert.equal(JSON.stringify(f.warnings).includes('private text'),false);assert.equal(JSON.stringify([...server.documents]),central);
+ }
+});
+test('acknowledging a historical conflict never suppresses a later changed recoverable source',async()=>{
+ const server=service(),device=local();await seedDevice(device);await instance(server,device).catalog.load();device.map.delete(prefix+':'+company+':central-adopted');
+ const key=prefix+':'+company,localCopy=JSON.parse(device.map.get(key));localCopy.config.address='Historical copy';device.map.set(key,JSON.stringify(localCopy));
+ await instance(server,device).catalog.load();localCopy.config.address='Changed historical copy';device.map.set(key,JSON.stringify(localCopy));
+ const b=instance(server,device);await b.catalog.load();assert.equal(b.warnings[0].code,'local_version_preserved');
+ assert.notEqual(b.catalog.getSelectedStore().getSnapshot().config.address,'Changed historical copy');assert.equal(JSON.parse(device.map.get(key)).config.address,'Changed historical copy');
 });

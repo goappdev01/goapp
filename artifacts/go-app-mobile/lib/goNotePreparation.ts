@@ -5,9 +5,9 @@ import { reminderIntervals } from "./goTaskReminders";
 import { validNoteDate, validNoteTime, type UnifiedNoteDraft } from "./unifiedNotes";
 
 /** Interpretation only: reuse GO voice/planning rules, with no task writer or navigation. */
-export async function prepareGoNote(text:string){
+export async function prepareGoNote(text:string,options:{localOnly?:boolean}={}){
   const today=localToday();let ai=false;
-  try{ai=(await assistantApi<{interpretation:boolean}>("/capabilities")).interpretation===true;}catch{/* Existing local rules remain available. */}
+  try{if(!options.localOnly)ai=(await assistantApi<{interpretation:boolean}>("/capabilities")).interpretation===true;}catch{/* Existing local rules remain available. */}
   const plan=await interpretGoActions(text,{...emptyGoContext(),active:"note",pending:emptyGoAction(text,"task")},ai);
   const patch:Partial<UnifiedNoteDraft>={content:text};
   if(plan.actions.length!==1)return{patch,notice:"He conservado el dictado. Contiene varias acciones; revisa esta nota antes de guardar."};
@@ -34,5 +34,5 @@ export async function prepareGoNote(text:string){
     const minutes=offsets.length===1?offsets[0]:combined?offsets.reduce((a,b)=>a+b,0):null;
     if(minutes&&Number.isInteger(minutes)&&minutes>0&&minutes<=525600)patch.reminderMinutes=minutes;
   }
-  return{patch,notice:review.times.length?"He preparado el borrador. La hora es ambigua: revísala antes de guardar.":"Borrador preparado con la interpretación disponible de GO. Revisa los datos y elige el destino antes de GUARDAR."};
+  return{patch,timeChoices:review.times,notice:review.times.length?"He preparado el borrador. La hora es ambigua: revísala antes de guardar.":"Borrador preparado con la interpretación disponible de GO. Revisa los datos y elige el destino antes de GUARDAR."};
 }

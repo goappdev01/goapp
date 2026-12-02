@@ -1,3 +1,4 @@
+import {placeLandingExteriorSatellite} from "./landingEspaciosPlacement";
 export type LandingPreset = "compacto" | "estandar" | "grande";
 export type LandingInsets = { top: number; bottom: number; left: number; right: number };
 export type LandingFrame = {
@@ -88,12 +89,24 @@ export function landingPresetScale(preset: LandingPreset) {
   return preset === "compacto" ? 0.83 : preset === "grande" ? 1.12 : 1;
 }
 /** Constrain a requested size only when the actual orbital buttons would be clipped. */
-export function fitLandingScale(preset: LandingPreset, width: number, height: number, insets: LandingInsets) {
+export function fitLandingScale(preset: LandingPreset, width: number, height: number, insets: LandingInsets, directTools = false) {
   const requested = landingPresetScale(preset);
   const room = Math.min(width - insets.left - insets.right - 10, height - insets.top - insets.bottom - 20);
   const fits = (scale: number) => {
     const radius = Math.round(99 * scale) + Math.round(35 * scale);
-    return 2 * (radius * SATELLITE_EXTENT + Math.round(50 * scale) / 2) <= room;
+    const satelliteSize=Math.round(50*scale),legacy=2*(radius*SATELLITE_EXTENT+satelliteSize/2);
+    if(!directTools)return legacy<=room;
+    // The regular outer white ring is bounded by the CAFÉ–MAPA tangent
+    // and its symmetric ADMIN / bottom / top extents. Same existing scale
+    // for every circle; reduce only when the complete composition cannot fit.
+    const orbit=Math.round(99*scale),size=Math.round(65*scale),white=landingFourthLevelSize(satelliteSize);
+    const cafe={x:orbit-size/2,y:-size/2,width:size,height:size,key:"cafe"};
+    const map={x:Math.cos(-Math.PI/8)*radius-satelliteSize/2,y:Math.sin(-Math.PI/8)*radius-satelliteSize/2,width:satelliteSize,height:satelliteSize,key:"map"};
+    const goSize=Math.round(128*scale),go={x:-goSize/2,y:-goSize/2,width:goSize,height:goSize};
+    const reach=4*(radius+size),point=placeLandingExteriorSatellite(cafe,map,go,white.visualSize,{left:-reach,right:reach,top:-reach,bottom:reach},[]);
+    if(!point)return false;
+    const outer=2*Math.max(Math.abs(point.x+point.width/2)+white.touchSize/2,Math.abs(point.y+point.height/2)+white.touchSize/2);
+    return Math.max(legacy,outer)<=room;
   };
   if (fits(requested)) return requested;
   // Existing compact size is the readability floor; the Landing stays static.

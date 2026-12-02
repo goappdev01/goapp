@@ -62,7 +62,8 @@ export function createBusinessDemoCatalog(options: { ownerUserId: string; storag
     let id = uuid(); while (document.companies.some(company => company.id === id)) id = uuid();
     const company = { id, name: trimmed, archived: false, createdAt: Date.now() };
     // Persist the isolated draft before making it selectable. Never reset the selected business.
-    const draft = createBusinessDemoStore({ ...options, companyId: id, keepBackup: true, initialConfig: seedFor(company) });
+    const draft = createBusinessDemoStore({ ...options, companyId: id, keepBackup: true,
+      initialConfig: { ...seedFor(company), businessName: "" } });
     await draft.updateConfig(activity ? { ...activity, plantillaItems: initPlantillaItems(activity.subId),
       services: (SUGGESTED_SERVICES[activity.subId] ?? []).map(service => ({ ...service })),
       hairCatalogReviewRequired: activity.subId === "peluqueria" } : { businessName: trimmed });

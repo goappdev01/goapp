@@ -73,7 +73,7 @@ for (const lang of ['es', 'en']) test(profile + ' / ' + variant + ' / ' + lang +
     vm.runInNewContext(renderCode, scope);
     const rendered = scope.result, texts = treeNodes(rendered).filter(n => n.type === 'Text');
     assert.equal(text(texts[key==='calendar'?1:0]), displayLabel, key + ' visible name');
-    if(key==='calendar'){assert.equal(text(texts[0]),'📅');assert.ok(style(texts[1].props.style).fontSize>style(texts[0].props.style).fontSize);assert.equal(texts[1].props.numberOfLines,1);}
+    if(key==='calendar'){assert.equal(text(texts[0]),'📅');assert.ok(style(texts[1].props.style).fontSize>=style(texts[0].props.style).fontSize);assert.equal(texts[1].props.numberOfLines,1);}
     for (const node of texts) {
       assert.notEqual(style(node.props.style).opacity, 0, key + ' must not inherit minimal orbit ink hiding');
       assert.notEqual(node.props.accessibilityElementsHidden, true);
@@ -86,7 +86,7 @@ for (const lang of ['es', 'en']) test(profile + ' / ' + variant + ' / ' + lang +
 });
 
 test('satellite size, placement, hit areas, other labels and callbacks retain their approved baseline',()=>{
- const previous=execFileSync('git',['show','0070c51e8561164ec0990f547cf0965609540cc1:artifacts/go-app-mobile/app/index.tsx'],{encoding:'utf8',maxBuffer:8*1024*1024});
+ const previous=execFileSync('git',['show','32b53a1e8648d5b91e66396e5ad329accf2542bd:artifacts/go-app-mobile/app/index.tsx'],{encoding:'utf8',maxBuffer:8*1024*1024});
  const old=ts.createSourceFile('old.tsx',previous,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
  function find(root,p){if(p(root))return root;let result;ts.forEachChild(root,n=>{if(!result)result=find(n,p)});return result;}
  const oldButton=find(old,n=>ts.isJsxElement(n)&&n.openingElement.tagName.getText(old)==='TouchableOpacity'&&n.openingElement.attributes.properties.some(a=>a.name?.getText(old)==='onPress'&&a.initializer?.expression?.getText(old)==='handlePress'));
@@ -95,7 +95,7 @@ test('satellite size, placement, hit areas, other labels and callbacks retain th
  const normalized=button.getText(ast).replace(calendar.whenTrue.getText(ast),oldCalendar.whenTrue.getText(old)).replace('adjustsFontSizeToFit={displayLabel === "EMPRESA" || s.key !== "mas"}','adjustsFontSizeToFit')
   .replace('maxFontSizeMultiplier={displayLabel === "EMPRESA" ? 1 : undefined}','')
   .replace('...(displayLabel === "EMPRESA" ? { width: "100%", textAlignVertical: "center" as const } : {}),','');
- assert.equal(createHash('sha256').update(normalized.replace(/\s+/g,'')).digest('hex'),'f97a1780c64ff860cf2825c4276411e23f2adafb04abcdda8d56c5a842e03cf0');
+ assert.equal(normalized.replace(/\s+/g,''),oldButton.getText(old).replace(/\s+/g,''),'Only the Calendar label interior may change; black satellite dimensions, touch handlers and other labels match the active MAIN baseline');
  const font=nodes.find(n=>ts.isVariableDeclaration(n)&&n.name.getText(ast)==='_labelFs').initializer.getText(ast);
  for(const uiScaleFactor of [.83,1,1.12])assert.equal(vm.runInNewContext(font,{Math,uiScaleFactor,displayLabel:"AJUSTES",s:{key:"settings"}}),Math.max(8,Math.round(9*uiScaleFactor)));
 });

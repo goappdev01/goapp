@@ -1,0 +1,58 @@
+{
+  "mission": "Landing GO: acceso directo a redes sociales",
+  "date": "2026-12-02",
+  "baseMain": "55a4e30e761e47a3acbd90cbc4b04959ae492d6b",
+  "scope": {
+    "admin": "Control absoluto en la esquina inferior izquierda, debajo del globo, con la autorizacion efectiva y el manejador anteriores. No se modifican rutas, servicios ni roles.",
+    "social": "REDES reutiliza el hueco orbital anterior de ADMIN y su diametro. Panel inferior directo con ocho marcas, mediante componentes GO y fuentes ya instaladas.",
+    "placement": "Asignacion explicita de accion a hueco; los permisos permanecen asociados a la accion. No modifica otras posiciones ni preferencias.",
+    "launch": "Android intenta el paquete oficial mediante ExpoIntentLauncher cuando esta disponible. WhatsApp y Telegram disponen de manejadores nativos documentados. HTTPS permite asociaciones nativas por el sistema y alternativa web. La eleccion final depende de instalacion, asociaciones y preferencias del dispositivo; no se simulan aperturas.",
+    "privacy": "Sin OAuth, vinculacion, inventario de apps, coordenadas, contactos ni contenidos enviados. Apertura solo por pulsacion explicita."
+  },
+  "preserved": [
+    "Resto de orbitas, diametros, posiciones y paneles",
+    "QR y lateralidad",
+    "GO Espacios, GO IA, catalogos y reservas",
+    "PC1, 8089, Tailscale, configuracion API",
+    "Fabrica apagada; sin llamadas de pago"
+  ],
+  "verification": {
+    "geometry": "Comparacion con fixture MAIN base: 320/360/375/390/430/768/1024 puntos, tres tamanos, ambas manos, perfiles ADMIN/USER/BUSINESS. Resto de posiciones y diametros iguales; REDES en hueco anterior; ADMIN bajo globo y en area segura.",
+    "permissions": "Predicado efectivo y manejador ADMIN conservados integramente. Pruebas existentes de carga, revocacion, expiracion, cambio de cuenta, doble pulsacion y servidor protegido.",
+    "links": "Adaptadores aislados: ocho destinos, apertura nativa disponible o ausente, alternativa HTTPS, fallo final sin bucle, destino desconocido rechazado. No equivalen a pruebas fisicas de las apps.",
+    "ui": "Montaje del componente real React: ocho iconos de marca existentes, sin apertura al montar, etiquetas accesibles, columnas adaptadas, pulsacion y error contextual.",
+    "typescript": "tsc -p tsconfig.json --noEmit: PASS",
+    "diff": "git diff --check: PASS",
+    "publication": "Verificar commit remoto y sourcesContent del bundle iOS 8088 frente a Git; registro operativo fuera del repositorio.",
+    "physical": "Pendiente de Raul en iPhone: posiciones ADMIN/REDES, retorno y ocho apps/web. Android/tablet pendientes fisicamente.",
+    "historicalTests": "Dos expectativas antiguas de AYUDA opuesta al QR estaban ya superadas en MAIN 55a4e30. Se comprueba identidad geometrica antes/despues y se actualizan para el hueco USUARIO-OTRO aprobado, manteniendo todas las comprobaciones de QR y pulsaciones independientes."
+  },
+  "systemsNotRequiringChanges": [
+    "Backend/Railway",
+    "Supabase/migraciones",
+    "Credenciales/permisos",
+    "Dependencias/configuracion nativa"
+  ],
+  "officialReferences": [
+    {
+      "url": "https://reactnative.dev/docs/linking.html",
+      "checked": "2026-12-02"
+    },
+    {
+      "url": "https://developer.apple.com/documentation/Xcode/allowing-apps-and-websites-to-link-to-your-content",
+      "checked": "2026-12-02"
+    },
+    {
+      "url": "https://faq.whatsapp.com/425247423114725/",
+      "checked": "2026-12-02"
+    },
+    {
+      "url": "https://core.telegram.org/api/links",
+      "checked": "2026-12-02"
+    },
+    {
+      "url": "https://docs.expo.dev/versions/latest/sdk/intent-launcher/",
+      "checked": "2026-12-02"
+    }
+  ]
+}

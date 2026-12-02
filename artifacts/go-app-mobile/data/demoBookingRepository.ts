@@ -80,8 +80,8 @@ function createLocalDemoBookingRepository(store: BusinessDemoStore, options: Rep
   };
   // The local continuous adapter must never advertise a phased plan it cannot validate.
   const requireSupportedTiming=(config:BusinessConfig,ids:string[])=>{if(config.services.some(service=>ids.includes((service.catalogId??serviceId(service.name)))&&(service.timing?.configurationStatus==="pending"||service.timing?.mode==="phases"||!!service.timing?.professionalTimings)))throw new Error("Las reservas por fases requieren el motor de servidor; la DEMO local no confirma estos horarios.");};
-  const slotsFor = (data: BusinessDemoData, itemId: string, dateISO: string, id?: string, serviceIds = [itemId]): SlotWithStatus[] => {
-    if (!dateValid(dateISO) || !businessFor(data)) return [];
+  const slotsFor = (data: BusinessDemoData, itemId: string, dateISO: string, id?: string, serviceIds = [itemId], peopleCount = 1): SlotWithStatus[] => {
+    if (!dateValid(dateISO) || !businessFor(data) || !Number.isInteger(peopleCount) || peopleCount < 1 || peopleCount > 40) return [];
     if (serviceIds[0] !== itemId) return [];
     requireSupportedTiming(data.config,serviceIds);
     let item: BookableItem;
@@ -89,10 +89,10 @@ function createLocalDemoBookingRepository(store: BusinessDemoStore, options: Rep
     const member = id ? staffFor(data.config).find(person => person.id === id) : undefined; if (id && !member) return [];
     const shifts = companyShifts(data.config, dateISO), slots: SlotWithStatus[] = [], seen = new Set<string>();
     for (const shift of shifts) for (let start=shift.from; start+item.durationMinutes<=shift.to; start+=item.durationMinutes) {
-      const candidate = { startDatetime: iso(dateISO,start), endDatetime: iso(dateISO,start+item.durationMinutes) };
+      const candidate = { startDatetime: iso(dateISO,start), endDatetime: iso(dateISO,start+item.durationMinutes), peopleCount };
       if (!isValidDemoLocalInterval(candidate.startDatetime, candidate.endDatetime, item.durationMinutes) || Date.parse(candidate.startDatetime) <= now() || seen.has(candidate.startDatetime)) continue; seen.add(candidate.startDatetime);
       const available = resourceOptions(data,item,member,serviceIds).filter(resource => freeResource(data,item,candidate,resource.staff,undefined,resource.elementId,serviceIds));
-      slots.push({ ...candidate, availableUnits: available.length, totalUnits: resourceOptions(data,item,member,serviceIds).length,
+      slots.push({ startDatetime: candidate.startDatetime, endDatetime: candidate.endDatetime, availableUnits: available.length, totalUnits: resourceOptions(data,item,member,serviceIds).length,
         isAvailable: available.length > 0, isBlocked: false });
     }
     return slots;
@@ -285,7 +285,7 @@ function createLocalDemoBookingRepository(store: BusinessDemoStore, options: Rep
       return { ...config, catalogProducts: [...(config.catalogProducts ?? []).filter(row => row.id !== item.id), clone(item)] };
     }),
     getStaff: async (id:string) => { requireBusiness(id); return staffFor((await store.load()).config).filter(person => person.active); },
-    getAllSlots: async (id:string,item:string,date:string,professional?:string,serviceIds?:string[]) => { requireBusiness(id); return slotsFor(await store.load(),item,date,professional,serviceIds); },
+    getAllSlots: async (id:string,item:string,date:string,professional?:string,serviceIds?:string[],peopleCount?:number) => { requireBusiness(id); return slotsFor(await store.load(),item,date,professional,serviceIds,peopleCount); },
     changeBooking,
     createHold: (input:BookingInput) => claim({...input,status:"HOLD"}),
     claimSlot: (input:DemoBooking) => claim(input),
@@ -338,7 +338,7 @@ export function createDemoCatalogBookingRepository(catalog: import("./businessDe
     getBookableItems: id => forBusiness(id).getBookableItems(id), getStaff: id => forBusiness(id).getStaff(id),
     getCatalogItems: id => forBusiness(id).getCatalogItems(id),
     quoteCatalog: (id, roots, selected) => forBusiness(id).quoteCatalog(id, roots, selected),
-    getAllSlots: (id, item, date, professional, serviceIds) => forBusiness(id).getAllSlots(id, item, date, professional, serviceIds),
+    getAllSlots: (id, item, date, professional, serviceIds, peopleCount) => forBusiness(id).getAllSlots(id, item, date, professional, serviceIds, peopleCount),
     getAvailableDates: selected.getAvailableDates ? (id,services,date,professional,days)=>forBusiness(id).getAvailableDates!(id,services,date,professional,days) : undefined,
     changeBooking: (id,businessId,actor,operation,input) => forBusiness(businessId).changeBooking(id,businessId,actor,operation,input),
     createHold: input => forBusiness(input.businessId).createHold(input), claimSlot: input => forBusiness(input.businessId).claimSlot(input),

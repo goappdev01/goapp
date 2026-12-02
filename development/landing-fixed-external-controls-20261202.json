@@ -1,0 +1,36 @@
+{
+  "mission": "Correccion de controles externos en los tres tamanos; continuidad del congelado de posiciones personales",
+  "date": "2026-12-02",
+  "baseMain": "be6569339a3682a19f9a860ae9b738e28a06b329",
+  "scope": {
+    "humanity": "Una unica instancia raiz, anclada arriba a la izquierda; referencia grande independiente del preset seleccionado y de la traslacion. Reutiliza el PNG real, iluminacion, texto, accion y permisos existentes. Retirada del contenedor estrecho de contenido, donde la combinacion de coordenadas raiz y relativas podia dejar el contenido recortado.",
+    "admin": "Posicion inferior izquierda independiente de la geometria orbital. En disposicion diestra queda sobre el QR con separacion tactil positiva; en disposicion zurda conserva la izquierda aunque QR mantenga su lado existente. Grande desciende 8 puntos cuando queda espacio, sin recortes.",
+    "orbits": "No cambian diametros, angulos, distancias, motor de posicion ni registros guardados. Se mantiene el arrastre manual.",
+    "readOnlyOwnerTool": "En desarrollo, ADMIN autorizado puede mantener ADMIN para copiar las tres preferencias orbitales. Solo lectura de cuatro claves de su cuenta y alineacion; salida sin ID ni credenciales; sin peticiones de red ni escrituras. Se comprueba identidad antes y despues de leer. Operacion explicita, con bloqueo de doble ejecucion y feedback."
+  },
+  "verification": {
+    "directedTests": "57 pruebas superadas: tres presets, cinco superficies, ambos lados; componente real con foto/iluminacion/texto/accion; JSX real de ADMIN y QR; permisos ADMIN y regresion del arrastre y persistencia.",
+    "typescript": "tsc -p tsconfig.json --noEmit: PASS",
+    "diff": "git diff --check",
+    "visual": "Previsualizacion tecnica de los controles externos de los tres tamanos, revisada con el PNG real y posiciones calculadas por la pantalla. Las orbitas personales no se dibujan ni se simulan.",
+    "pendingPhysical": "Confirmacion visual de Raul en iPhone de HUMANITY/ADMIN/QR. No se declara captura fisica.",
+    "approvedDefaultPositions": "Pendiente de recuperar los tres registros reales del dispositivo. No se han inventado coordenadas ni establecido nuevos defaults."
+  },
+  "inspectorDependency": {
+    "device": "El iPhone aparece en json/list de 8088.",
+    "connection": "El control de Origin exige un cliente local valido. Se uso el cliente ya instalado por Expo con el origen local permitido, sin desactivar controles. La conexion nativa se corta o no responde a Runtime.enable/evaluate; no se obtuvieron registros.",
+    "fallback": "Copia local explicita de las posiciones mediante pulsacion larga en ADMIN; el propietario puede pegarlas en Codex para completar la fijacion exacta sin secretos."
+  },
+  "systemsUnchanged": [
+    "PC1",
+    "8089",
+    "Backend/API/Railway",
+    "Supabase",
+    "Tailscale",
+    "Credenciales y roles",
+    "GO IA/presupuesto/reservas",
+    "Fabrica apagada"
+  ],
+  "dependenciesAdded": false,
+  "paidCalls": 0
+}
