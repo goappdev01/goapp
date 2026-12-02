@@ -1,0 +1,55 @@
+# SALÓN: recuperación y mejora fotográfica — PC1 8089
+
+## Alcance y protección
+
+Trabajo aislado de `codex/go-spaces-guided-capture-20261201`, partiendo de `8221d3527c618526b6ba72acb3d612b11e3cfb34`. Sin cambios en MAIN, 8088, PC2/PC3, servicios, permisos o reconstrucciones externas. No se modifica el visor ni el repositorio de incidencias que el propietario ha validado físicamente.
+
+## Material disponible y recuperación
+
+La consulta de solo lectura de `go_spaces`, `go_space_media` y `storage.objects` verifica un único vídeo remoto de SALÓN, `mx4m3g1g-u67nvvn4kq`: 38.418.233 bytes, 77,433333 s, H.264, 1920 × 1080, 30 fps. SHA-256 `2a705afc1f24a69f7da7f4969f7129b27f1bac1371a1dff222407958bbd8f520`. La copia repetida en Descargas tiene el mismo hash: no es otra perspectiva.
+
+Es una copia preparada. Los metadatos conservan el hash del MOV original de 84.682.807 bytes (`08e9b4e3e501f23932f76fb678f698a3c9430b96810db8f7d7bb50e487e3bf54`); ese original no está en Storage. Los diez pendientes comunicados por el propietario no constan en el servidor. Su cantidad y recuperabilidad todavía requieren leer la cola y archivos privados del iPhone; no se presupone que hayan desaparecido.
+
+Se incorpora recuperación optativa **solo en 8089 y para SALÓN**: «Conservar originales en PC1», en Vídeos guardados. Revalida el acceso contra la API oficial, copia el MOV/MP4 original por IDs de la cola/catálogo del espacio y devuelve recibos con tamaño y SHA-256. No borra archivos ni entradas de cola, no envía al proveedor, no cambia permisos. Reintentos idénticos no duplican el original; bytes diferentes se conservan separadamente. Archivos interrumpidos quedan como `.partial`, nunca como una copia completa. No hay ruta pública de descarga.
+
+Destino privado: `%LOCALAPPDATA%\GO Espacios\recovered\<spaceId>`. La copia preparada ya está archivada y verificada. La recuperación de los pendientes necesita que el iPhone ejecute esta transferencia; Windows no puede leer por sí solo el sandbox de Expo Go.
+
+## Defecto encontrado y corrección ejecutada
+
+La representación anterior de SALÓN eran 327.807 puntos de color medidos y una malla invisible de inspección. No eran gaussianas entrenadas. La geometría procedía de 111 cámaras registradas de 155 candidatas; había otros componentes desconectados. Una imagen que supera controles de iluminación/detalle no acredita profundidad o cobertura geométrica.
+
+La exportación texturizada OpenMVS original y la OBJ independiente muestran aproximadamente **96,47 % de centroides de triángulos muestreados negros**. La prueba de control sobre la misma escena de baja resolución, sin corrección global/local de uniones de color, reduce esa cifra a **0,227 %**. La escena con imágenes de mayor resolución y esas correcciones desactivadas da **0,220 %**. Esto identifica la etapa de nivelación de color como causa del ennegrecimiento; no es un fallo de navegación de GO. No se atribuye todavía a una de las dos correcciones por separado.
+
+Se genera GLB con UV por esquina a partir del OBJ medido, JPEG fotográfico incrustado, material sin iluminación artificial y doble cara. Sin decimación ni cierre de huecos. No se retocan paredes, objetos ni texturas con IA.
+
+Nueva versión servida privadamente: `5bc2be01-8fdd-4157-82c1-5a2313d1aa67`, versión espacial `8f862eb5-610b-4026-8f2e-97bf61a4a20f`, 14.779.608 bytes, 465.094 triángulos, atlas 4096². SHA-256 `ab054a7b681c770d097067dfcf925f6a66ba8f31033bfae00ae3d39e092e9ae7`. Nombre «SALÓN · texturas».
+
+Verificación real en el mismo `SpaceModelReview.dom.tsx`: muestra puerta, cuadro, lámpara, suelo y mobiliario con fotografía reconocible. Se ha girado y usado la vista general. Persisten huecos grandes, techo incompleto y zonas sin geometría; **no es aún una reconstrucción comercialmente aceptada**.
+
+Evidencias privadas en `%LOCALAPPDATA%\GO Espacios\salon-quality-20261202`: `after-texture-front.png`, `after-texture-missing-view.png`, `after-texture-overview.png`. Los candidatos rechazados se conservan fuera del catálogo. Todos los modelos anteriores siguen intactos.
+
+## Geometría e incidencias
+
+Comparación de las 1.395.282 esquinas: diferencia máxima `9,5367431640625e-7` unidades de modelo por redondeo OBJ; misma orientación y cámara inicial. 59/81 rayos alcanzan la malla nueva. Dos puntos distintos y sus normales/cámaras/versiones sobreviven una serialización y lectura exactas. No se ha migrado ninguna incidencia anterior ni certificado precisión de 15 cm. La nueva versión tiene IDs propios, por lo que un anclaje antiguo sigue abriendo su modelo anterior.
+
+## Extracción y ampliación geométrica
+
+Se reutiliza la auditoría completa de los 2.323 fotogramas ya decodificados, sin repetirla. Selección de la mejor puntuación de detalle aceptada por cada medio segundo: **155 JPEG a resolución nativa 1920 × 1080**, sin escalarlos a 1280. Los originales y sus hashes permanecen intactos. Los umbrales de luz/detalle no rechazaron candidatos; esto no certifica enfoque óptico, solapamiento ni geometría. Se excluyen del procesamiento los demás candidatos temporales, no del vídeo conservado.
+
+Carpeta `salon-quality-20261202\best-1080`: manifiesto de cada fotograma con instante real, puntuación, tamaño y hash; base COLMAP independiente. Extracción SIFT CPU terminada; emparejamiento global en ejecución para intentar conectar más perspectivas que la pasada secuencial anterior. No se publicará una nueva geometría sin comprobar registro, texturas, alineación y visor. Los diez pendientes no se incluyen ficticiamente en este cálculo.
+
+## Motores y límites contrastados
+
+- [COLMAP](https://colmap.github.io/tutorial.html): poses y reconstrucción dispersa local; OpenMVS permite densificación y texturas CPU con los recursos ya instalados. Es el recorrido gratuito efectivamente ejecutado.
+- [OpenMVS, opciones de texturizado v2.4](https://github.com/cdcseacave/openMVS/blob/v2.4.0/apps/TextureMesh/TextureMesh.cpp): prueba controlada con `--global-seam-leveling 0 --local-seam-leveling 0 --close-holes 0 --decimate 1 --sharpness-weight 0`.
+- [KIRI 3DGS imágenes](https://docs.kiriengine.app/3dgs-scan/image-upload/): puede procesar imágenes y generar gaussianas más malla opcional. No se ha enviado ninguna imagen ni vídeo ni iniciado otra tarea. El fallo previo de SALÓN queda conservado.
+- [3DGS de referencia](https://github.com/graphdeco-inria/gaussian-splatting#hardware-requirements): requiere GPU CUDA de capacidad 7.0+. La GT 710 de PC1 tiene 1 GB; esta no es una ruta local viable de calidad equivalente. Las gaussianas de COCINA no corresponden a SALÓN y no se reutilizan como si fueran suyas.
+- [OpenSplat](https://github.com/WebODM/OpenSplat): alternativa libre que admite CPU, documentada como aproximadamente 100 veces más lenta; necesitaría compilación y dependencias que no están disponibles en PC1 (`cmake`, `cl`, `nvcc` no encontrados). No se compra el binario ni se hace una instalación masiva para aparentar una solución inmediata.
+
+## Pruebas y acceso
+
+TypeScript móvil superado. Pruebas dirigidas de recuperación, aislamiento, versiones, persistencia de incidencias, calendario e interacción espacial superadas (fixtures expresamente separados del modelo real). Bundle iOS de 8089 contiene la recuperación y los módulos de incidencias; la confirmación no se basa solo en HTTP 200.
+
+Expo Go: `exp://100.105.48.111:8089` → GO Espacios → Planos → Espacios realistas → SALÓN → **Ver SALÓN · texturas** → Pantalla completa. La versión anterior «Ver SALÓN» permanece disponible con sus incidencias.
+
+Pendientes: recuperar material del iPhone, completar y comparar el nuevo cálculo geométrico, combinar únicamente grabaciones verificadas del mismo espacio, rendimiento/calidad física en iPhone y aceptación del propietario. No se declara cumplido el objetivo comercial.

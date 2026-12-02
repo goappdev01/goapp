@@ -29,6 +29,7 @@ import { SpaceFloatingNavigation } from "./SpaceFloatingNavigation";
 import { GuidedRoomCapture, type GuidedVideoContext } from "./GuidedRoomCapture";
 import { describeVideoReview, inspectVideoFrames, type CapturedVideoReview } from "./videoCaptureReview";
 import { SpaceOrbitWheel } from "./SpaceOrbitWheel";
+import { canRecoverCapturesOnPc1, recoverCapturesOnPc1 } from './localCaptureRecovery';
 import { SPACE_CAPTURE_NAV_CLEARANCE, SPACE_CAPTURE_ORBIT_ACTIONS } from "./spaceOrbit";
 
 const newId = () => globalThis.crypto?.randomUUID?.() ?? "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
@@ -53,6 +54,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
   const [name, setName] = useState("");
   const [remote, setRemote] = useState<SpaceAttachment[]>([]);
   const [pending, setPending] = useState<SpaceAttachment[]>([]);
+  const [recoveryProgress, setRecoveryProgress] = useState<string | null>(null);
   const [jobs, setJobs] = useState<SpaceReconstructionJob[]>([]);
   const [jobsLoading, setJobsLoading] = useState(false);
   const [review, setReview] = useState<{ jobId: string | null; modelUrl: string; splatUrl: string | null;
@@ -690,6 +692,20 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
     finally { setBusy(false); }
   };
 
+  const recoverOriginals = async () => {
+    if (!selected || busy) return;
+    const spaceId = selected.id;
+    setBusy(true); setError(''); setRecoveryProgress('Conservando vídeos en PC1…');
+    try {
+      const queue = await spaceCaptureDraftStore.load(userId, spaceId);
+      const result = await recoverCapturesOnPc1(userId, spaceId, [...queue, ...remote],
+        (done, total) => setRecoveryProgress(`Conservando vídeos · ${done}/${total}`));
+      setRecoveryProgress(`${result.saved} vídeos conservados en PC1${result.missing ? ` · ${result.missing} archivos no disponibles en este dispositivo` : ''}`);
+      if (result.failed) setError(`${result.failed} copias siguen pendientes. Los vídeos y su cola se conservan; puedes reintentar.`);
+    } catch (cause) { setError(errorText(cause)); setRecoveryProgress(null); }
+    finally { setBusy(false); }
+  };
+
   const open = async (item: SpaceAttachment) => {
     if (!selected || busy) return;
     setBusy(true); setError("");
@@ -945,6 +961,10 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
         </View>
         {!!captureReviewNotice && <Text style={styles.note}>{captureReviewNotice}</Text>}
         {loading && <ActivityIndicator color="#087def" accessibilityLabel="Actualizando vídeos" />}
+        {canRecoverCapturesOnPc1(selected.id) && <Pressable accessibilityRole="button" disabled={busy} busy={busy}
+          onPress={recoverOriginals} style={styles.retryAction}>
+          <Feather name="download-cloud" size={16} color="#17365f" />
+          <Text style={styles.retryText}>{recoveryProgress || 'Conservar originales en PC1'}</Text></Pressable>}
         {pending.length > 0 && <Pressable accessibilityRole="button" disabled={busy} busy={busy}
           onPress={() => retry()} style={styles.retryAction}>
           <Feather name="refresh-cw" size={16} color="#17365f" />

@@ -9,6 +9,7 @@ const PREFIX = '/_go-spaces-local/';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const defaultRoot = () => join(process.env.LOCALAPPDATA || join(homedir(), '.local', 'share'), 'GO Espacios', 'models');
 function createLocalSpaceModelMiddleware(options = {}) {
+  const recovery = require('./local-space-recovery-server.cjs').createLocalSpaceRecoveryMiddleware(options.recovery || {});
   const root = options.root || defaultRoot(), fetcher = options.fetch || fetch, now = options.now || Date.now;
   const tickets = new Map();
   const json = (res, status, value) => { res.writeHead(status, { 'Content-Type': 'application/json',
@@ -37,6 +38,7 @@ function createLocalSpaceModelMiddleware(options = {}) {
     return models;
   }
   return async function localModels(req, res, next) {
+    if (req.url?.startsWith('/_go-spaces-local/recover/')) return recovery(req, res, next);
     if (!req.url?.startsWith(PREFIX)) return next();
     if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Headers': 'Authorization,Content-Type', 'Access-Control-Allow-Methods': 'POST,GET,OPTIONS' }); res.end(); return; }
