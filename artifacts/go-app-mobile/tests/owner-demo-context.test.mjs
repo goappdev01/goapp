@@ -12,13 +12,14 @@ const ownerId="11111111-1111-4111-8111-111111111111";
 function fixture(dev=true,{realCatalog=false,memory=new Map()}={}) {
   let admin={isOwner:true,userId:ownerId,checking:false},view={view:"BUSINESS"},hook;
   const instances=new Map(),effects=[],stores=[],alerts=[],ownerChecks=[],timers=new Map(),stateListeners=new Set();
+  let catalogError, catalogLoads=0;
   let ownerResult=true,deferredCheck,deferredResolve,deferredWrite,writeResolve,timerId=0;
   const React={
     createContext:value=>({value,Provider:"Provider"}), useContext:context=>context.value,
     createElement:(type,props,...children)=>({type,props:props??{},children}),
     useRef:value=>{const i=hook.cursor++;return hook.slots[i]??=( {current:value});},
-    useState:value=>{const i=hook.cursor++;hook.slots[i]??={value};
-      return [hook.slots[i].value,next=>{hook.slots[i].value=typeof next==="function"?next(hook.slots[i].value):next;}];},
+    useState:value=>{const i=hook.cursor++,state=hook.slots[i]??={value};
+      return [state.value,next=>{state.value=typeof next==="function"?next(state.value):next;}];},
     useMemo:(fn,deps)=>{const i=hook.cursor++,old=hook.slots[i];if(!old||!same(old.deps,deps))hook.slots[i]={deps,value:fn()};return hook.slots[i].value;},
     useCallback:(fn,deps)=>React.useMemo(()=>fn,deps),
     useLayoutEffect:(fn,deps)=>React.useEffect(fn,deps),
@@ -45,7 +46,7 @@ function fixture(dev=true,{realCatalog=false,memory=new Map()}={}) {
       const config={businessName:"GO Prueba",completedSteps:[]},listeners=new Set();
       const store={owner:options.ownerUserId,canUse:options.canUse,getSnapshot:()=>({config,ownerUserId:options.ownerUserId}),subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn);},
         load:async()=>{assert.equal(options.canUse(),true);store.loads++;},loads:0,
-        writes:[],updateConfig:async patch=>{assert.equal(options.canUse(),true);if(deferredWrite)await deferredWrite;assert.equal(options.canUse(),true);store.writes.push(patch);Object.assign(config,patch);for(const listener of listeners)listener();}};stores.push(store);return {getSelectedStore:()=>store,subscribe:store.subscribe,load:async()=>{},getStores:()=>[store]};
+        writes:[],updateConfig:async patch=>{assert.equal(options.canUse(),true);if(deferredWrite)await deferredWrite;assert.equal(options.canUse(),true);store.writes.push(patch);Object.assign(config,patch);for(const listener of listeners)listener();}};stores.push(store);return {getSelectedStore:()=>store,subscribe:store.subscribe,load:async()=>{catalogLoads++;if(catalogError)throw catalogError;},getStores:()=>[store]};
     }},
   });
   let context={loaded:false};
@@ -66,6 +67,7 @@ function fixture(dev=true,{realCatalog=false,memory=new Map()}={}) {
     if(component===provider.OwnerBusinessDemoProvider)context=tree.props.value;return tree;
   };
   return {provider,indicator,stores,alerts,AppState,render,ownerChecks,timers,memory,storage,storeModule,
+    setCatalogError:error=>{catalogError=error;},get catalogLoads(){return catalogLoads;},
     setOwnerResult:result=>{ownerResult=result;},
     deferStoreWrite:()=>{deferredWrite=new Promise(resolve=>writeResolve=resolve);}, resolveStoreWrite:()=>writeResolve(),
     deferOwnerCheck:()=>{deferredCheck=new Promise(resolve=>deferredResolve=resolve);},
@@ -307,4 +309,20 @@ test("Calendar requests readable light status icons without changing Landing or 
   const value=overrides=>{const scope={exports:{},...flags,...overrides}; vm.runInNewContext(ts.transpileModule("exports.value=("+expression+");",{compilerOptions:{ esModuleInterop: false, alwaysStrict: false,target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,scope);return scope.exports.value;};
   assert.equal(value({calOpen:true}),"light"); assert.equal(value({calOpen:true,empresaOpen:true}),"light");
   assert.equal(value({calOpen:false,empresaOpen:true}),"dark"); assert.equal(value({calOpen:false}),"light");
+});
+
+
+test("background business recovery errors never open global alerts and a single-flight contextual retry restores the same store",async()=>{
+ const f=fixture();f.setCatalogError(Error('private company and legacy diagnostic'));f.render(f.provider.OwnerBusinessDemoProvider,base);await f.flush();f.render(f.provider.OwnerBusinessDemoProvider,base);
+ assert.equal(f.value.syncProblem,true);assert.equal(f.value.demo,undefined);assert.equal(f.alerts.length,0);const loads=f.catalogLoads;
+ for(const view of ['USER','ADMIN','BUSINESS','SPACES']){f.setView(view);f.render(f.provider.OwnerBusinessDemoProvider,base);await f.flush();}
+ assert.equal(f.catalogLoads,loads,'Navigation never restarts recovery');assert.equal(f.alerts.length,0);
+ f.setCatalogError(undefined);const retry=f.value.retrySync;await Promise.all([retry(),retry()]);f.render(f.provider.OwnerBusinessDemoProvider,base);await f.flush();f.render(f.provider.OwnerBusinessDemoProvider,base);
+ assert.equal(f.catalogLoads,loads+1);assert.equal(f.value.syncProblem,false);assert.equal(f.value.demo,f.stores[0]);assert.equal(f.alerts.length,0);
+});
+test("an old session recovery failure is not displayed or retried as another account",async()=>{
+ const f=fixture();f.setCatalogError(Error('old owner failure'));f.render(f.provider.OwnerBusinessDemoProvider,base);await f.flush();f.render(f.provider.OwnerBusinessDemoProvider,base);
+ assert.equal(f.value.syncProblem,true);const oldRetry=f.value.retrySync,loads=f.catalogLoads;
+ f.setAdmin({userId:'22222222-2222-4222-8222-222222222222',isOwner:false});f.render(f.provider.OwnerBusinessDemoProvider,base);await oldRetry();
+ assert.equal(f.value.syncProblem,false);assert.equal(f.value.demo,undefined);assert.equal(f.catalogLoads,loads);assert.equal(f.alerts.length,0);
 });

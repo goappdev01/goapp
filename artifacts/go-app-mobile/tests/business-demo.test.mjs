@@ -271,7 +271,8 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
     "@/contexts/GoAdminAccessContext": { useAdminAccess: () => ({ userId: owner, isOwner: ownerIdentity, allowed: adminAllowed }) },
     "./OwnerBusinessDemoContext": { useOwnerBusinessDemo: () => ({ demo: authorized ? data.store : undefined, loaded: authorized, config: authorized ? data.store.getSnapshot().config : undefined }) },
     "./DemoCompanyManager": { DemoCompanyManager: "DemoCompanyManager" },
-    "@/contexts/OwnerBusinessDemoContext": { useOwnerBusinessDemo: () => ({ catalog: data.catalog, demo: authorized ? data.store : undefined, loaded: authorized, locationReturn: undefined, beginLocationReturn: () => 1, consumeLocationReturn: () => true, finishLocationReturn() {}, clearLocationReturn() {}, saveDeviceCoordinates: async (coordinates, expectedUserId, countryCode) => { if (!authorized || expectedUserId !== owner) throw new Error("Denied owner"); await data.store.updateConfig({coordinates, ...(countryCode ? {countryCode} : {})}); } }) },
+    "@/contexts/OwnerBusinessDemoContext": { useOwnerBusinessDemo: () => ({ catalog: data.catalog, demo: authorized ? data.store : undefined, loaded: authorized,
+      syncProblem: data.syncProblem, retrySync: data.retrySync, locationReturn: undefined, beginLocationReturn: () => 1, consumeLocationReturn: () => true, finishLocationReturn() {}, clearLocationReturn() {}, saveDeviceCoordinates: async (coordinates, expectedUserId, countryCode) => { if (!authorized || expectedUserId !== owner) throw new Error("Denied owner"); await data.store.updateConfig({coordinates, ...(countryCode ? {countryCode} : {})}); } }) },
     "./GoBusinessAccessContext": { useBusinessAccess: () => ({ allowed: false }) },
     "@/contexts/GoBusinessConfigContext": { useBusinessConfig: configApi },
     "@/contexts/LanguageContext": { useLanguage: () => ({ lang, locale: lang === "en" ? "en-US" : "es-ES", t: key => key.startsWith("floor_") ? localized[lang][key] : key }) },
@@ -2391,4 +2392,14 @@ test('restaurant wizard has one GO IA menu reader, no classic entry points, and 
  await control('service-import-go-ai').props.onPress();assert.equal(sheet().props.automaticMenu,true);assert.equal(sheet().props.isAi,true);assert.equal(sheet().props.aiAvailable,true);assert.equal(sheet().props.selectionId,undefined);
  await sheet().props.onChooseAiCamera();assert.equal(sheet().props.cameraMode,true);await sheet().props.onCameraCaptured({uri:'file://accepted',width:2000,height:3000});assert.match(sheet().props.selectionId,/^[0-9a-f-]{36}$/);assert.equal(sheet().props.sourceFile.mime,'image/jpeg');assert.equal(classic,0);assert.equal(probes,1);
  sheet().props.onClose();assert.equal(sheet().props.sourceFile,null);assert.deepEqual(JSON.parse(JSON.stringify(f.store.getSnapshot().config)),prior);assert.equal(ui.calls.external,0);
+});
+
+
+test("business recovery issues stay inside Empresa with an actionable retry, no editor fallback and preserved navigation",async()=>{
+ const f=dataFixture();f.syncProblem=true;let retried=0;f.retrySync=async()=>{retried++;};
+ const ui=uiFixture(f),Panel=ui.load('components/empresa/EmpresaPanel.tsx').EmpresaPanel,props={visible:true,previewReadOnly:true,initialModulo:'empresa_config',onClose(){}};
+ ui.render(Panel,props);let tree=ui.render(Panel,props);assert.ok(nodes(tree).some(n=>n.props.testID==='business-sync-problem'));
+ assert.equal(component(tree,'EmpresaConfigScreen'),undefined);assert.equal(ui.alerts.length,0);
+ const retry=button(tree,'Reintentar sincronización');assert.ok(retry);await retry.props.onPress();assert.equal(retried,1);
+ f.syncProblem=false;tree=ui.render(Panel,props);assert.equal(nodes(tree).some(n=>n.props.testID==='business-sync-problem'),false);assert.ok(component(tree,'EmpresaConfigScreen'));
 });

@@ -5,12 +5,17 @@ export type BusinessDocumentTransport = {
   read(document: string): Promise<BusinessDocument>;
   write(document: string, payload: unknown, expectedRevision: number): Promise<BusinessDocument>;
 };
+export type BusinessRecoveryDiagnostic = {
+  code: "local_directory_backup" | "local_directory_unreadable" | "local_document_backup"
+    | "local_document_unavailable" | "local_version_preserved" | "local_document_unreadable";
+  document: string;
+};
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const stable = (value: unknown): string => JSON.stringify(value, (_key, item) => item && typeof item === "object" && !Array.isArray(item)
   ? Object.fromEntries(Object.entries(item).sort(([a],[b]) => a.localeCompare(b))) : item);
 export function createCentralBusinessStorage(options: {
   ownerUserId: string; local: Storage; remote: BusinessDocumentTransport; canUse: () => boolean;
-  onRecoveryNotice?: (message: string) => void;
+  onRecoveryDiagnostic?: (diagnostic: BusinessRecoveryDiagnostic) => void;
   normalizeLocal?: (document: string, raw: string) => Promise<unknown>;
 }) {
   const { ownerUserId: owner, local, remote } = options;
@@ -19,6 +24,14 @@ export function createCentralBusinessStorage(options: {
   const observed = new Map<string, BusinessDocument>();
   const rawWrites = new Map<string, string>();
   let preparing: Promise<void> | undefined;
+  const diagnostics = new Map<string, BusinessRecoveryDiagnostic>();
+  const diagnose = (code: BusinessRecoveryDiagnostic["code"], document: string) => {
+    const key = code + ":" + document;
+    if (diagnostics.has(key)) return;
+    const diagnostic = { code, document }; diagnostics.set(key, diagnostic);
+    // Diagnostics are not instructions to interrupt the user, and cannot change recovery outcomes.
+    try { options.onRecoveryDiagnostic?.({ ...diagnostic }); } catch {}
+  };
   const allowed = () => { if (!options.canUse()) throw new Error("La sesión propietaria ha cambiado."); };
   const documentId = (key: string) => {
     const suffix = key === prefix ? "legacy" : key.startsWith(prefix + ":") ? key.slice(prefix.length + 1) : "";
@@ -48,36 +61,57 @@ export function createCentralBusinessStorage(options: {
     || !!data.config?.activeDays && JSON.stringify(data.config.activeDays) !== "[0,1,2,3,4]");
   // Upload legacy device documents before publishing directory references. Never replace an existing remote document.
   const migrate = async () => {
-    const notices: string[] = [];
+    // Check the authority before interpreting historical device records.
+    const centralDirectory = (await read("catalog")).payload as { companies?: { id: string }[] } | null;
+    const centrallyListed = (id: string) => centralDirectory?.companies?.some(company => company.id === id) === true;
     allowed(); const mainDirectory = await local.getItem(prefix + ":catalog"); allowed();
     const directoryRaw = mainDirectory ?? await local.getItem(prefix + ":catalog:backup"); allowed();
-    if (!mainDirectory && directoryRaw) notices.push("Se ha recuperado el directorio desde la copia local anterior. Comprueba los últimos cambios.");
-    let directory = directoryRaw ? JSON.parse(directoryRaw) : null;
-    if (directory && (directory.version !== 1 || directory.ownerUserId !== owner || !Array.isArray(directory.companies)))
-      throw new Error("El catálogo local no es válido. Se conserva sin modificar.");
+    if (!mainDirectory && directoryRaw) diagnose("local_directory_backup", "catalog");
+    let directory;
+    try {
+      directory = directoryRaw ? JSON.parse(directoryRaw) : null;
+      if (directory && (directory.version !== 1 || directory.ownerUserId !== owner || !Array.isArray(directory.companies))) throw Error();
+    } catch {
+      diagnose("local_directory_unreadable", "catalog");
+      if (centralDirectory) return; // A broken historical index must not hide valid central companies.
+      throw new Error("No se pudo recuperar el índice de tus empresas. Los datos se conservan; revisa tu copia anterior.");
+    }
     if (!directory) {
       const legacy = await local.getItem(prefix) ?? await local.getItem(prefix + ":backup"); allowed();
-      if (legacy && meaningful(JSON.parse(legacy))) directory = { version: 1, ownerUserId: owner, selected: "legacy",
-        companies: [{ id: "legacy", name: JSON.parse(legacy).config?.businessName ?? "", archived: false, createdAt: 0 }] };
+      try {
+        const data = legacy ? JSON.parse(legacy) : null;
+        if (meaningful(data)) directory = { version: 1, ownerUserId: owner, selected: "legacy",
+          companies: [{ id: "legacy", name: data.config?.businessName ?? "", archived: false, createdAt: 0 }] };
+      } catch {
+        diagnose("local_document_unreadable", "legacy");
+        if (!centralDirectory) throw new Error("No se pudo recuperar la copia anterior de tu empresa. Los datos se conservan sin modificar.");
+      }
     }
     if (!directory) return; // A new tablet must not publish a replacement empty business.
-    const adopted: any[] = [], markers: Array<[string,string]> = [], conflicts: string[] = [];
+    const adopted: any[] = [], markers: Array<[string,string]> = [];
     for (const company of directory.companies) {
       const id = company.id as string;
       if (id !== "legacy" && !uuid.test(id)) throw new Error("Empresa local no válida. Se conserva sin modificar.");
       const key = id === "legacy" ? prefix : prefix + ":" + id;
       const main = await local.getItem(key); allowed();
       const raw = main ?? await local.getItem(key + ":backup"); allowed();
-      if (!raw) { notices.push("No está disponible el documento local de " + (company.name || id)
-        + ". Su referencia original se conserva; no se ha creado una configuración vacía."); continue; }
-      if (!main) notices.push("Se ha recuperado " + (company.name || id) + " desde su copia local anterior. Comprueba los últimos cambios.");
-      const payload = options.normalizeLocal ? await options.normalizeLocal(id,raw) : JSON.parse(raw); allowed();
-      if (!payload || typeof payload !== "object" || !("ownerUserId" in payload) || payload.ownerUserId !== owner
-        || !("version" in payload) || payload.version !== 1) throw new Error("Documento local de otra cuenta.");
-      if (id === "legacy" && !meaningful(payload)) continue;
-      const markerKey = key + ":central-adopted";
-      if (await local.getItem(markerKey) === raw) continue;
+      if (!raw) { diagnose("local_document_unavailable", id); continue; }
+      if (!main) diagnose("local_document_backup", id);
+      const markerKey = key + ":central-adopted", reviewedKey = key + ":central-reviewed";
+      // A receipt acknowledges this exact historical version; it is never used as company data.
+      if (centrallyListed(id) && (await local.getItem(markerKey) === raw || await local.getItem(reviewedKey) === raw)) continue;
       const current = await read(id);
+      let payload;
+      try {
+        payload = options.normalizeLocal ? await options.normalizeLocal(id, raw) : JSON.parse(raw); allowed();
+        if (!payload || typeof payload !== "object" || !("ownerUserId" in payload) || payload.ownerUserId !== owner
+          || !("version" in payload) || payload.version !== 1) throw new Error("Documento local de otra cuenta.");
+      } catch (error) {
+        allowed(); diagnose("local_document_unreadable", id);
+        if (current.payload && centrallyListed(id)) { markers.push([reviewedKey, raw]); continue; }
+        throw error;
+      }
+      if (id === "legacy" && !meaningful(payload)) continue;
       if (!current.payload) {
         try { await write(id, payload, 0); }
         catch (error) {
@@ -85,7 +119,9 @@ export function createCentralBusinessStorage(options: {
           if (!concurrent.payload || stable(concurrent.payload) !== stable(payload)) throw error;
         }
       } else if (stable(current.payload) !== stable(payload)) {
-        conflicts.push(company.name || id); continue;
+        diagnose("local_version_preserved", id);
+        if (centrallyListed(id)) markers.push([reviewedKey, raw]);
+        continue;
       }
       // This metadata records adoption, not a backup or replacement of the original record.
       markers.push([markerKey,raw]); adopted.push(company);
@@ -107,9 +143,6 @@ export function createCentralBusinessStorage(options: {
       }
     }
     for (const [key,raw] of markers) { await local.setItem(key,raw); allowed(); }
-    if (conflicts.length) notices.push("Hay versiones locales anteriores diferentes de las centrales: "
-      + conflicts.join(", ") + ". Ambas se conservan; no se han sobrescrito. La versión central es la visible.");
-    if (notices.length) options.onRecoveryNotice?.(notices.join("\n"));
   };
   const prepare = () => {
     if (!preparing) preparing = migrate().catch(error => { preparing = undefined; throw error; });
@@ -117,6 +150,7 @@ export function createCentralBusinessStorage(options: {
   };
   return {
     prepare,
+    getRecoveryDiagnostics: () => [...diagnostics.values()].map(item => ({ ...item })),
     async getItem(key: string): Promise<string | null> {
       allowed();
       if (key.endsWith(":backup")) {
@@ -124,7 +158,12 @@ export function createCentralBusinessStorage(options: {
         const raw = await local.getItem(key + ":central") ?? await local.getItem(key); allowed(); return raw;
       }
       const id = documentId(key); await prepare(); const result = await read(id);
-      if (!result.payload) return null;
+      if (!result.payload) {
+        const directory = observed.get("catalog")?.payload as { companies?: { id: string }[] } | null | undefined;
+        if (id !== "catalog" && directory?.companies?.some(company => company.id === id))
+          throw new Error("No se pudo recuperar una empresa guardada. No se ha creado ni reemplazado su configuración. Reintenta la sincronización.");
+        return null;
+      }
       const raw = rawWrites.get(id);
       return raw && stable(JSON.parse(raw)) === stable(result.payload) ? raw : JSON.stringify(result.payload);
     },

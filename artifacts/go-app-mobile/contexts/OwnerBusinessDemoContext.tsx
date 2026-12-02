@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, AppState } from "react-native";
+import { AppState } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { BusinessConfig } from "./GoBusinessConfigContext";
 import { useAdminAccess } from "./GoAdminAccessContext";
@@ -14,6 +14,7 @@ type LocationReturn = { token: number; userId: string; module: "empresa_config";
 type LocationReturnState = LocationReturn & { claimed: boolean; finished: boolean };
 type Value = {
   catalog?: BusinessDemoCatalog; demo?: BusinessDemoStore; loaded: boolean; config?: BusinessConfig;
+  syncProblem?: boolean; retrySync?: () => Promise<void>;
   saveDeviceCoordinates: (coordinates: Coordinates, expectedUserId: string, countryCode?: string, returnToken?: number) => Promise<void>;
   locationReturn?: LocationReturn;
   beginLocationReturn: (expectedUserId: string) => number;
@@ -48,7 +49,9 @@ export function OwnerBusinessDemoProvider({ children, initialConfig }: {
     const canUse = () => mounted.current && permission.current.allowed && permission.current.userId === userId
       && AppState.currentState === "active";
     const storage = createCentralBusinessStorage({ ownerUserId: userId, local: AsyncStorage,
-      remote: businessDocumentApi(userId), canUse, onRecoveryNotice: message => Alert.alert("Recuperación de empresas", message),
+      remote: businessDocumentApi(userId), canUse,
+      // Historical differences are diagnostics, not user-facing failures. Do not log business content or identifiers.
+      onRecoveryDiagnostic: ({ code }) => console.info("[GO empresa recuperación]", code),
       normalizeLocal: async (id,raw) => createBusinessDemoStore({ ownerUserId: userId, companyId: id === "legacy" ? undefined : id,
         canUse, initialConfig, storage: { getItem: async () => raw, setItem: async () => { throw new Error("El original local es de solo lectura."); } } }).validateSnapshot(raw),
     });
@@ -56,6 +59,9 @@ export function OwnerBusinessDemoProvider({ children, initialConfig }: {
   }, [admin.userId, initialConfig]);
   const store = catalog?.getSelectedStore();
   const [catalogReady, setCatalogReady] = useState<BusinessDemoCatalog>();
+  const [syncFailure, setSyncFailure] = useState<BusinessDemoCatalog>();
+  const reloadCatalog = useRef<() => Promise<void>>(async () => {});
+  const retrySync = useCallback(() => reloadCatalog.current(), []);
   const storeRef = useRef(store);
   storeRef.current = store;
   const pending = useRef(new Set<PendingLocation>());
@@ -141,32 +147,45 @@ export function OwnerBusinessDemoProvider({ children, initialConfig }: {
     let active = true;
     if (!catalog || !permission.current.allowed) { setCatalogReady(undefined); return; }
     const unsubscribe = catalog.subscribe(() => { if (active) render(value => value + 1); });
-    let loading = false;
-    const reload = async () => {
-      if (loading || !active || AppState.currentState !== "active") return;
-      loading = true;
-      try { await catalog.load(); if (active && permission.current.allowed) setCatalogReady(catalog); }
-      catch (error) { if (active && permission.current.allowed) Alert.alert("Empresa", String(error)); }
-      finally { loading = false; }
+    let loading: Promise<void> | undefined;
+    const reload = (): Promise<void> => {
+      if (loading) return loading;
+      if (!active || !permission.current.allowed || AppState.currentState !== "active") return Promise.resolve();
+      loading = (async () => {
+        try {
+          await catalog.load();
+          if (active && permission.current.allowed) { setCatalogReady(catalog); setReady(catalog.getSelectedStore()); setSyncFailure(undefined); }
+        } catch (error) {
+          if (active && permission.current.allowed) {
+            setSyncFailure(catalog);
+            for (const request of [...pending.current]) if (request.store === storeRef.current)
+              finishLocation(request, error instanceof Error ? error : new Error("No se pudo recuperar la empresa."));
+            console.warn("[GO empresa sincronización]", "catalog_unavailable");
+          }
+        } finally { loading = undefined; }
+      })();
+      return loading;
     };
+    reloadCatalog.current = reload;
     void reload();
     const foreground = AppState.addEventListener("change", state => { if (state === "active") void reload(); });
-    return () => { active = false; unsubscribe(); foreground.remove(); };
-  }, [catalog, admin.isOwner, admin.checking]);
+    return () => { active = false; unsubscribe(); foreground.remove(); if (reloadCatalog.current === reload) reloadCatalog.current = async () => {}; };
+  }, [catalog, admin.isOwner, admin.checking, finishLocation]);
   useEffect(() => {
     let active = true;
-    if (!store || !permission.current.allowed) { setReady(undefined); return; }
+    if (!store || !permission.current.allowed || catalogReady !== catalog) { setReady(undefined); return; }
     const unsubscribe = store.subscribe(() => { if (active) render(value => value + 1); });
     void store.load().then(() => {
       if (active && permission.current.allowed) setReady(store);
     }).catch(error => {
-      if (active && permission.current.allowed) Alert.alert("Empresa", String(error));
+      if (active && permission.current.allowed && storeRef.current === store && catalog) setSyncFailure(catalog);
       for (const request of [...pending.current]) if (request.store === store)
-        finishLocation(request, error instanceof Error ? error : new Error(String(error)));
+        finishLocation(request, error instanceof Error ? error : new Error("No se pudo recuperar la empresa."));
     });
     return () => { active = false; unsubscribe(); };
-  }, [store, admin.isOwner, admin.checking, finishLocation]);
-  const usable = permission.current.allowed && ready === store && !!store && catalogReady === catalog;
+  }, [store, catalog, catalogReady, admin.isOwner, admin.checking, finishLocation]);
+  const syncProblem = permission.current.allowed && !!catalog && syncFailure === catalog;
+  const usable = permission.current.allowed && !syncProblem && ready === store && !!store && catalogReady === catalog;
   useEffect(() => {
     const route = locationReturn.current;
     if (route && (admin.userId !== route.userId || (!admin.checking && !admin.isOwner))) clearLocationReturn(route.token);
@@ -204,7 +223,7 @@ export function OwnerBusinessDemoProvider({ children, initialConfig }: {
       }
     }
   }, [version, admin.userId, admin.isOwner, admin.checking, store, usable, finishLocation, clearLocationReturn]);
-  return <Context.Provider value={{ catalog: usable ? catalog : undefined, demo: usable ? store : undefined, loaded: usable,
+  return <Context.Provider value={{ syncProblem, retrySync, catalog: usable ? catalog : undefined, demo: usable ? store : undefined, loaded: usable,
     config: usable ? store.getSnapshot().config : undefined, saveDeviceCoordinates,
     locationReturn: usable && locationReturn.current?.userId === admin.userId ? locationReturn.current : undefined,
     beginLocationReturn, consumeLocationReturn, finishLocationReturn, clearLocationReturn }}>{children}</Context.Provider>;
