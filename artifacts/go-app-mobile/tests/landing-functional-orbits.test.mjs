@@ -61,3 +61,25 @@ test('all visible exterior shortcuts remain clear of the actual information rows
   for(const orbit of [f.landingAdminRect,f.landingEspaciosRect,f.landingShoppingRect,f.supportRect].filter(Boolean))for(const panel of content)assert.equal(overlap(orbit,panel),false,JSON.stringify({d,hand,preset,orbit,panel}));
  }
 });
+
+
+test('final Help and Reservations border anchoring preserves the published center, all other spheres and shared routes',()=>{
+ const legacySource=execFileSync('git',['show','ea7be14319eed7a33b43e1a365b53e7087c09c4c:artifacts/go-app-mobile/components/landing/landingLowerArc.ts'],{encoding:'utf8'});
+ const legacy={};new Function('exports','require',transpile(legacySource))(legacy,()=>load('components/landing/landingEspaciosPlacement.ts'));
+ for(const d of devices)for(const preset of ['compacto','estandar','grande'])for(const hand of ['right','left','center'])for(const profile of ['USER','ADMIN','BUSINESS']){
+  const overrides={landingAlignment:hand},before=fixture(d,preset,profile,hand==='left'?'left':'right',{...overrides,compactLandingOrbit:input=>{const g=legacy.compactLandingOrbit(input);return {...g,anchored:{help:g.help,reservations:g.reservations}};}}),after=fixture(d,preset,profile,hand==='left'?'left':'right',overrides);
+  assert.deepEqual(plain(after.compactLandingGeometry.center),plain(before.compactLandingGeometry.center));
+  assert.deepEqual(plain(after.compactLandingGeometry.obstacles),plain(before.compactLandingGeometry.obstacles));
+  for(const name of ['landingAdminRect','landingEspaciosRect','landingShoppingRect','landingNavigationCloseRect','landingActionsRootRect'])assert.deepEqual(plain(after[name]),plain(before[name]),name+' does not move');
+ }
+});
+
+test('Reservations has text only with a larger centered label; Calendar retains its existing icon',()=>{
+ const reservations=jsx('landing-reservations-shortcut');assert.equal(attr(reservations,'icon'),undefined);assert.match(attr(reservations,'left').getText(ast),/anchored\.reservations\.x/);assert.match(decl('supportRect').getText(ast),/anchored\.help/);
+ assert.equal(val(definition,'icon').getText(ast),'"calendar"');
+ const white=ts.createSourceFile('white.tsx',fs.readFileSync('components/landing/LandingSpecialShortcut.tsx','utf8'),ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX),all=[];
+ const walk=n=>{all.push(n);ts.forEachChild(n,walk);};walk(white);
+ const conditional=all.find(n=>ts.isConditionalExpression(n)&&n.condition.getText(white)==='icon'&&n.whenFalse.getText(white)==='.21');
+ assert.ok(conditional);assert.ok(Number(conditional.whenFalse.getText(white))>Number(conditional.whenTrue.getText(white)));
+ assert.match(white.text,/icon && <Feather/);assert.match(white.text,/alignItems:"center",justifyContent:"center"/);assert.match(white.text,/textAlign:"center"/);
+});

@@ -1,0 +1,35 @@
+{
+  "mission": "Final Landing orbit border anchoring",
+  "date": "2026-12-02",
+  "baseMain": "ea7be14319eed7a33b43e1a365b53e7087c09c4c",
+  "scope": [
+    "AYUDA: exterior circular border clearance2pt from USUARIO and OTRO",
+    "RESERVAS: exterior circular border clearance2pt from VIAJE and CALENDARIO",
+    "RESERVAS: text only, centered, larger responsive typography; CALENDARIO icon unchanged"
+  ],
+  "implementation": "Reuse existing circle-intersection helper with painted radii. Refine only rendered AYUDA/RESERVAS after the existing layout is fixed; retain original placement guides so no other orbit or float repositions.",
+  "validation": {
+    "directedTests": 80,
+    "passed": 80,
+    "typescript": "passed",
+    "diffCheck": "passed",
+    "coverage": "320/375/390/430 portrait and landscape, compact/standard/large, USER/ADMIN/BUSINESS, left/right/center. Regression compares all original spheres, Admin, Espacios, cart, close and action placement with published base.",
+    "visual": "Inspected explicitly labelled diagram from actual Home geometry, not a native screenshot.",
+    "physical": "Pending Raul iPhone visual and tactile approval"
+  },
+  "unchanged": [
+    "GO and all circle diameters",
+    "Other sphere positions and proportions",
+    "Calendar icon and callbacks",
+    "Reservations engine",
+    "Authorization and data",
+    "PC1",
+    "8089",
+    "Tailscale",
+    "Backend and Supabase",
+    "GO IA budget and configuration"
+  ],
+  "newDependencies": 0,
+  "migrations": 0,
+  "factoryActivated": false
+}

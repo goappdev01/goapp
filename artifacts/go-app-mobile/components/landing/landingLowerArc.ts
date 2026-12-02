@@ -119,7 +119,30 @@ export function compactLandingOrbit(input: Omit<Input, "center" | "bounds"> & {
     center.x=cx; center.y=cy; found=true; break;
   } if (found) break; }
   const move = <T extends Rect>(r: T): T => ({ ...r, x: r.x + center.x, y: r.y + center.y });
-  return { center, help: move(help), reservations:upperHelp?move(booking):undefined, helpVisualSize: input.helpSize, obstacles: [...relative,...(upperHelp?[{...booking,key:"reservations"}]:[])].map(move), mirrored, gap, fixedObstacles: fixed, bounds,
+  // Refine only AYUDA/RESERVAS after the approved shared anchor is fixed.
+  // Clearance uses painted circle radii, never bounding-square corners or
+  // minimum-touch padding. Keeping this out of the envelope calculation
+  // preserves every other sphere's position, size and safe-area anchor.
+  const painted = nodes.map(n => {
+    const size = n.key === "GO" ? input.goSize : n.key.startsWith("orbit-") ? input.orbitSize : input.satelliteSize;
+    return { key: n.key, x: n.x + center.x - size / 2, y: n.y + center.y - size / 2, width: size, height: size };
+  });
+  const anchored = (firstKey: string, secondKey: string, fallback: Rect): Rect => {
+    const first = painted.find(n => n.key === firstKey), second = painted.find(n => n.key === secondKey);
+    if (!input.functional || !first || !second) return fallback;
+    const visual = placeLandingExteriorSatellite(first, second, painted[0], input.helpSize, bounds, painted);
+    if (!visual) return fallback;
+    const padding = (fallback.width - visual.width) / 2;
+    return { x: visual.x - padding, y: visual.y - padding, width: fallback.width, height: fallback.height };
+  };
+  const anchoredHelp = anchored("mas", "orbit-7", move(help));
+  const anchoredBooking = anchored("orbit-3", "calendar", move(booking));
+  // Retain the published placement guides for other satellites and floats.
+  // Render only the refined anchors: they fit safely inside the same envelope
+  // without triggering a re-layout of ADMIN, GO Espacios, cart or navigation.
+  return { center, help: move(help), reservations:upperHelp?move(booking):undefined,
+    anchored: { help: anchoredHelp, reservations: upperHelp ? anchoredBooking : undefined },
+    helpVisualSize: input.helpSize, obstacles: [...relative,...(upperHelp?[{...booking,key:"reservations"}]:[])].map(move), mirrored, gap, fixedObstacles: fixed, bounds,
     fitted: found && right - left <= bounds.right - bounds.left + .001
       && bottom - top <= bounds.bottom - bounds.top + .001,
     frame: { x: center.x + left, y: center.y + top, width: right - left, height: bottom - top } };

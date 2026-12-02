@@ -14308,7 +14308,7 @@ function HomeScreenContent() {
   const legacySupportRect = helpOverlapsAdminSatellite
     ? supportOrbitRect(screen.width, screen.height, insets, handedness, 44, allCornerHelpObstacles)
     : sharedHelpCandidate;
-  const supportRect = compactLandingActive ? compactLandingGeometry.help : landingContentGeometry
+  const supportRect = compactLandingActive ? compactLandingGeometry.anchored.help : landingContentGeometry
     ? { ...landingContentGeometry.help, y: landingContentGeometry.help.y + landingArrangement.offsetY }
     : legacySupportRect;
   const toggleLandingHelp = () => setSupportMode(active => !active);
@@ -18937,11 +18937,11 @@ function HomeScreenContent() {
             );
           })()}
 
-          {compactLandingActive && !supportMode && shoppingShortcutVisible && compactLandingGeometry.reservations && <LandingSpecialShortcut
-            testID="landing-reservations-shortcut" label={t('orbit_date')} icon="calendar"
+          {compactLandingActive && !supportMode && shoppingShortcutVisible && compactLandingGeometry.anchored.reservations && <LandingSpecialShortcut
+            testID="landing-reservations-shortcut" label={t('orbit_date')}
             touchSize={fourthLevel.touchSize} visualSize={fourthLevel.visualSize}
-            left={orbitWrapSize/2+compactLandingGeometry.reservations.x-compactLandingGeometry.center.x}
-            top={orbitWrapSize/2+compactLandingGeometry.reservations.y-compactLandingGeometry.center.y}
+            left={orbitWrapSize/2+compactLandingGeometry.anchored.reservations.x-compactLandingGeometry.center.x}
+            top={orbitWrapSize/2+compactLandingGeometry.anchored.reservations.y-compactLandingGeometry.center.y}
             onPress={()=>{setOtrosOpen(false);openCalendarReservation();}}/>}
           {landingAdminAuthorized && landingAdminRect && <LandingAdminShortcut
             touchSize={fourthLevel.touchSize} visualSize={fourthLevel.visualSize}

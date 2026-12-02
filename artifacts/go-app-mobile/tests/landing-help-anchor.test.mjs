@@ -12,13 +12,23 @@ function frame(d,preset,profile,alignment,base=alignment==='left'?'left':'right'
 const wrap=transpile('result='+decl('wrapOrbital').initializer.getText(ast));
 for(const profile of ['USER','ADMIN','BUSINESS'])for(const preset of ['compacto','estandar','grande'])for(const alignment of ['right','left','center'])test(profile+'/'+preset+'/'+alignment+': compact shared envelope, white special orbits between their approved neighbours and independent touch targets',()=>{
  for(const d of devicesToCheck)for(const savedHand of alignment==='center'?['left','right']:[alignment]){
-  const f=frame(d,preset,profile,alignment,savedHand),g=f.compactLandingGeometry,h=g.help;
+  const f=frame(d,preset,profile,alignment,savedHand),g=f.compactLandingGeometry,h=g.anchored.help;
   assert.ok(g.fitted,JSON.stringify({d,profile,preset,alignment}));assert.deepEqual(plain(h),plain(f.supportRect));
   assert.equal(g.helpVisualSize,Math.round(f.ctx.microSz*.88));assert.equal(h.width,Math.max(44,g.helpVisualSize));assert.equal(h.height,h.width);
   const travel=g.obstacles.find(n=>n.key==='orbit-3'),reservations=g.obstacles.find(n=>n.key==='calendar');assert.ok(travel&&reservations);
-  const booking=g.reservations;assert.ok(booking);assert.ok(Math.abs(booking.y-reservations.y-reservations.height-2)<.001);
-  assert.ok(Math.abs(alignment==='left'?travel.x-booking.x-booking.width-2:booking.x-travel.x-travel.width-2)<.001);
-  for(const r of g.obstacles)assert.ok(!overlap(h,r,1.99),'AYUDA touch area is independent of '+r.key);
+  const booking=g.anchored.reservations;assert.ok(booking);
+  const painted=(r,size)=>({...r,x:r.x+(r.width-size)/2,y:r.y+(r.height-size)/2,width:size,height:size});
+  for(const [shortcut,first,second] of [[h,g.obstacles.find(n=>n.key==='mas'),g.obstacles.find(n=>n.key==='orbit-7')],[booking,reservations,travel]]){
+   const visual=painted(shortcut,g.helpVisualSize);
+   for(const neighbour of [first,second]){
+    const size=neighbour.key.startsWith('orbit-')?f.ctx.orbitBtnSize:f.ctx.microSz;
+    assert.ok(Math.abs(distance(visual,painted(neighbour,size))-2)<.001,'equal clearance is measured between painted circular borders');
+   }
+   for(const r of g.obstacles.filter(n=>n.key!=='reservations')){
+    const size=r.key==='GO'?f.ctx.goSize:r.key.startsWith('orbit-')?f.ctx.orbitBtnSize:f.ctx.microSz;
+    assert.ok(distance(visual,painted(r,size))>=1.99,'white circle stays separate from '+r.key);
+   }
+  }
   assert.ok(distance(booking,travel)<=booking.width*.3,'RESERVAS stays visually close to VIAJE');assert.ok(distance(booking,reservations)<=booking.width*.15);
   assert.ok(g.frame.x>=g.bounds.left-.001&&g.frame.x+g.frame.width<=g.bounds.right+.001);
   assert.ok(g.frame.y>=d.insets.top+4-.001);
@@ -28,7 +38,11 @@ for(const profile of ['USER','ADMIN','BUSINESS'])for(const preset of ['compacto'
    assert.ok([...g.obstacles,h].some(r=>g.fixedObstacles.some(o=>overlap({...r,y:r.y+.1},o,1.999))),'even 0.1pt lower would overlap an existing fixed target');
   }
   const fixed=[...g.fixedObstacles,...[f.landingDisplayPanels.commands,f.landingDisplayPanels.region].map(rect=>{const root=f.toLandingRootRect(rect);return {...root,y:root.y+f.landingOffsetY};}),...(f.landingActionsRootRect?[f.landingActionsRootRect]:[])];
-  for(const r of [...g.obstacles,h])for(const o of fixed)assert.ok(!overlap(r,o,1.99),'upper blocks and controls stay clear');
+  for(const r of g.obstacles)for(const o of fixed)assert.ok(!overlap(r,o,1.99),'upper blocks and controls stay clear');
+  for(const r of [h,booking])for(const o of fixed){
+   const cx=r.x+r.width/2,cy=r.y+r.height/2,dx=cx-Math.max(o.x,Math.min(cx,o.x+o.width)),dy=cy-Math.max(o.y,Math.min(cy,o.y+o.height));
+   assert.ok(Math.hypot(dx,dy)>=g.helpVisualSize/2,'rendered special circle is clear of existing fixed controls');
+  }
   for(const r of [...g.obstacles,h,...fixed])assert.ok(!overlap(f.landingNavigationCloseRect,r),'existing back target stays independently tappable');
   const qr={x:f.landingQrPosition.x-f.closeQrHit,y:f.landingQrPosition.y-f.closeQrHit,width:f.closeQrSize+2*f.closeQrHit,height:f.closeQrSize+2*f.closeQrHit};
   for(const r of [...g.obstacles,h])assert.ok(!overlap(qr,r),'QR remains clear');
