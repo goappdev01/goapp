@@ -15,6 +15,8 @@ El helper oficial `start()` solicitaba `--use-system-ca` incondicionalmente. Nod
 
 La configuración local puede activar `startMissingMetros: true`. Sólo al comenzar `--watch`, el motor reutiliza `start()` para cada puerto configurado: si ya está ocupado no inicia otra copia ni detiene al proceso existente. No arranca fábricas, reconstrucciones, backend, tareas comerciales ni IA. El watcher continúa aplicando sus comprobaciones de repositorio, rama, datos pendientes, dependencias, fast-forward y prueba del código servido. No hace merges automáticos de ramas divergentes.
 
+La primera prueba real de arranque detectó otra causa de servido antiguo: el helper oficial forzaba `CI=1` y Metro avisó explícitamente que su seguimiento de archivos y recargas estaban desactivados. Se elimina `CI` únicamente del entorno de sus procesos Metro; no se cambia el entorno global ni las pruebas CI. La regresión de arranque comprueba que el hijo no recibe esa variable. Ejecutar un servidor en segundo plano no requiere desactivar su vigilancia de archivos.
+
 Estos cambios son una extensión optativa del motor común de PC2, conservada en la rama de Espacios para revisión de su responsable; no una publicación independiente en MAIN. La instalación local utiliza una copia identificada del código de esa rama, fuera de los worktrees, para que actualizar código móvil no cambie silenciosamente el proceso residente.
 
 ## Verificación

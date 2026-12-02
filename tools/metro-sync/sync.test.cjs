@@ -20,12 +20,13 @@ test('official start works on the existing Node without unsupported flags and pr
  const f=fixture();try{
   const mobile=path.join(f.dir,'artifacts/go-app-mobile'),cli=path.join(mobile,'node_modules/expo/bin/cli'),result=path.join(f.dir,'started.json');
   fs.mkdirSync(path.dirname(cli),{recursive:true});fs.writeFileSync(path.join(mobile,'.env.example'),'EXPO_PUBLIC_API_URL=https://goapp-api-production.up.railway.app/api\n');
-  fs.writeFileSync(cli,`require('node:fs').writeFileSync(${JSON.stringify(result)},JSON.stringify({args:process.execArgv,port:process.env.RCT_METRO_PORT,api:process.env.EXPO_PUBLIC_API_URL}));`);
+  fs.writeFileSync(cli,`require('node:fs').writeFileSync(${JSON.stringify(result)},JSON.stringify({args:process.execArgv,port:process.env.RCT_METRO_PORT,api:process.env.EXPO_PUBLIC_API_URL,ci:process.env.CI??null}));`);
   const listener=require('node:net').createServer();await new Promise(r=>listener.listen(0,'127.0.0.1',r));const port=listener.address().port;await new Promise(r=>listener.close(r));
   await start({workspace:f.dir,host:'127.0.0.1',port},f.dir);
   const deadline=Date.now()+10000;while(!fs.existsSync(result)&&Date.now()<deadline)await new Promise(r=>setTimeout(r,30));
   const actual=JSON.parse(fs.readFileSync(result,'utf8'));assert.equal(actual.port,String(port));assert.equal(actual.api,'https://goapp-api-production.up.railway.app/api');
   assert.equal(actual.args.includes('--use-system-ca'),process.allowedNodeEnvironmentFlags.has('--use-system-ca'));
+  assert.equal(actual.ci,null,'Resident Metro must retain file watching even when the parent runs unattended');
  }finally{f.remove();}
 });
 

@@ -63,7 +63,11 @@ async function start(target,stateDir){
  const mobile=path.join(target.workspace,'artifacts/go-app-mobile'),cli=path.join(mobile,'node_modules/expo/bin/cli');if(!fs.existsSync(cli))throw Error('DEPENDENCIES_REQUIRED');
  const log=fs.openSync(path.join(stateDir,'metro-'+target.port+'.log'),'a');
  const nodeFlags=process.allowedNodeEnvironmentFlags.has('--use-system-ca')?['--use-system-ca']:[];
- const child=cp.spawn(process.execPath,[...nodeFlags,cli,'start','--lan','--port',String(target.port),'--clear'],{cwd:mobile,env:{...publicEnvironment(mobile),REACT_NATIVE_PACKAGER_HOSTNAME:target.host,RCT_METRO_PORT:String(target.port),CI:'1'},windowsHide:true,detached:true,stdio:['ignore',log,log]});
+ const metroEnvironment={...publicEnvironment(mobile),REACT_NATIVE_PACKAGER_HOSTNAME:target.host,RCT_METRO_PORT:String(target.port)};
+ // CI disables Metro's file watching, so a resident developer server could keep
+ // transforming old files after a safe checkout update. Background is not CI.
+ delete metroEnvironment.CI;
+ const child=cp.spawn(process.execPath,[...nodeFlags,cli,'start','--lan','--port',String(target.port),'--clear'],{cwd:mobile,env:metroEnvironment,windowsHide:true,detached:true,stdio:['ignore',log,log]});
  child.unref();fs.closeSync(log);return child.pid;
 }
 function statusFile(dir,port){return path.join(dir,'metro-'+port+'-status.json');}
