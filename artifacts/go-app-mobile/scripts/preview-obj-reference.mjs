@@ -30,6 +30,16 @@ const box=new THREE.Box3().setFromObject(group),center=box.getCenter(new THREE.V
 function overview(){camera.position.copy(center).add(new THREE.Vector3(radius*1.3,radius*.8,radius*1.3));controls.target.copy(center);controls.update();}
 function interior(){const p=${JSON.stringify(metadata.initialCamera)};camera.position.set(p.position.x,p.position.y,p.position.z);controls.target.copy(camera.position).add(new THREE.Vector3(Math.sin(p.yaw)*Math.cos(p.pitch),Math.sin(p.pitch),Math.cos(p.yaw)*Math.cos(p.pitch)));controls.update();}
 document.getElementById('overview').onclick=overview;document.getElementById('interior').onclick=interior;
+renderer.domElement.addEventListener('pointerdown',event=>{
+ const ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2(event.clientX/innerWidth*2-1,-event.clientY/innerHeight*2+1),camera);
+ const hit=ray.intersectObject(group,true)[0];if(!hit?.uv)return;
+ const material=Array.isArray(hit.object.material)?hit.object.material[hit.face.materialIndex]:hit.object.material;
+ const image=material.map?.image;if(!image)return;const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;
+ const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0);
+ const x=Math.min(image.width-1,Math.max(0,Math.floor(hit.uv.x*image.width))),y=Math.min(image.height-1,Math.max(0,Math.floor((1-hit.uv.y)*image.height)));
+ const pixel=[...ctx.getImageData(x,y,1,1).data];
+ document.getElementById('status').textContent=JSON.stringify({face:hit.faceIndex,uv:hit.uv.toArray(),material:hit.face.materialIndex,pixel,atlas:image.src.split('/').at(-1)});
+});
 interior();document.getElementById('status').textContent='OBJ original · fotografías sin conversión GLB';
 function frame(){requestAnimationFrame(frame);renderer.render(scene,camera);}frame();
 addEventListener('resize',()=>{renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();});`,resolveDir:fileURLToPath(new URL('../',import.meta.url)),loader:'js'},bundle:true,write:false,platform:'browser',format:'esm'});

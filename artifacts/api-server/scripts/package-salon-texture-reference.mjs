@@ -8,6 +8,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { colmapCameraAlignment } from './space-colmap-camera.mjs';
+import { isOpenMvsPlaceholderFace } from './openmvs-texture-evidence.mjs';
 const requireMobile = createRequire(new URL('../../go-app-mobile/package.json', import.meta.url));
 const jpeg = requireMobile('jpeg-js');
 const folder = resolve(process.argv[2] || ''), previous = resolve(process.argv[3] || '');
@@ -71,13 +72,7 @@ for (const line of source.split('\n')) {
       // not offer these estimated/unobserved faces as inspectable surfaces.
       const faceUv=corners.map(corner=>vt[Number(corner.split('/')[1])-1]);
       if(faceUv.some(uv=>!uv))throw Error('Missing face UV.');
-      const weights=[[1,0,0],[0,1,0],[0,0,1],[.5,.5,0],[.5,0,.5],[0,.5,.5],[1/3,1/3,1/3]];
-      const unseen=weights.every(w=>{
-        const u=faceUv.reduce((sum,uv,i)=>sum+uv[0]*w[i],0),v=1-faceUv.reduce((sum,uv,i)=>sum+uv[1]*w[i],0);
-        const x=Math.max(0,Math.min(image.width-1,Math.floor(u*image.width)));
-        const y=Math.max(0,Math.min(image.height-1,Math.floor(v*image.height))),p=(y*image.width+x)*4;
-        return image.data[p]>=240&&image.data[p+1]<=15&&image.data[p+2]>=240;
-      });
+      const unseen=isOpenMvsPlaceholderFace(faceUv,image);
       if(unseen){excludedUntexturedFaces++;continue;}
     }
     let group = groups.get(currentMaterial);
