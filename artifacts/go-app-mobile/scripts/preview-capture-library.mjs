@@ -26,6 +26,7 @@ const specific = {
   useSafeAreaInsets: '()=>({top:24,bottom:34,left:0,right:0})',
   loadPrivateCaptureSpaces: `async()=>[{id:SPACE,name:'SALÓN',import_key:'go-capture-'+SPACE}]`,
   loadHostedCaptureMedia: 'async()=>[video(11)]', loadLocalReconstructions: 'async()=>[]',
+  loadModelIncidents: `async()=>Array.from({length:12},(_,i)=>({id:'fixture-incident-'+i,space_id:SPACE,record:{number:i+1,title:'Revisión de pared '+(i+1),description:'Datos ficticios de prueba',status:'pendiente',priority:'media',plannedFor:'2026-12-03',spatialAnchor:{versionId:'fixture-version'}}}))`,
   loadSpaceReconstructionJobs: `async()=>[{id:'fixture-job',source_media_id:'fixture-11',state:'failed'}]`,
   reconstructionRetryAvailable: 'async()=>true',
   spaceCaptureDraftStore: '({load:async()=>pending,save:async()=>{throw Error("Fixture must preserve its queue")}})',
@@ -38,6 +39,10 @@ const plugin = { name: 'explicit-capture-ui-fixtures', setup(builder) {
   builder.onResolve({ filter: /^react-native$/ }, () => ({ path: requireMobile.resolve('react-native-web') }));
   builder.onResolve({ filter: /^react-native-svg$/ }, () => ({ path: requireMobile.resolve('react-native-svg/lib/module/ReactNativeSVG.web.js') }));
   builder.onResolve({ filter: /^@\/components\/ai\/GoAiIdentity$/ }, () => ({ path: fileURLToPath(new URL('../components/ai/GoAiIdentity.tsx', import.meta.url)) }));
+  builder.onResolve({ filter: /^@\/components\/ui\/GoNavigationHand$/ }, () => ({ path: fileURLToPath(new URL('../components/ui/GoNavigationHand.tsx', import.meta.url)) }));
+  builder.onResolve({ filter: /^\.\/commercialDemoStore$/ }, () => ({ path: 'fixture-commercial-store', namespace: 'capture-fixture' }));
+  builder.onResolve({ filter: /^\.\/SpaceFloatingNavigation$/ }, () => ({ path: 'fixture-floating', namespace: 'capture-fixture' }));
+  builder.onResolve({ filter: /^react-native-safe-area-context$/ }, () => ({ path: 'fixture-insets', namespace: 'capture-fixture' }));
   builder.onResolve({ filter: /^@\/lib\/goAiVisualState$/ }, () => ({ path: fileURLToPath(new URL('../lib/goAiVisualState.ts', import.meta.url)) }));
   builder.onResolve({ filter: /^@expo\/vector-icons$/ }, () => ({ path: 'icons', namespace: 'capture-fixture' }));
   builder.onResolve({ filter: /^@react-native\/assets-registry\/registry$/ }, () => ({ path: 'assets', namespace: 'capture-fixture' }));
@@ -48,6 +53,9 @@ const plugin = { name: 'explicit-capture-ui-fixtures', setup(builder) {
   builder.onResolve({ filter: /^@\/components\/ui\/SwipeableRow$/ }, () => ({ path: 'fixture-swipe', namespace: 'capture-fixture' }));
   builder.onResolve({ filter: /^@\/components\/ui\/GoPressable$/ }, () => ({ path: fileURLToPath(new URL('../components/ui/GoPressable.tsx', import.meta.url)) }));
   builder.onLoad({ filter: /.*/, namespace: 'capture-fixture' }, args => {
+    if (args.path === 'fixture-commercial-store') return { contents: `export const loadCommercialDemo=async()=>({version:2,plans:[],contracts:[],usage:{representedM2:88,visits:0,modelBytes:null,textureBytes:null,processingMs:null,incidentBytes:0}});export const updateCommercialDemo=async()=>{throw Error('Read-only UI fixture');};` };
+    if (args.path === 'fixture-floating') return { resolveDir: fileURLToPath(new URL('../', import.meta.url)), contents: `import React from 'react';export const SpaceFloatingNavigation=${specific.SpaceFloatingNavigation};` };
+    if (args.path === 'fixture-insets') return { contents: 'export const useSafeAreaInsets=()=>({top:24,bottom:34,left:0,right:0});' };
     if (args.path === 'fixture-swipe') return { resolveDir: fileURLToPath(new URL('../', import.meta.url)), contents: `import React from 'react';export const SwipeableRow=({children})=>React.createElement('div',{},children);` };
     if (args.path === 'assets') return { contents: 'export const getAssetByID=()=>{throw Error("No native image assets in this vector UI fixture")};' };
     if (args.path === 'icons') return { resolveDir: fileURLToPath(new URL('../', import.meta.url)), contents: `import React from 'react';export const Feather=({name,size})=>React.createElement('span',{style:{fontSize:size,lineHeight:1}},({aperture:'◉',video:'▣',film:'▥',map:'▱',image:'▧','alert-circle':'⚠',calendar:'▦','file-text':'▤',settings:'⚙',home:'⌂','chevron-down':'⌄',camera:'▣',upload:'↑',box:'◇'}[name]||'·'));` };
@@ -61,8 +69,8 @@ const plugin = { name: 'explicit-capture-ui-fixtures', setup(builder) {
     }).join('\n') };
   });
 } };
-const bundle = await build({ stdin: { contents: `import React from 'react';import{createRoot}from'react-dom/client';import{SpaceCapturePanel}from'./components/espacios/SpaceCapturePanel';
-createRoot(document.getElementById('root')).render(React.createElement(SpaceCapturePanel,{visible:true,userId:'fixture-owner',onClose(){},onExit(){},onGoAi(){}}));`,
+const bundle = await build({ stdin: { contents: `import React from 'react';import{createRoot}from'react-dom/client';import{SpaceCapturePanel}from'./components/espacios/SpaceCapturePanel';import{CommercialDemoPanel}from'./components/espacios/CommercialDemoPanel';import{GoNavigationHand}from'@/components/ui/GoNavigationHand';
+function Fixture(){const[commercial,setCommercial]=React.useState(false);return React.createElement(GoNavigationHand.Provider,{value:window.__FIXTURE_HAND||'right'},React.createElement(React.Fragment,null,React.createElement(SpaceCapturePanel,{visible:!commercial,userId:'fixture-owner',onClose(){},onExit(){},onGoAi(){},onExternal:action=>{if(action==='commercial')setCommercial(true);}}),React.createElement(CommercialDemoPanel,{visible:commercial,userId:'fixture-owner',onClose:()=>setCommercial(false),onExit:()=>setCommercial(false)})));}createRoot(document.getElementById('root')).render(React.createElement(Fixture));`,
   resolveDir: fileURLToPath(new URL('../', import.meta.url)), loader: 'tsx' }, plugins: [plugin], bundle: true, write: false,
   platform: 'browser', format: 'iife', resolveExtensions: ['.web.tsx','.web.ts','.web.jsx','.web.js','.tsx','.ts','.jsx','.js','.json'],
   define: { 'process.env.NODE_ENV': '"development"', __DEV__: 'true' } });

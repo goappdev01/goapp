@@ -9,3 +9,5 @@ Extender esta regla a otros módulos al intervenir en ellos, respetando sus fluj
 # Ergonomía GO y TESO SYSTEM
 
 Información arriba, acciones abajo y controles cerca del pulgar, respetando la lateralidad configurada. Formularios ajustados a su función: agrupar selectores compactos cuando haya anchura, conservar campos amplios para textos largos y permitir desplazamiento. Mantener la geometría circular del sistema orbital y una tipografía uniforme dentro de cada nivel. Los flotantes comunes mantienen Atrás encima de Cerrar en su lateral; desplazar el contenido si necesita separación, nunca cambiar automáticamente el lateral ni la posición personalizada.
+
+Los flotantes ocupan únicamente una zona lateral semitransparente, nunca una franja horizontal de exclusión. Aprovechar el espacio inferior contiguo en ambos modos de lateralidad; no elevar todo el conjunto orbital para evitar un solapamiento periférico leve autorizado, siempre que el texto continúe legible y quede superficie suficiente para pulsar la órbita. Las fichas se desplazan por encima de los filtros inferiores, que deben seguir accesibles.

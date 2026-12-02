@@ -62,6 +62,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
   const insets = useSafeAreaInsets();
   const hand = useContext(GoNavigationHand);
   const actionDock = hand === 'left' ? { paddingLeft: 80 } : { paddingRight: 80 };
+  const sideControls = { ...actionDock, alignItems: hand === 'left' ? 'flex-end' as const : 'flex-start' as const };
   const { height: windowHeight } = useWindowDimensions();
   const [viewportHeight, setViewportHeight] = useState(Math.max(260, windowHeight - insets.top - insets.bottom - 140));
   const [spaces, setSpaces] = useState<PrivateCaptureSpace[]>([]);
@@ -1147,7 +1148,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
             badgeCounts={{ videos: listedRemote.length + listedPending.length }} />
         </ScrollView>
         <Pressable testID="space-management" onPress={() => setCapturePage('management')}
-          style={{ position: 'absolute', bottom: 12, ...(hand === 'left' ? { left: 88 } : { right: 88 }), minHeight: 44, padding: 10, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          style={{ position: 'absolute', bottom: 12, ...(hand === 'left' ? { right: 12 } : { left: 12 }), minHeight: 44, padding: 10, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <Feather name="settings" size={18} color="#17365f" /><Text style={styles.tabText}>Gestión</Text>
         </Pressable>
       </View> : capturePage === 'player' && playerSource ? <View style={{ flex: 1, paddingBottom: 150 }}>
@@ -1156,33 +1157,30 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
         onShare={() => share(fileSource.item)} /> : selected && ['plans', 'photos', 'documents'].includes(capturePage) ? null
       : capturePage === 'incident' && point ? <ScrollView keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', gap: 10, paddingBottom: 150 }}>{incidentForm}</ScrollView>
-      : capturePage === 'calendar' && selected ? <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', gap: 12, paddingBottom: 150 }}>
+      : capturePage === 'calendar' && selected ? <View style={{ flex: 1, gap: 12 }}>
         <Text style={styles.heading}>Calendario</Text>
-        <Pressable onPress={() => onExternal?.('calendar', selected.id)} style={styles.primaryAction}>
-          <Feather name="calendar" size={22} color="#fff" /><Text style={styles.primaryActionText}>Abrir calendario GO</Text></Pressable>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 12, paddingBottom: 8 }}>
         {projectModelIncidentCalendar(modelIncidents.filter(row => row.space_id === selected.id), '0001-01-01', '9999-12-31')
           .sort((a, b) => a.dateISO.localeCompare(b.dateISO)).map(event => <Pressable key={event.id}
             onPress={() => { const row = modelIncidents.find(row => row.id === event.incidentId); if (row) return goToIncident(row); }}
             style={styles.videoCard}><Text style={styles.fileText}>{event.title}</Text>
             <Text style={styles.note}>{event.dateISO.split('-').reverse().join('/')}{event.dateISO < localDay() ? ' · Vencida' : ''}</Text></Pressable>)}
-      </ScrollView> : capturePage === 'management' ? <ScrollView contentContainerStyle={{ flexGrow: 1, gap: 12, paddingBottom: 160 }}>
-        <Text style={styles.heading}>Gestión</Text>
-        <View style={{ marginTop: 'auto' }}>
-        {(['commercial'] as const).map((action, index) => <Pressable key={action}
-          onPress={() => onExternal?.(action)} style={styles.spaceChoice}><Text style={styles.spaceChoiceName}>
-            {['Tarifas y contratación'][index]}</Text></Pressable>)}
+        </ScrollView>
+        <View testID="space-calendar-controls" style={[styles.lowerControls, sideControls]}>
+          <Pressable testID="space-open-calendar" onPress={() => onExternal?.('calendar', selected.id)} style={[styles.primaryAction, styles.compactAction]}>
+            <Feather name="calendar" size={22} color="#fff" /><Text style={styles.primaryActionText}>Abrir calendario GO</Text></Pressable>
         </View>
-      </ScrollView> : capturePage === 'incidents' && selected ? <View style={{ flex: 1, gap: 10 }}>
-        <Text style={styles.heading}>Incidencias</Text><ScrollView ref={pageScroll}
+      </View> : capturePage === 'management' ? <View style={{ flex: 1, gap: 12 }}>
+        <Text style={styles.heading}>Gestión</Text>
+        <View testID="space-management-controls" style={[styles.lowerControls, sideControls, { marginTop: 'auto' }]}>
+          <Pressable testID="space-open-commercial" onPress={() => onExternal?.('commercial')} style={[styles.spaceChoice, styles.compactAction]}>
+            <Text style={{ color: '#17365f', fontSize: 15, fontWeight: '700' }}>Tarifas y contratación</Text></Pressable>
+        </View>
+      </View> : capturePage === 'incidents' && selected ? <View style={{ flex: 1, gap: 10 }}>
+        <Text style={styles.heading}>Incidencias</Text><ScrollView testID="space-incidents-list" ref={pageScroll}
         onScroll={event => { scrollOffsets.current.incidents = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={100}
         onContentSizeChange={() => pageScroll.current?.scrollTo({ y: scrollOffsets.current.incidents ?? 0, animated: false })}
-        contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', gap: 10, paddingBottom: 150 }} keyboardShouldPersistTaps="handled">
-        <TextInput value={incidentSearch} onChangeText={setIncidentSearch} accessibilityLabel="Buscar incidencias del espacio"
-          placeholder="Buscar incidencia" placeholderTextColor="#6b8095" style={styles.input} />
-        <View style={styles.row}><SpaceChoicePicker compact label="Estado" value={incidentStatus} onChange={setIncidentStatus}
-          options={[{ value: 'all', label: 'Todos' }, ...INCIDENT_STATUSES.map(value => ({ value, label: STATUS_LABELS[value] }))]} />
-        <SpaceChoicePicker compact label="Orden" value={incidentOrder} onChange={setIncidentOrder}
-          options={[{ value: 'recent', label: 'Más recientes' }, { value: 'date', label: 'Próxima actuación' }, { value: 'priority', label: 'Prioridad' }]} /></View>
+        style={{ flex: 1 }} contentContainerStyle={{ gap: 10, paddingBottom: 8 }} keyboardShouldPersistTaps="handled">
         {modelIncidents.filter(row => row.space_id === selected.id && (incidentStatus === 'all' || row.record.status === incidentStatus)
           && `${row.record.title} ${row.record.description}`.toLocaleLowerCase('es').includes(incidentSearch.toLocaleLowerCase('es')))
           .sort((a, b) => incidentOrder === 'priority' ? ['alta','media','baja'].indexOf(a.record.priority) - ['alta','media','baja'].indexOf(b.record.priority)
@@ -1198,8 +1196,17 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
               <Pressable testID={`space-edit-incident-${row.id}`} onPress={() => editModelIncident(row)} style={[styles.small,styles.videoAction]}>
                 <Text style={styles.buttonText}>Ver y editar</Text></Pressable></View>
           </View>)}
-        <Pressable onPress={() => onExternal?.('templates')} style={styles.retryAction}>
-          <Text style={styles.retryText}>Plantillas sectoriales</Text></Pressable>
+      </ScrollView>
+      <ScrollView testID="space-incidents-controls" style={{ flexGrow: 0, flexShrink: 1, maxHeight: windowHeight * 0.45 }}
+        contentContainerStyle={[styles.lowerControls, sideControls]} keyboardShouldPersistTaps="handled">
+        <TextInput value={incidentSearch} onChangeText={setIncidentSearch} accessibilityLabel="Buscar incidencias del espacio"
+          placeholder="Buscar incidencia" placeholderTextColor="#6b8095" style={[styles.input, { width: '100%', maxWidth: 360 }]} />
+        <View style={[styles.row, { alignSelf: 'stretch' }]}><SpaceChoicePicker compact compactMinWidth={120} label="Estado" value={incidentStatus} onChange={setIncidentStatus}
+          options={[{ value: 'all', label: 'Todos' }, ...INCIDENT_STATUSES.map(value => ({ value, label: STATUS_LABELS[value] }))]} />
+        <SpaceChoicePicker compact compactMinWidth={120} label="Orden" value={incidentOrder} onChange={setIncidentOrder}
+          options={[{ value: 'recent', label: 'Más recientes' }, { value: 'date', label: 'Próxima actuación' }, { value: 'priority', label: 'Prioridad' }]} /></View>
+        <Pressable testID="space-incident-templates" onPress={() => onExternal?.('templates')} style={[styles.retryAction, styles.compactAction]}>
+          <Text style={[styles.tabText, { flexShrink: 1 }]}>Plantillas sectoriales</Text></Pressable>
       </ScrollView></View> : capturePage === 'viewer' ? null : capturePage === "home" ? <ScrollView
         style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-end",
           paddingBottom: 12 }}
@@ -1371,6 +1378,8 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#f7fbff", paddingHorizontal: 16, gap: 10 },
   row: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
+  lowerControls: { gap: 8, paddingTop: 4, paddingBottom: 8, alignItems: 'flex-start' },
+  compactAction: { flexGrow: 0, flexShrink: 1, maxWidth: '100%', paddingVertical: 8 },
   title: { flex: 1, color: "#172d51", fontSize: 23, fontWeight: "800" },
   captureHeader: { gap: 7 },
   headerClearance: { minHeight: 56, paddingHorizontal: 64, justifyContent: 'center' },

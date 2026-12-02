@@ -20,6 +20,7 @@ rn.Alert = { alert: (title, text, options) => { calls.push(['alert', title, text
   options?.find(item => item.style === (title === 'Eliminar' && removalDecision === 'cancel' ? 'cancel' : 'destructive'))?.onPress(); } };
 const press = host('Pressable'); rn.Pressable = press;
 const memory = { getItem: async key => data.get(key) ?? null, setItem: async (key, value) => data.set(key, value) };
+const navigationHand = evaluate('components/ui/GoNavigationHand.tsx');
 const spaces = [{ id: salon, name: 'SALÓN', import_key: `go-capture-${salon}` }, { id: cocina, name: 'COCINA', import_key: `go-capture-${cocina}` }];
 const item = { id: 'video-one', kind: 'video', mimeType: 'video/mp4', name: 'original.mp4', bytes: 26000000, durationSeconds: 77 };
 const model = { id: 'model', spaceId: salon, versionId: version, modelVersion: 'colmap-1234567890123456', name: 'SALÓN · texturas', partial: true };
@@ -47,7 +48,7 @@ const imports = {
   './SpaceSplatReview.dom': () => null, './SpaceDateControl': { SpaceDateControl: () => null },
   './SpaceChoicePicker': { SpaceChoicePicker: props => React.createElement(rn.View, { testID: 'choice-'+props.label, ...props }) },
   './incidentWorkflow': { INCIDENT_STATUSES: ['pendiente','resuelta'], STATUS_LABELS: { pendiente: 'Pendiente', resuelta: 'Resuelta' } },
-  './modelIncidentHelpers': { sameModelIncident: () => true },
+  './modelIncidentHelpers': { sameModelIncident: () => true, projectModelIncidentCalendar: () => [] },
   './localReconstructionClient': { loadLocalReconstructions: async () => [model],
     openLocalReconstruction: async () => { calls.push(['model-open']); return { ...model, modelUrl: 'http://private/model.glb' }; } },
   './spaceAssetContract': { validSpatialAnchor: () => true },
@@ -60,7 +61,7 @@ const imports = {
   './SpaceVideoPlayer': { SpaceVideoPlayer: props => React.createElement(rn.View, { testID: 'player', ...props }) },
   './SpaceDocumentPreview': { SpaceDocumentPreview: () => null },
   './SpaceFilesPanel': { SpaceFilesPanel: props => React.createElement(rn.View, { testID: 'files', ...props }) },
-  '@/components/ui/GoNavigationHand': evaluate('components/ui/GoNavigationHand.tsx'),
+  '@/components/ui/GoNavigationHand': navigationHand,
   './SpaceTrashRow': { SpaceTrashRow: props => React.createElement(rn.View, { testID: props.testID, ...props }) },
   './spaceRemoval': evaluate('components/espacios/spaceRemoval.ts'),
   './spaceReferenceStoreCore': evaluate('components/espacios/spaceReferenceStoreCore.ts'),
@@ -75,9 +76,9 @@ const get = key => { assert.ok(registry.has(key), `Missing ${key}`); return regi
 
 test('real workspace routes preserve account, player/library, model and incident version across Back', async () => {
   const element = document.createElement('div'); let root = createRoot(element);
-  const render = userId => root.render(React.createElement(SpaceCapturePanel, { visible: true, userId,
+  const render = (userId, hand = 'right') => root.render(React.createElement(navigationHand.GoNavigationHand.Provider, { value: hand }, React.createElement(SpaceCapturePanel, { visible: true, userId,
     onClose: () => calls.push(['back-to-go']), onExit: () => calls.push(['exit']), onGoAi: () => {},
-    onExternal: action => calls.push(['external', action]) }));
+    onExternal: action => calls.push(['external', action]) })));
   await flush(() => render('raul'));
   assert.ok(element.textContent.includes('Mis espacios'));
   await flush(() => get('navigation').onBack()); assert.ok(calls.some(call => call[0] === 'back-to-go'));
@@ -91,6 +92,17 @@ test('real workspace routes preserve account, player/library, model and incident
   assert.equal(registry.has('space-import-video'),false);
   await flush(() => get('navigation').onBack());
   await flush(() => get('space-active-orbit').onAction('incidents'));
+  assert.notEqual(get('space-incidents-list'),get('space-incidents-controls'));
+  assert.equal(get('space-incidents-list').style.flex,1,'cards scroll independently above the controls');
+  assert.equal(get('space-incidents-controls').style.flexGrow,0,'filters do not belong to the cards scroll');
+  await flush(()=>render('raul','left'));
+  assert.equal(get('space-incidents-controls').contentContainerStyle.at(-1).paddingLeft,80);
+  await flush(()=>get('Buscar incidencias del espacio').onChangeText('no match'));
+  assert.equal(registry.has('space-edit-incident-incident'),false);
+  assert.ok(get('space-incidents-controls'),'filters remain available with an empty result');
+  await flush(()=>get('Buscar incidencias del espacio').onChangeText(''));
+  await flush(()=>render('raul','right'));
+  assert.equal(get('space-incidents-controls').contentContainerStyle.at(-1).paddingRight,80);
   await flush(() => get('space-edit-incident-incident').onPress());
   assert.equal(calls.some(call=>call[0]==='model-open'),false,'editing does not need to load the model');
   await flush(() => get('choice-Estado').onChange('resuelta'));
@@ -104,6 +116,14 @@ test('real workspace routes preserve account, player/library, model and incident
   await flush(() => get('files').onDemo('3d'));
   assert.deepEqual(calls.filter(call => call[0] === 'external').map(call => call[1]), ['illustration2d', 'illustration3d']);
   await flush(() => get('navigation').onBack());
+  await flush(()=>get('space-management').onPress());
+  await flush(()=>get('space-open-commercial').onPress());
+  assert.ok(calls.some(call=>call[0]==='external'&&call[1]==='commercial'));
+  await flush(()=>get('navigation').onBack());
+  await flush(()=>get('space-active-orbit').onAction('calendar'));
+  await flush(()=>get('space-open-calendar').onPress());
+  assert.ok(calls.some(call=>call[0]==='external'&&call[1]==='calendar'));
+  await flush(()=>get('navigation').onBack());
   await flush(() => get('space-active-orbit').onAction('videos'));
   await flush(() => get('Ver original.mp4').onPress());
   assert.equal(get('player').uri, 'file:///private/original.mp4');

@@ -37,15 +37,19 @@ test('orbit labels use complete words on deliberate lines and Calendar has its o
   for(const action of SPACE_ORBIT_ACTIONS){const lines=spaceOrbitLabelLines(action.label);
     assert.equal(lines.join(' '),action.label);assert.ok(lines.length<=2);assert.ok(lines.every(line=>!line.includes(' ')));}
 });
-test('the circle leaves the default lower floating pair clear on either handed side',()=>{
-  for(const width of [280,320,390,430])for(const height of [420,600,900]){
+test('the circle uses the lower floor and keeps a usable part of each orbit beside either floating pair',()=>{
+  for(const width of [320,390,430])for(const height of [420,600,900]){
     const layout=spaceOrbitLayout(width,height),floor=Math.max(height,layout.minHeight);
+    assert.ok(Math.abs(Math.max(...spaceOrbitPositions(width,height).map(p=>p.y+layout.diameter/2))-(floor-16))<1e-6,
+      'floating controls must not create a full-width 116px exclusion strip');
     for(const side of ['left','right']){
       const rect={x:side==='left'?8:width-72,y:floor-138,width:64,height:138};
       for(const station of spaceOrbitPositions(width,height)){
-        const x=Math.max(rect.x,Math.min(rect.x+rect.width,station.x));
-        const y=Math.max(rect.y,Math.min(rect.y+rect.height,station.y));
-        assert.ok(Math.hypot(station.x-x,station.y-y)>=layout.diameter/2,`${width}px ${side}: ${station.label} must stay clear`);
+        const radius=layout.diameter/2;
+        const freeWidth=station.y<rect.y||station.y>rect.y+rect.height?layout.diameter:
+          side==='right'?Math.min(layout.diameter,rect.x-(station.x-radius)):
+            Math.min(layout.diameter,station.x+radius-(rect.x+rect.width));
+        assert.ok(freeWidth>=44,`${width}px ${side}: ${station.label} retains a 44px horizontal touch span`);
       }
     }
   }

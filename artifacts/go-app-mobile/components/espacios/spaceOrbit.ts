@@ -44,8 +44,8 @@ export function spaceOrbitLayout(width: number, height: number) {
   const goDiameter = Math.min(196, width * 0.46, 2 * (radius - diameter / 2 - 2));
   const centerX = width / 2;
   // Keep the complete orbit at the bottom of the scrollable area.
-  // Lift the whole circle equally on both hands; never move the floating controls.
-  const bottomInset = 116;
+  // Floating controls occupy a lateral patch, never a full-width exclusion band.
+  const bottomInset = 16;
   const minHeight = 2 * radius + diameter + bottomInset + 16;
   const centerY = Math.max(minHeight, height) - radius - diameter / 2 - bottomInset;
   return { diameter, radius, goDiameter, centerX, centerY, minHeight };

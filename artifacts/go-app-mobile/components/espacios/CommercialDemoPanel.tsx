@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { Alert, Modal, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import React, { useContext, useEffect, useRef, useState } from "react";
+import { Alert, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { GoPressable as Pressable } from "@/components/ui/GoPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { contractable, demoMoney, parseDemoMoney,
@@ -8,6 +8,7 @@ import { contractable, demoMoney, parseDemoMoney,
 import { loadCommercialDemo, updateCommercialDemo } from "./commercialDemoStore";
 import { validDate } from "./incidentWorkflow";
 import { SpaceFloatingNavigation } from "./SpaceFloatingNavigation";
+import { GoNavigationHand } from '@/components/ui/GoNavigationHand';
 
 type PlanForm = { id: string; label: string; min: string; max: string; setup: string;
   monthly: string; annual: string; conditions: string; published: boolean };
@@ -18,6 +19,9 @@ const id = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(
 export function CommercialDemoPanel({ visible, userId, onClose, onExit }: {
   visible: boolean; userId: string; onClose: () => void; onExit: () => void }) {
   const insets = useSafeAreaInsets();
+  const hand = useContext(GoNavigationHand);
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const revealForm = useRef(false);
   const [data, setData] = useState<CommercialDemoState | null>(null);
   const [tab, setTab] = useState<"planes" | "espacios" | "consumo">("planes");
   const [form, setForm] = useState<PlanForm | null>(null);
@@ -47,11 +51,11 @@ export function CommercialDemoPanel({ visible, userId, onClose, onExit }: {
       "No se confirmó el guardado de la configuración comercial."); return false; }
     finally { setSaving(false); }
   };
-  const openPlan = (plan?: AreaPlan) => setForm(plan ? {
+  const openPlan = (plan?: AreaPlan) => { revealForm.current = true; setForm(plan ? {
     id: plan.id, label: plan.label, min: String(plan.minM2), max: plan.maxM2 === null ? "" : String(plan.maxM2),
     setup: asText(plan.setupCents), monthly: asText(plan.monthlyCents), annual: asText(plan.annualCents),
     conditions: plan.conditions, published: plan.published,
-  } : blankForm());
+  } : blankForm()); };
   const savePlan = async () => {
     if (!form || !data) return;
     for (const value of [form.setup, form.monthly, form.annual]) {
@@ -90,25 +94,24 @@ export function CommercialDemoPanel({ visible, userId, onClose, onExit }: {
     if (await commit(current => ({ ...current, contracts: [...current.contracts, record] }))) { setArea(""); setCost(""); }
   };
   const changeSpaceState = (row: DemoContract, state: DemoContract["state"]) => {
-    void commit(current => ({ ...current, contracts: current.contracts.map(item => item.id === row.id ? { ...item, state } : item) }));
+    return commit(current => ({ ...current, contracts: current.contracts.map(item => item.id === row.id ? { ...item, state } : item) }));
   };
   const clients = [...new Set(data?.contracts.map(row => row.clientRef) ?? [])];
   const input = (label: string, value: string, onChangeText: (value: string) => void, numeric = false) =>
     <View style={{ flex: 1, minWidth: 120 }}><Text style={s.label}>{label}</Text><TextInput accessibilityLabel={label}
       value={value} onChangeText={onChangeText} keyboardType={numeric ? "decimal-pad" : "default"} style={s.input} /></View>;
-  const chip = (label: string, selected: boolean, onPress: () => void) => <Pressable accessibilityRole="button"
-    accessibilityState={{ selected }} onPress={onPress} style={[s.chip, selected && s.chipSelected]}>
+  const chip = (label: string, selected: boolean, onPress: () => void | Promise<unknown>) => <Pressable accessibilityRole="button"
+    accessibilityLabel={label} disabled={saving} accessibilityState={{ selected }} onPress={onPress} style={[s.chip, selected && s.chipSelected]}>
     <Text style={s.chipText}>{label}</Text></Pressable>;
 
   const back = onClose;
   return <Modal visible={visible} animationType="slide" onRequestClose={back}>
-    <View style={[s.screen, { paddingTop: insets.top + 10, paddingBottom: insets.bottom + 10 }]}>
+    <KeyboardAvoidingView testID="space-commercial-screen" behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      style={[s.screen, { paddingTop: insets.top + 10, paddingBottom: insets.bottom + 10 }]}>
       <View style={s.header}><Text style={s.title}>Gestión comercial</Text></View>
       <Text style={s.warning}>Vista de planificación. No genera contratos ni cobros.</Text>
-      <View style={s.row}>{chip("Modalidades", tab === "planes", () => setTab("planes"))}
-        {chip("Espacios", tab === "espacios", () => setTab("espacios"))}
-        {chip("Consumo", tab === "consumo", () => setTab("consumo"))}</View>
-      {!data ? <Text style={s.detail}>Cargando…</Text> : <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+      {!data ? <Text style={s.detail}>Cargando…</Text> : <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled"
+        onContentSizeChange={() => { if (form && revealForm.current) { revealForm.current = false; scroll.current?.scrollToEnd({ animated: true }); } }}>
         {tab === "planes" && <>
           <Text style={s.detail}>Crea modalidades y tarifas para la planificación.</Text>
           {data.plans.map(plan => <View key={plan.id} style={s.card}>
@@ -118,7 +121,7 @@ export function CommercialDemoPanel({ visible, userId, onClose, onExit }: {
             {!!plan.conditions && <Text style={s.detail}>{plan.conditions}</Text>}
             <View style={s.row}>{chip("Editar", false, () => openPlan(plan))}{chip("Eliminar", false, () => removePlan(plan))}</View>
           </View>)}
-          {!form ? chip("+ Crear modalidad", false, () => openPlan()) : <View style={s.card}>
+          {form && <View style={s.card}>
             <Text style={s.cardTitle}>{form.id ? "Editar modalidad" : "Nueva modalidad"}</Text>
             {input("Nombre", form.label, value => setForm({ ...form, label: value }))}
             <View style={s.row}>{input("Desde m²", form.min, value => setForm({ ...form, min: value }), true)}
@@ -130,7 +133,7 @@ export function CommercialDemoPanel({ visible, userId, onClose, onExit }: {
             {chip(form.published ? "Disponible en planificación ✓" : "Sin publicar", form.published,
               () => setForm({ ...form, published: !form.published }))}
             <View style={s.row}>{chip("Cancelar", false, () => setForm(null))}
-              {chip(saving ? "Guardando…" : "Guardar modalidad", false, () => { void savePlan(); })}</View>
+              {chip(saving ? "Guardando…" : "Guardar modalidad", false, () => savePlan())}</View>
           </View>}
         </>}
         {tab === "espacios" && <>
@@ -150,7 +153,7 @@ export function CommercialDemoPanel({ visible, userId, onClose, onExit }: {
             <View style={s.row}>{input("Contrato AAAA-MM-DD", signedOn, setSignedOn)}
               {input("Renovación", renewOn, setRenewOn)}{input("Vencimiento", expiresOn, setExpiresOn)}</View>
             {input("Coste técnico estimado €", cost, setCost, true)}
-            {chip("Crear planificación", false, () => { void addSpace(); })}
+            {chip("Crear planificación", false, () => addSpace())}
           </View>
           {data.contracts.map(row => {
             const margin = theoreticalMargin(row);
@@ -175,8 +178,15 @@ export function CommercialDemoPanel({ visible, userId, onClose, onExit }: {
           <Text style={s.detail}>Transferencia y coste de alojamiento: sin medir.</Text>
         </View>}
       </ScrollView>}
+      <View testID="space-commercial-controls" style={[s.row, { marginTop: 'auto', paddingTop: 8, paddingBottom: 8,
+        ...(hand === 'left' ? { paddingLeft: 92, justifyContent: 'flex-end' } : { paddingRight: 92, justifyContent: 'flex-start' }) }]}>
+        {chip("Modalidades", tab === "planes", () => setTab("planes"))}
+        {chip("Espacios", tab === "espacios", () => setTab("espacios"))}
+        {chip("Consumo", tab === "consumo", () => setTab("consumo"))}
+        {data && tab === 'planes' && !form && chip("+ Crear modalidad", false, () => openPlan())}
+      </View>
       <SpaceFloatingNavigation screenKey="commercial" onBack={back} onExit={onExit} disabled={saving} />
-    </View>
+    </KeyboardAvoidingView>
   </Modal>;
 }
 
@@ -185,14 +195,14 @@ const s = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 14, gap: 8 },
   title: { flex: 1, color: "#172d51", fontSize: 18, fontWeight: "800" },
   warning: { color: "#6b5871", fontSize: 11, paddingHorizontal: 16, paddingVertical: 8 },
-  content: { padding: 16, gap: 12, paddingBottom: 170 },
+  content: { padding: 16, gap: 12, paddingBottom: 12 },
   row: { flexDirection: "row", flexWrap: "wrap", gap: 7, paddingHorizontal: 12 },
   card: { borderRadius: 14, backgroundColor: "#fff", borderWidth: 1, borderColor: "#dce7f2", padding: 14, gap: 8 },
   cardTitle: { color: "#17365f", fontSize: 15, fontWeight: "800" },
   detail: { color: "#304c64", fontSize: 12, lineHeight: 18 },
   label: { color: "#607b91", fontSize: 11, marginBottom: 3 },
   input: { minHeight: 42, paddingHorizontal: 10, borderRadius: 9, color: "#29465e", backgroundColor: "#fff", borderWidth: 1, borderColor: "#cfdeeb" },
-  chip: { minHeight: 39, justifyContent: "center", paddingHorizontal: 10, borderRadius: 11,
+  chip: { minHeight: 44, justifyContent: "center", paddingHorizontal: 10, borderRadius: 11,
     backgroundColor: "#fff", borderWidth: 1, borderColor: "#dce7f2" },
   chipSelected: { backgroundColor: "#e5f0fa", borderColor: "#8bc1ea" },
   chipText: { color: "#173a68", fontSize: 11, fontWeight: "700" },
