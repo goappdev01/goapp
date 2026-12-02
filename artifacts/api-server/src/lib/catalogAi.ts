@@ -1,3 +1,4 @@
+import { fetchMeasuredAi } from "./aiUsage";
 import { centralSettings, centralControl, centralProviderHeaders, reserveCentralTurn, settleCentralTurn,
   centralUsageCost, CENTRAL_MODEL, CENTRAL_MAX_PAYLOAD_BYTES, CentralAiError } from "./centralAiBudget";
 import { catalogVisionImage, catalogVisionPdf } from "./catalogDocument";
@@ -34,8 +35,8 @@ export async function interpretCatalog(authorization: string | undefined, body: 
   const request=JSON.stringify({...payload,...(images.length?{input:[{role:"user",content:[{type:"input_text",text:payload.input},...images.map(image=>({type:"input_image",image_url:image,detail:"high"}))]}]}:{})});
   const id=await reserveCentralTurn(authorization,body.requestId), usage={input:0,output:0,cost:0,calls:0};let certain=true;
   try {
-    certain=false;
-    const response=await fetch("https://api.openai.com/v1/responses",{method:"POST",redirect:"error",signal:AbortSignal.timeout(45000),headers:centralProviderHeaders(),body:request});
+    const response=await fetchMeasuredAi("https://api.openai.com/v1/responses",{method:"POST",redirect:"error",signal:AbortSignal.timeout(45000),headers:centralProviderHeaders(),body:request},
+      {authorization,module:"catalog",model:CENTRAL_MODEL,requestId:id,repeatableText:body.text,onProviderStart:()=>{certain=false;}});
     if(!response.ok) throw new CentralAiError("AI_PROVIDER_UNAVAILABLE","OpenAI no pudo interpretar el catálogo. No se repetirá la consulta automáticamente.",502);
     const data=await response.json() as any;
     const cost=centralUsageCost(data.usage?.input_tokens,data.usage?.output_tokens);

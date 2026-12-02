@@ -110,6 +110,8 @@
       "purpose": "Conversación general, texto y voz",
       "evidence": [
         "artifacts/api-server/src/routes/central-assistant.ts",
+        "artifacts/api-server/src/routes/adminAiUsage.ts",
+        "docs/development/go-ai-economics.md",
         "artifacts/go-app-mobile/components/booking-assistant/CentralAssistant.tsx",
         "artifacts/go-app-mobile/lib/centralConversation.ts"
       ],

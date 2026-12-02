@@ -1,3 +1,4 @@
+import { fetchMeasuredAi } from "./aiUsage";
 import { CENTRAL_MODEL, CENTRAL_MAX_CALLS, CENTRAL_MAX_OUTPUT, CENTRAL_MAX_PAYLOAD_BYTES,
   centralUsageCost, reserveCentralTurn, settleCentralTurn, centralControl, centralProviderHeaders, centralBookingsEnabled, CentralAiError } from "./centralAiBudget";
 import { CENTRAL_BOOKING_TOOLS, CENTRAL_BOOKING_READ_TOOLS, centralBookingTools } from "./centralAiBookingTools";
@@ -53,11 +54,10 @@ export async function respondCentral(authorization: string | undefined, messages
       if (Buffer.byteLength(body, "utf8") > CENTRAL_MAX_PAYLOAD_BYTES) throw new CentralAiError("AI_CONTEXT_TOO_LARGE", "Reduce el contexto o inicia otra conversación.", 400);
       if (signal.aborted) throw new Error("Aborted");
       // No retries, alternative model, hosted tools, audio calls or previous_response_id.
-      certain = false;
-      const response = await fetch("https://api.openai.com/v1/responses", {
+      const response = await fetchMeasuredAi("https://api.openai.com/v1/responses", {
         method: "POST", redirect: "error", signal,
         headers: centralProviderHeaders(), body,
-      });
+      }, { authorization, module: "central", model: CENTRAL_MODEL, requestId: id, attempt: iteration + 1, repeatableText: last, onProviderStart: () => { certain = false; } });
       if (!response.ok) throw new CentralAiError("AI_PROVIDER_UNAVAILABLE", "OpenAI no puede responder ahora. No se repetirá la llamada automáticamente.", response.status === 429 ? 429 : 502);
       const data = await response.json() as {status?:string;usage?:{input_tokens?:number;output_tokens?:number};output?:any[]};
       const cost = centralUsageCost(data.usage?.input_tokens, data.usage?.output_tokens);
