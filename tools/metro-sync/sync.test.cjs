@@ -13,3 +13,5 @@ test('served proof rejects stale source code despite HTTP 200 and verifies both 
  }finally{if(server)await new Promise(r=>server.close(r));f.remove();}});
 
 test('starting a managed Metro refuses an occupied port instead of launching a duplicate',async()=>{const server=http.createServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));try{await assert.rejects(start({port:server.address().port},os.tmpdir()),/METRO_PORT_ALREADY_ACTIVE/);}finally{await new Promise(r=>server.close(r));}});
+
+test('scheduled execution finds the existing explicit Git without Codex PATH',()=>{const f=fixture(),beforePath=process.env.PATH,beforeGit=process.env.GO_SYNC_GIT;try{const executable=cp.execFileSync(process.platform==='win32'?'where.exe':'which',['git'],{encoding:'utf8'}).trim().split(/\r?\n/)[0];process.env.GO_SYNC_GIT=executable;process.env.PATH='';assert.equal(readBuildInfo(f.dir,8088).sha,f.first);}finally{process.env.PATH=beforePath;if(beforeGit===undefined)delete process.env.GO_SYNC_GIT;else process.env.GO_SYNC_GIT=beforeGit;f.remove();}});

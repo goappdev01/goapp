@@ -59,3 +59,12 @@ Pruebas con Git real aislado: estados MAIN/desarrollo, divergencia, cambios vers
 Instalación exacta mediante pnpm/lockfile y certificados del sistema. Los scripts de compilación de esbuild/webgpu bloqueados por la política no se habilitan; se enlazan dependencias sin ejecutarlos. Se elimina únicamente el bloque allowBuilds placeholder que pnpm introdujo en este worktree, conservando las políticas originales.
 
 La comprobación física iPhone/tablet sigue a cargo del propietario: recargar 8088/8089, consultar Ajustes, revisar Landing y sus preferencias guardadas, abrir Espacios/captura orbital y verificar sus controles. No se borran preferencias ni datos locales. No hay acceso remoto operativo a PC1 para completar esa mitad de la sincronización.
+
+
+## Hallazgos reales al activar el seguimiento
+
+El checkout 8088 no tenía remoto `origin`: las actualizaciones anteriores llegaban mediante fetch manual de otra carpeta. Se respaldó su configuración Git y se añadió únicamente `https://github.com/goappdev01/goapp.git`; su referencia origin/main antigua d361547 se actualizó por fetch. No se cambiaron credenciales ni roles.
+
+La tarea por usuario `GO Metro MAIN Sync - DESKTOP-D05P009` se instaló y arrancó. Su entorno no hereda el PATH temporal de Codex y la primera ejecución detectó SYNC_ENOENT. El instalador conserva la ruta del Git existente como gitExecutable en la configuración local, sin cambiar variables globales. El motor y el sello utilizan esa ruta también al ejecutarse fuera de Codex. Se añade una regresión con PATH vacío.
+
+La comprobación real corrigió además el límite de salida Git (el Landing supera 1 MB) y la conservación del salto de línea final en comparaciones de fuentes. La prueba incluye un archivo de más de 1 MB con salto final y rechaza código distinto aunque responda HTTP 200. No se relajan las comprobaciones para obtener un resultado positivo.
