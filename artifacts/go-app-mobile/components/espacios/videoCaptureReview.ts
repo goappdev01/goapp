@@ -5,8 +5,16 @@ import { toByteArray } from "base64-js";
 import { decode } from "jpeg-js";
 import { assessFrame, summarizeVideoFrames, type VideoSampleReview } from "./captureGuideCore";
 
-/** Samples actual private video frames on-device. No video or frame leaves the phone. */
-export async function inspectVideoFrames(uri: string, durationSeconds: number): Promise<VideoSampleReview> {
+export type CapturedVideoReview = VideoSampleReview & {
+  durationSeconds: number;
+  width: number | null;
+  height: number | null;
+  bytes: number | null;
+  horizontal: boolean | null;
+};
+
+/** Samples actual private video frames and media metadata on-device. No video or frame leaves the phone. */
+export async function inspectVideoFrames(uri: string, durationSeconds: number): Promise<CapturedVideoReview> {
   if (!uri || !Number.isFinite(durationSeconds) || durationSeconds < 1)
     throw Error("No se pudo revisar este vídeo. Sigue guardado en GO y no se ha enviado.");
 
@@ -14,8 +22,15 @@ export async function inspectVideoFrames(uri: string, durationSeconds: number): 
   const temporaryUris: string[] = [];
   try {
     await waitUntilReady(player);
+    const actualDuration = Number.isFinite(player.duration) && player.duration > 0
+      ? player.duration : durationSeconds;
+    const size = player.videoTrack?.size;
+    const width = Number.isSafeInteger(size?.width) && (size?.width ?? 0) > 0 ? size!.width : null;
+    const height = Number.isSafeInteger(size?.height) && (size?.height ?? 0) > 0 ? size!.height : null;
+    const file = await FileSystem.getInfoAsync(uri);
+    const bytes = file.exists && typeof file.size === "number" && file.size > 0 ? file.size : null;
     const times = [...new Set([0.1, 0.3, 0.5, 0.7, 0.9].map(fraction =>
-      Math.min(durationSeconds - 0.05, Math.max(0.05, durationSeconds * fraction))))];
+      Math.min(actualDuration - 0.05, Math.max(0.05, actualDuration * fraction))))];
     const thumbnails = await player.generateThumbnailsAsync(times, { maxWidth: 256, maxHeight: 256 });
     if (thumbnails.length < 2) throw Error("No se obtuvieron suficientes imágenes del vídeo.");
 
@@ -29,7 +44,8 @@ export async function inspectVideoFrames(uri: string, durationSeconds: number): 
       const pixels = decode(toByteArray(saved.base64), { useTArray: true });
       frames.push(assessFrame({ width: pixels.width, height: pixels.height, data: pixels.data }));
     }
-    return summarizeVideoFrames(frames);
+    return { ...summarizeVideoFrames(frames), durationSeconds: actualDuration, width, height, bytes,
+      horizontal: width === null || height === null ? null : width > height };
   } catch {
     throw Error("No se pudieron revisar imágenes del vídeo en este teléfono. El archivo sigue guardado en GO; no se ha enviado.");
   } finally {

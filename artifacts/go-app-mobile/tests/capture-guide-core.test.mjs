@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { angularCell, assessFrame, GUIDE_BANDS, GUIDE_SECTORS, imageChange,
+import { angularCell, assessFrame, classifyGuideSample, GUIDE_BANDS, GUIDE_SECTORS, imageChange,
   nextGuideHint } from "../components/espacios/captureGuideCore.ts";
 
 const frame = (pixel) => {
@@ -19,6 +19,15 @@ test("color verde exige mediciones de luz y detalle de una imagen", () => {
   assert.equal(assessFrame(frame((x) => 60 + (x % 3) * 60)).valid, true);
 });
 
+test("las marcas del guiado usan imagen real y movimiento medido; no afirman cobertura", () => {
+  const good = assessFrame(frame((x) => 60 + (x % 3) * 60));
+  const dark = assessFrame(frame(() => 12));
+  assert.equal(classifyGuideSample(good, "stable"), "validated");
+  assert.equal(classifyGuideSample(good, "moving"), "insufficient");
+  assert.equal(classifyGuideSample(good, "unavailable"), "insufficient");
+  assert.equal(classifyGuideSample(dark, "stable"), "failed");
+});
+
 test("orientación envuelve 360 grados y distingue suelo, centro y techo", () => {
   const originYaw = 3.12;
   assert.equal(angularCell(-3.12, 0, originYaw, 0), GUIDE_SECTORS);
@@ -31,5 +40,5 @@ test("diferencia visual y cobertura pendiente no dependen del tiempo", () => {
   assert.equal(imageChange([0, 255], [0, 255]), 0);
   assert.equal(imageChange([0, 0], [255, 255]), 1);
   assert.match(nextGuideHint(Array(36).fill("pending")), /Gira despacio/);
-  assert.match(nextGuideHint(Array(36).fill("validated")), /Revisa antes/);
+  assert.match(nextGuideHint(Array(36).fill("validated")), /no se ha verificado la cobertura/);
 });
