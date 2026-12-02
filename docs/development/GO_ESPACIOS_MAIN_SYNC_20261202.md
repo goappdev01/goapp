@@ -37,6 +37,8 @@ Tras el commit y el reinicio controlado se utiliza **el verificador oficial** de
 
 La evidencia final se conserva fuera de Git en `%LOCALAPPDATA%\GO Espacios\verification\main-sync-20261202.json`, sin tokens ni contenido de empresas. El verificador no borra datos, no actualiza checkouts ni detiene procesos. Este informe describe el procedimiento; el resultado efectivo y SHA final se comunican al cerrar la intervención.
 
+La primera ejecución real del verificador oficial detectó `spawnSync git ENOBUFS`: el Landing de Git ocupa 1.359.688 bytes, mayor que el búfer predeterminado de 1 MiB. Se corrigió **el mismo verificador existente** con salida acotada a 8 MiB. La lectura de fuentes conserva sus saltos finales, separados del recorte de salidas de metadatos de Git, para no dar un falso desacuerdo con el source map. El caso de regresión utiliza más de 1 MiB, salto final y una respuesta HTTP 200 con fuente antigua: rechaza el código antiguo y acepta sólo la fuente completa correcta. No cambia la lógica de empresas ni habilita actualizaciones automáticas.
+
 Acceso: `exp://100.105.48.111:8089`. Recargar GO; comprobar que no aparece la alerta y que se mantienen las empresas. GO Espacios → Planos → Espacios realistas → SALÓN conserva la reconstrucción **parcial y sin calibrar**; esta sincronización no mejora ni certifica su calidad visual. En Ajustes, al final, «Versión de GO cargada» permite consultar el SHA de ese JavaScript.
 
 La comprobación física del iPhone y la integridad de sus documentos privados se mantienen pendientes de confirmación del propietario. No se necesita reinstalar Expo Go ni eliminar sus datos.

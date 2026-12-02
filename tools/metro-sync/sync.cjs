@@ -3,7 +3,12 @@ const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_pro
 const {git,writeBuildInfo}=require('./build-info.cjs');
 const shaPattern=/^[a-f0-9]{40}$/;
 const normalized=text=>text.replace(/\r\n/g,'\n');
-function run(root,args){return cp.execFileSync('git',args,{cwd:root,encoding:'utf8',timeout:60000,windowsHide:true,stdio:['ignore','pipe','pipe']}).replace(/[\r\n]+$/,'');}
+// Landing's source exceeds Node's default 1 MiB pipe buffer. Keep full, bounded
+// Git output for exact comparisons; truncation must never count as verification.
+function run(root,args,{preserveTrailingNewlines=false}={}){
+ const output=cp.execFileSync('git',args,{cwd:root,encoding:'utf8',maxBuffer:8*1024*1024,timeout:60000,windowsHide:true,stdio:['ignore','pipe','pipe']});
+ return preserveTrailingNewlines?output:output.replace(/[\r\n]+$/,'');
+}
 function ancestor(root,from,to){try{run(root,['merge-base','--is-ancestor',from,to]);return true;}catch{return false;}}
 function clean(root){
  const changes=run(root,['status','--porcelain=v1','-uall']).split(/\r?\n/).filter(Boolean);
@@ -40,7 +45,7 @@ async function verify(target,head){
  const collect=m=>{for(const section of m.sections??[])collect(section.map);for(let n=0;n<(m.sources??[]).length;n++)if(m.sourcesContent?.[n])sources.set(m.sources[n].replaceAll('\\','/'),m.sourcesContent[n]);};collect(map);
  const find=file=>[...sources].find(([name])=>name.endsWith('/'+file)||name===file)?.[1];
  const files=target.verifyPaths??['app/index.tsx','components/espacios/SpaceCapturePanel.tsx','components/empresa/EmpresaConfigScreen.tsx'];
- const checks=files.map(file=>({file,exact:normalized(find(file)??'')===normalized(run(target.workspace,['show',head+':artifacts/go-app-mobile/'+file]))}));
+ const checks=files.map(file=>({file,exact:normalized(find(file)??'')===normalized(run(target.workspace,['show',head+':artifacts/go-app-mobile/'+file],{preserveTrailingNewlines:true}))}));
  if(checks.some(check=>!check.exact))throw Error('STALE_BUNDLE_SOURCES');
  const stamp=find('lib/__generated__/goBuildInfo.js');
  if(!stamp||!stamp.includes('"sha":"'+head+'"'))throw Error('STALE_JS_VERSION');
