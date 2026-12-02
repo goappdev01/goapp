@@ -111,7 +111,7 @@ export class CentralConversation{
     this.deps.speak(text,()=>{if(current()){this.speaking=true;this.change();}},()=>end(false),()=>end(true));
   }
   playResponse(index:number){const message=this.messages[index];if(!message||message.role!=="assistant")return;this.startSpeech(message.text,index);}
-  playDemoResponse(text:string){if(this.ready&&text.trim())this.startSpeech(text,"demo-result");}
+  playLocalResponse(text:string){if(this.ready&&text.trim())this.startSpeech(text,"demo-result");}
   stopSpeech(){this.speechEpoch++;this.speaking=false;this.speechPaused=false;this.speechMessageIndex=null;this.deps.stop();this.change();}
   async pauseSpeech(){if(!this.speaking||this.speechMessageIndex===null||!this.deps.pause)return;const token=this.speechEpoch;
     try{await this.deps.pause();if(token===this.speechEpoch){this.speaking=false;this.speechPaused=true;this.change();}}

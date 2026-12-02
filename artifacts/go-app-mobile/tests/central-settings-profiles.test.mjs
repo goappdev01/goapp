@@ -53,8 +53,8 @@ test('a new reading waits for native stop and only the latest account can start 
  });
  const a=runtime.centralConversationFor('A'),b=runtime.centralConversationFor('B');
  await Promise.all([a.restore(),b.restore()]);
- a.playDemoResponse('Primera lectura.');await tick();assert.equal(calls.length,0);
- b.playDemoResponse('Lectura vigente.');await tick();assert.equal(calls.length,0);assert.equal(a.speechMessageIndex,null);
+ a.playLocalResponse('Primera lectura.');await tick();assert.equal(calls.length,0);
+ b.playLocalResponse('Lectura vigente.');await tick();assert.equal(calls.length,0);assert.equal(a.speechMessageIndex,null);
  stops.shift()();await tick(); // Invalidate the outdated start.
  stops.shift()();await tick(); // Finish the old owner's queued cancellation.
  assert.equal(calls.length,0);

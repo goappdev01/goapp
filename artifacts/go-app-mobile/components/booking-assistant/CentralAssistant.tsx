@@ -23,20 +23,24 @@ export type CentralDemoBookingContext = {
   open: (suggestion: DemoBookingSuggestion) => void;
 };
 
+export type PersonalGoActions = { key: string; title: string; introduction: string; run: (text: string) => Promise<string> };
+
 /** Reuses the existing chat/composer/voice lifecycle in read-only consultation mode. */
-export function CentralAssistant({userId,spaceIncidentId,boardId,onOpenBoard,demoBookings,...props}:BookingAssistantProps&{userId:string;spaceIncidentId?:string|null;boardId?:string|null;onOpenBoard?:(id:string)=>void;demoBookings?:CentralDemoBookingContext}){
+export function CentralAssistant({userId,spaceIncidentId,boardId,onOpenBoard,demoBookings,personal,...props}:BookingAssistantProps&{userId:string;spaceIncidentId?:string|null;boardId?:string|null;onOpenBoard?:(id:string)=>void;demoBookings?:CentralDemoBookingContext;personal?:PersonalGoActions}){
   const {locale}=useLanguage();
   const [cancelRequest,setCancelRequest]=useState(0);
   const [,render]=useReducer(n=>n+1,0),[cloudError,setCloudError]=useState("");
   const model=useMemo(()=>centralConversationFor(userId,locale),[userId,locale]);
   useEffect(()=>{
+    if(personal)return;
     setCentralSpaceIncidentContext(userId,props.visible?spaceIncidentId??null:null);
     if(boardId||props.visible)setCentralBoardContext(userId,props.visible?boardId??null:null);
     if(props.visible&&model.boardProposal?.contextId!==boardId)model.restoreBoardProposal(null);
     if(props.visible&&boardId&&model.consent){const revision=model.revision;void centralAssistantApi(userId,"/boards/proposal/current",{contextId:boardId,consent:true}).then(p=>model.restoreBoardProposal(p,revision)).catch(()=>setCloudError("No se pudo recuperar la propuesta de Tableros."));}
     return()=>{setCentralSpaceIncidentContext(userId,null);if(boardId)setCentralBoardContext(userId,null);};
-  },[userId,spaceIncidentId,boardId,props.visible,model,model.consent,model.ready]);
+  },[userId,spaceIncidentId,boardId,props.visible,model,model.consent,model.ready,personal?.key]);
   const noticeVisible=useCentralNotice(userId,props.visible);
+  const personalReply=useRef("");
   const active=useRef({model,visible:props.visible});active.current={model,visible:props.visible};
   const demo = boardId || spaceIncidentId ? undefined : demoBookings;
   const demoRepository = demo?.repository;
@@ -53,22 +57,30 @@ export function CentralAssistant({userId,spaceIncidentId,boardId,onOpenBoard,dem
   function requestConsent(){return requestCentralConsent(model,()=>active.current.model===model&&active.current.visible);}
   useEffect(()=>model.subscribe(render),[model]);
   useEffect(()=>{if(!props.visible){model.interrupt();return;}let current=true;
+    if(personal){void model.restore();return()=>{model.interrupt();localRecognition.abort();};}
     void (model.ready?Promise.resolve():model.restore()).then(()=>{if(current&&!model.consentReviewed)void requestConsent().catch(()=>{});return centralAssistantApi<{conversation:boolean;history:string;actions:boolean}>(userId,"/capabilities");}).then(c=>{
       if(!current)return;
       if(c.actions){const revision=model.revision;void centralAssistantApi<{proposal:unknown}>(userId,"/proposal/current").then(result=>{if(current)model.restoreProposal(result.proposal,revision);}).catch(()=>{if(current)setCloudError("No se pudo recuperar la propuesta pendiente. No se confirma ninguna reserva.");});}
       if(c.history==="account-opt-in")void model.restoreCloudPreference();
     }).catch(error=>{if(current)setCloudError("No se pudo comprobar la disponibilidad de GO IA. Inténtalo de nuevo.");});
     return()=>{current=false;if(active.current.model===model)active.current.visible=false;model.interrupt();localRecognition.abort();};
-  },[model,props.visible,userId]);
+  },[model,props.visible,userId,personal?.key]);
   useEffect(()=>{const stop=()=>{demoFlight.current?.abort();model.interrupt();};const off=onSessionChanged(()=>{if(active.current.model===model)active.current.visible=false;setDemoTurn(null);stop();}),app=AppState.addEventListener("change",state=>{if(state!=="active")stop();});return()=>{off();app.remove();stop();};},[model]);
   const interruptConsultation = () => { demoFlight.current?.abort(); model.interrupt(); };
   const interrupt = () => { interruptConsultation(); setCancelRequest(n => n + 1); };
   function showDemoReply(reply: NonNullable<typeof demoTurn>) {
     setDemoTurn(reply);
-    if (model.voice) model.playDemoResponse(demoBookingSpeech(reply.answer, reply.suggestions));
+    if (model.voice) model.playLocalResponse(demoBookingSpeech(reply.answer, reply.suggestions));
     return { answer: reply.answer };
   }
   async function respond(text: string) {
+    if(personal){
+      model.stopSpeech();
+      const answer=await personal.run(text);
+      personalReply.current=answer;
+      if(active.current.visible&&model.voice)model.playLocalResponse(answer);
+      return {answer};
+    }
     if (localTurn && /^(?:s[ií]|vale|de acuerdo|confirmo|confirmar)[.!]?$/i.test(text.trim())) {
       const answer = localTurn.suggestions.length
         ? "Abre una de estas opciones para elegir los datos y confirmar en GO Reservas."
@@ -99,8 +111,8 @@ export function CentralAssistant({userId,spaceIncidentId,boardId,onOpenBoard,dem
   }
   const settings=<CentralVoiceSettings model={model}/>;
   const rates=[.75,1,1.25,1.5,2];
-  const replayDemo = () => { if (localTurn) model.playDemoResponse(demoBookingSpeech(localTurn.answer, localTurn.suggestions)); };
-  const nextRate=()=>{const next=rates[(rates.indexOf(model.speech.rate)+1)%rates.length];const index=model.speechMessageIndex;model.setSpeech({rate:next});if(index==="demo-result")replayDemo();else if(index!==null)model.playResponse(index);};
+  const replayDemo = () => { if (localTurn) model.playLocalResponse(demoBookingSpeech(localTurn.answer, localTurn.suggestions)); };
+  const nextRate=()=>{const next=rates[(rates.indexOf(model.speech.rate)+1)%rates.length];const index=model.speechMessageIndex;model.setSpeech({rate:next});if(index==="demo-result"&&personal)model.playLocalResponse(personalReply.current);else if(index==="demo-result")replayDemo();else if(index!==null)model.playResponse(index);};
   const player=model.speechMessageIndex!==null?<View testID="central-ai-player" style={{marginHorizontal:16,marginBottom:6,paddingHorizontal:8,minHeight:48,flexDirection:props.handedness==="left"?"row-reverse":"row",alignItems:"center",justifyContent:"space-between",borderRadius:12,backgroundColor:"#E7F3EB",borderWidth:1,borderColor:"#A9CEB5"}}>
     {Platform.OS!=="android"&&<GoPressable testID="central-ai-player-toggle" accessibilityRole="button" disabled={!model.speechPaused&&!model.speaking} accessibilityLabel={model.speechPaused?"Reanudar lectura":"Pausar lectura"} onPress={()=>model.speechPaused?model.resumeSpeech():model.pauseSpeech()} style={{minWidth:44,minHeight:44,alignItems:"center",justifyContent:"center"}}><Feather name={model.speechPaused?"play":"pause"} size={20} color="#174D3C"/></GoPressable>}
     <Text style={{color:"#174D3C",fontSize:13,fontWeight:"600",flexShrink:1}}>{model.speechPaused?"En pausa":model.speaking?"Escuchando GO":"Preparando lectura…"}</Text>
@@ -141,15 +153,15 @@ export function CentralAssistant({userId,spaceIncidentId,boardId,onOpenBoard,dem
       </View>
     </View>}
   </View>;
-  return <BookingAssistantScreen {...props} consultation={{scopeKey:"central:"+userId,cancelRequest,title:"Conversa con GO",introduction:"Conversa sobre cualquier tema. Las reservas requieren revisar y confirmar su propuesta.",navigationKey:"central-assistant",sourceText:"",controls,conversationActions,settings,compactConversation:true,speaking:model.speaking,completed:model.completed,noticeVisible,
-    messages:localTurn ? [{id:"demo-query",role:"user",text:localTurn.question},{id:"demo-result",role:"assistant",text:localTurn.answer}] : model.messages.map((m,i)=>({...m,id:i})),
-    messageAction:message=>message.id==="demo-result" ? <View style={{gap:8}}>{localTurn?.suggestions.map(suggestion=><GoPressable key={suggestion.businessId}
+  return <BookingAssistantScreen {...props} consultation={{scopeKey:"central:"+userId+(personal?":"+personal.key:""),cancelRequest,title:personal?.title??"Conversa con GO",introduction:personal?.introduction??"Conversa sobre cualquier tema. Las reservas requieren revisar y confirmar su propuesta.",navigationKey:"central-assistant",sourceText:"",controls:personal?undefined:controls,conversationActions,settings,compactConversation:true,speaking:model.speaking,completed:model.completed,noticeVisible,
+    messages:personal?undefined:localTurn ? [{id:"demo-query",role:"user",text:localTurn.question},{id:"demo-result",role:"assistant",text:localTurn.answer}] : model.messages.map((m,i)=>({...m,id:i})),
+    messageAction:personal?undefined:message=>message.id==="demo-result" ? <View style={{gap:8}}>{localTurn?.suggestions.map(suggestion=><GoPressable key={suggestion.businessId}
       testID={`central-ai-demo-booking-${suggestion.businessId}`} accessibilityRole="button" disabled={demoPending} onPress={()=>demo?.open(suggestion)} style={{padding:12,borderWidth:1,borderColor:"#a9ceb5",borderRadius:10}}>
       <Text style={{fontWeight:"700"}}>{suggestion.business}</Text>
       <Text>{suggestion.service} · {suggestion.startsAt.slice(11,16)}{suggestion.partySize ? ` · ${suggestion.partySize} comensales` : ""}</Text>
       <Text style={{color:"#174D3C"}}>Abrir GO Reservas</Text>
     </GoPressable>)}<GoPressable testID="central-ai-replay-demo" accessibilityRole="button" accessibilityLabel="Escuchar de nuevo esta respuesta" disabled={demoPending} onPress={replayDemo} style={{minWidth:44,minHeight:44,alignSelf:"flex-start",justifyContent:"center"}}><Feather name="volume-2" size={18} color="#174D3C"/></GoPressable></View> : (message.role==="assistant"?<View style={{gap:8}}>{Number(message.id)===model.messages.length-1&&boardReview}<GoPressable testID={`central-ai-replay-${message.id}`} accessibilityRole="button" accessibilityLabel="Escuchar de nuevo esta respuesta" onPress={()=>model.playResponse(Number(message.id))} style={{minWidth:44,minHeight:44,alignSelf:"flex-start",justifyContent:"center"}}><Feather name="volume-2" size={18} color="#174D3C"/></GoPressable></View>:null),
     respond,errorMessage:error=>error instanceof Error?error.message:"No se pudo completar la consulta. Conservamos el texto.",onInterrupt:interruptConsultation,
-    voiceOptions:{localRecognition,beforeStart:requestConsent},voiceEnabled,
+    voiceOptions:{localRecognition,...(personal?{}:{beforeStart:requestConsent})},voiceEnabled,reviewVoiceText:!!personal,
   }}/>;
 }

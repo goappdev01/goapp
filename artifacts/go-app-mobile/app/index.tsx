@@ -159,6 +159,9 @@ import {
   formatCountdownLabel,
 } from "@/hooks/useReceptionCountdown";
 import { MessagesScreen } from "@/components/MessagesScreen";
+import { CentralPersonalActions } from "@/components/booking-assistant/CentralPersonalActions";
+import type { NoteActionsPresenter } from "@/components/notes/GoNoteEditor";
+import type { ShoppingActionsPresenter } from "@/components/notes/GoShoppingNote";
 import { GOChatScreen } from "@/components/GOChatScreen";
 import { HumanityScreen } from "@/components/HumanityScreen";
 import { placeHumanity, type HumanityRect } from "@/components/landing/humanityPlacement";
@@ -25028,14 +25031,26 @@ function HomeScreenContent() {
     if(target.destination==="calendar"){setDateISODraft(target.dateISO);setCalBgViewMonth(target.dateISO.slice(0,7));}
     setCalScrollToDateTarget(target);setCalHighlightEntryId(entry.id);setCalOpen(true);showToast(notice,"success");
   }
+  function canUseCentralPersonal(scope: NonNullable<typeof noteIdentity.scope>) {
+    const current=noteIdentityRef.current;
+    return current.ready&&current.scope?.userId===scope.userId&&current.scope?.context===scope.context;
+  }
+  const presentNoteActions: NoteActionsPresenter = (id,onSaved,onClose) => {
+    const scope=noteIdentity.scope;
+    return scope&&<CentralPersonalActions scope={scope} target={{kind:"notes",id,onSaved}} authorized={()=>canUseCentralPersonal(scope)} handedness={handedness} onClose={onClose}/>;
+  };
+  const presentShoppingActions: ShoppingActionsPresenter = (id,read,save,onClose) => {
+    const scope=noteIdentity.scope;
+    return scope&&<CentralPersonalActions scope={scope} target={{kind:"shopping",id,read,save}} authorized={()=>canUseCentralPersonal(scope)} handedness={handedness} onClose={onClose}/>;
+  };
   function renderUnifiedNoteEditor(){
     const scope=noteIdentity.scope;
-    if(unifiedNoteSeed.shopping||unifiedNoteInitial?.note?.shopping)return <GoShoppingNote visible={notesOpen} scope={scope} ready={noteIdentity.ready} handedness={handedness}
+    if(unifiedNoteSeed.shopping||unifiedNoteInitial?.note?.shopping)return <GoShoppingNote presentCentralActions={presentShoppingActions} visible={notesOpen} scope={scope} ready={noteIdentity.ready} handedness={handedness}
       onClose={()=>{if(shoppingFromLanding.current){shoppingFromLanding.current=false;setNotesOpen(false);setUnifiedNoteInitial(null);setUnifiedNoteSeed({});}else if(unifiedNoteSeed.shopping)setUnifiedNoteSeed(seed=>({...seed,shopping:false}));else{setNotesOpen(false);setUnifiedNoteInitial(null);setUnifiedNoteSeed({});}}}/>;
     const {linkedEntryId,goDraftId}=unifiedNoteSeed;
     const goAttachment=!!goDraftId || unifiedNoteInitial?.note?.destination==="go";
     const cacheId=goDraftId ? "compose:"+goDraftId+":"+(unifiedNoteInitial?.id ?? "new") : unifiedNoteInitial?.id ?? (linkedEntryId ? "linked:"+linkedEntryId : undefined);
-    return <GoNoteEditor key={cacheId} visible={notesOpen} initial={unifiedNoteInitial} handedness={handedness} ready={noteIdentity.ready} scope={scope}
+    return <GoNoteEditor presentCentralActions={goAttachment?undefined:presentNoteActions} key={cacheId} visible={notesOpen} initial={unifiedNoteInitial} handedness={handedness} ready={noteIdentity.ready} scope={scope}
       onOpenShopping={state=>{shoppingFromLanding.current=false;cacheNoteDraft(state,cacheId);setUnifiedNoteSeed(seed=>({...seed,shopping:true}));}}
       initialToolsOpen={unifiedNoteSeed.toolsOpen===true}
       confirmScheduleOnSave={unifiedNoteSeed.confirmSchedule===true}
@@ -25099,8 +25114,8 @@ function HomeScreenContent() {
   }
   function renderExistingNote(entry:GoEntry,onClose:()=>void,navigation?:{onGoToLanding?:()=>void;closeRequested?:boolean}){
     const scope=noteIdentity.scope;
-    if(entry.note?.shopping)return <GoShoppingNote key={entry.id} visible scope={scope} ready={noteIdentity.ready} handedness={handedness} initialListId={entry.id} onClose={onClose} closeRequested={navigation?.closeRequested}/>;
-    return <GoNoteEditor key={entry.id} visible initial={entry} scope={scope} ready={noteIdentity.ready} handedness={handedness}
+    if(entry.note?.shopping)return <GoShoppingNote presentCentralActions={presentShoppingActions} key={entry.id} visible scope={scope} ready={noteIdentity.ready} handedness={handedness} initialListId={entry.id} onClose={onClose} closeRequested={navigation?.closeRequested}/>;
+    return <GoNoteEditor presentCentralActions={presentNoteActions} key={entry.id} visible initial={entry} scope={scope} ready={noteIdentity.ready} handedness={handedness}
       cached={unifiedNoteEditCache.current.get(JSON.stringify(scope)+":"+entry.id)}
       onSave={saveNoteDraft} onDelete={deleteSavedNote} renderActions={renderSavedNoteActions} onGoToLanding={navigation?.onGoToLanding} closeRequested={navigation?.closeRequested}
       onClose={state=>{cacheNoteDraft(state,entry.id);onClose();}}/ >;

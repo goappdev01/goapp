@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { GoPressable } from "@/components/ui/GoPressable";
 import { Alert, Keyboard, KeyboardAvoidingView, Linking, Platform, ScrollView, Share, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View, type TextInputProps } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
@@ -31,11 +32,13 @@ import type { GoEntry } from "@/components/AgendaOperativa";
 import type { TaskScope } from "@/lib/goTaskReminders";
 import { startNoteSaveTrace, type NoteSaveTrace } from "@/lib/goNoteSaveProgress";
 
+export type NoteActionsPresenter = (target: string|undefined, onSaved: (entry: GoEntry) => void, close: () => void) => React.ReactNode;
 type Props = { visible:boolean; initial?:GoEntry|null; seed?:{title?:string;content?:string;destination?:NoteDestination;dateISO?:string;time?:string};
   scope:TaskScope|null; ready:boolean; handedness:"left"|"right"; cached?:UnifiedNoteDraft; onClose:(state?:{draft:UnifiedNoteDraft;saved:boolean})=>void;
   onSave:(draft:UnifiedNoteDraft)=>Promise<{entry:GoEntry;message:string;notice?:string;performance?:NoteSaveTrace}>;
   onSaved?:(entry:GoEntry,notice:string)=>void; onDelete?:(entry:GoEntry)=>void|Promise<void>;
   onDiscard?:(draft:UnifiedNoteDraft)=>Promise<void>;
+  presentCentralActions?:NoteActionsPresenter;
   onOpenShopping?:(state:{draft:UnifiedNoteDraft;saved:boolean})=>void;
   onGoToLanding?:()=>void; closeRequested?:boolean; initialToolsOpen?:boolean; confirmScheduleOnSave?:boolean; goAttachment?:boolean;
   renderActions?:(entry:GoEntry,onEdit:()=>void)=>React.ReactNode };
@@ -44,7 +47,8 @@ const configurationKeys=["destination","dateISO","time","duration","place","loca
 const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 
 /** One ordinary-note editor, one native presenter, and one acknowledged save operation. */
-export function GoNoteEditor({visible,initial,seed,scope,ready,handedness,onClose,onSave,onSaved,onDelete,onDiscard,onOpenShopping,cached,renderActions,onGoToLanding,closeRequested=false,initialToolsOpen=false,confirmScheduleOnSave=false,goAttachment=false}:Props) {
+export function GoNoteEditor({visible,initial,seed,scope,ready,handedness,onClose,onSave,onSaved,onDelete,onDiscard,onOpenShopping,presentCentralActions,cached,renderActions,onGoToLanding,closeRequested=false,initialToolsOpen=false,confirmScheduleOnSave=false,goAttachment=false}:Props) {
+  const [centralOpen,setCentralOpen]=useState(false);
   const insets=useSafeAreaInsets(),scroll=useRef<React.ElementRef<typeof ScrollView>>(null),keyboard=useGoNoteKeyboard(visible);
   const [draft,setDraft]=useState<UnifiedNoteDraft>(()=>cached||noteDraft(initial)),[panel,setPanel]=useState(""),[error,setError]=useState(""),[message,setMessage]=useState("");
   const [busy,setBusy]=useState(false),[attachmentBusy,setAttachmentBusy]=useState(false),[link,setLink]=useState("");
@@ -120,7 +124,8 @@ export function GoNoteEditor({visible,initial,seed,scope,ready,handedness,onClos
     setDetail:value=>{saved.current=false;setMessage("");setDraft(d=>({...d,content:typeof value==="function"?value(d.content):value}));},english:false,titleLimit:200,onPreparedText:text=>void prepare(text)});
   useEffect(()=>{const feedback=voice.error||voice.notice;if(visible&&feedback)setFloatingNotice(feedback);},[visible,voice.error,voice.notice]);
   useEffect(()=>{if(!floatingNotice)return;const timer=setTimeout(()=>setFloatingNotice(""),6000);return()=>clearTimeout(timer);},[floatingNotice]);
-  useEffect(()=>{if(!visible){preparation.current++;setPreparing(false);setFloatingNotice("");}},[visible]);
+  useEffect(()=>{if(!visible){setCentralOpen(false);preparation.current++;setPreparing(false);setFloatingNotice("");}},[visible]);
+  useEffect(()=>setCentralOpen(false),[scope?.userId,scope?.context]);
   async function prepare(text:string){
     const base=draftRef.current,expected=latest.current.scope,epoch=++preparation.current;
     if(base.security){setFloatingNotice("Las notas de seguridad no están activadas y no se envían a la IA.");return;}
@@ -390,9 +395,9 @@ export function GoNoteEditor({visible,initial,seed,scope,ready,handedness,onClos
         {!!floatingNotice&&<View testID="note-floating-notice" pointerEvents="none" accessibilityRole="alert" accessibilityLiveRegion="polite" style={[s.floating,{top:insets.top+64}]}><Text style={s.text}>{floatingNotice}</Text></View>}
         <View testID="note-editor-footer" onLayout={event=>{const {height,y}=event.nativeEvent.layout;footerHeight.current=height;if(Number.isFinite(y))setFooterBottom(y+height);}} style={[s.footer,{paddingBottom:Math.max(insets.bottom,12),flexDirection:handedness==="left"?"row-reverse":"row"}]}>
           <TouchableOpacity testID="unified-note-save" accessibilityRole="button" disabled={busy||toolFinishing||closingSaved||attachmentBusy||preparing||voice.status!=="idle"} activeOpacity={0.78} onPress={()=>void save()} style={s.save}><LinearGradient pointerEvents="none" colors={["rgba(255,255,255,0.58)","rgba(255,255,255,0.02)"]} style={[StyleSheet.absoluteFill,{borderRadius:18}]}/><Text style={s.saveText}>{busy?"GUARDANDO…":"GUARDAR"}</Text></TouchableOpacity>
-          <TouchableOpacity testID="note-microphone" accessibilityRole="button" accessibilityLabel={voice.status==="listening"?"Detener escucha de GO":"Hablar con GO para preparar la nota"} accessibilityState={{selected:voice.status==="listening",disabled:busy||attachmentBusy||preparing||voice.status==="preparing"||voice.status==="transcribing"}}
-            disabled={busy||attachmentBusy||preparing||voice.status==="preparing"||voice.status==="transcribing"} activeOpacity={0.78} onPress={()=>{if(draftRef.current.security){setFloatingNotice("Las notas de seguridad no están activadas y no se envían a la IA.");return;}if(!latest.current.ready){setFloatingNotice("Espera a que se verifique tu cuenta para hablar con GO.");return;}void voice.toggle();}} style={[assistantStyles.goButton,s.go,{backgroundColor:"transparent",borderWidth:0,overflow:"visible",padding:0,gap:0}]}>
-            <GoAiIdentity testID="note-go-identity" size={58} activity={assistantActivity({voice:voice.status,busy:preparing||busy,error:!!voice.error})}/></TouchableOpacity>
+          <GoPressable testID="note-microphone" accessibilityRole="button" accessibilityLabel={voice.status==="listening"?"Detener escucha de GO":presentCentralActions&&!goAttachment?"Abrir GO para acciones de Notas":"Hablar con GO para preparar la nota"} accessibilityState={{selected:voice.status==="listening",disabled:busy||attachmentBusy||preparing||voice.status==="preparing"||voice.status==="transcribing"}}
+            disabled={busy||attachmentBusy||preparing||voice.status==="preparing"||voice.status==="transcribing"} onPress={()=>{if(draftRef.current.security){setFloatingNotice("Las notas de seguridad no están activadas y no se envían a la IA.");return;}if(!latest.current.ready){setFloatingNotice("Espera a que se verifique tu cuenta para hablar con GO.");return;}if(presentCentralActions&&!goAttachment){voice.abort();Keyboard.dismiss();setCentralOpen(true);return;}void voice.toggle();}} style={[assistantStyles.goButton,s.go,{backgroundColor:"transparent",borderWidth:0,overflow:"visible",padding:0,gap:0}]}>
+            <GoAiIdentity testID="note-go-identity" size={58} activity={assistantActivity({voice:voice.status,busy:preparing||busy,error:!!voice.error})}/></GoPressable>
           <View testID="note-navigation-slot" pointerEvents="none" accessibilityElementsHidden style={{width:initial&&onGoToLanding?136:64,height:64}}/>
         </View>
       </KeyboardAvoidingView>
@@ -454,6 +459,14 @@ export function GoNoteEditor({visible,initial,seed,scope,ready,handedness,onClos
       {!!initial&&onGoToLanding&&<GoCloseButton level="container" touchSize={56} hitSlop={0} appearance="light" accessibilityLabel="Ir directamente al Landing" disabled={busy||toolFinishing||closingSaved} onPress={()=>void requestNoteExit(onGoToLanding)}/>}
     </GoNavigationFloating>
     </View>
+    {visible&&ready&&centralOpen&&presentCentralActions?.(persistedEntry.current?.id,row=>{
+      const previous=persistedEntry.current;
+      if(previous?.id!==row.id)return;
+      const baseline=noteDraft(previous), current=draftRef.current;
+      const unsaved=["title","content",...configurationKeys].some(k=>!same(current[k as keyof UnifiedNoteDraft],baseline[k as keyof UnifiedNoteDraft]));
+      if(unsaved){setFloatingNotice("GO guardó el cambio. Tu borrador anterior se conserva. Reabre la nota para ver la versión guardada.");return;}
+      persistedEntry.current=row;const next=noteDraft(row);draftRef.current=next;setDraft(next);
+    },()=>setCentralOpen(false))}
   </GoScreenModal>;
 }
 const s=StyleSheet.create({keyboardBack:{position:"absolute",width:44,height:44,alignItems:"center",justifyContent:"center",borderRadius:10,backgroundColor:"#eaf0f3"},root:{flex:1,backgroundColor:"#FAFAF7"},header:{justifyContent:"center",alignItems:"center",minHeight:44},heading:{color:"#18212a",fontSize:20,fontWeight:"800",textAlign:"center",width:"100%"},
