@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { cacheHostedMedia, createPrivateCaptureSpace, deleteHostedMedia, loadHostedCaptureMedia,
   loadPrivateCaptureSpaces, uploadHostedMedia, loadSpaceReconstructionJobs,
   refreshSpaceReconstructionJob, saveSpaceReconstructionResult, startSpaceReconstruction,
+  reconstructionRetryAvailable,
   openSpaceReconstructionModel, loadModelIncidents, saveModelIncident,
   prepareSpaceSplat, spaceSplatStatus,
   type HostedModelIncident, type ModelIncidentRecord, type PrivateCaptureSpace,
@@ -74,6 +75,16 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
   const [videoInspections, setVideoInspections] = useState<Record<string, CapturedVideoReview>>({});
   const [captureReviewNotice, setCaptureReviewNotice] = useState("");
   const [processingVideoId, setProcessingVideoId] = useState<string | null>(null);
+  const [retryAvailable, setRetryAvailable] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setRetryAvailable(false);
+    if (visible && userId) void reconstructionRetryAvailable(userId).then(available => {
+      if (active) setRetryAvailable(available);
+    });
+    return () => { active = false; };
+  }, [visible, userId]);
   const [materializingJobId, setMaterializingJobId] = useState<string | null>(null);
   const [openingJobId, setOpeningJobId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -320,11 +331,17 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
     } finally { setBusy(false); }
   };
 
-  const reconstruct = async (item: SpaceAttachment) => {
-    if (!selected || busy || jobs.some(row => row.source_media_id === item.id)) return;
+  const reconstruct = async (item: SpaceAttachment, retryOf?: SpaceReconstructionJob) => {
+    const prior = jobs.find(row => row.source_media_id === item.id);
+    if (!selected || busy || (retryOf ? !retryAvailable || prior?.id !== retryOf.id
+      || !["failed", "expired"].includes(retryOf.state) || !!retryOf.result_media_id : !!prior)) return;
     const spaceId = selected.id;
     setBusy(true); setCheckingVideoId(item.id); setError("");
     try {
+      if (retryOf && !await reconstructionRetryAvailable(userId)) {
+        setRetryAvailable(false);
+        throw Error("Otro intento aún no está habilitado. El vídeo y el expediente anterior se conservan; no se ha enviado.");
+      }
       const localUri = await cacheHostedMedia(userId, spaceId, item);
       const reviewKey = `${userId}:${spaceId}:${item.id}`;
       const sampleReview = videoInspections[reviewKey]
@@ -354,7 +371,8 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
       const qualityText = sampleReview.needsAttention
         ? `Revisa la captura${warnings.length ? `: ${warnings.join(", ")}` : ": las muestras muestran muy poco cambio visual"}.`
         : "Las muestras pasaron estos controles básicos.";
-      const costText = "Esta reconstrucción usa 1 crédito de procesamiento. La tarifa publicada es 1 USD por crédito cuando se usan créditos pagados; GO no recargará ni comprará créditos. Si no hay saldo, no se enviará. Solo se compartirá este vídeo tras tu autorización.";
+      const costText = (retryOf ? "El intento anterior y el vídeo se conservarán. Este es otro intento con una nueva autorización. " : "")
+        + "Esta reconstrucción usa 1 crédito de procesamiento. La tarifa publicada es 1 USD por crédito cuando se usan créditos pagados; GO no recargará ni comprará créditos. Si no hay saldo, no se enviará. Solo se compartirá este vídeo tras tu autorización.";
       const authorized = await new Promise<boolean>(resolve => {
         let settled = false;
         const finish = (value: boolean) => {
@@ -362,7 +380,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
           settled = true;
           resolve(value);
         };
-        Alert.alert(sampleReview.needsAttention ? "Revisa el vídeo" : "Vídeo revisado",
+        Alert.alert(retryOf ? "Autorizar otro intento" : sampleReview.needsAttention ? "Revisa el vídeo" : "Vídeo revisado",
           `${reviewText}\n${qualityText}\nLa muestra no demuestra cobertura completa ni precisión espacial.\n\n${costText}`,
           [
             { text: "Cancelar", style: "cancel", onPress: () => finish(false) },
@@ -376,14 +394,16 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
       try {
         const rows = await loadSpaceReconstructionJobs(userId, spaceId);
         const existing = rows.find(row => row.source_media_id === item.id);
-        const job = existing ?? await startSpaceReconstruction(userId, spaceId, item, requestId);
+        const job = retryOf && existing?.id === retryOf.id
+          ? await startSpaceReconstruction(userId, spaceId, item, requestId, retryOf.id)
+          : existing ?? await startSpaceReconstruction(userId, spaceId, item, requestId);
         if (isActive(userId, spaceId))
           setJobs(current => [job, ...current.filter(row => row.id !== job.id)]);
       } catch (cause) {
         const rows = await loadSpaceReconstructionJobs(userId, spaceId).catch(() => null);
         if (isActive(userId, spaceId)) {
           if (rows) setJobs(rows);
-          if (!rows?.some(row => row.source_media_id === item.id))
+          if (!rows?.some(row => row.source_media_id === item.id && (!retryOf || row.id !== retryOf.id)))
             setError(`${errorText(cause)} Si el envío es incierto, consulta el registro antes de intentarlo de nuevo.`);
         }
       }
@@ -789,6 +809,14 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
                   onPress={() => reconstruct(item)} style={styles.small}>
                   <Text style={styles.buttonText}>{checkingVideoId === item.id ? "Revisando…"
                     : processingVideoId === item.id ? "Solicitando…" : "Procesar"}</Text></Pressable>}
+              {uploaded && retryAvailable && (() => {
+                const prior = jobs.find(row => row.source_media_id === item.id);
+                return prior && ["failed", "expired"].includes(prior.state) && !prior.result_media_id
+                  ? <Pressable accessibilityRole="button" accessibilityLabel={`Autorizar otro intento para ${item.name}`}
+                    disabled={busy} busy={checkingVideoId === item.id || processingVideoId === item.id}
+                    onPress={() => reconstruct(item, prior)} style={styles.small}>
+                    <Text style={styles.buttonText}>Otro intento</Text></Pressable> : null;
+              })()}
               <Pressable accessibilityRole="button" accessibilityLabel={`Ver ${item.name}`} disabled={busy}
                 onPress={() => open(item)} style={styles.small}><Text style={styles.buttonText}>Ver</Text></Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${item.name}`} disabled={busy}

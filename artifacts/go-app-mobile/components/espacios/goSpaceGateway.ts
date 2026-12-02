@@ -42,18 +42,28 @@ export async function refreshSpaceReconstructionJob(userId: string, spaceId: str
   return result.job;
 }
 export async function startSpaceReconstruction(userId: string, spaceId: string,
-  item: SpaceAttachment, requestId: string) {
+  item: SpaceAttachment, requestId: string, retryOfJobId?: string) {
   if (!uuid.test(spaceId) || !uuid.test(requestId) || item.kind !== "video"
     || !["video/mp4", "video/quicktime"].includes(item.mimeType)
-    || !item.durationSeconds || !item.width || !item.height)
+    || !item.durationSeconds || !item.width || !item.height
+    || retryOfJobId !== undefined && (!uuid.test(retryOfJobId) || retryOfJobId === requestId))
     throw Error("El vídeo necesita duración y dimensiones verificadas.");
   const result = await checked<{ job: SpaceReconstructionJob }>(userId,
     `/${spaceId}/reconstructions`, { method: "POST", body: JSON.stringify({
       requestId, mediaId: item.id, durationSeconds: item.durationSeconds,
-      width: item.width, height: item.height, consentToExternalTransfer: true }) });
+      width: item.width, height: item.height, consentToExternalTransfer: true,
+      ...(retryOfJobId ? { retryOfJobId, authorizedCreditLimit: 1 } : {}) }) });
   if (result.job?.id !== requestId || result.job.space_id !== spaceId
     || result.job.source_media_id !== item.id) throw Error("El envío no se pudo verificar.");
   return result.job;
+}
+
+export async function reconstructionRetryAvailable(userId: string): Promise<boolean> {
+  try {
+    const result = await checked<{ available: boolean; contractVersion: number; creditsPerAttempt: number }>(
+      userId, '/reconstruction/retry-policy');
+    return result.available === true && result.contractVersion === 1 && result.creditsPerAttempt === 1;
+  } catch { return false; } // Old API or missing migration: never display an executable paid retry.
 }
 export async function saveSpaceReconstructionResult(userId: string, spaceId: string, jobId: string) {
   if (!uuid.test(spaceId) || !uuid.test(jobId)) throw Error("Reconstrucción inválida.");

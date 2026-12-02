@@ -397,7 +397,12 @@ export function GuidedRoomCapture({ visible, onClose, onVideo }: Props) {
               : startingVideo ? "Preparando cámara" : ready ? "Déjate guiar" : "Abriendo cámara"}</Text>
           </View>
           <Pressable accessibilityRole="button" accessibilityLabel={voice ? "Desactivar voz" : "Activar voz"}
-            onPress={() => { if (voice) void Speech.stop(); setVoice(value => !value); }} style={styles.iconButton}>
+            onPress={() => {
+              setVoice(value => !value);
+              if (voice) return Speech.stop().catch(() => {
+                setError("No se pudo detener la voz. Puedes volver a intentarlo.");
+              });
+            }} style={styles.iconButton}>
             <Feather name={voice ? "volume-2" : "volume-x"} size={19} color="#fff" />
           </Pressable>
         </View>

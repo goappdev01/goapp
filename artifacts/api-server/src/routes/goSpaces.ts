@@ -280,6 +280,16 @@ router.get("/reconstruction/balance", async (_req, res) => {
     error: "No se pudo verificar la conexión o el saldo de reconstrucción." }); }
 });
 
+/** Local schema capability only: no provider request, claim or paid operation. */
+router.get("/reconstruction/retry-policy", async (req, res) => {
+  try {
+    const result = await request(req, "/rest/v1/rpc/go_space_reconstruction_retry_capability", {});
+    const capability = result.ok ? result.payload as { version?: unknown; available?: unknown } : null;
+    res.json({ available: capability?.version === 1 && capability.available === true, contractVersion: 1,
+      creditsPerAttempt: 1, usdPerPaidCreditEstimate: 1, tariffCheckedOn: "2026-12-02" });
+  } catch { res.json({ available: false, contractVersion: 1 }); }
+});
+
 router.get("/:spaceId/reconstructions", async (req, res) => {
   const spaceId = String(req.params.spaceId);
   if (!uuid.test(spaceId)) { fail(res, 400, "SPACE_INVALID"); return; }
@@ -299,10 +309,13 @@ router.post("/:spaceId/reconstructions", async (req, res) => {
   const spaceId = String(req.params.spaceId), body = req.body ?? {};
   const requestId = String(body.requestId ?? ""), mediaId = String(body.mediaId ?? "");
   const duration = Number(body.durationSeconds), width = Number(body.width), height = Number(body.height);
+  const retryOfJobId = body.retryOfJobId === undefined ? null : String(body.retryOfJobId);
   if (!uuid.test(spaceId) || !uuid.test(requestId) || !fileId.test(mediaId)
     || body.consentToExternalTransfer !== true || !Number.isInteger(duration) || duration < 1 || duration > 180
     || !Number.isInteger(width) || width < 1 || width > 1920
-    || !Number.isInteger(height) || height < 1 || height > 1080) {
+    || !Number.isInteger(height) || height < 1 || height > 1080
+    || retryOfJobId !== null && (!uuid.test(retryOfJobId) || retryOfJobId === requestId
+      || body.authorizedCreditLimit !== 1)) {
     fail(res, 400, "SPACE_INVALID"); return;
   }
   try {
@@ -330,6 +343,33 @@ router.post("/:spaceId/reconstructions", async (req, res) => {
     }
     const provider = reconstructionProvider();
     if (await provider.balance() < 1) { res.status(409).json({ code: "RECONSTRUCTION_NO_CREDIT" }); return; }
+    let inserted: ReconstructionRow[];
+    if (retryOfJobId) {
+      const previous = await reconstructionJob(req, spaceId, retryOfJobId);
+      if (!previous || previous.source_media_id !== mediaId || previous.result_media_id
+        || !["failed", "expired"].includes(previous.state)) {
+        fail(res, 409, "SPACE_CHANGED"); return;
+      }
+      // Only this RPC insert winner may submit; replay returns the prior receipt without a provider call.
+      const claimed = await request(req, "/rest/v1/rpc/go_space_reconstruction_retry_claim", {
+        p_job_id: requestId, p_previous_job_id: retryOfJobId, p_space_id: spaceId, p_media_id: mediaId,
+        p_duration: duration, p_width: width, p_height: height, p_credit_limit: 1,
+        p_cost_snapshot: { provider: "kiri", operation: "3dgs", credits: 1,
+          usd_per_paid_credit: 1, kind: "published_estimate", tariff_checked_on: "2026-12-02" },
+      });
+      if (!claimed.ok) {
+        if (claimed.status === 503) res.status(503).json({ code: "RECONSTRUCTION_RETRY_NOT_AVAILABLE",
+          error: "Otro intento aún no está habilitado. El vídeo y el expediente anterior se conservan; no se ha enviado." });
+        else fail(res, claimed.status, claimed.code);
+        return;
+      }
+      const receipt = claimed.payload as { claimed?: unknown; job?: ReconstructionRow };
+      if (typeof receipt.claimed !== "boolean" || receipt.job?.id !== requestId
+        || receipt.job.space_id !== spaceId || receipt.job.source_media_id !== mediaId)
+        throw Error("Invalid retry claim receipt");
+      if (!receipt.claimed) { res.status(202).json({ job: receipt.job }); return; }
+      inserted = [receipt.job];
+    } else {
     const created = await supabaseRequest("/rest/v1/go_space_reconstruction_jobs?on_conflict=id", {
       method: "POST", headers: { ...bearerHeader(req.header("authorization")),
         "Content-Type": "application/json", Prefer: "resolution=ignore-duplicates,return=representation" },
@@ -339,13 +379,14 @@ router.post("/:spaceId/reconstructions", async (req, res) => {
     });
     if (!created.ok) { fail(res, created.status === 409 ? 409 : created.status === 403 ? 403 : 502,
       created.status === 409 ? "SPACE_CHANGED" : created.status === 403 ? "SPACE_FORBIDDEN" : "SPACE_UNAVAILABLE"); return; }
-    const inserted = await created.json() as ReconstructionRow[];
+    inserted = await created.json() as ReconstructionRow[];
     if (!Array.isArray(inserted) || inserted.length > 1) throw Error("Invalid reconstruction claim");
     if (!inserted.length) {
       const existing = await reconstructionJob(req, spaceId, requestId);
       if (!existing || existing.source_media_id !== mediaId || existing.duration_seconds !== duration
         || existing.width !== width || existing.height !== height) { fail(res, 409, "SPACE_CHANGED"); return; }
       res.status(202).json({ job: existing }); return;
+    }
     }
     let job = inserted[0];
     if (job.id !== requestId || job.space_id !== spaceId || job.state !== "submitting")

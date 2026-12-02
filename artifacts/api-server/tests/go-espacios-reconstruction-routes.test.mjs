@@ -35,7 +35,8 @@ for (const sourceType of ['video/mp4', 'video/quicktime']) test(`a private ADMIN
     const jobId = '33333333-3333-4333-8333-333333333333';
     const mediaId = 'capture-1';
     const mp4 = Buffer.from([0, 0, 0, 12, 102, 116, 121, 112, 105, 115, 111, 109]);
-    let job = null, providerPosts = 0, inserts = 0, providerStatus = -1;
+    let job = null, providerPosts = 0, inserts = 0, providerStatus = -1, retryAvailable = false;
+    const allJobs = new Map();
     globalThis.fetch = async (url, init = {}) => {
       const u = new URL(url);
       if (u.hostname === '127.0.0.1') return saved.fetch(url, init);
@@ -45,8 +46,8 @@ for (const sourceType of ['video/mp4', 'video/quicktime']) test(`a private ADMIN
           assert.equal(init.body.get('videoFile').type, 'video/mp4');
           assert.equal(init.body.get('videoFile').name, 'captura.mp4');
           providerPosts++;
-          return Response.json({ code: 0, data: { serialize: 'kiri-task-1234' } }); }
-        return Response.json({ code: 0, data: { serialize: 'kiri-task-1234', status: providerStatus } });
+          return Response.json({ code: 0, data: { serialize: `kiri-task-123${providerPosts}` } }); }
+        return Response.json({ code: 0, data: { serialize: u.searchParams.get('serialize'), status: providerStatus } });
       }
       if (u.pathname === '/auth/v1/user') return Response.json({ id: actor });
       if (u.pathname === '/rest/v1/admin_memberships')
@@ -64,12 +65,34 @@ for (const sourceType of ['video/mp4', 'video/quicktime']) test(`a private ADMIN
         if (job) return Response.json([]);
         job = { ...JSON.parse(init.body), state: 'submitting', provider_task_id: null,
           result_media_id: null, created_at: '2026-11-29T10:00:00Z', updated_at: '2026-11-29T10:00:00Z' };
+        allJobs.set(job.id, job);
         return Response.json([job]);
       }
-      if (u.pathname === '/rest/v1/go_space_reconstruction_jobs') return Response.json(job ? [job] : []);
+      if (u.pathname === '/rest/v1/go_space_reconstruction_jobs') {
+        const id = u.searchParams.get('id')?.replace(/^eq\./, '');
+        return Response.json(id ? allJobs.has(id) ? [allJobs.get(id)] : [] : [...allJobs.values()]);
+      }
+      if (u.pathname === '/rest/v1/rpc/go_space_reconstruction_retry_capability')
+        return retryAvailable ? Response.json({ version: 1, available: true })
+          : Response.json({ code: 'PGRST202' }, { status: 404 });
+      if (u.pathname === '/rest/v1/rpc/go_space_reconstruction_retry_claim') {
+        if (!retryAvailable) return Response.json({ code: 'PGRST202' }, { status: 404 });
+        const body = JSON.parse(init.body), previous = allJobs.get(body.p_previous_job_id);
+        if (allJobs.has(body.p_job_id)) return Response.json({ claimed: false, job: allJobs.get(body.p_job_id) });
+        if (!previous || !['failed','expired'].includes(previous.state)
+          || [...allJobs.values()].some(row => row.retry_of_job_id === previous.id))
+          return Response.json({ code: '23505' }, { status: 409 });
+        assert.equal(body.p_credit_limit, 1);
+        assert.equal(body.p_cost_snapshot.credits, 1);
+        job = { ...previous, id: body.p_job_id, state: 'submitting', provider_task_id: null,
+          retry_of_job_id: previous.id, authorized_credit_limit: 1, cost_snapshot: body.p_cost_snapshot };
+        allJobs.set(job.id, job);
+        return Response.json({ claimed: true, job });
+      }
       if (u.pathname === '/rest/v1/rpc/go_space_reconstruction_advance') {
         const body = JSON.parse(init.body);
-        job = { ...job, state: body.p_state, provider_task_id: body.p_provider_task_id };
+        job = { ...allJobs.get(body.p_job_id), state: body.p_state, provider_task_id: body.p_provider_task_id };
+        allJobs.set(job.id, job);
         return Response.json(job);
       }
       if (u.pathname.startsWith('/storage/v1/object/authenticated/')) return new Response(mp4);
@@ -109,6 +132,29 @@ for (const sourceType of ['video/mp4', 'video/quicktime']) test(`a private ADMIN
     assert.equal(job.source_media_id, mediaId);
     assert.equal(job.result_media_id, null);
     assert.equal(providerPosts, 1);
+    const retryId = '44444444-4444-4444-8444-444444444444';
+    const policy = () => saved.fetch(`http://127.0.0.1:${server.address().port}/spaces/reconstruction/retry-policy`,
+      { headers: { Authorization: 'Bearer synthetic' } });
+    assert.equal((await (await policy()).json()).available, false);
+    const retryBody = { ...body, requestId: retryId, retryOfJobId: jobId, authorizedCreditLimit: 1 };
+    assert.equal((await request({ ...retryBody, consentToExternalTransfer: false })).status, 400);
+    assert.equal((await request({ ...retryBody, authorizedCreditLimit: 2 })).status, 400);
+    const notInstalled = await request(retryBody);
+    assert.equal(notInstalled.status, 503);
+    assert.equal((await notInstalled.json()).code, 'RECONSTRUCTION_RETRY_NOT_AVAILABLE');
+    assert.equal(providerPosts, 1, 'missing local migration must never reach provider submission');
+    retryAvailable = true;
+    assert.equal((await (await policy()).json()).available, true);
+    const retry = await request(retryBody);
+    assert.equal(retry.status, 202);
+    assert.equal((await retry.json()).job.retry_of_job_id, jobId);
+    assert.equal(providerPosts, 2);
+    assert.equal(allJobs.get(jobId).state, 'failed');
+    assert.equal(allJobs.size, 2);
+    assert.equal((await request(retryBody)).status, 202);
+    assert.equal(providerPosts, 2, 'retrying HTTP request reuses claim and never spends another credit');
+    assert.equal((await request({ ...retryBody, requestId: '55555555-5555-4555-8555-555555555555' })).status, 409);
+    assert.equal(providerPosts, 2);
   } finally {
     globalThis.fetch = saved.fetch;
     for (const [name, value] of Object.entries({ SUPABASE_URL: saved.supabase,

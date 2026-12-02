@@ -107,6 +107,7 @@ function planNativeCapturePatch(cameraRoot) {
       // Preserve recorder quality. Unsupported devices get recording without analysis, never fake green.
       releaseBarcodeAnalyzer()
       imageAnalysisUseCase = null
+      cameraProvider.unbindAll()
       onGoFrameQuality(Bundle().apply { putInt("version", 1); putString("status", "unavailable")
         putString("reason", "unsupported_output_combination") })
       cameraProvider.bindToLifecycle(currentActivity, cameraSelector,
