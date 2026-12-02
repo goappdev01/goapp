@@ -9,23 +9,29 @@ const capturePanel = readFileSync(new URL("components/espacios/SpaceCapturePanel
 test("the capture guide keeps the camera full-screen and removes manual view checking", () => {
   assert.match(guided, /style=\{StyleSheet\.absoluteFill\}/);
   assert.doesNotMatch(guided, /Comprobar vista/);
-  assert.match(guided, /orientation: "all"/);
-  assert.match(guided, /DeviceMotionOrientation\.LeftLandscape/);
-  assert.match(guided, /DeviceMotionOrientation\.RightLandscape/);
+  assert.match(guided, /orientation: "default"/);
+  assert.match(guided, /supportedOrientations=\{\["portrait", "landscape-left", "landscape-right"\]\}/);
+  assert.doesNotMatch(guided, /portrait-upside-down|orientation: "all"/);
+  assert.match(guided, /facing="back" mirror=\{false\}/);
 });
 
 test("recording does not depend on every guide mark and the saved video is reviewed before upload", () => {
   const start = guided.slice(guided.indexOf("const startVideo"), guided.indexOf("const stopVideo"));
-  assert.match(start, /if \(!isLandscape\)/);
+  assert.doesNotMatch(start, /isLandscape|cameraOrientation|horizontal/);
+  assert.doesNotMatch(guided, /Gira el móvil a horizontal|Pon el móvil en horizontal/);
   assert.doesNotMatch(start, /validated|cells\.every/);
-  assert.match(capturePanel, /inspectVideoFrames\(localUri, durationSeconds\)/);
-  assert.ok(capturePanel.indexOf("inspectVideoFrames(localUri, durationSeconds)")
+  assert.match(capturePanel, /inspectVideoFrames\(localUri, durationSeconds,/);
+  assert.ok(capturePanel.indexOf("inspectVideoFrames(localUri, durationSeconds,")
     < capturePanel.indexOf("await upload(savedItem, spaceId, queue)"));
 });
 
 test("starting the guide shows an immediate busy state and recording labels direction without claiming coverage", () => {
   assert.match(guided, /setError\(""\); setStartingVideo\(true\)/);
   assert.match(guided, /finally \{\s*setStartingVideo\(false\);/);
-  assert.match(guided, /Azul: dirección actual · cobertura pendiente/);
-  assert.match(guided, /<GuideRing cells=\{cells\} active=\{activeCell\} muted size=\{76\} \/>/);
+  assert.doesNotMatch(guided, /#55b6ff|marca azul|muted size/);
+  assert.match(guided, /stroke=\{color\[state\]\}/);
+  assert.match(guided, /newGuideSession/);
+  const record = guided.slice(guided.indexOf("const runVideo"), guided.indexOf("const startVideo"));
+  assert.doesNotMatch(record, /emptyCells\(/);
+  assert.match(guided, /vídeo se revisa al terminar/);
 });

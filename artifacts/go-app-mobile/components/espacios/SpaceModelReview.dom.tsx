@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { SpatialAnchorV2 } from './spaceAssetContract';
+import { savedCameraDirection, worldSurfaceNormal } from './spaceModelCoordinates';
 
 type Props = { dom?: import('expo/dom').DOMProps; sourceUrl: string; spaceId: string;
   versionId: string; clearSelectionToken: number; savedAnchors: SpatialAnchorV2[];
@@ -118,7 +119,11 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
       const loc = anchor.location;
       if (currentMode === 'interior') switchMode('general');
       camera.position.set(loc.camera.position.x, loc.camera.position.y, loc.camera.position.z);
-      controls.target.set(loc.point.x, loc.point.y, loc.point.z);
+      // An off-centre raycast point is not the camera's look-at target. Reconstruct the
+      // persisted orientation rather than turning the camera towards the marker.
+      const direction = savedCameraDirection(loc.camera.yaw, loc.camera.pitch);
+      const distance = Math.max(camera.position.distanceTo(new THREE.Vector3(loc.point.x, loc.point.y, loc.point.z)), 0.001);
+      controls.target.copy(camera.position).addScaledVector(direction, distance);
       controls.update();
       marker.position.set(loc.point.x, loc.point.y, loc.point.z); marker.visible = true;
     };
@@ -137,7 +142,7 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
       const ray = new THREE.Raycaster(); ray.setFromCamera(mouse, camera);
       const hit = ray.intersectObjects(surfaces, false)[0];
       if (!hit?.face) return;
-      const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
+      const normal = worldSurfaceNormal(hit.face.normal, hit.object.matrixWorld);
       const direction = camera.getWorldDirection(new THREE.Vector3());
       const anchor: SpatialAnchorV2 = { spaceId, versionId, roomId: null,
         location: { mode: 'mesh3d', frameId: versionId,

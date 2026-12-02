@@ -3,7 +3,7 @@ import { ActivityIndicator, Modal, Platform, StyleSheet, Text, View, useWindowDi
 import { GoPressable as Pressable } from "@/components/ui/GoPressable";
 import { useNavigation } from "expo-router";
 import { CameraView, useCameraPermissions } from "expo-camera";
-import { DeviceMotion, DeviceMotionOrientation, type DeviceMotionMeasurement } from "expo-sensors";
+import { DeviceMotion, type DeviceMotionMeasurement } from "expo-sensors";
 import * as ImageManipulator from "expo-image-manipulator";
 import * as Speech from "expo-speech";
 import * as FileSystem from "expo-file-system/legacy";
@@ -12,26 +12,29 @@ import Svg, { Path } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { toByteArray } from "base64-js";
 import { decode } from "jpeg-js";
-import { angularCell, assessFrame, assessMotion, classifyGuideSample, GUIDE_SECTORS,
+import { assessFrame, assessMotion, GUIDE_SECTORS,
   type GuideCell } from "./captureGuideCore";
+import { acceptGuideEvidence, directionSector, GUIDE_HOLD_SECONDS, newGuideSession, nextGuideDirection, permitGuideVoice,
+  sustainedQualityCorrection, type GuideEvidence, type GuidePose, type QualitySignal, type VoiceLedger } from "./captureGuideSession";
+import type { CapturedVideoReview } from "./videoCaptureReview";
+import { nativeFrameAnalysisProps, type NativeQualityEvent } from "../../modules/go-space-capture-native/src";
+import { nativeGuideEvidence, newNativeEvidenceClock } from "./nativeCaptureGuideEvidence";
 
+export type GuidedVideoContext = { poses: GuidePose[];
+  onReview: (review: CapturedVideoReview) => void; onProgress: (done: number, total: number) => void };
 type Props = { visible: boolean; onClose: () => void;
-  onVideo: (uri: string, durationSeconds: number) => Promise<void> };
+  onVideo: (uri: string, durationSeconds: number, context?: GuidedVideoContext) => Promise<void> };
 const emptyCells = () => Array<GuideCell>(GUIDE_SECTORS).fill("pending");
 const guideError = (reason: "dark" | "bright" | "blur" | null) => reason === "dark"
   ? "Falta luz. Enciende una lámpara y evita las zonas oscuras."
   : reason === "bright" ? "Evita apuntar directamente a una ventana."
-    : "La imagen está poco definida. Detente un momento y vuelve a mostrar esta zona.";
-const cameraOrientation = (value: DeviceMotionMeasurement | null) =>
-  value?.orientation === DeviceMotionOrientation.LeftLandscape
-    || value?.orientation === DeviceMotionOrientation.RightLandscape;
-
-function GuideRing({ cells, active, muted = false, size = 132 }: {
-  cells: GuideCell[]; active: number | null; muted?: boolean; size?: number;
+    : "Muestra una esquina u objeto con detalle y mantén el móvil quieto un momento.";
+function GuideRing({ cells, active, size = 132 }: {
+  cells: GuideCell[]; active: number | null; size?: number;
 }) {
   const color: Record<GuideCell, string> = {
-    pending: "rgba(255,255,255,0.42)", insufficient: "#f1bc45",
-    validated: "#43c783", failed: "#ed5361",
+    pending: "#ed5361", insufficient: "#f1bc45",
+    validated: "#43c783", failed: "#f1bc45",
   };
   const arc = (index: number) => {
     const start = (-90 + index * 30 + 4) * Math.PI / 180;
@@ -42,7 +45,7 @@ function GuideRing({ cells, active, muted = false, size = 132 }: {
   };
   return <Svg width={size} height={size} viewBox="0 0 120 120" accessibilityLabel="Indicador de vistas">
     {cells.map((state, index) => <Path key={index} d={arc(index)} fill="none"
-      stroke={active === index ? "#55b6ff" : muted ? "rgba(255,255,255,0.38)" : color[state]}
+      stroke={color[state]}
       strokeWidth={active === index ? 8 : 6} strokeLinecap="round" />)}
     <Path d="M60 2v8" stroke="rgba(255,255,255,0.75)" strokeWidth={2} strokeLinecap="round" />
   </Svg>;
@@ -58,10 +61,22 @@ export function GuidedRoomCapture({ visible, onClose, onVideo }: Props) {
   const [cameraActive, setCameraActive] = useState(false);
   const [motionAllowed, setMotionAllowed] = useState(false);
   const [ready, setReady] = useState(false);
-  const [landscape, setLandscape] = useState(false);
   const [cells, setCells] = useState<GuideCell[]>(emptyCells);
   const cellsRef = useRef<GuideCell[]>(emptyCells());
-  const [hint, setHint] = useState("Pon el móvil en horizontal para grabar el vídeo.");
+  const session = useRef(newGuideSession());
+  const poses = useRef<GuidePose[]>([]);
+  const nativePoses = useRef<GuidePose[]>([]);
+  const nativeClock = useRef(newNativeEvidenceClock());
+  const [liveAnalysis, setLiveAnalysis] = useState(false);
+  const recordedSectors = useRef<number[]>([]);
+  const dwell = useRef<{ sector: number; since: number } | null>(null);
+  const progressWall = useRef(0);
+  const movingSince = useRef(0);
+  const voiceLedger = useRef<VoiceLedger>({ lastAt: -Infinity, spoken: {} });
+  const qualitySignal = useRef<QualitySignal>({ reason: null, since: 0, lastAt: 0 });
+  const [reviewProgress, setReviewProgress] = useState({ done: 0, total: 0 });
+  const [saved, setSaved] = useState(false);
+  const [hint, setHint] = useState("Camina despacio alrededor de la estancia y muestra cada zona.");
   const [voice, setVoice] = useState(true);
   const [checking, setChecking] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -82,19 +97,41 @@ export function GuidedRoomCapture({ visible, onClose, onVideo }: Props) {
   const pendingRecording = useRef(false);
   const latestHint = useRef("");
 
-  const announce = (message: string) => {
-    if (latestHint.current === message) return;
-    latestHint.current = message;
-    setHint(message);
-    if (voice) {
-      void Speech.stop().then(() => Speech.speak(message, { language: "es-ES", rate: 0.96 }))
-        .catch(() => {});
+  const announce = (message: string, voiceKey?: string) => {
+    if (latestHint.current !== message) { latestHint.current = message; setHint(message); }
+    if (voice && voiceKey && permitGuideVoice(voiceLedger.current, voiceKey, Date.now()))
+      void Speech.isSpeakingAsync().then(speaking => {
+        if (!speaking) Speech.speak(message, { language: "es-ES", rate: 0.92 });
+      }).catch(() => {});
+  };
+
+  const addEvidence = (evidence: GuideEvidence) => {
+    const wasComplete = session.current.every(cell => cell.state === "validated");
+    session.current = acceptGuideEvidence(session.current, evidence);
+    const next = session.current.map(cell => cell.state);
+    cellsRef.current = next; setCells(next);
+    if (!wasComplete && next.every(cell => cell === "validated"))
+      announce("Las vistas de referencia están comprobadas.", "complete");
+  };
+
+  const onNativeQuality = (event: NativeQualityEvent) => {
+    if (!recordingActive.current) return;
+    if (event.status === "unavailable") {
+      setLiveAnalysis(false);
+      announce("La grabación continúa. Las imágenes se revisarán al terminar."); return;
     }
+    const evidence = nativeGuideEvidence(event, nativePoses.current, nativeClock.current, Date.now() / 1000);
+    if (!evidence) return;
+    setLiveAnalysis(true); addEvidence(evidence);
+    const needsVoice = sustainedQualityCorrection(qualitySignal.current, evidence.frame.reason, Date.now());
+    if (!evidence.frame.valid) announce(guideError(evidence.frame.reason),
+      needsVoice ? evidence.frame.reason ?? "detail" : undefined);
   };
 
   useEffect(() => {
     if (!visible) return;
-    navigation.setOptions({ orientation: "all" });
+    // `default` permits portrait and both landscapes on iOS, but excludes upside-down portrait.
+    navigation.setOptions({ orientation: "default" });
     return () => navigation.setOptions({ orientation: "portrait" });
   }, [visible, navigation]);
 
@@ -103,27 +140,37 @@ export function GuidedRoomCapture({ visible, onClose, onVideo }: Props) {
     DeviceMotion.setUpdateInterval(180);
     const subscription = DeviceMotion.addListener(value => {
       pose.current = value;
-      const horizontal = cameraOrientation(value);
-      setLandscape(horizontal);
       if (!origin.current && Number.isFinite(value.rotation.alpha) && Number.isFinite(value.rotation.beta))
         origin.current = { yaw: value.rotation.alpha, pitch: value.rotation.beta };
       if (!origin.current || !Number.isFinite(value.rotation.alpha) || !Number.isFinite(value.rotation.beta)) {
         setMotionGuidance("unavailable"); return;
       }
-      const sector = angularCell(value.rotation.alpha, value.rotation.beta, origin.current.yaw, origin.current.pitch)
-        % GUIDE_SECTORS;
+      const sector = directionSector(value.rotation.alpha, origin.current.yaw);
       setActiveCell(sector);
       const motion = assessMotion(value.rotationRate, value.acceleration);
       setMotionGuidance(motion);
-      if (!recordingActive.current) {
-        if (!horizontal) announce("Gira el móvil a horizontal para empezar.");
-        else if (motion === "moving") announce("Más despacio. Camina alrededor de la estancia; no gires desde un solo punto.");
-        else if (cellsRef.current.some(cell => cell !== "validated"))
-          announce("Sigue la marca azul y camina despacio alrededor de la estancia.");
-        return;
+      const now = Date.now();
+      if (Number.isFinite(value.rotation.timestamp)) {
+        nativePoses.current.push({ at: value.rotation.timestamp, sector, motion });
+        nativePoses.current = nativePoses.current.filter(p => value.rotation.timestamp - p.at <= 3).slice(-24);
       }
-      if (motion === "moving") announce("Más despacio y camina alrededor de la estancia.");
-      else if (motion === "stable") announce("Movimiento estable. Avanza alrededor de la habitación y muestra sus esquinas.");
+      if (recordingActive.current && progressWall.current > 0) {
+        const at = recordingStatsRef.current.seconds + (now - progressWall.current) / 1000;
+        poses.current.push({ at, sector, motion });
+        if (motion !== "stable") dwell.current = null;
+        else if (dwell.current?.sector !== sector) dwell.current = { sector, since: at };
+        else if (at - dwell.current.since >= GUIDE_HOLD_SECONDS && !recordedSectors.current.includes(sector)) {
+          recordedSectors.current.push(sector);
+          // A recorded direction is yellow until image evidence passes. Time never makes it green.
+          session.current = session.current.map((cell, index) => index === sector && cell.state === "pending"
+            ? { ...cell, state: "insufficient", attempted: true } : cell);
+          const next = session.current.map(cell => cell.state); cellsRef.current = next; setCells(next);
+        }
+      }
+      if (motion === "moving") {
+        if (!movingSince.current) movingSince.current = now;
+        if (now - movingSince.current > 2000) announce("Más despacio. Camina suavemente.", "motion");
+      } else movingSince.current = 0;
     });
     return () => subscription.remove();
   }, [visible, motionAllowed, voice]);
@@ -133,7 +180,13 @@ export function GuidedRoomCapture({ visible, onClose, onVideo }: Props) {
     void Speech.stop().catch(() => {});
     pose.current = null; origin.current = null; inFlight.current = false;
     cellsRef.current = emptyCells(); setCells(cellsRef.current); setActiveCell(null);
-    setCameraActive(false); setMotionAllowed(false); setReady(false); setLandscape(false);
+    session.current = newGuideSession(); poses.current = []; progressWall.current = 0;
+    nativePoses.current = []; nativeClock.current = newNativeEvidenceClock(); setLiveAnalysis(false);
+    recordedSectors.current = []; dwell.current = null;
+    movingSince.current = 0; voiceLedger.current = { lastAt: -Infinity, spoken: {} };
+    qualitySignal.current = { reason: null, since: 0, lastAt: 0 };
+    setSaved(false); setReviewProgress({ done: 0, total: 0 });
+    setCameraActive(false); setMotionAllowed(false); setReady(false);
     setChecking(false); setRecording(false); setStartingVideo(false); setStoppingVideo(false);
     setSaving(false); setError(""); recordingActive.current = false; pendingRecording.current = false;
     setRecordingStats({ seconds: 0, bytes: 0 }); recordingStatsRef.current = { seconds: 0, bytes: 0 };
@@ -156,18 +209,12 @@ export function GuidedRoomCapture({ visible, onClose, onVideo }: Props) {
       setMotionAllowed(sensorReady);
       setCameraActive(true);
       if (!sensorReady) announce("La orientación no está disponible. GO revisará las imágenes al terminar; puedes grabar.");
-      else announce("Pon el móvil en horizontal y camina despacio alrededor de la estancia.");
+      else announce("Sigue las flechas y camina despacio alrededor de la estancia.", "start");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "No se pudo preparar la cámara.");
     } finally {
       setStartingVideo(false);
     }
-  };
-
-  const setCellStates = (update: (previous: GuideCell[]) => GuideCell[]) => {
-    const next = update(cellsRef.current);
-    cellsRef.current = next;
-    setCells(next);
   };
 
   const checkView = async () => {
@@ -177,12 +224,9 @@ export function GuidedRoomCapture({ visible, onClose, onVideo }: Props) {
     let temporaryPhoto: string | null = null, scaledPhoto: string | null = null;
     try {
       const current = pose.current;
-      const sector = angularCell(current.rotation.alpha, current.rotation.beta,
-        origin.current.yaw, origin.current.pitch) % GUIDE_SECTORS;
+      const sector = directionSector(current.rotation.alpha, origin.current.yaw);
       const motion = assessMotion(current.rotationRate, current.acceleration);
       if (motion !== "stable") {
-        setCellStates(previous => previous.map((state, index) => index === sector
-          ? "insufficient" : state));
         announce("Mantén el móvil un momento y vuelve a mostrar esta dirección."); return;
       }
       const picture = await camera.current.takePictureAsync({ quality: 0.84, skipProcessing: false,
@@ -196,10 +240,15 @@ export function GuidedRoomCapture({ visible, onClose, onVideo }: Props) {
       if (!scaled.base64) throw Error("No se pudo analizar la imagen de comprobación.");
       const pixels = decode(toByteArray(scaled.base64), { useTArray: true });
       const quality = assessFrame({ width: pixels.width, height: pixels.height, data: pixels.data });
-      const state = classifyGuideSample(quality, motion);
-      setCellStates(previous => previous.map((currentState, index) => index === sector ? state : currentState));
-      if (state === "failed") announce(guideError(quality.reason));
-      else announce("Luz y detalle comprobados en esta vista. Camina hacia la siguiente marca.");
+      // Discard a sample if the phone changed direction while the still was being captured.
+      const after = pose.current;
+      if (!after || !origin.current || directionSector(after.rotation.alpha, origin.current.yaw) !== sector) return;
+      const afterMotion = assessMotion(after.rotationRate, after.acceleration);
+      addEvidence({ at: Date.now() / 1000, sector,
+        motion: afterMotion === "stable" ? motion : afterMotion, frame: quality });
+      const needsVoice = sustainedQualityCorrection(qualitySignal.current, quality.reason, Date.now());
+      if (!quality.valid) announce(guideError(quality.reason), needsVoice ? quality.reason ?? "detail" : undefined);
+      else if (session.current[sector].state === "validated") announce("Vista comprobada. Sigue la flecha.");
     } catch {
       // A missed live still is not a failed video. The actual recorded clip is reviewed before reconstruction.
       setError("Esta vista no se pudo comprobar en directo. La grabación sigue disponible para revisar.");
@@ -211,13 +260,18 @@ export function GuidedRoomCapture({ visible, onClose, onVideo }: Props) {
   };
 
   const cameraModeRef = useRef<"picture" | "video">("picture");
-  const setMode = (mode: "picture" | "video") => { cameraModeRef.current = mode; setCameraMode(mode); };
+  const setMode = (mode: "picture" | "video") => {
+    nativeClock.current = newNativeEvidenceClock(); setLiveAnalysis(false);
+    cameraModeRef.current = mode; setCameraMode(mode);
+  };
 
+  const checkViewRef = useRef(checkView);
+  checkViewRef.current = checkView;
   useEffect(() => {
-    if (!visible || !cameraActive || !motionAllowed || !ready || recording || startingVideo || saving) return;
-    const timer = setInterval(() => { if (!inFlight.current) void checkView(); }, 3_500);
+    if (!visible || !cameraActive || !motionAllowed || !ready || recording || startingVideo || saving || saved) return;
+    const timer = setInterval(() => { if (!inFlight.current) void checkViewRef.current(); }, 1_500);
     return () => clearInterval(timer);
-  }, [visible, cameraActive, motionAllowed, ready, recording, startingVideo, saving, activeCell]);
+  }, [visible, cameraActive, motionAllowed, ready, recording, startingVideo, saving, saved]);
 
   const runVideo = async () => {
     if (!camera.current || !pendingRecording.current || recordingActive.current) return;
@@ -227,7 +281,8 @@ export function GuidedRoomCapture({ visible, onClose, onVideo }: Props) {
     setStartingVideo(false); setRecording(true); setStoppingVideo(false);
     recordingStatsRef.current = { seconds: 0, bytes: 0 };
     setRecordingStats(recordingStatsRef.current);
-    cellsRef.current = emptyCells(); setCells(cellsRef.current);
+    poses.current = []; progressWall.current = 0; recordedSectors.current = []; dwell.current = null; setSaved(false);
+    setReviewProgress({ done: 0, total: 0 });
     try {
       const result = await camera.current.recordAsync({ maxDuration: 180, maxFileSize: 120_000_000,
         progressUpdateInterval: 0.5 });
@@ -239,8 +294,19 @@ export function GuidedRoomCapture({ visible, onClose, onVideo }: Props) {
         throw Error("El vídeo no se pudo leer; no se ha enviado.");
       const duration = recordingStatsRef.current.seconds > 0
         ? recordingStatsRef.current.seconds : (Date.now() - startedAt.current) / 1_000;
-      await onVideo(result.uri, Math.max(1, Math.round(duration)));
-      announce("Vídeo guardado en GO privado. Revísalo antes de autorizar una reconstrucción.");
+      const evidenceOffset = Date.now() / 1000 - duration;
+      let reviewed = false;
+      await onVideo(result.uri, Math.max(1, Math.round(duration)), {
+        poses: poses.current,
+        onProgress: (done, total) => setReviewProgress({ done, total }),
+        onReview: review => {
+          reviewed = true;
+          for (const evidence of review.evidence) addEvidence({ ...evidence, at: evidenceOffset + evidence.at });
+          setReviewProgress({ done: 0, total: 0 });
+        },
+      });
+      setSaved(true);
+      announce(reviewed ? "Vídeo guardado y revisado." : "Vídeo guardado. Revisión de imágenes pendiente.", "saved");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "No se pudo guardar el vídeo.");
     } finally {
@@ -250,9 +316,7 @@ export function GuidedRoomCapture({ visible, onClose, onVideo }: Props) {
   };
 
   const startVideo = async () => {
-    if (!camera.current || recording || startingVideo || saving || !ready) return;
-    const isLandscape = motionAllowed ? cameraOrientation(pose.current) : screenWidth > screenHeight;
-    if (!isLandscape) { announce("Pon el móvil en horizontal para empezar a grabar."); return; }
+    if (!camera.current || recording || startingVideo || saving || !ready || inFlight.current) return;
     setError(""); setStartingVideo(true); setReady(false); pendingRecording.current = true;
     announce("Graba mientras caminas despacio alrededor de la estancia. GO revisará el vídeo al terminar.");
     setMode("video");
@@ -265,7 +329,18 @@ export function GuidedRoomCapture({ visible, onClose, onVideo }: Props) {
   };
 
   const validated = cells.filter(cell => cell === "validated").length;
-  const isLandscape = motionAllowed ? landscape : screenWidth > screenHeight;
+  const direction = nextGuideDirection(session.current, activeCell, recording ? recordedSectors.current : []);
+  const directionIcon = direction.direction === "left" ? "arrow-left" : direction.direction === "right"
+    ? "arrow-right" : direction.direction === "complete" ? "check-circle" : "pause-circle";
+  const directionText = direction.direction === "complete" ? "Vistas de referencia comprobadas"
+    : direction.direction === "unknown" ? recording && motionAllowed
+      ? "Termina la toma para comprobar sus imágenes" : "Orientación no disponible"
+      : direction.direction === "hold" ? `Dirección ${(direction.target ?? 0) + 1} · mantén ${GUIDE_HOLD_SECONDS} s`
+        : `Camina suavemente hacia la ${direction.direction === "left" ? "izquierda" : "derecha"}`;
+  const landscapeLayout = screenWidth > screenHeight;
+  const ringSize = landscapeLayout ? Math.min(108, Math.max(84, screenHeight * 0.22)) : 132;
+  const guideTop = landscapeLayout ? Math.max(insets.top + 64, screenHeight * 0.18) : "31%";
+  const recordTop = landscapeLayout ? Math.max(insets.top + 58, screenHeight * 0.14) : "19%";
   const closeDisabled = recording || startingVideo || saving;
 
   return <Modal visible={visible} animationType="slide" supportedOrientations={["portrait", "landscape-left", "landscape-right"]}
@@ -273,7 +348,10 @@ export function GuidedRoomCapture({ visible, onClose, onVideo }: Props) {
     <View style={[styles.root, { paddingTop: cameraActive ? 0 : insets.top,
       paddingBottom: cameraActive ? 0 : insets.bottom }]}>
       {cameraActive && permission?.granted ? <CameraView key={cameraModeRef.current} ref={camera}
-        style={StyleSheet.absoluteFill} facing="back" mode={cameraModeRef.current} mute
+        {...nativeFrameAnalysisProps(cameraModeRef.current === "video", onNativeQuality)}
+        style={StyleSheet.absoluteFill} facing="back" mirror={false}
+        selectedLens={Platform.OS === "ios" ? "AVCaptureDeviceTypeBuiltInUltraWideCamera" : undefined}
+        videoQuality="2160p" mode={cameraModeRef.current} mute
         onCameraReady={() => { setReady(true); if (cameraModeRef.current === "video") void runVideo(); }}
         onMountError={() => {
           pendingRecording.current = false; setRecording(false); setStartingVideo(false); setSaving(false);
@@ -281,10 +359,12 @@ export function GuidedRoomCapture({ visible, onClose, onVideo }: Props) {
         }} onRecordingProgress={event => {
           const next = { seconds: event.duration, bytes: event.fileSize };
           recordingStatsRef.current = next; setRecordingStats(next);
+          progressWall.current = Date.now();
         }} /> : null}
 
       {!cameraActive ? <>
-        <View style={[styles.introTop, { paddingTop: insets.top + 10, paddingHorizontal: insets.left + 18 }]}>
+        <View style={[styles.introTop, { paddingTop: insets.top + 10,
+          paddingLeft: insets.left + 18, paddingRight: insets.right + 18 }]}>
           <Pressable accessibilityRole="button" accessibilityLabel="Cerrar captura" disabled={closeDisabled}
             onPress={onClose} style={styles.iconButton}><Feather name="x" size={24} color="#fff" /></Pressable>
           <Text style={styles.title}>Captura guiada</Text>
@@ -292,12 +372,12 @@ export function GuidedRoomCapture({ visible, onClose, onVideo }: Props) {
         </View>
         <View style={styles.introCenter}>
           <Feather name="video" size={42} color="#b9d8fa" />
-          <Text style={styles.introTitle}>Pon el móvil en horizontal</Text>
-          <Text style={styles.introText}>Déjate guiar. Camina despacio alrededor de la estancia y muestra paredes, esquinas y muebles.</Text>
+          <Text style={styles.introTitle}>Recorre la estancia</Text>
+          <Text style={styles.introText}>Graba en vertical o en horizontal. Camina despacio alrededor y muestra paredes, esquinas y muebles.</Text>
           <Text style={styles.introNote}>GO comprobará luz y nitidez; la cobertura se revisa en el vídeo.</Text>
         </View>
         <View style={[styles.introBottom, { paddingBottom: insets.bottom + 18,
-          paddingHorizontal: insets.left + 18 }]}>
+          paddingLeft: insets.left + 18, paddingRight: insets.right + 18 }]}>
           {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
           <Pressable accessibilityRole="button" busy={startingVideo || saving} onPress={() => begin()}
             style={styles.startGuide}>
@@ -308,7 +388,7 @@ export function GuidedRoomCapture({ visible, onClose, onVideo }: Props) {
         </View>
       </> : <>
         <View style={[styles.cameraTop, { paddingTop: insets.top + 8,
-          paddingHorizontal: Math.max(16, insets.left + 12) }]}>
+          paddingLeft: Math.max(16, insets.left + 12), paddingRight: Math.max(16, insets.right + 12) }]}>
           <Pressable accessibilityRole="button" accessibilityLabel="Cerrar captura" disabled={closeDisabled}
             onPress={onClose} style={styles.iconButton}><Feather name="x" size={22} color="#fff" /></Pressable>
           <View style={styles.cameraTopStatus}>
@@ -317,50 +397,54 @@ export function GuidedRoomCapture({ visible, onClose, onVideo }: Props) {
               : startingVideo ? "Preparando cámara" : ready ? "Déjate guiar" : "Abriendo cámara"}</Text>
           </View>
           <Pressable accessibilityRole="button" accessibilityLabel={voice ? "Desactivar voz" : "Activar voz"}
-            onPress={() => setVoice(value => !value)} style={styles.iconButton}>
+            onPress={() => { if (voice) void Speech.stop(); setVoice(value => !value); }} style={styles.iconButton}>
             <Feather name={voice ? "volume-2" : "volume-x"} size={19} color="#fff" />
           </Pressable>
         </View>
 
-        {!recording && !saving && <View pointerEvents="none" style={styles.guideCenter}>
-          <GuideRing cells={cells} active={activeCell} />
+        {!recording && !saving && <View pointerEvents="none" style={[styles.guideCenter, { top: guideTop }]}>
+          <GuideRing cells={cells} active={activeCell} size={ringSize} />
+          <Feather name={directionIcon} size={30} color="#fff" />
+          <Text style={styles.centerLabel}>{directionText}</Text>
           <Text style={styles.centerLabel}>{checking ? "Comprobando vista" : motionAllowed
             ? `${validated}/${GUIDE_SECTORS} vistas medidas` : "Luz y nitidez se revisarán al terminar"}</Text>
-          <Text style={styles.centerNote}>Marca azul: dirección actual · no indica cobertura</Text>
+          <Text style={styles.centerNote}>Rojo: pendiente · amarillo: revisar · verde: vista medida</Text>
+          <Text style={styles.centerNote}>Verde no garantiza cobertura 3D</Text>
         </View>}
-        {recording && <View pointerEvents="none" style={styles.recordCenter}>
-          <GuideRing cells={cells} active={activeCell} muted size={76} />
-          <Text style={styles.centerNote}>Azul: dirección actual · cobertura pendiente</Text>
-          <Text style={styles.centerNote}>Camina despacio; la luz y nitidez se revisan al terminar</Text>
+        {recording && <View pointerEvents="none" style={[styles.recordCenter, { top: recordTop }]}>
+          <GuideRing cells={cells} active={activeCell} size={76} />
+          <Feather name={directionIcon} size={28} color="#fff" />
+          <Text style={styles.centerNote}>{directionText}</Text>
+          <Text style={styles.centerNote}>{validated}/{GUIDE_SECTORS} vistas medidas · {liveAnalysis
+            ? "comprobando imágenes en directo" : "vídeo se revisa al terminar"}</Text>
         </View>}
 
         <View style={[styles.bottomBar, { paddingBottom: Math.max(14, insets.bottom + 10),
-          paddingHorizontal: Math.max(18, insets.left + 12) }]}>
+          paddingLeft: Math.max(18, insets.left + 12), paddingRight: Math.max(18, insets.right + 12) }]}>
           {!recording && !saving && <Text accessibilityLiveRegion="polite" style={styles.hint} numberOfLines={2}>
-            {!isLandscape ? "Gira el móvil a horizontal para grabar."
-              : motionGuidance === "moving" ? "Más despacio. Camina; no gires desde un punto fijo."
-                : hint}
+            {motionGuidance === "moving" ? "Más despacio. Camina; no gires desde un punto fijo." : hint}
           </Text>}
           {recording && <Text style={styles.recordStats}>
             {stoppingVideo ? "Finalizando vídeo…" : `Grabando ${Math.floor(recordingStats.seconds)} s · ${(recordingStats.bytes / 1_000_000).toFixed(1)} MB`}
           </Text>}
           {saving && <View style={styles.savingRow}><ActivityIndicator color="#fff" />
-            <Text style={styles.recordStats}>Guardando vídeo en GO privado…</Text></View>}
+            <Text style={styles.recordStats}>{reviewProgress.total > 0
+              ? `Revisando vídeo · ${reviewProgress.done}/${reviewProgress.total}` : "Guardando vídeo en GO privado…"}</Text></View>}
           {!ready && !saving && <View style={styles.savingRow}><ActivityIndicator color="#fff" />
             <Text style={styles.recordStats}>Preparando cámara…</Text></View>}
           {ready && !recording && !startingVideo && !saving && <Pressable accessibilityRole="button"
-            disabled={!isLandscape} busy={startingVideo}
+            busy={startingVideo} disabled={checking}
             accessibilityLabel="Empezar a grabar la estancia" onPress={() => startVideo()}
-            style={[styles.recordButton, !isLandscape && styles.recordButtonDisabled]}>
+            style={styles.recordButton}>
             <View style={styles.recordButtonInner} />
           </Pressable>}
           {recording && <Pressable accessibilityRole="button" disabled={stoppingVideo} busy={stoppingVideo}
             accessibilityLabel="Terminar grabación" onPress={() => stopVideo()} style={styles.stopButton}>
             <View style={styles.stopButtonInner} />
           </Pressable>}
-          {ready && !recording && !isLandscape && <Text style={styles.orientationPrompt}>
-            {motionAllowed ? "Gira el iPhone para iniciar la grabación" : "Sujeta el iPhone en horizontal"}
-          </Text>}
+          {saved && !recording && !saving && <Pressable accessibilityRole="button" onPress={onClose}
+            style={styles.startGuide}><Feather name="check" size={22} color="#17365f" />
+            <Text style={styles.startGuideText}>VÍDEO GUARDADO · LISTO</Text></Pressable>}
           {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
           {!recording && !saving && <Text style={styles.footerNote}>
             Las marcas solo validan una imagen y estabilidad; GO revisará el vídeo antes de reconstruir.
@@ -406,13 +490,10 @@ const styles = StyleSheet.create({
   savingRow: { minHeight: 40, flexDirection: "row", alignItems: "center", gap: 9 },
   recordButton: { width: 76, height: 76, borderRadius: 38, borderWidth: 4, borderColor: "#fff",
     alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.15)" },
-  recordButtonDisabled: { opacity: 0.48 },
   recordButtonInner: { width: 54, height: 54, borderRadius: 27, backgroundColor: "#ed5361" },
   stopButton: { width: 76, height: 76, borderRadius: 38, borderWidth: 4, borderColor: "#fff",
     alignItems: "center", justifyContent: "center", backgroundColor: "rgba(237,83,97,0.86)" },
   stopButtonInner: { width: 28, height: 28, borderRadius: 5, backgroundColor: "#fff" },
-  orientationPrompt: { color: "#fff", fontSize: 12, fontWeight: "700", textAlign: "center",
-    textShadowColor: "rgba(0,0,0,0.9)", textShadowRadius: 5 },
   footerNote: { maxWidth: 520, color: "#e7f0fb", fontSize: 10, lineHeight: 14, textAlign: "center",
     textShadowColor: "rgba(0,0,0,0.95)", textShadowRadius: 5 },
   statusDot: { width: 9, height: 9, borderRadius: 5 },

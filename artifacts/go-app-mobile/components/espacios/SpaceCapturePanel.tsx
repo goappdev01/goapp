@@ -21,8 +21,8 @@ import { spaceCaptureDraftStore } from "./spaceCaptureDraftStore";
 import { captureVideoMime, pendingCaptureItems } from "./spaceCaptureQueue";
 import type { SpaceAttachment } from "./spatialTypes";
 import { SpaceFloatingNavigation } from "./SpaceFloatingNavigation";
-import { GuidedRoomCapture } from "./GuidedRoomCapture";
-import { inspectVideoFrames, type CapturedVideoReview } from "./videoCaptureReview";
+import { GuidedRoomCapture, type GuidedVideoContext } from "./GuidedRoomCapture";
+import { describeVideoReview, inspectVideoFrames, type CapturedVideoReview } from "./videoCaptureReview";
 import { SpaceOrbitWheel } from "./SpaceOrbitWheel";
 import { SPACE_CAPTURE_NAV_CLEARANCE, SPACE_CAPTURE_ORBIT_ACTIONS } from "./spaceOrbit";
 
@@ -333,13 +333,15 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
       if (!isActive(userId, spaceId)) return;
       const technicalIssues: string[] = [];
       if (!sampleReview.bytes || sampleReview.bytes > 40_000_000) technicalIssues.push("tamaño no compatible");
-      if (!sampleReview.width || !sampleReview.height || sampleReview.width > 1920 || sampleReview.height > 1080)
+      if (!Number.isSafeInteger(sampleReview.width) || !Number.isSafeInteger(sampleReview.height)
+        || !sampleReview.width || !sampleReview.height || Math.max(sampleReview.width, sampleReview.height) > 3840
+        || sampleReview.width * sampleReview.height > 3840 * 2160)
         technicalIssues.push("resolución no compatible o sin verificar");
       if (!Number.isFinite(sampleReview.durationSeconds) || sampleReview.durationSeconds <= 0
         || sampleReview.durationSeconds > 180) technicalIssues.push("duración no compatible");
       if (technicalIssues.length)
         throw Error(`Este vídeo no puede enviarse todavía: ${technicalIssues.join(", ")}. Se conserva en GO privado.`);
-      const reasonLabels = { dark: "poca luz", bright: "luz excesiva", blur: "poco detalle" };
+      const reasonLabels = { dark: "poca luz", bright: "luz excesiva", blur: "poco detalle (no confirma desenfoque)" };
       const warnings = Object.entries(sampleReview.invalidReasons)
         .filter(([, count]) => count > 0)
         .map(([reason, count]) => `${reasonLabels[reason as keyof typeof reasonLabels]} (${count})`);
@@ -427,7 +429,22 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
     return next;
   };
 
-  const saveGuidedVideo = async (uri: string, durationSeconds: number) => {
+  const reviewSavedVideo = async (item: SpaceAttachment, uploaded: boolean) => {
+    if (!selected || busy) return;
+    const spaceId = selected.id;
+    setBusy(true); setCheckingVideoId(item.id); setError("");
+    try {
+      const uri = uploaded ? await cacheHostedMedia(userId, spaceId, item) : spaceMediaUri(userId, item);
+      if (!uri) throw Error("No se pudo abrir el vídeo conservado.");
+      const review = await inspectVideoFrames(uri, item.durationSeconds ?? 1);
+      if (!isActive(userId, spaceId)) return;
+      setVideoInspections(current => ({ ...current, [`${userId}:${spaceId}:${item.id}`]: review }));
+      setCaptureReviewNotice(describeVideoReview(review));
+    } catch (cause) { if (isActive(userId, spaceId)) setError(errorText(cause)); }
+    finally { setBusy(false); setCheckingVideoId(null); }
+  };
+
+  const saveGuidedVideo = async (uri: string, durationSeconds: number, guide?: GuidedVideoContext) => {
     if (!selected || busy) throw Error("No hay un espacio privado seleccionado.");
     const spaceId = selected.id;
     setBusy(true); setError("");
@@ -447,7 +464,9 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
       const reviewKey = `${userId}:${spaceId}:${copied.id}`;
       try {
         if (!localUri) throw Error("No se pudo abrir la copia privada del vídeo.");
-        const inspection = await inspectVideoFrames(localUri, durationSeconds);
+        const inspection = await inspectVideoFrames(localUri, durationSeconds,
+          { poses: guide?.poses, onProgress: guide?.onProgress });
+        guide?.onReview(inspection);
         savedItem = { ...copied,
           ...(inspection.width && inspection.height ? { width: inspection.width, height: inspection.height } : {}),
           ...(inspection.durationSeconds > 0 ? { durationSeconds: Math.round(inspection.durationSeconds) } : {}) };
@@ -456,7 +475,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
         setVideoInspections(current => ({ ...current, [reviewKey]: inspection }));
         const orientation = inspection.horizontal === null ? "orientación sin comprobar"
           : inspection.horizontal ? "horizontal" : "vertical";
-        setCaptureReviewNotice(`Vídeo revisado · ${Math.round(inspection.durationSeconds)} s · ${orientation} · ${inspection.validFrames}/${inspection.sampleCount} imágenes con luz y detalle.`);
+        setCaptureReviewNotice(`Vídeo revisado · ${Math.round(inspection.durationSeconds)} s · ${orientation}. ${describeVideoReview(inspection)}`);
       } catch {
         setCaptureReviewNotice("Vídeo guardado · la revisión visual se realizará antes de reconstruir.");
       }
@@ -467,7 +486,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
         if (isActive(userId, spaceId)) setError(`El vídeo se conservó en este dispositivo. Reintenta la carga: ${errorText(cause)}`);
         throw Error("El vídeo se conservó en este dispositivo, pero sigue pendiente de subir. Reintenta la carga desde la lista.");
       }
-      setGuidedCapture(false);
+      if (!guide) setGuidedCapture(false);
       setCapturePage("videos");
     } finally { setBusy(false); }
   };
@@ -755,9 +774,13 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", onClose
                   {(() => { const report = videoInspections[`${userId}:${selected.id}:${item.id}`];
                     const orientation = report.horizontal === null ? "orientación sin comprobar"
                       : report.horizontal ? "horizontal" : "vertical";
-                    return `${Math.round(report.durationSeconds)} s · ${orientation} · ${report.validFrames}/${report.sampleCount} imágenes claras`;
+                    return `${Math.round(report.durationSeconds)} s · ${orientation} · ${report.acceptedWindows}/${report.reviewedWindows} intervalos comprobados`;
                   })()}
                 </Text>}</View>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Revisar captura ${item.name}`}
+                disabled={busy} busy={checkingVideoId === item.id}
+                onPress={() => reviewSavedVideo(item, uploaded)} style={styles.small}>
+                <Text style={styles.buttonText}>Revisar</Text></Pressable>
               {uploaded && ["video/mp4", "video/quicktime"].includes(item.mimeType)
                 && item.durationSeconds && item.width && item.height
                 && !jobs.some(row => row.source_media_id === item.id) &&

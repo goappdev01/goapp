@@ -8,6 +8,10 @@ const EXPO_GO_MACHINES = {
 // Expo CLI sets RCT_METRO_PORT to its resolved port before serving manifests.
 // Change only the Expo Go display name; retain the app/project identity.
 module.exports = ({ config }) => {
+  if (process.env.GO_SPACES_NATIVE_CAPTURE === "1") {
+    // Only the authorised native development build opts into source compilation.
+    config = { ...config, plugins: [...(config.plugins ?? []), "./modules/go-space-capture-native/plugin/index.cjs"] };
+  }
   const port = process.env.RCT_METRO_PORT;
   // The launcher may set a process-local Expo Go label without changing app identity.
   const localName = (port === "8088" || port === "8089")

@@ -1,0 +1,13 @@
+{
+  "cli": { "version": ">=19.1.0" },
+  "build": {
+    "spaces-development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "environment": "development",
+      "env": { "GO_SPACES_NATIVE_CAPTURE": "1" },
+      "ios": { "simulator": false },
+      "android": { "buildType": "apk" }
+    }
+  }
+}
