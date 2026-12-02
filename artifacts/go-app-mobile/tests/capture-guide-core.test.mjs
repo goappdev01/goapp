@@ -31,5 +31,5 @@ test("diferencia visual y cobertura pendiente no dependen del tiempo", () => {
   assert.equal(imageChange([0, 255], [0, 255]), 0);
   assert.equal(imageChange([0, 0], [255, 255]), 1);
   assert.match(nextGuideHint(Array(36).fill("pending")), /Gira despacio/);
-  assert.match(nextGuideHint(Array(36).fill("validated")), /Revisa antes/);
+  assert.match(nextGuideHint(Array(36).fill("validated")), /no se ha verificado la cobertura/);
 });
