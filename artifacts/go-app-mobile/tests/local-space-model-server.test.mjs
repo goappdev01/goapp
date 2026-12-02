@@ -8,6 +8,28 @@ import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 const require = createRequire(import.meta.url);
 const { createLocalSpaceModelMiddleware } = require('../scripts/local-space-model-server.cjs');
+const { withBuildInfo } = require('../../../tools/metro-sync/build-info.cjs');
+
+test('official version middleware preserves the private reconstruction guard and ordinary Metro routes', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'go-private-model-composition-'));
+  const privateModels = createLocalSpaceModelMiddleware({ root: join(root, 'models') });
+  const config = withBuildInfo({ server: { enhanceMiddleware: next =>
+    (req, res, finish) => privateModels(req, res, () => next(req, res, finish)) } }, join(root, 'artifacts', 'go-app-mobile'));
+  const handler = config.server.enhanceMiddleware((_req, res) => { res.writeHead(404); res.end(); });
+  const server = http.createServer(handler);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const version = await (await fetch(base + '/__go/version')).json();
+    assert.equal(version.schema, 1); assert.equal(JSON.stringify(version).includes(root), false);
+    assert.equal((await fetch(base + '/_go-spaces-local/catalog', { method: 'POST' })).status, 401);
+    assert.equal((await fetch(base + '/status')).status, 404);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    assert.ok(resolve(root).startsWith(resolve(tmpdir()) + sep));
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 test('private model adapter checks official ownership, never serves public assets, and expires signed access', async () => {
   const root = await mkdtemp(join(tmpdir(), 'go-private-model-policy-'));

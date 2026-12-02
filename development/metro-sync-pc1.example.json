@@ -1,0 +1,59 @@
+{
+  "intervalMs": 60000,
+  "targets": [
+    {
+      "workspace": "C:/Users/Usuario/Documents/Codex/2026-09-29/hol/work/goapp",
+      "port": 8088,
+      "host": "100.105.48.111",
+      "mode": "main",
+      "branch": "main",
+      "verifyPaths": [
+        "app/index.tsx",
+        "components/herramientas/HerramientasPanel.tsx",
+        "components/dev/GoBuildVersion.tsx",
+        "components/landing/landingOrbitPosition.ts",
+        "hooks/useLandingOrbitDrag.ts",
+        "components/landing/landingApprovedCornerControls.ts",
+        "components/landing/LandingQuickTool.tsx",
+        "components/landing/LandingSocialPanel.tsx",
+        "components/espacios/GoEspaciosScreen.tsx",
+        "components/espacios/SpaceCapturePanel.tsx",
+        "components/espacios/SpaceOrbitWheel.tsx",
+        "components/espacios/GuidedRoomCapture.tsx",
+        "components/espacios/videoCaptureReview.ts",
+        "contexts/OwnerBusinessDemoContext.tsx",
+        "data/centralBusinessStorage.ts",
+        "data/businessDemoCatalog.ts",
+        "data/businessDemoStore.ts",
+        "components/empresa/EmpresaConfigScreen.tsx"
+      ]
+    },
+    {
+      "workspace": "C:/Users/Usuario/.codex/worktrees/go-espacios-demo/goapp",
+      "port": 8089,
+      "host": "100.105.48.111",
+      "mode": "development",
+      "branch": "codex/go-spaces-guided-capture-20261201",
+      "verifyPaths": [
+        "app/index.tsx",
+        "components/herramientas/HerramientasPanel.tsx",
+        "components/dev/GoBuildVersion.tsx",
+        "components/landing/landingOrbitPosition.ts",
+        "hooks/useLandingOrbitDrag.ts",
+        "components/landing/landingApprovedCornerControls.ts",
+        "components/landing/LandingQuickTool.tsx",
+        "components/landing/LandingSocialPanel.tsx",
+        "components/espacios/GoEspaciosScreen.tsx",
+        "components/espacios/SpaceCapturePanel.tsx",
+        "components/espacios/SpaceOrbitWheel.tsx",
+        "components/espacios/GuidedRoomCapture.tsx",
+        "components/espacios/videoCaptureReview.ts",
+        "contexts/OwnerBusinessDemoContext.tsx",
+        "data/centralBusinessStorage.ts",
+        "data/businessDemoCatalog.ts",
+        "data/businessDemoStore.ts",
+        "components/empresa/EmpresaConfigScreen.tsx"
+      ]
+    }
+  ]
+}

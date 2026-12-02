@@ -18,4 +18,4 @@ config.server.enhanceMiddleware = (middleware, server) => {
   return (req, res, finish) => localModels(req, res, () => next(req, res, finish));
 };
 
-module.exports = config;
+module.exports = require("../../tools/metro-sync/build-info.cjs").withBuildInfo(config, __dirname);

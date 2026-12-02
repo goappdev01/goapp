@@ -4,3 +4,5 @@
 
 expo-env.d.ts
 # @end expo-cli
+# Machine-local version embedded in the served JavaScript bundle.
+lib/__generated__/goBuildInfo.js
