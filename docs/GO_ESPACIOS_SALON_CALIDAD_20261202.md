@@ -13,6 +13,12 @@ La dirección confirma físicamente una mejora considerable de la versión conju
 
 Para incorporar la nueva toma: Expo Go `exp://100.105.48.111:8089` → GO Espacios → Espacios → SALÓN → Capturar espacio → Subir vídeos. Mantener el original en Fotos. No pulsar Procesar para esta prueba local. La copia privada en PC1 permite analizar y combinar el archivo cuando termine de recibirse, sin nuevas credenciales ni créditos externos.
 
+**Cierre técnico de esta preparación, 20:48:** la variante fotográfica termina su asignación con **325.058 parches frente a los 61.506 anteriores**, un aumento de fragmentación de 5,28 veces. Se rechaza por ese criterio técnico y se detiene exclusivamente ese cálculo antes de seguir gastando CPU en su empaquetado. No se afirma una mejora ni se publica otro modelo por esa prueba. Sus registros y archivos provisionales siguen en `photo-virtual3`; no se altera ninguna malla anterior. La opción por sí sola no ha resuelto los artefactos de este material.
+
+El bundle nativo contiene la nueva recepción, el modo Current/Passthrough y la identidad de la rama. El visor usa un bundle DOM separado: también se descarga **la URL real emitida por Expo** y se comprueba allí `interiorLookAfterDrag`, el signo positivo del incremento horizontal, el pinch zoom, los 550 ms y el raycast. Evidencia privada `expo-dom-direct-drag-proof.json` (4.656.850 bytes, SHA-256 `86e918af6905b32e487bdc8ee35512a2969af57c344dc352998cc20fcef2dad5`). No se confunde el proxy nativo del WebView con el código que ejecuta la escena.
+
+Los huecos geométricos y la calidad comercial continúan pendientes. A esta hora no se ha recibido un original complementario nuevo en PC1. La siguiente reconstrucción solo incorporará el archivo cuando exista, se confirme que es del SALÓN y pase análisis/selección de fotogramas. No se repiten ni eliminan los originales o modelos actuales.
+
 ## Entrega conjunta verificable (02/12, 20:16)
 
 **Disponible en PC1 8089:** GO Espacios → Planos → Espacios realistas → SALÓN → **Ver SALÓN · nueva reconstrucción** → Pantalla completa. Los accesos anteriores «SALÓN» y «SALÓN · texturas» permanecen con sus versiones e incidencias. Expo Go: `exp://100.105.48.111:8089`.
