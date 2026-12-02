@@ -1856,13 +1856,15 @@ test("GO IA recommends María and Rosa by activity and confirms through the isol
  const {f,salons}=await existingTwoSalonDirectory();
  const repo=bookingRepositoryModule.createDemoCatalogBookingRepository(f.catalog,{now:()=>Date.parse("2030-01-06T08:00:00")});
  const api={...loadPure("../../lib/api-zod/src/booking-assistant.ts",{zod:require("zod")}),...loadPure("../../lib/api-zod/src/module-publication.ts")};
- const {suggestDemoBookings}=loadPure("lib/centralDemoBookings.ts",{
+ const {suggestDemoBookings,demoBookingSpeech}=loadPure("lib/centralDemoBookings.ts",{
    "@workspace/api-zod":api,"@/data/goSearchAliases":loadPure("data/goSearchAliases.ts"),"./time":{formatISODate:()=>"2030-01-06"},
  });
  const query="Recomiéndame una peluquería para mañana";
  const signal=new AbortController().signal;
  const results=await suggestDemoBookings(repo,query,activity=>activity==="peluqueria",signal);
  assert.deepEqual(plain(results.suggestions.map(s=>s.business)),["PELUQUERÍA MARIA","PELUQUERÍA ROSA"]);
+ const reading=demoBookingSpeech(results.answer,results.suggestions);
+ for(const suggestion of results.suggestions)assert.ok(reading.includes(`${suggestion.business}. ${suggestion.service}, a las ${suggestion.startsAt.slice(11,16)}`));
  assert.equal((await repo.getMyBookings()).length,0);
  assert.equal((await suggestDemoBookings(repo,query,()=>false,signal)).suggestions.length,0);
  const [maria,rosa]=results.suggestions;

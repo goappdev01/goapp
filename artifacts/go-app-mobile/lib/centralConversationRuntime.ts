@@ -6,6 +6,15 @@ import {centralSpeechOptions,deviceVoices} from "./centralVoicePreferences";
 
 /** One existing conversation model per account, shared by chat and general privacy controls. */
 const conversations=new Map<string,{model:CentralConversation;locale:string;spaceIncidentId:string|null;boardId:string|null}>();
+let speechOwner: string | null = null;
+let speechOperations = Promise.resolve();
+
+/** Expo Speech owns one native queue for the app. Serialize commands across account models. */
+function runSpeechOperation(operation: () => void | Promise<void>) {
+  const result = speechOperations.then(operation);
+  speechOperations = result.catch(() => {});
+  return result;
+}
 export function setCentralBoardContext(userId:string,boardId:string|null){const session=conversations.get(userId);if(session)session.boardId=boardId&&/^[0-9a-f-]{36}$/i.test(boardId)?boardId:null;}
 export function setCentralSpaceIncidentContext(userId:string,incidentId:string|null){
   const session=conversations.get(userId);
@@ -24,14 +33,33 @@ export function centralConversationFor(userId:string,locale="es-ES"){
     cancelBoard:()=>centralAssistantApi(userId,"/boards/proposal/cancel",{consent:true}),
     cloud:{read:()=>centralAssistantApi(userId,"/history"),write:(revision,messages)=>centralAssistantApi(userId,"/history",{consent:true,revision,messages},undefined,"PUT")},
     speak:(text,onStart,onDone,onError)=>{const prefs={...state.model.speech},epoch=++state.speechEpoch;
+      if (speechOwner && speechOwner !== userId) conversations.get(speechOwner)?.model.stopSpeech();
+      speechOwner = userId;
+      const current = () => speechOwner === userId && epoch === state.speechEpoch;
+      const finish = (callback: () => void) => {
+        if (!current()) return;
+        speechOwner = null;
+        callback();
+      };
       void Speech.getAvailableVoicesAsync().then(voices=>centralSpeechOptions(deviceVoices(voices),prefs,state.locale))
-        .catch(()=>({language:prefs.locale??state.locale,rate:prefs.rate})).then(options=>{
-          // Enumeration may finish after interruption, revocation or a session change.
-          if(epoch!==state.speechEpoch)return;
+        .catch(()=>({language:prefs.locale??state.locale,rate:prefs.rate})).then(options=>runSpeechOperation(async()=>{
+          if(!current())return;
           const spoken=text.replace(/```[^\n]*\n?/g,"").replace(/\[([^\]]+)\]\([^)]+\)/g,"$1")
-            .replace(/(?:\*\*|__|\*|_|`)/g,"").replace(/^\s{0,3}#{1,6}\s+/gm,"").replace(/^\s*[-+]\s+/gm,"");
-          try{Speech.speak(spoken,{...options,onStart,onDone,onStopped:onDone,onError});}catch{onError();}
-        });},stop:()=>{state.speechEpoch++;void Speech.stop().catch(()=>{});},
-    pause:()=>Speech.pause(),resume:()=>Speech.resume(),
+            .replace(/(?:\*\*|__|\*|_|`)/g,"").replace(/^\s{0,3}#{1,6}\s+/gm,"").replace(/^\s*[-+]\s+/gm,"").trim();
+          if (!spoken) { finish(onDone); return; }
+          await Speech.stop();
+          if(!current())return;
+          Speech.speak(spoken,{...options,onStart:()=>{if(current())onStart();},
+            onDone:()=>finish(onDone),onStopped:()=>finish(onDone),onError:()=>finish(onError)});
+        })).catch(()=>finish(onError));
+    },
+    stop:()=>{
+      state.speechEpoch++;
+      if (speechOwner !== userId) return;
+      speechOwner = null;
+      void runSpeechOperation(()=>Speech.stop()).catch(()=>{});
+    },
+    pause:()=>runSpeechOperation(()=>{if(speechOwner===userId)return Speech.pause();}),
+    resume:()=>runSpeechOperation(()=>{if(speechOwner===userId)return Speech.resume();}),
   });conversations.set(userId,state);return state.model;
 }

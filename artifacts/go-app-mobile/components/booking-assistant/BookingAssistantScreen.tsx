@@ -273,7 +273,9 @@ export function BookingAssistantScreen({
     !consultation?.compactConversation&&!listening && ((!!a.busy&&!consultation?.onInterrupt) || voice.status === "preparing" || voice.status === "transcribing");
   const saving = ["Guardando en GO…", "Confirmando reserva…", "Cancelando reserva…"].includes(a.busy);
   const panelState = { ...a, reset };
-  const dock = consultation?.voiceEnabled === false ? null : (
+  const dock = consultation?.voiceEnabled === false ? (consultation.compactConversation
+    ? <GoAiIdentity testID="central-ai-passive-identity" size={goSize} activity={goActivity}/>
+    : null) : (
     <View style={consultation?{flexDirection:"row",alignItems:"center"}:[s.dock,{justifyContent:"center"}]}>
                 <TouchableOpacity
                   accessibilityRole="button"
@@ -774,7 +776,7 @@ export function BookingAssistantScreen({
           <GoAiLimitNotice uiScale={uiScale} visible={visible&&(consultation?.noticeVisible??true)} dismissible={!!consultation?.compactConversation} autoDismissMs={consultation?.noticeVisible===undefined?undefined:7000} appearance={consultation?.compactConversation?"light":undefined}/>
           {!consultation && dock}
           </View>
-          {consultation&&<GoNavigationFloating screenKey={consultation.navigationKey??"support-assistant"} pointerEvents={toolsOpen&&!!consultation.settings?"none":"box-none"} safeArea={false} handedness={handedness} keyboardVisible={keyboardVisible} keyboardResponsive protectedBottom={footerHeight+(keyboardVisible?10:0)} width={consultation.compactConversation?Math.max(64,goSize):goSize+72} height={consultation.voiceEnabled===false?72:consultation.compactConversation?goSize+72:Math.max(64,goSize)}><View testID="support-assistant-thumb-controls" style={{flexDirection:consultation.compactConversation?"column":handedness==="left"?"row-reverse":"row",alignItems:consultation.compactConversation?"center":"flex-end",gap:8}}>
+          {consultation&&<GoNavigationFloating screenKey={consultation.navigationKey??"support-assistant"} pointerEvents={toolsOpen&&!!consultation.settings?"none":"box-none"} safeArea={false} handedness={handedness} keyboardVisible={keyboardVisible} keyboardResponsive protectedBottom={footerHeight+(keyboardVisible?10:0)} width={consultation.compactConversation?Math.max(64,goSize):goSize+72} height={consultation.compactConversation?goSize+72:consultation.voiceEnabled===false?72:Math.max(64,goSize)}><View testID="support-assistant-thumb-controls" style={{flexDirection:consultation.compactConversation?"column":handedness==="left"?"row-reverse":"row",alignItems:consultation.compactConversation?"center":"flex-end",gap:8}}>
             {dock}<GoCloseButton level="panel" appearance="light" keyboardVisible={keyboardVisible} disabled={saving} accessibilityLabel={keyboardVisible?"Ocultar teclado":consultation.navigationKey?"Volver a GO":"Volver a AYUDA"} onPress={consultationBack}/>
           </View></GoNavigationFloating>}
           </View>

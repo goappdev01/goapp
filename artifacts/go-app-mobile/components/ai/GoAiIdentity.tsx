@@ -16,8 +16,12 @@ export function GoAiIdentity({ size, activity = "available", expression = "frien
   const [reduceMotion, setReduceMotion] = useState(true);
   const pulse = useRef(new Animated.Value(0)).current;
   const fade = useRef(new Animated.Value(1)).current;
+  const jaw = useRef(new Animated.Value(0)).current;
   const face = visibleExpression(activity, expression);
   const active = goAiActivityIsAnimated(activity);
+  const listening = activity === "listening";
+  const speaking = activity === "speaking";
+  const pulseDuration = listening ? 1300 : 2100;
   useEffect(() => {
     let mounted = true;
     void AccessibilityInfo.isReduceMotionEnabled().then(value => { if (mounted) setReduceMotion(value); }).catch(() => {});
@@ -27,10 +31,20 @@ export function GoAiIdentity({ size, activity = "available", expression = "frien
   useEffect(() => {
     pulse.stopAnimation(); pulse.setValue(0);
     if (!active || reduceMotion) return;
-    const loop = Animated.loop(Animated.timing(pulse, { toValue: 1, duration: 1200, easing: Easing.inOut(Easing.sin), useNativeDriver: true, isInteraction: false }));
+    const loop = Animated.loop(Animated.timing(pulse, { toValue: 1, duration: pulseDuration, easing: Easing.inOut(Easing.sin), useNativeDriver: true, isInteraction: false }));
     loop.start();
     return () => loop.stop();
-  }, [active, pulse, reduceMotion]);
+  }, [active, pulse, pulseDuration, reduceMotion]);
+  useEffect(() => {
+    jaw.stopAnimation(); jaw.setValue(0);
+    if (!speaking || reduceMotion) return;
+    const move = (toValue: number, duration: number) => Animated.timing(jaw, {
+      toValue, duration, easing: Easing.inOut(Easing.sin), useNativeDriver: true, isInteraction: false,
+    });
+    const loop = Animated.loop(Animated.sequence([move(1, 150), move(0.25, 170), move(0.65, 110), move(0, 170)]));
+    loop.start();
+    return () => loop.stop();
+  }, [jaw, reduceMotion, speaking]);
   useEffect(() => {
     if (reduceMotion) { fade.setValue(1); return; }
     fade.setValue(0.65);
@@ -40,16 +54,15 @@ export function GoAiIdentity({ size, activity = "available", expression = "frien
   }, [activity, face, fade, reduceMotion]);
   const wink = face === "wink";
   const serious = face === "serious" || face === "informative" || face === "confirmation";
-  const surprise = face === "attention";
-  const mouth = surprise ? <Circle cx="50" cy="77" r="4" fill="#21180D" />
-    : <Path d={serious ? "M38 76 Q50 78 62 76" : face === "positive" ? "M34 72 Q50 88 66 72" : "M36 73 Q50 84 64 73"}
+  const calm = serious || face === "attention";
+  const mouth = <Path d={calm && !listening ? "M38 75 Q50 80 62 75" : listening || face === "positive" ? "M34 72 Q50 88 66 72" : "M36 73 Q50 84 64 73"}
         fill="none" stroke="#21180D" strokeWidth="3" strokeLinecap="round" />;
   const icon = ICON[activity];
   return <View testID={testID} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
       style={{ width:size, height:size, alignItems:"center", justifyContent:"center" }}>
     {active && !reduceMotion && <Animated.View style={{ position:"absolute", width:size, height:size, borderRadius:size/2,
-      borderWidth:2, borderColor:"#F6D979", opacity:pulse.interpolate({inputRange:[0,0.45,1],outputRange:[0,.7,0]}),
-      transform:[{scale:pulse.interpolate({inputRange:[0,1],outputRange:[1,1.18]})}] }} />}
+      borderWidth:2, borderColor:"#F6D979", opacity:pulse.interpolate({inputRange:[0,0.45,1],outputRange:[0,listening ? .7 : .42,0]}),
+      transform:[{scale:pulse.interpolate({inputRange:[0,1],outputRange:[1,listening ? 1.16 : 1.09]})}] }} />}
     <Animated.View style={{ width:size, height:size, opacity:fade }}>
       <Svg width={size} height={size} viewBox="0 0 100 100">
         <Defs><LinearGradient id="go-ai-gold" x1="0" y1="0" x2="1" y2="1">
@@ -60,8 +73,12 @@ export function GoAiIdentity({ size, activity = "available", expression = "frien
         <SvgText x="18" y="64" fontSize="48" fontWeight="900" fill="#21180D">G</SvgText>
         {wink ? <Path d="M55 52 Q68 38 82 52" fill="none" stroke="#21180D" strokeWidth="5" strokeLinecap="round" />
           : <Circle cx="69" cy="48" r="15" fill="none" stroke="#21180D" strokeWidth="5.5" />}
-        {mouth}
+        {(!speaking || reduceMotion) && mouth}
       </Svg>
+      {speaking && !reduceMotion && <Animated.View testID="go-ai-speaking-mouth" style={{
+        position:"absolute", left:"40%", top:"70%", width:"20%", height:"14%", borderRadius:size*.1,
+        backgroundColor:"#21180D", transform:[{scaleY:jaw.interpolate({inputRange:[0,1],outputRange:[.22,1]})}],
+      }} />}
     </Animated.View>
     {icon && <View style={{ position:"absolute", top:size*.04, right:size*.10, minWidth:size*.26, minHeight:size*.26,
       borderRadius:size*.16, backgroundColor:"#FFF2B9", alignItems:"center", justifyContent:"center" }}>

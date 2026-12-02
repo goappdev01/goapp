@@ -20,7 +20,7 @@ function fixture(respond){
   '@workspace/api-zod':{bookingDockOrder:()=>['menu','attach','go','actions','zone']},'@/lib/bookingAssistant':{assistantApi:async()=>({interpretation:false,transcription:false})},'@/hooks/useGoDockPreference':{useGoDockPreference:()=>({position:'right'})},'@/hooks/useAssistantZoneScope':{useAssistantZoneScope:()=>({ready:true,scope:{userId:'a'}})},
   '@/hooks/useBookingAssistant':{useBookingAssistant:p=>{scopes.push(p);return a;}},'@/hooks/useGoActions':{useGoActions:(_,scope)=>{scopes.push({actionScope:scope});return{manager:{state:null},choices:[],dispatch:(...v)=>dispatched.push(v)};}},
   '@/hooks/useBookingVoice':{useBookingVoice:(callback,configuration)=>{receive=callback;options=configuration;return{status:'idle',error:'',transcript:'',abort(){},start(){starts++;},stop(){}};}}};
- modules['@/components/ai/GoAiIdentity']={GoAiIdentity:'GoAiIdentity'};modules['@/lib/goAiVisualState']={assistantActivity:()=> 'idle'};modules['./GoAiLimitNotice']={GoAiLimitNotice:'GoAiLimitNotice'};
+ modules['@/components/ai/GoAiIdentity']={GoAiIdentity:'GoAiIdentity'};modules['@/lib/goAiVisualState']={assistantActivity:({speaking})=>speaking?'speaking':'available'};modules['./GoAiLimitNotice']={GoAiLimitNotice:'GoAiLimitNotice'};
  modules['./GoChatMarkdown']={GoChatMarkdown:'GoChatMarkdown'};
  const context={exports:{},require:n=>{if(n in modules)return modules[n];throw Error(n);}};
  vm.runInNewContext(ts.transpileModule(readFileSync('components/booking-assistant/BookingAssistantScreen.tsx','utf8'),{compilerOptions:{esModuleInterop:false,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React}}).outputText,context);
@@ -98,7 +98,11 @@ test('central conversation keeps the keyboard composer without showing or starti
  f.props.consultation={...f.props.consultation,navigationKey:'central-assistant',compactConversation:true,voiceEnabled:false};
  let tree=f.render();tree.props.onShow();
  assert.equal(f.voiceStarts,0);
- assert.equal(nodes(tree).some(node=>node.type==='GoAiIdentity'),false);
+ const identity=t=>nodes(t).find(node=>node.props.testID==='central-ai-passive-identity');
+ assert.equal(identity(tree).props.activity,'available');
+ assert.equal(nodes(tree).some(node=>node.props.accessibilityLabel==='Escuchar con GO'),false);
+ f.props.consultation.speaking=true;
+ assert.equal(identity(f.render()).props.activity,'speaking');
  assert.equal(nodes(tree).find(node=>node.type==='SupportVoiceNotice').props.message,'');
  input(tree).props.onChangeText('Recomiéndame una peluquería para mañana');
  tree=f.render();send(tree).props.onPress();await tick();
