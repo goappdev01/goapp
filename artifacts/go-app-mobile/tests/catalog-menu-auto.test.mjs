@@ -45,3 +45,10 @@ test('React StrictMode effect replay attaches to one pending interpretation inst
   assert.equal(f.calls.ai,1);finish(rows);await f.settle();assert.match(f.container.textContent,/28 entradas para revisar/);assert.equal(f.calls.ai,1);assert.equal(f.calls.ocr,0);
  }finally{finish(rows);await f.close();}
 });
+
+test('changing company or owner cannot reinterpret a previous selection under the new scope',async()=>{
+ const f=await reviewFixture({rows,isAi:true,automaticMenu:true,sourceFile:file,selectionId:id});try{
+  assert.equal(f.calls.ai,1);await f.render({businessId:'22222222-2222-4222-8222-222222222222'});assert.equal(f.calls.ai,1);assert.match(f.container.textContent,/empresa ha cambiado/);
+  await f.settle(()=>f.get('catalog-menu-retry').onPress());assert.equal(f.calls.ai,1);assert.equal(f.calls.saved.length,0);
+ }finally{await f.close();}
+});

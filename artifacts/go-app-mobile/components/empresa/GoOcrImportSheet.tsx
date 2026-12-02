@@ -176,6 +176,7 @@ export function GoOcrImportSheet({
   const interpretPending=useRef(false);
   const automaticInFlight=useRef(new Set<string>());
   const automaticRuns=useRef(new Map<string,Promise<CatalogImportCandidate[]>>());
+  const selectionScopes=useRef(new Map<string,string>());
   const currentKind=useRef(defaultKind); currentKind.current=defaultKind;
   useEffect(()=>{
     if(defaultKind==="product") setSvcs(rows=>rows.map(row=>row.kind==="product"?row:{...row,kind:"product"}));
@@ -314,7 +315,13 @@ export function GoOcrImportSheet({
 
   const runMenuInterpretation = (retry = false) => {
     if(!sourceFile || !selectionId) return Promise.resolve();
-    const key=[businessId,ownerScope?.ownerUserId,ownerScope?.document,selectionId].join(":");
+    const scope=[businessId,ownerScope?.ownerUserId,ownerScope?.document].join(":"),bound=selectionScopes.current.get(selectionId);
+    if(bound && bound!==scope) {
+      setSvcs([]);setErrorMsg(lang==="en"?"The account or business changed. Select the file again for this business.":"La cuenta o empresa ha cambiado. Selecciona de nuevo el archivo para esta empresa.");setPhase("error");
+      return Promise.resolve();
+    }
+    selectionScopes.current.set(selectionId,scope);
+    const key=[scope,selectionId].join(":");
     const generation=++extractionGeneration.current;
     setPhase("processing");setErrorMsg("");
     let run=automaticRuns.current.get(key);
