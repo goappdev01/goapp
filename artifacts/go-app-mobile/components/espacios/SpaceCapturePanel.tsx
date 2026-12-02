@@ -1206,7 +1206,8 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
           options={[{ value: 'all', label: 'Todos' }, ...INCIDENT_STATUSES.map(value => ({ value, label: STATUS_LABELS[value] }))]} />
         <SpaceChoicePicker compact fitContent label="Orden" value={incidentOrder} onChange={setIncidentOrder}
           options={[{ value: 'recent', label: 'Más recientes' }, { value: 'date', label: 'Próxima actuación' }, { value: 'priority', label: 'Prioridad' }]} /></View>
-        <Pressable testID="space-incident-templates" onPress={() => onExternal?.('templates')} style={[styles.retryAction, styles.compactAction, { alignSelf: 'stretch', justifyContent: 'center', minHeight: 46 }]}>
+        <Pressable testID="space-incident-templates" onPress={() => onExternal?.('templates')} style={[styles.retryAction, styles.compactAction, { alignSelf: 'stretch', justifyContent: 'center', minHeight: 46,
+          borderWidth: 1, borderColor: '#cfdeeb', backgroundColor: '#fff', borderRadius: 11 }]}>
           <Text style={[styles.tabText, { flexShrink: 1 }]}>Plantillas sectoriales</Text></Pressable>
       </ScrollView></View> : capturePage === 'viewer' ? null : capturePage === "home" ? <ScrollView
         style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-end",
