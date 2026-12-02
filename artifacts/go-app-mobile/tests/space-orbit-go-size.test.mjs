@@ -8,7 +8,7 @@ test('the GO face is prominent on iPhone widths without covering any of the eigh
     const oldSize = Math.min(116, Math.max(86, width * 0.28));
     assert.ok(layout.goDiameter >= oldSize * 1.25, `${width}px GO centre must visibly grow`);
     assert.ok(layout.goDiameter > layout.diameter, `${width}px GO centre must lead the hierarchy`);
-    assert.ok(layout.goDiameter <= 174);
+    assert.ok(layout.goDiameter <= 196);
     for (const orbit of spaceOrbitPositions(width, 600)) {
       const separation = Math.hypot(orbit.x - layout.centerX, orbit.y - layout.centerY);
       assert.ok(separation + 1e-6 >= (layout.goDiameter + layout.diameter) / 2 + 8,

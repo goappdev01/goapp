@@ -1,0 +1,105 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import lifecycle from './helpers/react-lifecycle.cjs';
+const { React, createRoot, document, evaluate } = lifecycle;
+const salon = '5111d445-783c-44e4-be07-0360014ae4af', cocina = '0111d445-783c-44e4-be07-0360014ae4af';
+const version = 'd9071763-dbb9-43e1-8800-bce0522e89ce';
+const registry = new Map(), data = new Map(), calls = [];
+const host = name => React.forwardRef(function Host(props, ref) {
+  React.useImperativeHandle(ref, () => ({ scrollTo: value => calls.push(['scroll', value]) }));
+  const key = props.testID ?? props.accessibilityLabel;
+  React.useLayoutEffect(() => { if (key) registry.set(key, props); return () => { if (registry.get(key) === props) registry.delete(key); }; });
+  return React.createElement('div', { 'data-native': name }, props.children);
+});
+const rn = Object.fromEntries(['ActivityIndicator','Image','KeyboardAvoidingView','ScrollView','Text','TextInput','View'].map(name => [name, host(name)]));
+rn.Modal = ({ visible, children }) => visible ? children : null;
+rn.Platform = { OS: 'ios' }; rn.StyleSheet = { create: value => value };
+rn.useWindowDimensions = () => ({ width: 390, height: 844 });
+rn.Alert = { alert: (_title, _text, options) => options?.find(item => item.style === 'destructive')?.onPress() };
+const press = host('Pressable'); rn.Pressable = press;
+const memory = { getItem: async key => data.get(key) ?? null, setItem: async (key, value) => data.set(key, value) };
+const spaces = [{ id: salon, name: 'SALÓN', import_key: `go-capture-${salon}` }, { id: cocina, name: 'COCINA', import_key: `go-capture-${cocina}` }];
+const item = { id: 'video-one', kind: 'video', mimeType: 'video/mp4', name: 'original.mp4', bytes: 26000000, durationSeconds: 77 };
+const model = { id: 'model', spaceId: salon, versionId: version, modelVersion: 'colmap-1234567890123456', name: 'SALÓN · texturas', partial: true };
+const anchor = { spaceId: salon, versionId: version, location: { mode: 'mesh3d', calibratedMeters: false, point: { x: 1, y: 2, z: 3 } } };
+const incident = { id: 'incident', space_id: salon, record: { id: 'incident', number: 1, title: 'Grieta', description: 'Pared', status: 'pendiente', anchor: { modelVersion: model.modelVersion }, spatialAnchor: anchor } };
+const gateway = {
+  reconstructionRetryAvailable: async () => false,
+  loadPrivateCaptureSpaces: async () => spaces,
+  loadHostedCaptureMedia: async (_user, id) => { calls.push(['media', id]); return id === salon ? [item] : []; },
+  loadSpaceReconstructionJobs: async () => [],
+  loadModelIncidents: async (_user, id) => { calls.push(['incidents', id]); return id === salon ? [incident] : []; },
+};
+const imports = {
+  'react-native': rn, '@react-native-async-storage/async-storage': memory,
+  '@/components/ui/GoPressable': { GoPressable: press }, '@expo/vector-icons': { Feather: () => null },
+  'expo-image-picker': {}, 'expo-sharing': { isAvailableAsync: async () => true, shareAsync: async () => calls.push(['share']) },
+  'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 44, bottom: 34 }) },
+  './goSpaceGateway': gateway,
+  './SpaceModelReview.dom': props => React.createElement(rn.View, { testID: 'real-model-proxy', ...props }),
+  './SpaceSplatReview.dom': () => null, './SpaceDateControl': { SpaceDateControl: () => null },
+  './SpaceChoicePicker': { SpaceChoicePicker: props => React.createElement(rn.View, { testID: 'choice-'+props.label, ...props }) },
+  './incidentWorkflow': { INCIDENT_STATUSES: ['pendiente','resuelta'], STATUS_LABELS: { pendiente: 'Pendiente', resuelta: 'Resuelta' } },
+  './modelIncidentHelpers': { sameModelIncident: () => true },
+  './localReconstructionClient': { loadLocalReconstructions: async () => [model],
+    openLocalReconstruction: async () => { calls.push(['model-open']); return { ...model, modelUrl: 'http://private/model.glb' }; } },
+  './spaceAssetContract': { validSpatialAnchor: () => true },
+  './localMediaStore': { spaceMediaExists: async () => true, spaceMediaUri: () => 'file:///private/original.mp4' },
+  './spaceCaptureDraftStore': { spaceCaptureDraftStore: { load: async () => [], save: async () => {} } },
+  './spaceCaptureQueue': { pendingCaptureItems: local => local, DEFAULT_CAPTURE_ORIGINAL_BYTES: 120000000, PC1_REVIEW_ORIGINAL_BYTES: 1000000000 },
+  './SpaceFloatingNavigation': { SpaceFloatingNavigation: props => React.createElement(rn.View, { testID: 'navigation', ...props }) },
+  './GuidedRoomCapture': { GuidedRoomCapture: () => null }, './videoCaptureReview': {},
+  './SpaceOrbitWheel': { SpaceOrbitWheel: props => React.createElement(rn.View, { testID: props.testPrefix, ...props }) },
+  './SpaceVideoPlayer': { SpaceVideoPlayer: props => React.createElement(rn.View, { testID: 'player', ...props }) },
+  './SpaceDocumentPreview': { SpaceDocumentPreview: () => null },
+  './SpaceFilesPanel': { SpaceFilesPanel: props => React.createElement(rn.View, { testID: 'files', ...props }) },
+  './spaceWorkspace': evaluate('components/espacios/spaceWorkspace.ts'),
+  './spaceNavigationBridge': evaluate('components/espacios/spaceNavigationBridge.ts'),
+  './localCaptureRecovery': { canRecoverCapturesOnPc1: () => false },
+  './spaceOrbit': evaluate('components/espacios/spaceOrbit.ts'),
+};
+const { SpaceCapturePanel } = evaluate('components/espacios/SpaceCapturePanel.tsx', imports);
+const flush = async fn => React.act(async () => { if (fn) await fn(); await new Promise(resolve => setTimeout(resolve, 0)); });
+const get = key => { assert.ok(registry.has(key), `Missing ${key}`); return registry.get(key); };
+
+test('real workspace routes preserve account, player/library, model and incident version across Back', async () => {
+  const element = document.createElement('div'); let root = createRoot(element);
+  const render = userId => root.render(React.createElement(SpaceCapturePanel, { visible: true, userId,
+    onClose: () => calls.push(['back-to-go']), onExit: () => calls.push(['exit']), onGoAi: () => {} }));
+  await flush(() => render('raul'));
+  assert.ok(element.textContent.includes('Mis espacios'));
+  await flush(() => get('navigation').onBack()); assert.ok(calls.some(call => call[0] === 'back-to-go'));
+  // Select using the real button rendered by the panel, not by injecting selection state.
+  const choices = [...registry.entries()].filter(([key]) => key.startsWith('space-choice-'));
+  assert.equal(choices.length, 2);
+  await flush(() => get('space-choice-'+salon).onPress());
+  assert.ok(element.textContent.includes('SALÓN'));
+  await flush(() => get('space-active-orbit').onAction('videos'));
+  await flush(() => get('Ver original.mp4').onPress());
+  assert.equal(get('player').uri, 'file:///private/original.mp4');
+  assert.ok(!calls.some(call => call[0] === 'share'), 'View must not open Sharing');
+  await flush(() => get('navigation').onBack());
+  assert.ok(element.textContent.includes('Vídeos guardados'));
+  await flush(() => get('navigation').onBack());
+  await flush(() => get('space-active-orbit').onAction('visit'));
+  assert.equal(get('real-model-proxy').versionId, version);
+  const opened = calls.filter(call => call[0] === 'model-open').length;
+  await flush(() => get('navigation').onBack());
+  await flush(() => get('space-active-orbit').onAction('incidents'));
+  await flush(() => get('space-incident-incident').onPress());
+  assert.equal(get('real-model-proxy').focusRequest.anchor.versionId, version);
+  assert.equal(calls.filter(call => call[0] === 'model-open').length, opened, 'same model stays loaded when returning to its incident');
+  await flush(() => get('navigation').onBack()); assert.ok(element.textContent.includes('Grieta'));
+  // A new account starts with its own picker and no inherited selected model/media.
+  await flush(() => render('other'));
+  assert.ok(element.textContent.includes('Mis espacios'));
+  assert.equal(registry.has('real-model-proxy'), false);
+  await flush(() => root.unmount()); root = createRoot(element);
+  await flush(() => render('raul')); // a fresh mount checks persisted selection
+  assert.ok(element.textContent.includes('SALÓN'));
+  await flush(() => get('space-change-active').onPress());
+  await flush(() => get('space-choice-'+cocina).onPress());
+  await flush(() => get('space-active-orbit').onAction('videos'));
+  assert.equal(registry.has('Ver original.mp4'), false, 'COCINA cannot inherit SALÓN videos');
+  await flush(() => root.unmount());
+});

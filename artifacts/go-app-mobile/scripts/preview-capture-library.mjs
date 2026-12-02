@@ -30,17 +30,26 @@ const specific = {
   spaceCaptureDraftStore: '({load:async()=>pending,save:async()=>{throw Error("Fixture must preserve its queue")}})',
   pendingCaptureItems: '(local,hosted)=>local.filter(item=>!hosted.some(remote=>remote.id===item.id))',
   canRecoverCapturesOnPc1: '()=>false',
-  SpaceOrbitWheel: `({onAction})=>React.createElement('button',{onClick:()=>onAction('videos')},'Abrir Vídeos guardados — fixture')`,
+  SpaceFloatingNavigation: `({onBack,onExit})=>React.createElement('div',{style:{position:'fixed',bottom:34,right:8,display:'flex',flexDirection:'column',gap:10,zIndex:100}},...[[onBack,'←'],[onExit,'×']].map(([onClick,text])=>React.createElement('button',{onClick,style:{width:64,height:64,borderRadius:18,background:'#c6ced5c9',border:'1px solid #9faab5',fontSize:32}},text)))`,
+  projectModelIncidentCalendar: '()=>[]',
 };
 const plugin = { name: 'explicit-capture-ui-fixtures', setup(builder) {
   builder.onResolve({ filter: /^react-native$/ }, () => ({ path: requireMobile.resolve('react-native-web') }));
+  builder.onResolve({ filter: /^react-native-svg$/ }, () => ({ path: requireMobile.resolve('react-native-svg/lib/module/ReactNativeSVG.web.js') }));
+  builder.onResolve({ filter: /^@\/components\/ai\/GoAiIdentity$/ }, () => ({ path: fileURLToPath(new URL('../components/ai/GoAiIdentity.tsx', import.meta.url)) }));
+  builder.onResolve({ filter: /^@\/lib\/goAiVisualState$/ }, () => ({ path: fileURLToPath(new URL('../lib/goAiVisualState.ts', import.meta.url)) }));
+  builder.onResolve({ filter: /^@expo\/vector-icons$/ }, () => ({ path: 'icons', namespace: 'capture-fixture' }));
+  builder.onResolve({ filter: /^@react-native\/assets-registry\/registry$/ }, () => ({ path: 'assets', namespace: 'capture-fixture' }));
   builder.onResolve({ filter: /.*/ }, args => {
-    if (args.importer !== entry || args.path.startsWith('react/') || ['react', 'react-native', './spaceOrbit', '@/components/ui/GoPressable'].includes(args.path)) return;
+    if (args.importer !== entry || args.path.startsWith('react/') || ['react', 'react-native', './spaceOrbit', './SpaceOrbitWheel', './spaceWorkspace', './spaceNavigationBridge', '@/components/ui/GoPressable'].includes(args.path)) return;
     return { path: args.path, namespace: 'capture-fixture' };
   });
   builder.onResolve({ filter: /^@\/components\/ui\/GoPressable$/ }, () => ({ path: fileURLToPath(new URL('../components/ui/GoPressable.tsx', import.meta.url)) }));
   builder.onLoad({ filter: /.*/, namespace: 'capture-fixture' }, args => {
-    if (args.path === 'expo-image-picker') return { contents: 'export const requestCameraPermissionsAsync=async()=>({granted:false}); export const requestMediaLibraryPermissionsAsync=requestCameraPermissionsAsync; export const launchCameraAsync=async()=>({canceled:true}); export const launchImageLibraryAsync=launchCameraAsync; export const VideoExportPreset={Passthrough:0},UIImagePickerControllerQualityType={High:0};' };
+    if (args.path === 'assets') return { contents: 'export const getAssetByID=()=>{throw Error("No native image assets in this vector UI fixture")};' };
+    if (args.path === 'icons') return { resolveDir: fileURLToPath(new URL('../', import.meta.url)), contents: `import React from 'react';export const Feather=({name,size})=>React.createElement('span',{style:{fontSize:size,lineHeight:1}},({aperture:'◉',video:'▣',film:'▥',map:'▱',image:'▧','alert-circle':'⚠',calendar:'▦','file-text':'▤',settings:'⚙',home:'⌂','chevron-down':'⌄',camera:'▣',upload:'↑',box:'◇'}[name]||'·'));` };
+    if (args.path === '@react-native-async-storage/async-storage') return { contents: `export default {getItem:async()=>JSON.stringify({activeSpaceId:'5111d445-783c-44e4-be07-0360014ae4af',models:{}}),setItem:async()=>{}};` };
+    if (args.path === 'expo-image-picker') return { contents: 'export const requestCameraPermissionsAsync=async()=>({granted:false}); export const requestMediaLibraryPermissionsAsync=requestCameraPermissionsAsync; export const launchCameraAsync=async()=>({canceled:true}); export const launchImageLibraryAsync=launchCameraAsync; export const VideoExportPreset={Passthrough:0},UIImagePickerControllerQualityType={High:0},UIImagePickerPreferredAssetRepresentationMode={Current:0};' };
     if (args.path === 'expo-sharing') return { contents: 'export const isAvailableAsync=async()=>false;export const shareAsync=async()=>{throw Error("No files in UI fixture")};' };
     const names = modules.get(args.path) || [];
     return { resolveDir: fileURLToPath(new URL('../', import.meta.url)), contents: `import React from 'react';${fixtures}\n` + names.map(([name, local]) => {
@@ -52,11 +61,12 @@ const plugin = { name: 'explicit-capture-ui-fixtures', setup(builder) {
 const bundle = await build({ stdin: { contents: `import React from 'react';import{createRoot}from'react-dom/client';import{SpaceCapturePanel}from'./components/espacios/SpaceCapturePanel';
 createRoot(document.getElementById('root')).render(React.createElement(SpaceCapturePanel,{visible:true,userId:'fixture-owner',onClose(){},onExit(){},onGoAi(){}}));`,
   resolveDir: fileURLToPath(new URL('../', import.meta.url)), loader: 'tsx' }, plugins: [plugin], bundle: true, write: false,
-  platform: 'browser', format: 'iife', define: { 'process.env.NODE_ENV': '"development"', __DEV__: 'true' } });
+  platform: 'browser', format: 'iife', resolveExtensions: ['.web.tsx','.web.ts','.web.jsx','.web.js','.tsx','.ts','.jsx','.js','.json'],
+  define: { 'process.env.NODE_ENV': '"development"', __DEV__: 'true' } });
 const server = http.createServer((req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   if (req.url === '/fixture.js') { res.setHeader('Content-Type', 'text/javascript'); res.end(bundle.outputFiles[0].text); }
-  else if (req.url === '/fixture') { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(`<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body,#root{margin:0;height:100%;font-family:Arial}</style><div id="root"></div><script src="/fixture.js"></script><div style="position:fixed;top:24px;left:16px;width:58px;height:58px;z-index:999999;background:#078bf0;border-radius:50%;display:grid;place-items:center;color:white;font-size:30px;pointer-events:none">⚙</div>`); }
+  else if (req.url === '/fixture') { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(`<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body,#root{margin:0;height:100%;font-family:Arial}</style><pre id="errors" style="color:red;white-space:pre-wrap"></pre><div id="root"></div><script>window.onerror=(m)=>document.getElementById("errors").textContent=String(m);window.onunhandledrejection=e=>document.getElementById("errors").textContent=String(e.reason);</script><script src="/fixture.js"></script><div style="position:fixed;top:24px;left:16px;width:58px;height:58px;z-index:999999;background:#078bf0;border-radius:50%;display:grid;place-items:center;color:white;font-size:30px;pointer-events:none">⚙</div>`); }
   else { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(`<!doctype html><title>GO — prueba visual de biblioteca (fixtures)</title><h2>Interfaz real · datos ficticios · sin red externa</h2><div style="display:flex;gap:12px">${[320,390,430].map(width=>`<div>${width}px<iframe title="Prueba a ${width} píxeles" src="/fixture" width="${width}" height="844"></iframe></div>`).join('')}</div>`); }
 });
-server.listen(0, '127.0.0.1', () => console.log('UI_FIXTURE_URL=http://127.0.0.1:' + server.address().port));
+server.listen(Number(process.argv[2] || 0), '127.0.0.1', () => console.log('UI_FIXTURE_URL=http://127.0.0.1:' + server.address().port));

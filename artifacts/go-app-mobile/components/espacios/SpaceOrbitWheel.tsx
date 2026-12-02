@@ -25,7 +25,7 @@ export function SpaceOrbitWheel({ actions, variant, onAction, onGoAi, badgeCount
   const width = size.width;
   const isCapture = variant === "capture";
   const layout = isCapture ? spaceCaptureOrbitLayout(width) : spaceOrbitLayout(width, size.height);
-  const stations = isCapture ? spaceCaptureOrbitPositions(width) : spaceOrbitPositions(width, size.height);
+  const stations = isCapture ? spaceCaptureOrbitPositions(width, actions.length) : spaceOrbitPositions(width, size.height);
   const diameter = layout.diameter;
   const stageStyle = isCapture
     ? { width: "100%" as const, height: layout.minHeight, position: "relative" as const }
@@ -54,10 +54,10 @@ export function SpaceOrbitWheel({ actions, variant, onAction, onGoAi, badgeCount
           alignItems: "center", justifyContent: "center", paddingHorizontal: 3, gap: 2 }}>
         <Feather name={action.icon} size={isCapture ? (diameter >= 70 ? 24 : 21)
           : (diameter >= 80 ? 27 : 23)} color="#17365f" />
-        <Text numberOfLines={isCapture ? 2 : 1} adjustsFontSizeToFit minimumFontScale={isCapture ? 0.76 : 0.8}
+        <Text numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.9}
           style={{ width: "100%", color: "#17365f", fontSize: isCapture
-            ? diameter >= 70 ? 10.5 : 9.5 : diameter >= 80 ? 11.5 : 10.5,
-            ...(isCapture ? { lineHeight: diameter >= 70 ? 11 : 10 } : {}),
+            ? diameter >= 90 ? 13 : 11 : diameter >= 95 ? 14 : 11,
+            lineHeight: diameter >= 95 ? 16 : 13,
             fontWeight: "800", textAlign: "center" }}>
           {action.label}</Text>
         {!!count && <View style={{ position: "absolute", right: -1, top: -1, minWidth: 21, height: 21,

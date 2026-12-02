@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { ActivityIndicator, Alert, BackHandler, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
 import { GoPressable as Pressable } from "@/components/ui/GoPressable";
 import { Feather } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
@@ -18,7 +19,7 @@ import SpaceSplatReview from "./SpaceSplatReview.dom";
 import { SpaceDateControl } from "./SpaceDateControl";
 import { SpaceChoicePicker } from "./SpaceChoicePicker";
 import { INCIDENT_STATUSES, STATUS_LABELS } from "./incidentWorkflow";
-import { sameModelIncident } from "./modelIncidentHelpers";
+import { sameModelIncident, projectModelIncidentCalendar } from "./modelIncidentHelpers";
 import { loadLocalReconstructions, openLocalReconstruction, type LocalReconstruction } from './localReconstructionClient';
 import { validSpatialAnchor, type SpatialAnchorV2 } from "./spaceAssetContract";
 import { copySpaceMedia, deleteSpaceMedia, spaceMediaExists, spaceMediaUri } from "./localMediaStore";
@@ -29,8 +30,16 @@ import { SpaceFloatingNavigation } from "./SpaceFloatingNavigation";
 import { GuidedRoomCapture, type GuidedVideoContext } from "./GuidedRoomCapture";
 import { describeVideoReview, inspectVideoFrames, type CapturedVideoReview } from "./videoCaptureReview";
 import { SpaceOrbitWheel } from "./SpaceOrbitWheel";
+import { SpaceVideoPlayer } from './SpaceVideoPlayer';
+import { SpaceDocumentPreview } from './SpaceDocumentPreview';
+import { SpaceFilesPanel } from './SpaceFilesPanel';
+import { registerSpaceNavigation } from './spaceNavigationBridge';
+import { createSpaceWorkspaceStore, accessibleActiveSpace, preferredSpaceModel, pushWorkspacePage,
+  backWorkspacePage, type WorkspacePage, type WorkspacePreferences } from './spaceWorkspace';
 import { canRecoverCapturesOnPc1, recoverCapturesOnPc1 } from './localCaptureRecovery';
-import { SPACE_CAPTURE_NAV_CLEARANCE, SPACE_CAPTURE_ORBIT_ACTIONS } from "./spaceOrbit";
+import { SPACE_CAPTURE_NAV_CLEARANCE, SPACE_CAPTURE_ORBIT_ACTIONS, SPACE_ORBIT_ACTIONS } from "./spaceOrbit";
+
+const workspaceStore = createSpaceWorkspaceStore(AsyncStorage);
 
 const newId = () => globalThis.crypto?.randomUUID?.() ?? "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
   const n = Math.random() * 16 | 0; return (c === "x" ? n : (n & 3) | 8).toString(16);
@@ -41,10 +50,11 @@ const localDay = () => { const now = new Date();
 
 type Props = { visible: boolean; userId: string; purpose?: "manage" | "visit";
   initialLocation?: { spaceId: string; incidentId: string } | null;
-  onClose: () => void; onExit: () => void; onGoAi: () => void };
+  onClose: () => void; onExit: () => void; onGoAi: () => void;
+  onExternal?: (action: 'calendar' | 'commercial' | 'templates' | 'illustration', spaceId?: string) => void };
 
 /** Private capture library and consent-gated reconstruction. Publication requires a separate review. */
-export function SpaceCapturePanel({ visible, userId, purpose = "manage", initialLocation, onClose, onExit, onGoAi }: Props) {
+export function SpaceCapturePanel({ visible, userId, purpose = "manage", initialLocation, onClose, onExit, onGoAi, onExternal }: Props) {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const modelViewportHeight = Math.max(260, Math.min(windowHeight * 0.45, 440));
@@ -103,9 +113,29 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
   const [openingJobId, setOpeningJobId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [guidedCapture, setGuidedCapture] = useState(false);
-  const [capturePage, setCapturePage] = useState<"home" | "spaces" | "videos" | "create">("home");
+  const [history, setHistory] = useState<WorkspacePage[]>(['spaces']);
+  const [filePage, setFilePage] = useState<'plans' | 'photos' | 'documents' | null>(null);
+  const capturePage = history[history.length - 1];
+  const setCapturePage = (page: WorkspacePage) => {
+    if (page === 'plans' || page === 'photos' || page === 'documents') setFilePage(page);
+    setHistory(current => pushWorkspacePage(current, page));
+  };
+  const preferences = useRef<WorkspacePreferences>({ activeSpaceId: null, models: {} });
+  const initializedAccount = useRef('');
+  const [reloadToken, setReloadToken] = useState(0);
+  const [playerSource, setPlayerSource] = useState<{ uri: string; name: string } | null>(null);
+  const [fileSource, setFileSource] = useState<{ uri: string; item: SpaceAttachment } | null>(null);
+  const [incidentSearch, setIncidentSearch] = useState('');
+  const [incidentStatus, setIncidentStatus] = useState('all');
+  const [technicalOpen, setTechnicalOpen] = useState(false);
+  const pageScroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const scrollOffsets = useRef<Record<string, number>>({});
+  const nestedBack = useRef<(() => void) | null>(null);
+  const onFileLayer = useCallback((back: (() => void) | null) => { nestedBack.current = back; }, []);
+  const formWasImmersive = useRef(false);
   const [error, setError] = useState("");
   const activeScope = useRef("");
+  const account = useRef(userId); account.current = userId;
   const materializeInFlight = useRef(false);
   const modelOpenInFlight = useRef(false);
   const splatOpenInFlight = useRef(false);
@@ -116,34 +146,49 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
   const isActive = (accountId: string, spaceId: string) => activeScope.current === `${accountId}:${spaceId}`;
 
   useEffect(() => {
-    if (!visible || !userId) return;
+    if (!visible || !userId || initializedAccount.current === userId) return;
     let live = true;
     request.current = null;
     setLoading(true); setError(""); setSpaces([]); setSelectedId(null); setRemote([]); setPending([]); setJobs([]); setLocalModels([]);
     setReview(null); setImmersive(false); setPoint(null); setModelIncidents([]); setFocusRequest(null); setPhotoPreviews({});
     setVisualMode("mesh"); setSplatState("idle"); setSlowModel(false);
     setCheckingVideoId(null); setProcessingVideoId(null);
-    setCapturePage("home");
+    setHistory(['spaces']); setPlayerSource(null); setFileSource(null); setFilePage(null); setName(''); scrollOffsets.current = {};
+    preferences.current = { activeSpaceId: null, models: {} };
     incidentRequest.current = null;
-    void Promise.all([loadPrivateCaptureSpaces(userId), loadLocalReconstructions(userId)]).then(async ([rows, local]) => {
+    void Promise.all([loadPrivateCaptureSpaces(userId), loadLocalReconstructions(userId), workspaceStore.load(userId)]).then(async ([rows, local, saved]) => {
       if (live) setLocalModels(local);
-      if (purpose === "manage") return rows;
-      const checks = await Promise.allSettled(rows.map(space => loadSpaceReconstructionJobs(userId, space.id)));
-      const available = rows.filter((space, index) => local.some(model => model.spaceId === space.id)
-        || checks[index].status === "fulfilled" && checks[index].value.some(job => job.state === "review" && !!job.result_media_id));
-      if (live && checks.some(check => check.status === "rejected"))
-        setError("No se pudieron consultar todos los espacios. Vuelve a abrir esta sección para reintentar.");
-      return available;
-    }).then(rows => {
       if (!live) return;
-      setSpaces(rows); setSelectedId(rows.find(row => row.id === initialLocation?.spaceId)?.id ?? rows[0]?.id ?? null);
+      initializedAccount.current = userId;
+      preferences.current = saved;
+      const active = accessibleActiveSpace(rows, initialLocation?.spaceId ?? saved.activeSpaceId);
+      setSpaces(rows); setSelectedId(active?.id ?? null);
+      setHistory(active ? ['workspace'] : ['spaces']);
     }).catch(cause => { if (live) setError(errorText(cause)); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
-  }, [visible, userId, purpose, initialLocation?.spaceId]);
+  }, [visible, userId, reloadToken]);
+
+  const selectSpace = async (id: string) => {
+    if (busy || loading || !accessibleActiveSpace(spaces, id)) return;
+    const next = { ...preferences.current, activeSpaceId: id };
+    try { await workspaceStore.save(userId, next); }
+    catch { setError('No se pudo recordar el espacio. Reintenta la selección.'); return; }
+    if (account.current !== userId) return;
+    preferences.current = next; setSelectedId(id); setHistory(['workspace']); setError('');
+    setReview(null); setPoint(null); setImmersive(false); setModelIncidents([]); setPlayerSource(null); setFileSource(null); setFilePage(null);
+    setRemote([]); setPending([]); setJobs([]); setIncidentSearch(''); setIncidentStatus('all');
+    scrollOffsets.current = {}; nestedBack.current = null;
+  };
+
+  // Calendar deep links switch through the same validated account catalogue.
+  useEffect(() => {
+    if (initialLocation && spaces.some(space => space.id === initialLocation.spaceId)
+      && initialLocation.spaceId !== selectedId) void selectSpace(initialLocation.spaceId);
+  }, [initialLocation?.spaceId, spaces]);
 
   useEffect(() => {
-    if (!visible || !userId || !selectedId || purpose !== "manage") return;
+    if (!visible || !userId || !selectedId) return;
     let live = true;
     setLoading(true); setError(""); setRemote([]); setPending([]);
     void Promise.all([loadHostedCaptureMedia(userId, selectedId),
@@ -154,7 +199,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
     }).catch(cause => { if (live) setError(errorText(cause)); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
-  }, [visible, userId, selectedId, purpose]);
+  }, [visible, userId, selectedId]);
 
   useEffect(() => {
     if (!visible || !userId || !selectedId) return;
@@ -214,12 +259,18 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
       setPoint(null); incidentRequest.current = null;
       setModelIncidents(incidents);
       const focused = incidents.find(row => row.id === focusIncidentId && row.record?.spatialAnchor?.versionId === access.versionId);
+      if (focusIncidentId && !focused) throw Error('Esta incidencia pertenece a otra versión. Su ubicación se conserva.');
       setFocusRequest(focused ? { token: Date.now(), anchor: focused.record.spatialAnchor } : null);
       setModelState("loading"); setSlowModel(false); setModelLoadingLabel("Cargando malla privada…");
       setImmersive(false);
       setVisualMode("mesh"); setSplatState("idle");
       setReview({ jobId: job.id, modelUrl: access.modelUrl, splatUrl: access.splatUrl,
         versionId: access.versionId, modelVersion: `kiri-${job.id}` });
+      setCapturePage('viewer');
+      if (!focusIncidentId) {
+        const next = { ...preferences.current, models: { ...preferences.current.models, [spaceId]: job.id } };
+        await workspaceStore.save(userId, next); preferences.current = next;
+      }
     } catch (cause) { if (isActive(userId, spaceId)) setError(errorText(cause)); }
     finally { modelOpenInFlight.current = false; setOpeningJobId(null); setBusy(false); }
   };
@@ -230,14 +281,21 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
     modelOpenInFlight.current = true; setBusy(true); setError(''); setOpeningJobId(model.id);
     try {
       const [asset, incidents] = await Promise.all([openLocalReconstruction(userId, model.id), loadModelIncidents(userId, spaceId)]);
-      if (!isActive(userId, spaceId) || asset.versionId !== model.versionId) return;
+      if (!isActive(userId, spaceId)) return;
+      if (asset.versionId !== model.versionId) throw Error('No se pudo confirmar la versión solicitada.');
       setPoint(null); incidentRequest.current = null; setModelIncidents(incidents);
       const focused = incidents.find(row => row.id === focusIncidentId && row.record.spatialAnchor.versionId === asset.versionId);
+      if (focusIncidentId && !focused) throw Error('Esta incidencia pertenece a otra versión. Su ubicación se conserva.');
       setFocusRequest(focused ? { token: Date.now(), anchor: focused.record.spatialAnchor } : null);
       setModelState('loading'); setSlowModel(false); setModelLoadingLabel('Abriendo espacio…');
       setImmersive(false); setVisualMode('mesh'); setSplatState('idle');
       setReview({ jobId: null, modelUrl: asset.modelUrl, splatUrl: null, versionId: asset.versionId,
         modelVersion: asset.modelVersion, localAssetId: asset.id, initialCamera: asset.initialCamera });
+      setCapturePage('viewer');
+      if (!focusIncidentId) {
+        const next = { ...preferences.current, models: { ...preferences.current.models, [spaceId]: asset.versionId } };
+        await workspaceStore.save(userId, next); preferences.current = next;
+      }
     } catch (cause) { if (isActive(userId, spaceId)) setError(errorText(cause)); }
     finally { modelOpenInFlight.current = false; setBusy(false); setOpeningJobId(null); }
   };
@@ -339,7 +397,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
         || anchor.location.calibratedMeters !== false) throw Error("Punto espacial inválido.");
       setPoint(anchor); setPointTitle(""); setPointDescription(""); setPointPriority("media");
       setEditingPoint(null); setPointStatus("pendiente"); setPointResponsible(null); setPointAttachments([]);
-      setImmersive(false);
+      formWasImmersive.current = immersive; setImmersive(false);
       setTimeout(() => reviewScroll.current?.scrollTo({ y: modelViewportHeight + 100, animated: true }), 250);
       setPlannedFor(""); setDueOn(""); setDatePicker(null);
       incidentRequest.current = { id: newId(), requestId: newId() };
@@ -359,6 +417,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
   const cancelPoint = () => {
     setPoint(null); setEditingPoint(null); setPointAttachments([]); incidentRequest.current = null;
     setPointClearToken(value => value + 1);
+    setImmersive(formWasImmersive.current); formWasImmersive.current = false;
   };
 
   const editModelIncident = async (row: HostedModelIncident) => {
@@ -565,7 +624,9 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
     try {
       const saved = await createPrivateCaptureSpace(userId, clean, sameRequest.id);
       setSpaces(current => [saved, ...current.filter(row => row.id !== saved.id)]);
-      setSelectedId(saved.id); setName(""); setCapturePage("home"); request.current = null;
+      const next = { ...preferences.current, activeSpaceId: saved.id };
+      await workspaceStore.save(userId, next); preferences.current = next;
+      setSelectedId(saved.id); setName(""); setHistory(['workspace']); request.current = null;
     } catch (cause) { setError(errorText(cause)); }
     finally { setBusy(false); }
   };
@@ -726,7 +787,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
   // The authorised one-off recovery is complete. Further copies are explicit:
   // revisiting the library must not resend a gigabyte of unchanged originals.
 
-  const open = async (item: SpaceAttachment) => {
+  const share = async (item: SpaceAttachment) => {
     if (!selected || busy) return;
     setBusy(true); setError("");
     try {
@@ -735,6 +796,19 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
       if (!uri || !await Sharing.isAvailableAsync()) throw Error("No hay un visor de vídeo disponible.");
       await Sharing.shareAsync(uri, { mimeType: item.mimeType, dialogTitle: item.name });
     } catch (cause) { setError(errorText(cause)); }
+    finally { setBusy(false); }
+  };
+
+  const open = async (item: SpaceAttachment) => {
+    if (item.kind !== 'video') return share(item);
+    if (!selected || busy) return;
+    const spaceId = selected.id; setBusy(true); setError('');
+    try {
+      const uri = await spaceMediaExists(userId, item) ? spaceMediaUri(userId, item)
+        : await cacheHostedMedia(userId, spaceId, item);
+      if (!uri) throw Error('No se pudo abrir el vídeo. El original se conserva.');
+      if (isActive(userId, spaceId)) { setPlayerSource({ uri, name: item.name }); setCapturePage('player'); }
+    } catch (cause) { if (isActive(userId, spaceId)) setError(errorText(cause)); }
     finally { setBusy(false); }
   };
 
@@ -757,16 +831,15 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
 
   const captureStatus = loading ? "Cargando" : localModels.some(model => model.spaceId === selectedId) ? "Modelo disponible"
     : jobs.some(row => row.state === "processing" || row.state === "queued")
-    ? "Procesando" : jobs.some(row => row.state === "provider_ready") ? "Modelo disponible"
-      : jobs.some(row => row.state === "review") ? "Modelo disponible"
+    ? "Procesando" : jobs.some(row => row.state === "provider_ready") ? "Preparando espacio"
+      : jobs.some(row => row.state === "review" && !!row.result_media_id) ? "Modelo disponible"
         : jobs.some(row => row.state === "failed") ? "Reconstrucción fallida · vídeo conservado"
-          : pending.length ? "Preparando vídeo" : remote.length ? "Vídeo guardado" : "Listo para capturar";
+          : pending.length ? "Carga pendiente" : remote.length ? "Vídeo guardado" : "Listo para capturar";
 
   const runCaptureAction = (action: string): void | Promise<unknown> => {
     setError("");
-    if (action === "spaces") { setCapturePage("spaces"); return; }
     if (action === "videos") { setCapturePage("videos"); return; }
-    if (action === "create") { setCapturePage("create"); return; }
+    if (action === 'process') { setCapturePage('videos'); setCaptureReviewNotice('Elige el vídeo que quieres incorporar. Se solicitará tu autorización antes de procesarlo.'); return; }
     if (!selected) {
       setCapturePage("spaces");
       setError("Selecciona un espacio para continuar.");
@@ -782,44 +855,77 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
       accessibilityLabel={`Visitar reconstrucción real de ${model.name}`} onPress={() => openLocalModel(model)} style={styles.file}>
       <Feather name="box" size={25} color="#17365f" />
       <View style={{ flex: 1 }}><Text style={styles.fileText}>Ver {model.name}</Text>
-        <Text style={styles.note}>Reconstrucción {model.partial ? "parcial · " : ""}privada</Text></View>
+        <Text style={styles.note}>Reconstrucción {model.partial ? "parcial · " : ""}privada
+          {preferences.current.models[selectedId ?? ''] === model.versionId ? ' · Elegida' : ''}</Text></View>
     </Pressable>);
-  const back = immersive ? () => setImmersive(false) : onClose;
-  return <Modal visible={visible} animationType="slide" onRequestClose={back}>
-    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}
-      style={[styles.screen, { paddingTop: insets.top + (immersive ? 0 : 12),
-        paddingBottom: insets.bottom + (immersive ? 0 : 12), paddingHorizontal: immersive ? 0 : 16,
-        gap: immersive ? 0 : 10 }]}>
-      {!immersive && purpose === "manage" && <View style={styles.captureHeader}>
-        <View style={styles.headerClearance}><Text accessibilityRole="header" style={[styles.title, styles.headerTitle]}>Capturar espacio</Text></View>
-        <View style={styles.spaceStatus}>
-          <Feather name={selected ? "home" : "map-pin"} size={16} color="#17365f" />
-          <Text numberOfLines={1} style={styles.spaceStatusName}>{selected?.name ?? "Selecciona un espacio"}</Text>
-          <View style={[styles.statusDot, captureStatus.startsWith("Reconstrucción fallida") && styles.statusDotError,
-            captureStatus === "Modelo disponible" && styles.statusDotReady]} />
-          <Text numberOfLines={1} style={styles.spaceStatusLabel}>{captureStatus}</Text>
-        </View>
-      </View>}
-      {!immersive && purpose === "visit" && <>
-        <View style={styles.headerClearance}><Text style={[styles.title, styles.headerTitle]}>Espacios realistas</Text></View>
-        <ScrollView horizontal style={{ flexGrow: 0, marginVertical: 10 }} contentContainerStyle={{ gap: 8 }}>
-          {spaces.map(space => <Pressable key={space.id} accessibilityRole="button" disabled={busy || loading}
-            accessibilityLabel={`Abrir espacio privado ${space.name}`} onPress={() => setSelectedId(space.id)}
-            style={[styles.tab, space.id === selectedId && styles.selectedTab]}>
-            <Text style={styles.tabText} numberOfLines={1}>{space.name}</Text></Pressable>)}
-        </ScrollView>
-        {loading && <ActivityIndicator color="#087def" />}</>}
-      {!!error && !immersive && <View accessibilityRole="alert" style={styles.errorBanner}>
-        <Feather name="alert-circle" size={17} color="#a32932" />
-        <Text style={styles.errorBannerText}>{error}</Text>
-      </View>}
-      {selected && review ? <ScrollView ref={reviewScroll} style={{ flex: 1 }}
+  const visit = async () => {
+    const candidates = [
+      ...localModels.filter(model => model.spaceId === selectedId).map(model => ({ versionId: model.versionId, model })),
+      ...jobs.filter(job => job.state === 'review' && !!job.result_media_id).map(job => ({ versionId: job.id, job })),
+    ];
+    const chosen = preferredSpaceModel(candidates, preferences.current.models[selectedId ?? '']);
+    if (chosen && review && modelState !== 'error' && ('model' in chosen
+      ? chosen.model.versionId === review.versionId : chosen.job.id === review.jobId)) {
+      setCapturePage('viewer'); return;
+    }
+    if (chosen && 'model' in chosen) return openLocalModel(chosen.model);
+    if (chosen && 'job' in chosen) return openModel(chosen.job);
+    setCapturePage('visit');
+  };
+  const loadIncidents = async () => {
+    if (!selected) return;
+    const spaceId = selected.id; setBusy(true); setError('');
+    try { const rows = await loadModelIncidents(userId, spaceId);
+      if (isActive(userId, spaceId)) { setModelIncidents(rows); setCapturePage('incidents'); }
+    } catch (cause) { if (isActive(userId, spaceId)) setError(errorText(cause)); }
+    finally { setBusy(false); }
+  };
+  const goToIncident = async (row: HostedModelIncident) => {
+    if (row.space_id !== selectedId || !validSpatialAnchor(row.record.spatialAnchor)) return;
+    if (review?.versionId === row.record.spatialAnchor.versionId) {
+      setFocusRequest({ token: Date.now(), anchor: row.record.spatialAnchor }); setCapturePage('viewer'); return;
+    }
+    const model = localModels.find(model => model.spaceId === selectedId && model.versionId === row.record.spatialAnchor.versionId);
+    const job = jobs.find(job => `kiri-${job.id}` === row.record.anchor.modelVersion && job.state === 'review');
+    if (model) return openLocalModel(model, row.id);
+    if (job) return openModel(job, row.id);
+    setError('La versión de esta incidencia no está disponible. Su ubicación se conserva.');
+  };
+  const workspaceAction = (action: string): void | Promise<unknown> => {
+    setError('');
+    if (action === 'visit') return visit();
+    if (action === 'incidents') return loadIncidents();
+    const page = { capture: 'home', videos: 'videos', plan: 'plans', photos: 'photos', documents: 'documents', calendar: 'calendar' }[action];
+    if (page) setCapturePage(page as WorkspacePage);
+  };
+  const workspaceActionRef = useRef(workspaceAction); workspaceActionRef.current = workspaceAction;
+  useEffect(() => {
+    if (capturePage !== 'calendar' || !selectedId || !visible) return;
+    let active = true;
+    loadModelIncidents(userId, selectedId).then(rows => { if (active) setModelIncidents(rows); })
+      .catch(() => { if (active) setError('No se pudieron consultar los avisos. Reabre esta sección para reintentar.'); });
+    return () => { active = false; };
+  }, [capturePage, selectedId, visible, userId]);
+  useEffect(() => {
+    if (!selected) return;
+    const spaceId = selected.id;
+    return registerSpaceNavigation(userId, { spaceId, name: selected.name, open: async action => {
+      const allowed = await loadPrivateCaptureSpaces(userId);
+      if (!isActive(userId, spaceId) || !allowed.some(space => space.id === spaceId))
+        throw Error('No se pudo confirmar el acceso al espacio.');
+      await workspaceActionRef.current(action);
+    } });
+  }, [userId, selected?.id, selected?.name]);
+  const confirmDiscard = async () => !point && !name.trim() || await new Promise<boolean>(resolve => Alert.alert(
+    'Cambios sin guardar', 'Puedes seguir editando o salir sin guardar estos cambios.', [
+      { text: 'Seguir editando', style: 'cancel', onPress: () => resolve(false) },
+      { text: 'Salir sin guardar', style: 'destructive', onPress: () => resolve(true) },
+    ], { cancelable: true, onDismiss: () => resolve(false) }));
+  const viewer = selected && review ? <ScrollView ref={reviewScroll} style={{ flex: 1 }}
         scrollEnabled={!immersive} keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ flexGrow: 1, gap: immersive ? 0 : 10,
           paddingBottom: immersive ? 0 : 170 }}>
         {!immersive && <View style={styles.row}>
-          <Pressable accessibilityRole="button" onPress={() => { cancelPoint(); setReview(null); }}
-            style={styles.button}><Text style={styles.buttonText}>{purpose === "visit" ? "Volver a espacios" : "Volver a capturas"}</Text></Pressable>
           <Text style={styles.heading}>{review.localAssetId ? "Reconstrucción parcial" : visualMode === "mesh" ? "Malla 3D" : "Vista realista"} · sin calibrar</Text>
           <Pressable accessibilityRole="button" onPress={() => setImmersive(true)}
             style={styles.button}><Text style={styles.buttonText}>Pantalla completa</Text></Pressable>
@@ -830,7 +936,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
           overflow: "hidden", borderRadius: immersive ? 0 : 12, backgroundColor: "#132139" }}>
           {visualMode === "mesh" ? <SpaceModelReview sourceUrl={review.modelUrl} spaceId={selected.id} versionId={review.versionId} initialCamera={review.initialCamera}
             clearSelectionToken={pointClearToken} focusRequest={focusRequest}
-            savedIncidents={modelIncidents.filter(row => row.record?.spatialAnchor && validSpatialAnchor(row.record.spatialAnchor))
+            savedIncidents={modelIncidents.filter(row => row.space_id === selected.id && row.record?.spatialAnchor?.versionId === review.versionId && validSpatialAnchor(row.record.spatialAnchor))
               .map(row => ({ id: row.id, status: row.record.status, anchor: row.record.spatialAnchor }))}
             dom={{ useExpoDOMWebView: false, scrollEnabled: false, bounces: false,
               onMessage: onModelMessage, style: { width: "100%", height: immersive ? immersiveViewportHeight : modelViewportHeight },
@@ -872,6 +978,12 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
               <Text style={styles.buttonText}>Reintentar visor</Text></Pressable>
           </View>}
         </View>
+        {!immersive && !point && <View style={styles.row}>
+          {(['videos', 'plans', 'incidents'] as const).map(page => <Pressable key={page}
+            onPress={() => page === 'incidents' ? loadIncidents() : setCapturePage(page)} style={styles.tab}>
+            <Text style={styles.tabText}>{{ videos: 'Vídeos', plans: 'Planos', incidents: 'Incidencias' }[page]}</Text></Pressable>)}
+          <Pressable onPress={() => setCapturePage('visit')} style={styles.tab}><Text style={styles.tabText}>Versiones anteriores</Text></Pressable>
+        </View>}
         {!immersive && <Pressable accessibilityRole="button" accessibilityLabel="Ver incidencias y formulario"
           onPress={() => reviewScroll.current?.scrollTo({ y: modelViewportHeight + 100, animated: true })}
           style={styles.reviewScrollHandle}><Text style={styles.note}>Ver incidencias y formulario ↓</Text></Pressable>}
@@ -931,38 +1043,133 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
               <Text style={styles.tabText}>Ver y editar</Text></Pressable>
           </Pressable>)}
         </View>}
-      </ScrollView> : purpose === "manage" && capturePage === "home" ? <ScrollView
+      </ScrollView> : null;
+  const back = async () => {
+    if (busy) return;
+    if (nestedBack.current) { nestedBack.current(); return; }
+    if (point) { if (await confirmDiscard()) cancelPoint(); return; }
+    if (immersive) { setImmersive(false); return; }
+    if (capturePage === 'create' && name.trim()) { if (!await confirmDiscard()) return; setName(''); }
+    if (history.length > 1) { setHistory(current => backWorkspacePage(current)); return; }
+    onClose();
+  };
+  const exit = async () => { if (!busy && await confirmDiscard()) onExit(); };
+  useEffect(() => {
+    if (!visible || Platform.OS !== 'android') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { void back(); return true; });
+    return () => subscription.remove();
+  }, [visible, back]);
+  // One module surface. Route changes hide it without tearing down the selected
+  // space, form or native viewer, unlike the former independent capture Modal.
+  return <View style={[StyleSheet.absoluteFill, { display: visible ? 'flex' : 'none', backgroundColor: '#fff' }]}>
+    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}
+      style={[styles.screen, { paddingTop: insets.top + (immersive ? 0 : 12),
+        paddingBottom: insets.bottom + (immersive ? 0 : 12), paddingHorizontal: immersive || capturePage === 'workspace' || capturePage === 'home' ? 0 : 16,
+        gap: immersive ? 0 : 10 }]}>
+      {!immersive && <View style={[styles.captureHeader, (capturePage === 'workspace' || capturePage === 'home') && { marginHorizontal: 16 }]}>
+        <View style={styles.headerClearance}><Text accessibilityRole="header" style={[styles.title, styles.headerTitle]}>GO Espacios</Text></View>
+        <Pressable testID="space-change-active" disabled={busy || loading || !!point}
+          accessibilityLabel="Cambiar espacio" onPress={() => setCapturePage('spaces')} style={styles.spaceStatus}>
+          <Feather name={selected ? "home" : "map-pin"} size={16} color="#17365f" />
+          <Text numberOfLines={1} style={styles.spaceStatusName}>{selected?.name ?? "Selecciona un espacio"}</Text>
+          <View style={[styles.statusDot, captureStatus.startsWith("Reconstrucción fallida") && styles.statusDotError,
+            captureStatus === "Modelo disponible" && styles.statusDotReady]} />
+          <Text numberOfLines={1} style={styles.spaceStatusLabel}>{captureStatus}</Text>
+          <Feather name="chevron-down" size={17} color="#17365f" />
+        </Pressable>
+      </View>}
+      {!!error && !immersive && <View accessibilityRole="alert" style={styles.errorBanner}>
+        <Feather name="alert-circle" size={17} color="#a32932" />
+        <Text style={styles.errorBannerText}>{error}</Text>
+      </View>}
+      {!!error && !selected && !loading && <Pressable onPress={() => {
+        initializedAccount.current = ''; setReloadToken(value => value + 1);
+      }} style={styles.retryAction}><Text style={styles.retryText}>Reintentar apertura</Text></Pressable>}
+      {loading && !selected && <ActivityIndicator accessibilityLabel="Abriendo espacios" color="#087deb" />}
+      {!!review && <View style={{ flex: 1, display: capturePage === 'viewer' ? 'flex' : 'none' }}>{viewer}</View>}
+      {selected && filePage && <View style={{ flex: 1, display: capturePage === filePage ? 'flex' : 'none' }}>
+        <SpaceFilesPanel key={`${userId}:${selected.id}:${filePage}`} userId={userId} spaceId={selected.id}
+          usage={filePage === 'plans' ? 'plan' : filePage === 'photos' ? 'photo' : 'document'}
+          onLayer={onFileLayer} onOpen={async item => {
+            const spaceId = selected.id;
+            const uri = await cacheHostedMedia(userId, spaceId, item.attachment);
+            if (isActive(userId, spaceId)) { setFileSource({ uri, item: item.attachment }); setCapturePage('file'); }
+          }} />
+      </View>}
+      {capturePage === 'workspace' && selected ? <View style={{ flex: 1 }}>
+        <Pressable testID="space-management" onPress={() => setCapturePage('management')}
+          style={{ alignSelf: 'flex-end', minHeight: 44, padding: 10, flexDirection: 'row', gap: 6 }}>
+          <Feather name="settings" size={18} color="#17365f" /><Text style={styles.tabText}>Gestión</Text>
+        </Pressable>
+        <ScrollView contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator={false}>
+          <SpaceOrbitWheel actions={SPACE_ORBIT_ACTIONS} variant="landing" onAction={workspaceAction}
+            onGoAi={onGoAi} busy={busy || loading || jobsLoading} testPrefix="space-active-orbit"
+            badgeCounts={{ videos: remote.length + pending.length }} />
+        </ScrollView>
+      </View> : capturePage === 'player' && playerSource ? <View style={{ flex: 1, paddingBottom: 150 }}>
+        <SpaceVideoPlayer key={playerSource.uri} {...playerSource} />
+      </View> : capturePage === 'file' && fileSource ? <SpaceDocumentPreview {...fileSource} name={fileSource.item.name}
+        onShare={() => share(fileSource.item)} /> : selected && ['plans', 'photos', 'documents'].includes(capturePage) ? null
+      : capturePage === 'calendar' && selected ? <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 160 }}>
+        <Text style={styles.heading}>Calendario y avisos</Text>
+        <Pressable onPress={() => onExternal?.('calendar', selected.id)} style={styles.primaryAction}>
+          <Feather name="calendar" size={22} color="#fff" /><Text style={styles.primaryActionText}>Abrir calendario GO</Text></Pressable>
+        <Pressable onPress={loadIncidents} style={styles.retryAction}><Text style={styles.retryText}>Consultar incidencias y vencimientos</Text></Pressable>
+        {projectModelIncidentCalendar(modelIncidents.filter(row => row.space_id === selected.id), '0001-01-01', '9999-12-31')
+          .sort((a, b) => a.dateISO.localeCompare(b.dateISO)).map(event => <Pressable key={event.id}
+            onPress={() => { const row = modelIncidents.find(row => row.id === event.incidentId); if (row) return goToIncident(row); }}
+            style={styles.videoCard}><Text style={styles.fileText}>{event.title}</Text>
+            <Text style={styles.note}>{event.dateISO.split('-').reverse().join('/')}{event.dateISO < localDay() ? ' · Vencida' : ''}</Text></Pressable>)}
+      </ScrollView> : capturePage === 'management' ? <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 160 }}>
+        <Text style={styles.heading}>Gestión</Text>
+        {(['commercial', 'templates', 'illustration'] as const).map((action, index) => <Pressable key={action}
+          onPress={() => onExternal?.(action)} style={styles.spaceChoice}><Text style={styles.spaceChoiceName}>
+            {['Tarifas y contratación', 'Plantillas sectoriales', 'Vivienda ilustrativa · 88 m²'][index]}</Text></Pressable>)}
+      </ScrollView> : capturePage === 'incidents' && selected ? <ScrollView ref={pageScroll}
+        onScroll={event => { scrollOffsets.current.incidents = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={100}
+        onContentSizeChange={() => pageScroll.current?.scrollTo({ y: scrollOffsets.current.incidents ?? 0, animated: false })}
+        contentContainerStyle={{ gap: 10, paddingBottom: 160 }} keyboardShouldPersistTaps="handled">
+        <Text style={styles.heading}>Incidencias</Text>
+        <TextInput value={incidentSearch} onChangeText={setIncidentSearch} accessibilityLabel="Buscar incidencias del espacio"
+          placeholder="Buscar incidencia" placeholderTextColor="#6b8095" style={styles.input} />
+        <SpaceChoicePicker label="Estado" value={incidentStatus} onChange={setIncidentStatus}
+          options={[{ value: 'all', label: 'Todos' }, ...INCIDENT_STATUSES.map(value => ({ value, label: STATUS_LABELS[value] }))]} />
+        {modelIncidents.filter(row => row.space_id === selected.id && (incidentStatus === 'all' || row.record.status === incidentStatus)
+          && `${row.record.title} ${row.record.description}`.toLocaleLowerCase('es').includes(incidentSearch.toLocaleLowerCase('es')))
+          .map(row => <Pressable key={row.id} testID={`space-incident-${row.id}`} onPress={() => goToIncident(row)} style={[styles.videoCard,
+            { borderLeftWidth: 5, borderLeftColor: row.record.status === 'resuelta' ? '#15945b' : '#d69a19' }]}>
+            <Text style={styles.fileText}>#{row.record.number} · {row.record.title}</Text>
+            <Text style={styles.note}>{STATUS_LABELS[row.record.status]} · {row.record.plannedFor?.split('-').reverse().join('/') ?? 'Sin fecha'}</Text>
+            <Text style={styles.tabText}>Ir a ubicación</Text>
+          </Pressable>)}
+      </ScrollView> : capturePage === 'viewer' ? null : capturePage === "home" ? <ScrollView
         style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-end",
-          paddingBottom: Math.max(SPACE_CAPTURE_NAV_CLEARANCE, insets.bottom + 120) }}
+          paddingBottom: 12 }}
         showsVerticalScrollIndicator={false}>
-        <SpaceOrbitWheel actions={SPACE_CAPTURE_ORBIT_ACTIONS} variant="capture"
+        <SpaceOrbitWheel actions={SPACE_CAPTURE_ORBIT_ACTIONS.filter(action => action.id !== 'process' || remote.length > 0 || jobs.length > 0)} variant="capture"
           onAction={runCaptureAction} onGoAi={onGoAi} busy={busy || loading}
           badgeCounts={{ videos: remote.length + pending.length }} testPrefix="space-capture-orbit" />
-      </ScrollView> : purpose === "manage" && capturePage === "spaces" ? <View style={styles.actionPage}>
+      </ScrollView> : capturePage === "spaces" ? <View style={styles.actionPage}>
         <View style={styles.actionPageHeading}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Volver a captura" onPress={() => setCapturePage("home")}
-            style={styles.backChip}><Feather name="arrow-left" size={18} color="#17365f" /></Pressable>
           <Text style={styles.heading}>Mis espacios</Text>
         </View>
         {loading && <ActivityIndicator color="#087def" accessibilityLabel="Cargando espacios" />}
         <ScrollView contentContainerStyle={{ gap: 9, paddingBottom: 24 }}>
-          {spaces.map(space => <Pressable key={space.id} accessibilityRole="button"
+          {spaces.map(space => <Pressable key={space.id} testID={`space-choice-${space.id}`} accessibilityRole="button"
             accessibilityState={{ selected: space.id === selectedId }} disabled={busy || loading}
-            onPress={() => { setSelectedId(space.id); setCapturePage("home"); setError(""); }}
+            onPress={() => selectSpace(space.id)}
             style={[styles.spaceChoice, space.id === selectedId && styles.selectedSpaceChoice]}>
             <View style={styles.spaceChoiceIcon}><Feather name="home" size={20} color="#17365f" /></View>
             <Text numberOfLines={1} style={styles.spaceChoiceName}>{space.name}</Text>
             {space.id === selectedId && <Feather name="check-circle" size={20} color="#087deb" />}
           </Pressable>)}
           {!loading && !spaces.length && <Text style={styles.emptyState}>Aún no hay espacios guardados.</Text>}
-          {!loading && !spaces.length && <Pressable accessibilityRole="button" onPress={() => setCapturePage("create")}
+          {!loading && <Pressable accessibilityRole="button" onPress={() => setCapturePage("create")}
             style={styles.primaryAction}><Feather name="plus" size={18} color="#fff" />
             <Text style={styles.primaryActionText}>Crear espacio</Text></Pressable>}
         </ScrollView>
-      </View> : purpose === "manage" && capturePage === "create" ? <View style={styles.actionPage}>
+      </View> : capturePage === "create" ? <View style={styles.actionPage}>
         <View style={styles.actionPageHeading}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Volver a captura" onPress={() => setCapturePage("home")}
-            style={styles.backChip}><Feather name="arrow-left" size={18} color="#17365f" /></Pressable>
           <Text style={styles.heading}>Crear espacio</Text>
         </View>
         <TextInput value={name} onChangeText={setName} maxLength={160}
@@ -972,31 +1179,35 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
           onPress={() => create()} style={styles.primaryAction}>
           <Feather name="plus" size={18} color="#fff" /><Text style={styles.primaryActionText}>Crear espacio</Text>
         </Pressable>
-      </View> : purpose === "manage" && capturePage === "videos" && selected ? <View style={styles.actionPage}>
+      </View> : capturePage === "videos" && selected ? <View style={styles.actionPage}>
         <View style={styles.actionPageHeading}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Volver a captura" onPress={() => setCapturePage("home")}
-            style={styles.backChip}><Feather name="arrow-left" size={18} color="#17365f" /></Pressable>
           <View style={{ flex: 1 }}><Text style={styles.heading}>Vídeos guardados</Text>
             <Text numberOfLines={1} style={styles.subheading}>{selected.name}</Text></View>
         </View>
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 8, paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
+        <ScrollView ref={pageScroll} style={{ flex: 1 }}
+          onScroll={event => { scrollOffsets.current.videos = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={100}
+          onContentSizeChange={() => pageScroll.current?.scrollTo({ y: scrollOffsets.current.videos ?? 0, animated: false })}
+          contentContainerStyle={{ gap: 8, paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
         {!!captureReviewNotice && <Text style={styles.note}>{captureReviewNotice}</Text>}
         {loading && <ActivityIndicator color="#087def" accessibilityLabel="Actualizando vídeos" />}
-        {canRecoverCapturesOnPc1(selected.id) && <Pressable accessibilityRole="button" disabled={busy} busy={busy}
+        {(canRecoverCapturesOnPc1(selected.id) || pending.length > 0) && <Pressable onPress={() => setTechnicalOpen(value => !value)}
+          style={styles.retryAction}><Feather name="more-horizontal" size={18} color="#17365f" />
+          <Text style={styles.retryText}>Cargas pendientes y originales{pending.length ? ` · ${pending.length}` : ''}</Text></Pressable>}
+        {technicalOpen && canRecoverCapturesOnPc1(selected.id) && <Pressable accessibilityRole="button" disabled={busy} busy={busy}
           onPress={recoverOriginals} style={styles.retryAction}>
           <Feather name="download-cloud" size={16} color="#17365f" />
           <Text style={styles.retryText}>{recoveryProgress || 'Conservar originales en PC1'}</Text></Pressable>}
-        {pending.length > 0 && <Pressable accessibilityRole="button" disabled={busy} busy={busy}
+        {technicalOpen && pending.length > 0 && <Pressable accessibilityRole="button" disabled={busy} busy={busy}
           onPress={() => retry()} style={styles.retryAction}>
           <Feather name="refresh-cw" size={16} color="#17365f" />
           <Text style={styles.retryText}>Reintentar carga · {pending.length}</Text></Pressable>}
-          {localModelCards}
           {[...remote.map(item => ({ item, uploaded: true })), ...pending.map(item => ({ item, uploaded: false }))]
             .map(({ item, uploaded }) => <View key={item.id} style={styles.videoCard}>
               <View style={styles.videoIdentity}>
               <View style={styles.captureItemIcon}><Feather name="video" size={19} color="#17365f" /></View>
               <View style={{ flex: 1, minWidth: 0 }}><Text style={styles.fileText}>{item.name}</Text>
                 <Text style={styles.note}>{uploaded ? "Vídeo guardado · privado" : "En el dispositivo · carga en GO pendiente"}</Text>
+                <Text style={styles.note}>{(item.bytes / 1_000_000).toFixed(1)} MB{item.durationSeconds ? ` · ${Math.round(item.durationSeconds)} s` : ''}</Text>
                 {!!videoInspections[`${userId}:${selected.id}:${item.id}`] && <Text style={styles.note}>
                   {(() => { const report = videoInspections[`${userId}:${selected.id}:${item.id}`];
                     const orientation = report.horizontal === null ? "orientación sin comprobar"
@@ -1016,7 +1227,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
                   disabled={busy} busy={checkingVideoId === item.id || processingVideoId === item.id}
                   onPress={() => reconstruct(item)} style={[styles.small, styles.videoAction]}>
                   <Text style={styles.buttonText}>{checkingVideoId === item.id ? "Revisando…"
-                    : processingVideoId === item.id ? "Solicitando…" : "Procesar"}</Text></Pressable>}
+                    : processingVideoId === item.id ? "Solicitando…" : "Incorporar"}</Text></Pressable>}
               {uploaded && retryAvailable && (() => {
                 const prior = jobs.find(row => row.source_media_id === item.id);
                 return prior && ["failed", "expired"].includes(prior.state) && !prior.result_media_id
@@ -1027,6 +1238,8 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
               })()}
               <Pressable accessibilityRole="button" accessibilityLabel={`Ver ${item.name}`} disabled={busy}
                 onPress={() => open(item)} style={[styles.small, styles.videoAction]}><Text style={styles.buttonText}>Ver</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Compartir ${item.name}`} disabled={busy}
+                onPress={() => share(item)} style={[styles.small, styles.videoAction]}><Text style={styles.buttonText}>Compartir</Text></Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${item.name}`} disabled={busy}
                 onPress={() => Alert.alert("Quitar vídeo", `¿Quitar ${item.name}?`, [
                   { text: "Cancelar", style: "cancel" }, { text: "Quitar", style: "destructive",
@@ -1064,7 +1277,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
           {!jobsLoading && !remote.length && !pending.length && !jobs.length &&
             <Text style={styles.emptyState}>Aún no hay vídeos guardados.</Text>}
         </ScrollView>
-      </View> : selected && purpose === "visit" ? <ScrollView style={{ flex: 1 }}
+      </View> : selected && capturePage === 'visit' ? <ScrollView style={{ flex: 1 }}
         contentContainerStyle={{ gap: 12, paddingBottom: 170 }}>
         <Text style={styles.heading}>{selected.name}</Text>
         {localModelCards}
@@ -1072,20 +1285,21 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
         {!jobsLoading && jobs.filter(job => job.state === "review" && !!job.result_media_id)
           .map(job => <Pressable key={job.id} accessibilityRole="button" disabled={busy}
             onPress={() => openModel(job)} style={styles.file}>
-            <Text style={styles.fileText}>Ver modelo real · privado</Text>
+            <View style={{ flex: 1 }}><Text style={styles.fileText}>Ver reconstrucción privada</Text>
+              <Text style={styles.note}>{new Date(job.created_at).toLocaleDateString('es-ES')}
+                {preferences.current.models[selectedId ?? ''] === job.id ? ' · Elegida' : ''}</Text></View>
           </Pressable>)}
         {!jobsLoading && !localModelCards.length && !jobs.some(job => job.state === "review" && !!job.result_media_id)
-          && <Text style={styles.note}>No hay una reconstrucción disponible en este espacio.</Text>}
-      </ScrollView> : purpose === "visit" ? <View style={{ flex: 1, justifyContent: "center" }}>
-        <Text style={styles.note}>Aún no hay espacios realistas disponibles para esta cuenta.</Text></View>
+          && <Pressable onPress={() => setCapturePage('home')} style={styles.primaryAction}>
+            <Text style={styles.primaryActionText}>Capturar o importar vídeos</Text></Pressable>}
+      </ScrollView>
         : <View style={styles.actionPage} />}
-      <SpaceFloatingNavigation screenKey={purpose === "visit" ? "realistic" : "capture"}
-        onBack={back} onExit={onExit} disabled={busy} />
-      <GuidedRoomCapture visible={guidedCapture && !!selected && purpose === "manage"}
+      <SpaceFloatingNavigation screenKey={capturePage} backLabel="Atrás" onBack={back} onExit={exit} disabled={busy} />
+      <GuidedRoomCapture visible={visible && guidedCapture && !!selected}
         maxOriginalBytes={selected && canRecoverCapturesOnPc1(selected.id)?PC1_REVIEW_ORIGINAL_BYTES:DEFAULT_CAPTURE_ORIGINAL_BYTES}
         onClose={() => setGuidedCapture(false)} onVideo={saveGuidedVideo} />
     </KeyboardAvoidingView>
-  </Modal>;
+  </View>;
 }
 
 const styles = StyleSheet.create({

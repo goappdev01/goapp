@@ -2507,9 +2507,9 @@ export default function HomeScreen() {
 
 function HomeScreenContent() {
   const insets = useSafeAreaInsets();
-  const { commercialCode, commercialRef, spaceIncident, spaceContextToken, openGoCalendar, calendarToken, openSpaceAi, spaceAiToken } = useLocalSearchParams<{
+  const { commercialCode, commercialRef, spaceIncident, spaceContextToken, openGoCalendar, calendarToken, spaceCalendarId, openSpaceAi, spaceAiToken } = useLocalSearchParams<{
     commercialCode?: string; commercialRef?: string; spaceIncident?: string; spaceContextToken?: string;
-    openGoCalendar?: string; calendarToken?: string; openSpaceAi?: string; spaceAiToken?: string }>();
+    openGoCalendar?: string; calendarToken?: string; spaceCalendarId?: string; openSpaceAi?: string; spaceAiToken?: string }>();
   const { t, lang, locale, setLang } = useLanguage();
 
   const localizeLabel = (label: string): string => {
@@ -4543,6 +4543,7 @@ function HomeScreenContent() {
   const [spaceCalendarError, setSpaceCalendarError] = useState("");
   const openedSpaceCalendarToken = useRef<string | null>(null);
   const spaceCalendarOriginRef = useRef(false);
+  const spaceCalendarIdRef = useRef<string | null>(null);
   const spaceCalendarReturnPendingRef = useRef(false);
   const wasCalendarOpenRef = useRef(false);
   const finishSpaceCalendarReturn = () => {
@@ -4557,8 +4558,9 @@ function HomeScreenContent() {
       || goView.view !== "ADMIN" || !adminAccess.allowed || adminAccess.checking) return;
     openedSpaceCalendarToken.current = calendarToken;
     spaceCalendarOriginRef.current = true;
+    spaceCalendarIdRef.current = typeof spaceCalendarId === 'string' && /^[a-f0-9-]{36}$/i.test(spaceCalendarId) ? spaceCalendarId : null;
     setCalOpen(true);
-    router.setParams({ openGoCalendar: "", calendarToken: "" });
+    router.setParams({ openGoCalendar: "", calendarToken: "", spaceCalendarId: "" });
   }, [openGoCalendar, calendarToken, goView.view, adminAccess.allowed, adminAccess.checking]);
   useEffect(() => {
     if (calOpen || !spaceCalendarReturnPendingRef.current) return;
@@ -4583,7 +4585,8 @@ function HomeScreenContent() {
     const year = Number(calBgViewMonth.slice(0, 4));
     if (!Number.isInteger(year)) return () => { active = false; };
     void loadHostedSpaceCalendar(userId, `${year - 1}-01-01`, `${year + 1}-12-31`)
-      .then(events => { if (active) setSpaceCalendarEvents(events); })
+      .then(events => { if (active) setSpaceCalendarEvents(spaceCalendarOriginRef.current && spaceCalendarIdRef.current
+        ? events.filter(event => event.spaceDbId === spaceCalendarIdRef.current) : events); })
       .catch(error => { if (active) setSpaceCalendarError(error instanceof Error ? error.message : "No se pudo consultar GO Espacios."); });
     return () => { active = false; };
   }, [calOpen, calBgViewMonth, goView.view, adminAccess.allowed, adminAccess.checking, adminAccess.userId]);
@@ -14537,7 +14540,7 @@ function HomeScreenContent() {
   const goChatScreen = (<GOChatScreen
         onGoToLanding={goDirectlyToLanding}
         visible={goChatOpen}
-        spaceIncidentId={spaceAiIncidentId}
+        spaceIncidentId={spaceAiIncidentId} spaceWorkspace={spaceAiHomeOriginRef.current}
         demoBookings={goView.loaded && (goView.view === "USER" || goView.view === "ADMIN") && adminAccess.isOwner ? {
           repository: demoBookingRepository,
           activityEnabled: activity => bookingActivityEnabled(activity, bookingPublication, bookingInternalAccess),

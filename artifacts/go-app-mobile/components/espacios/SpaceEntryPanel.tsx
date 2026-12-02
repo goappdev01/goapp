@@ -10,10 +10,12 @@ type Props = {
   onPlan: () => void;
   onModel: () => void;
   onRealistic: () => void;
+  onDocuments?: () => void; onPhotos?: () => void; onIncidents?: () => void; onNotices?: () => void;
 };
 
 /** Only an entry surface: the existing capture, plan and model retain their own data and logic. */
-export function SpaceEntryPanel({ section, onCapture, onHouse, onPlan, onModel, onRealistic }: Props) {
+export function SpaceEntryPanel({ section, onCapture, onHouse, onPlan, onModel, onRealistic,
+  onDocuments, onPhotos, onIncidents, onNotices }: Props) {
   const card = (id: string, icon: React.ComponentProps<typeof Feather>["name"], title: string,
     detail: string, onPress: () => void) =>
     <Pressable key={id} testID={`space-entry-${id}`} accessibilityRole="button" onPress={onPress}
@@ -34,7 +36,7 @@ export function SpaceEntryPanel({ section, onCapture, onHouse, onPlan, onModel, 
   return <ScrollView testID={`space-${section}-entry`} style={{ flex: 1, backgroundColor: "#fff" }}
     contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 16, paddingTop: 22, paddingBottom: 150, gap: 16 }}>
     <Text accessibilityRole="header" style={{ fontSize: 25, fontWeight: "800", color: "#17365f" }}>
-      {section === "spaces" ? "Espacios" : "Planos"}
+      {section === "spaces" ? "Espacios" : "Vivienda ilustrativa · 88 m²"}
     </Text>
     <View style={{ flexGrow: 1, justifyContent: "flex-end", gap: 16 }}>
     {section === "spaces" ? <>
@@ -42,8 +44,11 @@ export function SpaceEntryPanel({ section, onCapture, onHouse, onPlan, onModel, 
       {card("demo-house", "layers", "Casa · 88 m²", "Explorar la vivienda de muestra", onHouse)}
     </> : <>
       {card("plan-2d", "map", "Plano 2D", "Ver estancias, referencias e incidencias", onPlan)}
-      {card("model-3d", "box", "Visor 3D", "Explorar la vivienda ilustrativa y sus superficies", onModel)}
-      {card("realistic", "aperture", "Espacios realistas", "Visitar reconstrucciones reales disponibles", onRealistic)}
+      {card("model-3d", "box", "Representación 3D ilustrativa", "Vivienda de muestra · no es una reconstrucción de tu espacio", onModel)}
+      {onPhotos && card('photos', 'image', 'Fotografías de muestra', 'Archivos de la vivienda ilustrativa', onPhotos)}
+      {onDocuments && card('documents', 'file-text', 'Documentación de muestra', 'Manuales, certificados y garantías existentes', onDocuments)}
+      {onIncidents && card('incidents', 'alert-circle', 'Incidencias de muestra', 'Registros y anclajes de la vivienda ilustrativa', onIncidents)}
+      {onNotices && card('notices', 'bell', 'Avisos de muestra', 'Vencimientos e incidencias de la vivienda ilustrativa', onNotices)}
     </>}
     </View>
   </ScrollView>;
