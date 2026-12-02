@@ -5,6 +5,7 @@ const { React, createRoot, document, evaluate } = lifecycle;
 const salon = '5111d445-783c-44e4-be07-0360014ae4af', cocina = '0111d445-783c-44e4-be07-0360014ae4af';
 const version = 'd9071763-dbb9-43e1-8800-bce0522e89ce';
 const registry = new Map(), data = new Map(), calls = [];
+let removalDecision = 'cancel';
 const host = name => React.forwardRef(function Host(props, ref) {
   React.useImperativeHandle(ref, () => ({ scrollTo: value => calls.push(['scroll', value]) }));
   const key = props.testID ?? props.accessibilityLabel;
@@ -15,7 +16,8 @@ const rn = Object.fromEntries(['ActivityIndicator','Image','KeyboardAvoidingView
 rn.Modal = ({ visible, children }) => visible ? children : null;
 rn.Platform = { OS: 'ios' }; rn.StyleSheet = { create: value => value };
 rn.useWindowDimensions = () => ({ width: 390, height: 844 });
-rn.Alert = { alert: (_title, _text, options) => options?.find(item => item.style === 'destructive')?.onPress() };
+rn.Alert = { alert: (title, text, options) => { calls.push(['alert', title, text]);
+  options?.find(item => item.style === (title === 'Eliminar' && removalDecision === 'cancel' ? 'cancel' : 'destructive'))?.onPress(); } };
 const press = host('Pressable'); rn.Pressable = press;
 const memory = { getItem: async key => data.get(key) ?? null, setItem: async (key, value) => data.set(key, value) };
 const spaces = [{ id: salon, name: 'SALÓN', import_key: `go-capture-${salon}` }, { id: cocina, name: 'COCINA', import_key: `go-capture-${cocina}` }];
@@ -28,6 +30,7 @@ const gateway = {
   loadPrivateCaptureSpaces: async () => spaces,
   loadHostedCaptureMedia: async (_user, id) => { calls.push(['media', id]); return id === salon ? [item] : []; },
   loadSpaceReconstructionJobs: async () => [],
+  loadHostedReferences: async () => [], loadHostedSpaceCalendar: async () => [],
   loadModelIncidents: async (_user, id) => { calls.push(['incidents', id]); return id === salon ? [incident] : []; },
   saveModelIncident: async (user, space, record, request, revision) => {
     assert.equal(space,salon);assert.equal(revision,incident.revision);assert.deepEqual(record.spatialAnchor,anchor);
@@ -57,6 +60,10 @@ const imports = {
   './SpaceVideoPlayer': { SpaceVideoPlayer: props => React.createElement(rn.View, { testID: 'player', ...props }) },
   './SpaceDocumentPreview': { SpaceDocumentPreview: () => null },
   './SpaceFilesPanel': { SpaceFilesPanel: props => React.createElement(rn.View, { testID: 'files', ...props }) },
+  '@/components/ui/GoNavigationHand': evaluate('components/ui/GoNavigationHand.tsx'),
+  './SpaceTrashRow': { SpaceTrashRow: props => React.createElement(rn.View, { testID: props.testID, ...props }) },
+  './spaceRemoval': evaluate('components/espacios/spaceRemoval.ts'),
+  './spaceReferenceStoreCore': evaluate('components/espacios/spaceReferenceStoreCore.ts'),
   './spaceWorkspace': evaluate('components/espacios/spaceWorkspace.ts'),
   './spaceNavigationBridge': evaluate('components/espacios/spaceNavigationBridge.ts'),
   './localCaptureRecovery': { canRecoverCapturesOnPc1: () => false },
@@ -128,5 +135,20 @@ test('real workspace routes preserve account, player/library, model and incident
   await flush(() => get('space-choice-'+cocina).onPress());
   await flush(() => get('space-active-orbit').onAction('videos'));
   assert.equal(registry.has('Ver original.mp4'), false, 'COCINA cannot inherit SALÓN videos');
+  await flush(() => get('navigation').onBack());
+  await flush(() => get('space-change-active').onPress());
+  const preserved = JSON.stringify([...data]);
+  await flush(() => get('space-row-'+salon).onRemove());
+  assert.ok(calls.some(call=>call[0]==='alert'&&call[1]==='Elemento vinculado'));
+  assert.equal(JSON.stringify([...data]),preserved,'the existing SALÓN and its dependencies are untouched');
+  await flush(() => get('space-row-'+cocina).onRemove());
+  assert.equal(JSON.stringify([...data]),preserved,'cancelled confirmation never changes persistence');
+  removalDecision='accept';
+  await flush(()=>get('space-row-'+cocina).onRemove());
+  assert.ok(!element.textContent.includes('COCINA'),'only the empty fixture moves to local trash');
+  await flush(()=>get('space-trash-toggle').onPress());
+  assert.ok(element.textContent.includes('COCINA'));
+  await flush(()=>get('space-restore-'+cocina).onPress());
+  assert.ok(element.textContent.includes('COCINA'),'restore returns the existing authorized record');
   await flush(() => root.unmount());
 });

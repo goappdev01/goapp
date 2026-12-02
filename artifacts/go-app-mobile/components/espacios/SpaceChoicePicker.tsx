@@ -5,17 +5,17 @@ import { Feather } from "@expo/vector-icons";
 
 export type SpaceChoice = { value: string; label: string };
 type Props = { label: string; value: string; options: readonly SpaceChoice[];
-  onChange: (value: string) => void; searchable?: boolean };
+  onChange: (value: string) => void; searchable?: boolean; compact?: boolean };
 
 /** Compact GO selector. The same control stays usable with a large authorized roster. */
-export function SpaceChoicePicker({ label, value, options, onChange, searchable = false }: Props) {
+export function SpaceChoicePicker({ label, value, options, onChange, searchable = false, compact = false }: Props) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(40);
   const filtered = useMemo(() => options.filter(option =>
     option.label.toLocaleLowerCase("es").includes(query.trim().toLocaleLowerCase("es"))), [options, query]);
   const chosen = options.find(option => option.value === value)?.label ?? "Seleccionar";
-  return <View style={{ gap: 6 }}>
+  return <View style={[{ gap: 6 }, compact && { flexGrow: 1, flexBasis: 138, minWidth: 128, maxWidth: 240 }]}>
     <Text style={{ color: "#17365f", fontSize: 13, fontWeight: "700" }}>{label}</Text>
     <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${chosen}`}
       accessibilityState={{ expanded: open }} onPress={() => setOpen(current => !current)}

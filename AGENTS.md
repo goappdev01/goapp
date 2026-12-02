@@ -5,3 +5,7 @@ Toda acción interactiva de GO debe confirmar visualmente la pulsación de inmed
 En React Native, usar el componente común `artifacts/go-app-mobile/components/ui/GoPressable.tsx` para controles nuevos y para los que se adapten. Devolver la promesa desde `onPress` para que el componente pueda bloquear duplicados y mostrar actividad. Si la operación gestiona su propio estado, conectar ese estado a `busy` y conservar sus mensajes de error específicos. Mantener el efecto de pulsación sin cambiar las dimensiones ni la posición del botón.
 
 Extender esta regla a otros módulos al intervenir en ellos, respetando sus flujos y el trabajo concurrente. La aplicación inicial en GO Espacios no autoriza cambios indiscriminados en los demás módulos.
+
+# Ergonomía GO y TESO SYSTEM
+
+Información arriba, acciones abajo y controles cerca del pulgar, respetando la lateralidad configurada. Formularios ajustados a su función: agrupar selectores compactos cuando haya anchura, conservar campos amplios para textos largos y permitir desplazamiento. Mantener la geometría circular del sistema orbital y una tipografía uniforme dentro de cada nivel. Los flotantes comunes mantienen Atrás encima de Cerrar en su lateral; desplazar el contenido si necesita separación, nunca cambiar automáticamente el lateral ni la posición personalizada.

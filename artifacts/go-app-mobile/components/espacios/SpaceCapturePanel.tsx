@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useContext, useEffect, useRef, useState } from "react";
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ActivityIndicator, Alert, BackHandler, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
 import { GoPressable as Pressable } from "@/components/ui/GoPressable";
@@ -6,7 +6,7 @@ import { Feather } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import * as Sharing from "expo-sharing";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { cacheHostedMedia, createPrivateCaptureSpace, deleteHostedMedia, loadHostedCaptureMedia,
+import { cacheHostedMedia, createPrivateCaptureSpace, loadHostedCaptureMedia, loadHostedReferences, loadHostedSpaceCalendar,
   loadPrivateCaptureSpaces, uploadHostedMedia, loadSpaceReconstructionJobs,
   refreshSpaceReconstructionJob, saveSpaceReconstructionResult, startSpaceReconstruction,
   reconstructionRetryAvailable,
@@ -33,6 +33,10 @@ import { SpaceOrbitWheel } from "./SpaceOrbitWheel";
 import { SpaceVideoPlayer } from './SpaceVideoPlayer';
 import { SpaceDocumentPreview } from './SpaceDocumentPreview';
 import { SpaceFilesPanel } from './SpaceFilesPanel';
+import { createSpaceReferenceStore } from './spaceReferenceStoreCore';
+import { GoNavigationHand } from '@/components/ui/GoNavigationHand';
+import { SpaceTrashRow } from './SpaceTrashRow';
+import { isSpaceTrashed, requestSpaceRemoval, spaceRemovalBlockers, type SpaceTrashItem, type RemovalTarget } from './spaceRemoval';
 import { registerSpaceNavigation } from './spaceNavigationBridge';
 import { createSpaceWorkspaceStore, accessibleActiveSpace, preferredSpaceModel, pushWorkspacePage,
   backWorkspacePage, type WorkspacePage, type WorkspacePreferences } from './spaceWorkspace';
@@ -56,6 +60,8 @@ type Props = { visible: boolean; userId: string; purpose?: "manage" | "visit";
 /** Private capture library and consent-gated reconstruction. Publication requires a separate review. */
 export function SpaceCapturePanel({ visible, userId, purpose = "manage", initialLocation, onClose, onExit, onGoAi, onExternal }: Props) {
   const insets = useSafeAreaInsets();
+  const hand = useContext(GoNavigationHand);
+  const actionDock = hand === 'left' ? { paddingLeft: 80 } : { paddingRight: 80 };
   const { height: windowHeight } = useWindowDimensions();
   const [viewportHeight, setViewportHeight] = useState(Math.max(260, windowHeight - insets.top - insets.bottom - 140));
   const [spaces, setSpaces] = useState<PrivateCaptureSpace[]>([]);
@@ -130,6 +136,10 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
   const [captureSaved, setCaptureSaved] = useState(false);
   const [incidentMetadataOpen, setIncidentMetadataOpen] = useState(false);
   const [technicalOpen, setTechnicalOpen] = useState(false);
+  const [trash, setTrash] = useState<SpaceTrashItem[]>([]);
+  const [showTrash, setShowTrash] = useState(false);
+  const removalInFlight = useRef(false);
+  useEffect(() => { setShowTrash(false); }, [capturePage, selectedId, userId]);
   const pageScroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const scrollOffsets = useRef<Record<string, number>>({});
   const nestedBack = useRef<(() => void) | null>(null);
@@ -144,6 +154,9 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
   const recoveryInFlight = useRef(false);
   const request = useRef<{ id: string; name: string } | null>(null);
   const selected = spaces.find(row => row.id === selectedId) ?? null;
+  const listedSpaces = spaces.filter(space => !isSpaceTrashed(trash, 'space', space.id));
+  const listedRemote = remote.filter(item => !isSpaceTrashed(trash, 'video', selectedId ?? '', item.id));
+  const listedPending = pending.filter(item => !isSpaceTrashed(trash, 'video', selectedId ?? '', item.id));
   activeScope.current = `${userId}:${selectedId ?? ""}`;
   const isActive = (accountId: string, spaceId: string) => activeScope.current === `${accountId}:${spaceId}`;
 
@@ -155,7 +168,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
     setReview(null); setImmersive(false); setPoint(null); setModelIncidents([]); setFocusRequest(null); setPhotoPreviews({});
     setVisualMode("mesh"); setSplatState("idle"); setSlowModel(false);
     setCheckingVideoId(null); setProcessingVideoId(null);
-    setHistory(['spaces']); setPlayerSource(null); setFileSource(null); setFilePage(null); setName(''); setCaptureSaved(false); scrollOffsets.current = {};
+    setHistory(['spaces']); setPlayerSource(null); setFileSource(null); setFilePage(null); setName(''); setCaptureSaved(false); setTrash([]); scrollOffsets.current = {};
     preferences.current = { activeSpaceId: null, models: {} };
     incidentRequest.current = null;
     void Promise.all([loadPrivateCaptureSpaces(userId), loadLocalReconstructions(userId), workspaceStore.load(userId)]).then(async ([rows, local, saved]) => {
@@ -163,7 +176,8 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
       if (!live) return;
       initializedAccount.current = userId;
       preferences.current = saved;
-      const active = accessibleActiveSpace(rows, initialLocation?.spaceId ?? saved.activeSpaceId);
+      setTrash(saved.trash ?? []);
+      const active = accessibleActiveSpace(rows.filter(row => !isSpaceTrashed(saved.trash ?? [], 'space', row.id)), initialLocation?.spaceId ?? saved.activeSpaceId);
       setSpaces(rows); setSelectedId(active?.id ?? null);
       setHistory(active ? ['workspace'] : ['spaces']);
     }).catch(cause => { if (live) setError(errorText(cause)); })
@@ -172,7 +186,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
   }, [visible, userId, reloadToken]);
 
   const selectSpace = async (id: string) => {
-    if (busy || loading || !accessibleActiveSpace(spaces, id)) return;
+    if (busy || loading || !accessibleActiveSpace(listedSpaces, id)) return;
     const next = { ...preferences.current, activeSpaceId: id };
     try { await workspaceStore.save(userId, next); }
     catch { setError('No se pudo recordar el espacio. Reintenta la selección.'); return; }
@@ -771,7 +785,8 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
     setBusy(true); setError("");
     try {
       let queue = await spaceCaptureDraftStore.load(userId, selected.id);
-      for (const item of [...queue]) queue = await upload(item, selected.id, queue);
+      for (const item of [...queue]) if (!isSpaceTrashed(preferences.current.trash ?? [], 'video', selected.id, item.id))
+        queue = await upload(item, selected.id, queue);
     } catch (cause) { setError(`La carga sigue pendiente: ${errorText(cause)}`); }
     finally { setBusy(false); }
   };
@@ -821,22 +836,72 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
     finally { setBusy(false); }
   };
 
-  const remove = async (item: SpaceAttachment, uploaded: boolean) => {
-    if (!selected || busy) return;
-    setBusy(true); setError("");
-    try {
-      if (uploaded) {
-        await deleteHostedMedia(userId, selected.id, item);
-        setRemote(current => current.filter(row => row.id !== item.id));
-      } else {
-        const next = pending.filter(row => row.id !== item.id);
-        await spaceCaptureDraftStore.save(userId, selected.id, next);
-        setPending(next);
-      }
-      await deleteSpaceMedia(userId, item).catch(() => {});
-    } catch (cause) { setError(errorText(cause)); }
-    finally { setBusy(false); }
+  const inspectRemoval = async (target: RemovalTarget) => {
+    const catalogue = await loadPrivateCaptureSpaces(userId);
+    if (!catalogue.some(space => space.id === target.spaceId)) throw Error('No se pudo verificar el acceso al espacio.');
+    const pendingReferences = createSpaceReferenceStore({
+      getItem: key => AsyncStorage.getItem(`go_spaces_reference_pending:${target.spaceId}:${key}`),
+      setItem: (key, value) => AsyncStorage.setItem(`go_spaces_reference_pending:${target.spaceId}:${key}`, value),
+    });
+    const [captures, queued, relatedJobs, models, incidents, references, calendar, drafts] = await Promise.all([
+      loadHostedCaptureMedia(userId, target.spaceId), spaceCaptureDraftStore.load(userId, target.spaceId, { strict: true }),
+      loadSpaceReconstructionJobs(userId, target.spaceId), loadLocalReconstructions(userId),
+      loadModelIncidents(userId, target.spaceId), loadHostedReferences(userId, target.spaceId),
+      loadHostedSpaceCalendar(userId, '0001-01-01', '9999-12-31'),
+      pendingReferences.load(userId, { strict: true }),
+    ]);
+    return spaceRemovalBlockers(target, { captures, pending: queued, jobs: relatedJobs, models, incidents, references: [...references, ...drafts], calendar });
   };
+  const remove = async (target: RemovalTarget) => {
+    if (busy || removalInFlight.current) return;
+    removalInFlight.current = true; setBusy(true); setError('');
+    const origin = activeScope.current, active = () => account.current === userId && activeScope.current === origin;
+    try {
+      const result = await requestSpaceRemoval({ active, inspect: () => inspectRemoval(target),
+        confirm: () => new Promise<boolean>(resolve => Alert.alert('Eliminar',
+          `¿Mover «${target.name}» a la papelera de este dispositivo? Puedes recuperarlo. Los archivos originales se conservan.`, [
+            { text: 'Cancelar', style: 'cancel', onPress: () => resolve(false) },
+            { text: 'Eliminar', style: 'destructive', onPress: () => resolve(true) },
+          ], { cancelable: true, onDismiss: () => resolve(false) })),
+        commit: async () => {
+          const nextTrash = [...(preferences.current.trash ?? []).filter(row => !(row.kind === target.kind && row.spaceId === target.spaceId && row.id === target.id)),
+            { ...target, at: new Date().toISOString() }];
+          const removingActive = target.kind === 'space' && target.id === selectedId;
+          const next = { ...preferences.current, trash: nextTrash, ...(removingActive ? { activeSpaceId: null } : {}) };
+          await workspaceStore.save(userId, next);
+          if (!active()) return;
+          preferences.current = next; setTrash(nextTrash);
+          if (removingActive) { setSelectedId(null); setHistory(['spaces']); setReview(null); setRemote([]); setPending([]); setJobs([]); }
+        } });
+      if (active() && result.state === 'blocked') Alert.alert('Elemento vinculado',
+        `Se conserva porque tiene ${result.blockers.join(', ')}. No se ha eliminado ningún dato.`);
+    } catch { if (active()) setError('No se pudo comprobar o guardar la eliminación. No se ha borrado ningún archivo. Puedes reintentarlo.'); }
+    finally { removalInFlight.current = false; if (account.current === userId) setBusy(false); }
+  };
+  const restore = async (item: SpaceTrashItem) => {
+    if (busy || removalInFlight.current) return;
+    removalInFlight.current = true; setBusy(true); setError('');
+    const origin = activeScope.current;
+    try {
+      const catalogue = await loadPrivateCaptureSpaces(userId);
+      if (!catalogue.some(space => space.id === item.spaceId)) throw Error('Espacio no disponible.');
+      if (account.current !== userId || origin !== activeScope.current) return;
+      const next = { ...preferences.current, trash: (preferences.current.trash ?? []).filter(row => !(row.kind === item.kind && row.spaceId === item.spaceId && row.id === item.id)) };
+      await workspaceStore.save(userId, next);
+      if (account.current === userId && origin === activeScope.current) { preferences.current = next; setTrash(next.trash); setShowTrash(false); }
+    } catch { if (account.current === userId) setError('No se pudo recuperar el elemento. La papelera se conserva.'); }
+    finally { removalInFlight.current = false; if (account.current === userId) setBusy(false); }
+  };
+  const trashForPage = trash.filter(item => capturePage === 'spaces' ? item.kind === 'space' : item.kind === 'video' && item.spaceId === selectedId);
+  const trashControls = trashForPage.length ? <View style={{ gap: 8 }}>
+    <Pressable testID="space-trash-toggle" disabled={busy} onPress={() => setShowTrash(value => !value)} style={styles.retryAction}>
+      <Feather name="trash-2" size={19} color="#17365f" /><Text style={styles.retryText}>{showTrash ? 'Volver a la lista' : `Papelera · ${trashForPage.length}`}</Text></Pressable>
+    {showTrash && trashForPage.map(item => <View key={item.id} style={styles.file}>
+      <Text style={[styles.fileText, { flex: 1 }]}>{item.name}</Text>
+      <Pressable testID={`space-restore-${item.id}`} onPress={() => restore(item)} disabled={busy} style={styles.tab}>
+        <Text style={styles.tabText}>Recuperar</Text></Pressable>
+    </View>)}
+  </View> : null;
 
   const captureStatus = loading ? "Cargando" : localModels.some(model => model.spaceId === selectedId) ? "Modelo disponible"
     : jobs.some(row => row.state === "processing" || row.state === "queued")
@@ -958,12 +1023,12 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
             <Pressable key={priority} accessibilityRole="button" accessibilityState={{ selected: pointPriority === priority }}
               onPress={() => setPointPriority(priority)} style={[styles.tab, pointPriority === priority && styles.selectedTab]}>
               <Text style={styles.tabText}>{priority}</Text></Pressable>)}</View>
-          <SpaceChoicePicker label="Responsable" value={pointResponsible ?? ""} searchable
+          <View style={styles.row}><SpaceChoicePicker compact label="Responsable" value={pointResponsible ?? ""} searchable
             options={[{ value: "", label: "Sin asignar" }, { value: userId, label: "Mi cuenta" }]}
             onChange={value => setPointResponsible(value || null)} />
-          <SpaceChoicePicker label="Estado" value={pointStatus}
+          <SpaceChoicePicker compact label="Estado" value={pointStatus}
             options={INCIDENT_STATUSES.map(value => ({ value, label: STATUS_LABELS[value] }))}
-            onChange={value => setPointStatus(value as ModelIncidentRecord["status"])} />
+            onChange={value => setPointStatus(value as ModelIncidentRecord["status"])} /></View>
           <View style={styles.row}>
             <Pressable disabled={busy} onPress={() => attachPointPhoto(true)} style={styles.button}>
               <Text style={styles.buttonText}>Tomar foto</Text></Pressable>
@@ -979,12 +1044,12 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
               onPress={() => setPointAttachments(current => current.filter(row => row.id !== item.id))} style={styles.tab}>
               <Feather name="x" size={18} color="#17365f" /></Pressable>
           </View>)}
-          <SpaceDateControl label="Actuación prevista" value={plannedFor} onChange={setPlannedFor}
+          <View style={styles.row}><SpaceDateControl compact label="Actuación prevista" value={plannedFor} onChange={setPlannedFor}
             open={datePicker === "planned"} onToggle={() => setDatePicker(datePicker === "planned" ? null : "planned")}
             onClose={() => setDatePicker(null)} optional />
-          <SpaceDateControl label="Límite de resolución" value={dueOn} onChange={setDueOn}
+          <SpaceDateControl compact label="Límite de resolución" value={dueOn} onChange={setDueOn}
             open={datePicker === "due"} onToggle={() => setDatePicker(datePicker === "due" ? null : "due")}
-            onClose={() => setDatePicker(null)} optional />
+            onClose={() => setDatePicker(null)} optional /></View>
           <View style={styles.row}><Pressable accessibilityRole="button" disabled={busy} onPress={cancelPoint} style={styles.button}>
             <Text style={styles.buttonText}>Cancelar punto</Text></Pressable>
             <Pressable testID="space-save-point" accessibilityRole="button" disabled={busy || !pointTitle.trim()} onPress={() => savePoint()}
@@ -1076,15 +1141,15 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
           }} />
       </View>}
       {capturePage === 'workspace' && selected ? <View style={{ flex: 1 }}>
-        <Pressable testID="space-management" onPress={() => setCapturePage('management')}
-          style={{ alignSelf: 'flex-end', minHeight: 44, padding: 10, flexDirection: 'row', gap: 6 }}>
-          <Feather name="settings" size={18} color="#17365f" /><Text style={styles.tabText}>Gestión</Text>
-        </Pressable>
         <ScrollView contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator={false}>
           <SpaceOrbitWheel actions={SPACE_ORBIT_ACTIONS} variant="landing" onAction={workspaceAction}
             onGoAi={onGoAi} busy={busy || loading || jobsLoading} testPrefix="space-active-orbit"
-            badgeCounts={{ videos: remote.length + pending.length }} />
+            badgeCounts={{ videos: listedRemote.length + listedPending.length }} />
         </ScrollView>
+        <Pressable testID="space-management" onPress={() => setCapturePage('management')}
+          style={{ position: 'absolute', bottom: 12, ...(hand === 'left' ? { left: 88 } : { right: 88 }), minHeight: 44, padding: 10, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Feather name="settings" size={18} color="#17365f" /><Text style={styles.tabText}>Gestión</Text>
+        </Pressable>
       </View> : capturePage === 'player' && playerSource ? <View style={{ flex: 1, paddingBottom: 150 }}>
         <SpaceVideoPlayer key={playerSource.uri} {...playerSource} />
       </View> : capturePage === 'file' && fileSource ? <SpaceDocumentPreview {...fileSource} name={fileSource.item.name}
@@ -1100,22 +1165,24 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
             onPress={() => { const row = modelIncidents.find(row => row.id === event.incidentId); if (row) return goToIncident(row); }}
             style={styles.videoCard}><Text style={styles.fileText}>{event.title}</Text>
             <Text style={styles.note}>{event.dateISO.split('-').reverse().join('/')}{event.dateISO < localDay() ? ' · Vencida' : ''}</Text></Pressable>)}
-      </ScrollView> : capturePage === 'management' ? <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 160 }}>
+      </ScrollView> : capturePage === 'management' ? <ScrollView contentContainerStyle={{ flexGrow: 1, gap: 12, paddingBottom: 160 }}>
         <Text style={styles.heading}>Gestión</Text>
+        <View style={{ marginTop: 'auto' }}>
         {(['commercial'] as const).map((action, index) => <Pressable key={action}
           onPress={() => onExternal?.(action)} style={styles.spaceChoice}><Text style={styles.spaceChoiceName}>
             {['Tarifas y contratación'][index]}</Text></Pressable>)}
-      </ScrollView> : capturePage === 'incidents' && selected ? <ScrollView ref={pageScroll}
+        </View>
+      </ScrollView> : capturePage === 'incidents' && selected ? <View style={{ flex: 1, gap: 10 }}>
+        <Text style={styles.heading}>Incidencias</Text><ScrollView ref={pageScroll}
         onScroll={event => { scrollOffsets.current.incidents = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={100}
         onContentSizeChange={() => pageScroll.current?.scrollTo({ y: scrollOffsets.current.incidents ?? 0, animated: false })}
-        contentContainerStyle={{ gap: 10, paddingBottom: 160 }} keyboardShouldPersistTaps="handled">
-        <Text style={styles.heading}>Incidencias</Text>
+        contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', gap: 10, paddingBottom: 150 }} keyboardShouldPersistTaps="handled">
         <TextInput value={incidentSearch} onChangeText={setIncidentSearch} accessibilityLabel="Buscar incidencias del espacio"
           placeholder="Buscar incidencia" placeholderTextColor="#6b8095" style={styles.input} />
-        <SpaceChoicePicker label="Estado" value={incidentStatus} onChange={setIncidentStatus}
+        <View style={styles.row}><SpaceChoicePicker compact label="Estado" value={incidentStatus} onChange={setIncidentStatus}
           options={[{ value: 'all', label: 'Todos' }, ...INCIDENT_STATUSES.map(value => ({ value, label: STATUS_LABELS[value] }))]} />
-        <SpaceChoicePicker label="Orden" value={incidentOrder} onChange={setIncidentOrder}
-          options={[{ value: 'recent', label: 'Más recientes' }, { value: 'date', label: 'Próxima actuación' }, { value: 'priority', label: 'Prioridad' }]} />
+        <SpaceChoicePicker compact label="Orden" value={incidentOrder} onChange={setIncidentOrder}
+          options={[{ value: 'recent', label: 'Más recientes' }, { value: 'date', label: 'Próxima actuación' }, { value: 'priority', label: 'Prioridad' }]} /></View>
         {modelIncidents.filter(row => row.space_id === selected.id && (incidentStatus === 'all' || row.record.status === incidentStatus)
           && `${row.record.title} ${row.record.description}`.toLocaleLowerCase('es').includes(incidentSearch.toLocaleLowerCase('es')))
           .sort((a, b) => incidentOrder === 'priority' ? ['alta','media','baja'].indexOf(a.record.priority) - ['alta','media','baja'].indexOf(b.record.priority)
@@ -1131,9 +1198,9 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
               <Pressable testID={`space-edit-incident-${row.id}`} onPress={() => editModelIncident(row)} style={[styles.small,styles.videoAction]}>
                 <Text style={styles.buttonText}>Ver y editar</Text></Pressable></View>
           </View>)}
-        <Pressable onPress={() => onExternal?.('templates')} style={[styles.retryAction,{ marginTop: 'auto' }]}>
+        <Pressable onPress={() => onExternal?.('templates')} style={styles.retryAction}>
           <Text style={styles.retryText}>Plantillas sectoriales</Text></Pressable>
-      </ScrollView> : capturePage === 'viewer' ? null : capturePage === "home" ? <ScrollView
+      </ScrollView></View> : capturePage === 'viewer' ? null : capturePage === "home" ? <ScrollView
         style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-end",
           paddingBottom: 12 }}
         showsVerticalScrollIndicator={false}>
@@ -1147,31 +1214,34 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
           <Text style={styles.heading}>Mis espacios</Text>
         </View>
         {loading && <ActivityIndicator color="#087def" accessibilityLabel="Cargando espacios" />}
-        <ScrollView contentContainerStyle={{ gap: 9, paddingBottom: 24 }}>
-          {spaces.map(space => <Pressable key={space.id} testID={`space-choice-${space.id}`} accessibilityRole="button"
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', gap: 9, paddingBottom: 12 }}>
+          {trashControls}
+          {!showTrash && listedSpaces.map(space => <SpaceTrashRow key={space.id} hand={hand} name={space.name} disabled={busy || loading}
+            testID={`space-row-${space.id}`} onRemove={() => remove({ kind: 'space', id: space.id, spaceId: space.id, name: space.name })}>
+            <Pressable testID={`space-choice-${space.id}`} accessibilityRole="button"
             accessibilityState={{ selected: space.id === selectedId }} disabled={busy || loading}
             onPress={() => selectSpace(space.id)}
             style={[styles.spaceChoice, space.id === selectedId && styles.selectedSpaceChoice]}>
             <View style={styles.spaceChoiceIcon}><Feather name="home" size={20} color="#17365f" /></View>
             <Text numberOfLines={1} style={styles.spaceChoiceName}>{space.name}</Text>
             {space.id === selectedId && <Feather name="check-circle" size={20} color="#087deb" />}
-          </Pressable>)}
-          {!loading && !spaces.length && <Text style={styles.emptyState}>Aún no hay espacios guardados.</Text>}
-          {!loading && <Pressable accessibilityRole="button" onPress={() => setCapturePage("create")}
-            style={styles.primaryAction}><Feather name="plus" size={18} color="#fff" />
-            <Text style={styles.primaryActionText}>Crear espacio</Text></Pressable>}
+          </Pressable></SpaceTrashRow>)}
+          {!loading && !listedSpaces.length && <Text style={styles.emptyState}>Aún no hay espacios guardados.</Text>}
         </ScrollView>
+          {!loading && <View style={actionDock}><Pressable accessibilityRole="button" onPress={() => setCapturePage("create")}
+            style={styles.primaryAction}><Feather name="plus" size={18} color="#fff" />
+            <Text style={styles.primaryActionText}>Crear espacio</Text></Pressable></View>}
       </View> : capturePage === "create" ? <View style={styles.actionPage}>
         <View style={styles.actionPageHeading}>
           <Text style={styles.heading}>Crear espacio</Text>
         </View>
-        <TextInput value={name} onChangeText={setName} maxLength={160}
+        <View style={{ marginTop: 'auto', gap: 12 }}><TextInput value={name} onChangeText={setName} maxLength={160}
           accessibilityLabel="Nombre del espacio" placeholder="Nombre del espacio" placeholderTextColor="#9CACBF"
           style={styles.input} returnKeyType="done" />
-        <Pressable accessibilityRole="button" disabled={busy || !name.trim()} busy={busy}
+        <View style={actionDock}><Pressable accessibilityRole="button" disabled={busy || !name.trim()} busy={busy}
           onPress={() => create()} style={styles.primaryAction}>
           <Feather name="plus" size={18} color="#fff" /><Text style={styles.primaryActionText}>Crear espacio</Text>
-        </Pressable>
+        </Pressable></View></View>
       </View> : capturePage === "videos" && selected ? <View style={styles.actionPage}>
         <View style={styles.actionPageHeading}>
           <Text style={styles.heading}>Vídeos</Text>
@@ -1179,22 +1249,25 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
         <ScrollView ref={pageScroll} style={{ flex: 1 }}
           onScroll={event => { scrollOffsets.current.videos = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={100}
           onContentSizeChange={() => pageScroll.current?.scrollTo({ y: scrollOffsets.current.videos ?? 0, animated: false })}
-          contentContainerStyle={{ gap: 8, paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
+          contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', gap: 8, paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
+        {trashControls}
+        {!showTrash && <>
         {!!captureReviewNotice && <Text style={styles.note}>{captureReviewNotice}</Text>}
         {loading && <ActivityIndicator color="#087def" accessibilityLabel="Actualizando vídeos" />}
-        {(canRecoverCapturesOnPc1(selected.id) || pending.length > 0) && <Pressable onPress={() => setTechnicalOpen(value => !value)}
+        {(canRecoverCapturesOnPc1(selected.id) || listedPending.length > 0) && <Pressable onPress={() => setTechnicalOpen(value => !value)}
           style={styles.retryAction}><Feather name="more-horizontal" size={18} color="#17365f" />
-          <Text style={styles.retryText}>Cargas pendientes y originales{pending.length ? ` · ${pending.length}` : ''}</Text></Pressable>}
+          <Text style={styles.retryText}>Cargas pendientes y originales{listedPending.length ? ` · ${listedPending.length}` : ''}</Text></Pressable>}
         {technicalOpen && canRecoverCapturesOnPc1(selected.id) && <Pressable accessibilityRole="button" disabled={busy} busy={busy}
           onPress={recoverOriginals} style={styles.retryAction}>
           <Feather name="download-cloud" size={16} color="#17365f" />
           <Text style={styles.retryText}>{recoveryProgress || 'Conservar originales en PC1'}</Text></Pressable>}
-        {technicalOpen && pending.length > 0 && <Pressable accessibilityRole="button" disabled={busy} busy={busy}
+        {technicalOpen && listedPending.length > 0 && <Pressable accessibilityRole="button" disabled={busy} busy={busy}
           onPress={() => retry()} style={styles.retryAction}>
           <Feather name="refresh-cw" size={16} color="#17365f" />
-          <Text style={styles.retryText}>Reintentar carga · {pending.length}</Text></Pressable>}
-          {[...remote.map(item => ({ item, uploaded: true })), ...pending.map(item => ({ item, uploaded: false }))]
-            .map(({ item, uploaded }) => <View key={item.id} style={styles.videoCard}>
+          <Text style={styles.retryText}>Reintentar carga · {listedPending.length}</Text></Pressable>}
+          {[...listedRemote.map(item => ({ item, uploaded: true })), ...listedPending.map(item => ({ item, uploaded: false }))]
+            .map(({ item, uploaded }) => <SpaceTrashRow key={item.id} hand={hand} name={item.name} disabled={busy}
+              testID={`space-video-row-${item.id}`} onRemove={() => remove({ kind: 'video', id: item.id, spaceId: selected.id, name: item.name })}><View style={{ gap: 10 }}>
               <View style={styles.videoIdentity}>
               <View style={styles.captureItemIcon}><Feather name="video" size={19} color="#17365f" /></View>
               <View style={{ flex: 1, minWidth: 0 }}><Text style={styles.fileText}>{item.name}</Text>
@@ -1232,13 +1305,8 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
                 onPress={() => open(item)} style={[styles.small, styles.videoAction]}><Text style={styles.buttonText}>Ver</Text></Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel={`Compartir ${item.name}`} disabled={busy}
                 onPress={() => share(item)} style={[styles.small, styles.videoAction]}><Text style={styles.buttonText}>Compartir</Text></Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${item.name}`} disabled={busy}
-                onPress={() => Alert.alert("Quitar vídeo", `¿Quitar ${item.name}?`, [
-                  { text: "Cancelar", style: "cancel" }, { text: "Quitar", style: "destructive",
-                    onPress: () => { void remove(item, uploaded); } }])} style={[styles.small, styles.videoAction]}>
-                <Text style={styles.buttonText}>Quitar</Text></Pressable>
               </View>
-            </View>)}
+            </View></SpaceTrashRow>)}
           {(!!jobs.length || localModels.some(model => model.spaceId === selectedId)) && <Text style={styles.heading}>Reconstrucciones</Text>}
           {localModels.filter(model => model.spaceId === selectedId).map(model => <View key={model.id} style={styles.videoCard}>
             <Text style={styles.fileText}>{model.name}</Text><Text style={styles.note}>{model.partial ? 'Parcial' : 'Disponible'}</Text>
@@ -1271,11 +1339,12 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
               <Text style={styles.buttonText}>{openingJobId === job.id ? "Abriendo…" : "Ver modelo"}</Text></Pressable>}
             </View>
           </View>)}
-          {!jobsLoading && !remote.length && !pending.length && !jobs.length &&
+          {!jobsLoading && !listedRemote.length && !listedPending.length && !jobs.length &&
             <Text style={styles.emptyState}>Aún no hay vídeos guardados.</Text>}
+        </>}
         </ScrollView>
-        <Pressable testID="space-import-video" disabled={busy || loading} onPress={() => pick(false)} style={styles.primaryAction}>
-          <Feather name="upload" size={20} color="#fff" /><Text style={styles.primaryActionText}>Importar vídeos</Text></Pressable>
+        <View style={actionDock}><Pressable testID="space-import-video" disabled={busy || loading} onPress={() => pick(false)} style={styles.primaryAction}>
+          <Feather name="upload" size={20} color="#fff" /><Text style={styles.primaryActionText}>Importar vídeos</Text></Pressable></View>
       </View> : selected && capturePage === 'visit' ? <ScrollView style={{ flex: 1 }}
         contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', gap: 12, paddingBottom: 150 }}>
         {localModelCards}
@@ -1317,7 +1386,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#fff4f4", paddingHorizontal: 10, paddingVertical: 8,
     flexDirection: "row", alignItems: "center", gap: 8 },
   errorBannerText: { flex: 1, color: "#a32932", fontSize: 12, lineHeight: 17 },
-  actionPage: { flex: 1, gap: 12, paddingTop: 6, paddingBottom: 80 },
+  actionPage: { flex: 1, gap: 12, paddingTop: 6, paddingBottom: 12 },
   actionPageHeading: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 10 },
   backChip: { width: 44, height: 44, borderRadius: 22, backgroundColor: "#eaf4fd",
     alignItems: "center", justifyContent: "center" },
@@ -1346,7 +1415,7 @@ const styles = StyleSheet.create({
   heading: { color: "#17365f", fontSize: 18, fontWeight: "700" },
   note: { color: "#304c64", fontSize: 13, lineHeight: 19 },
   error: { color: "#a32932", fontSize: 13 },
-  input: { flex: 1, minWidth: 150, minHeight: 44, borderRadius: 10, borderColor: "#cfdeeb",
+  input: { minWidth: 150, minHeight: 44, borderRadius: 10, borderColor: "#cfdeeb",
     borderWidth: 1, paddingHorizontal: 12, color: "#29465e", backgroundColor: "#fff" },
   button: { minHeight: 44, borderRadius: 11, paddingHorizontal: 13, justifyContent: "center",
     alignItems: "center", backgroundColor: "#087def" },

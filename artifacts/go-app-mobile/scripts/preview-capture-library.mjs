@@ -21,6 +21,7 @@ const fixtures = `const SPACE='5111d445-783c-44e4-be07-0360014ae4af';
 const video=i=>({id:'fixture-'+i,name:'Captura SALÓN número '+i+'.MOV',kind:'video',phase:null,mimeType:'video/mp4',bytes:1000,width:1920,height:1080,durationSeconds:30,fileKey:'fixture-not-a-real-file'});
 const pending=Array.from({length:10},(_,i)=>video(i));`;
 const specific = {
+  GoNavigationHand: 'React.createContext(window.__FIXTURE_HAND || "right")',
   Feather: `({name,size})=>React.createElement('span',{style:{fontSize:size,width:size}},'◉')`,
   useSafeAreaInsets: '()=>({top:24,bottom:34,left:0,right:0})',
   loadPrivateCaptureSpaces: `async()=>[{id:SPACE,name:'SALÓN',import_key:'go-capture-'+SPACE}]`,
@@ -30,7 +31,7 @@ const specific = {
   spaceCaptureDraftStore: '({load:async()=>pending,save:async()=>{throw Error("Fixture must preserve its queue")}})',
   pendingCaptureItems: '(local,hosted)=>local.filter(item=>!hosted.some(remote=>remote.id===item.id))',
   canRecoverCapturesOnPc1: '()=>false',
-  SpaceFloatingNavigation: `({onBack,onExit})=>React.createElement('div',{style:{position:'fixed',bottom:34,right:8,display:'flex',flexDirection:'column',gap:10,zIndex:100}},...[[onBack,'←'],[onExit,'×']].map(([onClick,text])=>React.createElement('button',{onClick,style:{width:64,height:64,borderRadius:18,background:'#c6ced5c9',border:'1px solid #9faab5',fontSize:32}},text)))`,
+  SpaceFloatingNavigation: `({onBack,onExit})=>React.createElement('div',{style:{position:'fixed',bottom:34,...(window.__FIXTURE_HAND==='left'?{left:8}:{right:8}),display:'flex',flexDirection:'column',gap:10,zIndex:100}},...[[onBack,'←'],[onExit,'×']].map(([onClick,text])=>React.createElement('button',{onClick,style:{width:64,height:64,borderRadius:18,background:'#c6ced5c9',border:'1px solid #9faab5',fontSize:32}},text)))`,
   projectModelIncidentCalendar: '()=>[]',
 };
 const plugin = { name: 'explicit-capture-ui-fixtures', setup(builder) {
@@ -41,11 +42,13 @@ const plugin = { name: 'explicit-capture-ui-fixtures', setup(builder) {
   builder.onResolve({ filter: /^@expo\/vector-icons$/ }, () => ({ path: 'icons', namespace: 'capture-fixture' }));
   builder.onResolve({ filter: /^@react-native\/assets-registry\/registry$/ }, () => ({ path: 'assets', namespace: 'capture-fixture' }));
   builder.onResolve({ filter: /.*/ }, args => {
-    if (args.importer !== entry || args.path.startsWith('react/') || ['react', 'react-native', './spaceOrbit', './SpaceOrbitWheel', './spaceWorkspace', './spaceNavigationBridge', '@/components/ui/GoPressable'].includes(args.path)) return;
+    if (args.importer !== entry || args.path.startsWith('react/') || ['react', 'react-native', './spaceOrbit', './SpaceOrbitWheel', './SpaceTrashRow', './spaceRemoval', './spaceReferenceStoreCore', './spaceWorkspace', './SpaceChoicePicker', './incidentWorkflow', './spaceNavigationBridge', '@/components/ui/GoPressable'].includes(args.path)) return;
     return { path: args.path, namespace: 'capture-fixture' };
   });
+  builder.onResolve({ filter: /^@\/components\/ui\/SwipeableRow$/ }, () => ({ path: 'fixture-swipe', namespace: 'capture-fixture' }));
   builder.onResolve({ filter: /^@\/components\/ui\/GoPressable$/ }, () => ({ path: fileURLToPath(new URL('../components/ui/GoPressable.tsx', import.meta.url)) }));
   builder.onLoad({ filter: /.*/, namespace: 'capture-fixture' }, args => {
+    if (args.path === 'fixture-swipe') return { resolveDir: fileURLToPath(new URL('../', import.meta.url)), contents: `import React from 'react';export const SwipeableRow=({children})=>React.createElement('div',{},children);` };
     if (args.path === 'assets') return { contents: 'export const getAssetByID=()=>{throw Error("No native image assets in this vector UI fixture")};' };
     if (args.path === 'icons') return { resolveDir: fileURLToPath(new URL('../', import.meta.url)), contents: `import React from 'react';export const Feather=({name,size})=>React.createElement('span',{style:{fontSize:size,lineHeight:1}},({aperture:'◉',video:'▣',film:'▥',map:'▱',image:'▧','alert-circle':'⚠',calendar:'▦','file-text':'▤',settings:'⚙',home:'⌂','chevron-down':'⌄',camera:'▣',upload:'↑',box:'◇'}[name]||'·'));` };
     if (args.path === '@react-native-async-storage/async-storage') return { contents: `export default {getItem:async()=>JSON.stringify({activeSpaceId:'5111d445-783c-44e4-be07-0360014ae4af',models:{}}),setItem:async()=>{}};` };
@@ -65,8 +68,9 @@ createRoot(document.getElementById('root')).render(React.createElement(SpaceCapt
   define: { 'process.env.NODE_ENV': '"development"', __DEV__: 'true' } });
 const server = http.createServer((req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  if (req.url === '/fixture.js') { res.setHeader('Content-Type', 'text/javascript'); res.end(bundle.outputFiles[0].text); }
-  else if (req.url === '/fixture') { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(`<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body,#root{margin:0;height:100%;font-family:Arial}</style><pre id="errors" style="color:red;white-space:pre-wrap"></pre><div id="root"></div><script>window.onerror=(m)=>document.getElementById("errors").textContent=String(m);window.onunhandledrejection=e=>document.getElementById("errors").textContent=String(e.reason);</script><script src="/fixture.js"></script><div style="position:fixed;top:24px;left:16px;width:58px;height:58px;z-index:999999;background:#078bf0;border-radius:50%;display:grid;place-items:center;color:white;font-size:30px;pointer-events:none">⚙</div>`); }
-  else { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(`<!doctype html><title>GO — prueba visual de biblioteca (fixtures)</title><h2>Interfaz real · datos ficticios · sin red externa</h2><div style="display:flex;gap:12px">${[320,390,430].map(width=>`<div>${width}px<iframe title="Prueba a ${width} píxeles" src="/fixture" width="${width}" height="844"></iframe></div>`).join('')}</div>`); }
+  const route = new URL(req.url,'http://127.0.0.1').pathname;
+  if (route === '/fixture.js') { res.setHeader('Content-Type', 'text/javascript'); res.end(bundle.outputFiles[0].text); }
+  else if (route === '/fixture') { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(`<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body,#root{margin:0;height:100%;font-family:Arial}</style><pre id="errors" style="color:red;white-space:pre-wrap"></pre><div id="root"></div><script>window.onerror=(m)=>document.getElementById("errors").textContent=String(m);window.onunhandledrejection=e=>document.getElementById("errors").textContent=String(e.reason);</script><script>window.__FIXTURE_HAND=new URLSearchParams(location.search).get("hand")==="left"?"left":"right";</script><script src="/fixture.js"></script><div style="position:fixed;top:24px;left:16px;width:58px;height:58px;z-index:999999;background:#078bf0;border-radius:50%;display:grid;place-items:center;color:white;font-size:30px;pointer-events:none">⚙</div>`); }
+  else { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(`<!doctype html><title>GO — prueba visual de biblioteca (fixtures)</title><h2>Interfaz real · datos ficticios · sin red externa</h2><div style="display:flex;gap:12px">${[320,390,430].map(width=>`<div>${width}px<iframe title="Prueba a ${width} píxeles" src="/fixture?hand=${new URL(req.url,'http://127.0.0.1').searchParams.get('hand')==='left'?'left':'right'}" width="${width}" height="844"></iframe></div>`).join('')}</div>`); }
 });
 server.listen(Number(process.argv[2] || 0), '127.0.0.1', () => console.log('UI_FIXTURE_URL=http://127.0.0.1:' + server.address().port));

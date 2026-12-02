@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ActivityIndicator, Image, ScrollView, Text, View } from 'react-native';
 import { GoPressable } from '@/components/ui/GoPressable';
+import { GoNavigationHand } from '@/components/ui/GoNavigationHand';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { cacheHostedMedia, loadHostedReferences, uploadHostedMedia } from './goSpaceGateway';
@@ -16,6 +17,7 @@ export function SpaceFilesPanel({ userId, spaceId, usage, onOpen, onLayer, onDem
   onLayer: (back: (() => void) | null) => void;
   onDemo?: (mode: '2d' | '3d') => void;
 }) {
+  const hand = useContext(GoNavigationHand);
   const [rows, setRows] = useState<SpaceReference[]>([]);
   const [loading, setLoading] = useState(true), [error, setError] = useState('');
   const [preview, setPreview] = useState<string | null>(null);
@@ -80,18 +82,19 @@ export function SpaceFilesPanel({ userId, spaceId, usage, onOpen, onLayer, onDem
       } else await onOpen(item);
     } catch { if (token === generation.current) setError('No se pudo abrir el archivo. Se conserva en tu espacio.'); }
   };
-  return <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, gap: 12, paddingBottom: 80 }} keyboardShouldPersistTaps="handled">
+  return <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, gap: 12, paddingBottom: 12 }} keyboardShouldPersistTaps="handled">
     <Text style={{ color: '#17365f', fontSize: 22, fontWeight: '800' }}>
       {usage === 'plan' ? 'Planos' : usage === 'photo' ? 'Fotografías' : 'Documentos'}</Text>
     {loading && <ActivityIndicator color="#087deb" />}
     {!!error && <Text accessibilityRole="alert" style={{ color: '#a32932' }}>{error}</Text>}
-    {preview ? <Image source={{ uri: preview }} resizeMode="contain" style={{ width: '100%', height: 420 }} />
-      : rows.filter(row => row.usage === usage).map(row => <GoPressable key={row.attachment.id} onPress={() => open(row)}
+    {preview && <Image source={{ uri: preview }} resizeMode="contain" style={{ width: '100%', height: 420 }} />}
+    <View style={{ marginTop: 'auto', gap: 12, paddingBottom: 8 }}>
+    {!preview && rows.filter(row => row.usage === usage).map(row => <GoPressable key={row.attachment.id} onPress={() => open(row)}
         style={{ minHeight: 58, borderRadius: 16, borderWidth: 1, borderColor: '#dce7f2', padding: 14, backgroundColor: '#fff' }}>
         <Text style={{ color: '#17365f', fontWeight: '700' }}>{row.attachment.name}</Text>
         {row.documentType && <Text style={{ color: '#416b8d' }}>{{ manual: 'Manual', certificate: 'Certificado', warranty: 'Garantía', other: 'Documento' }[row.documentType]}</Text>}
       </GoPressable>)}
-    <View style={{ marginTop: 'auto', gap: 10 }}>
+    <View style={{ gap: 10, ...(hand === 'left' ? { paddingLeft: 80 } : { paddingRight: 80 }) }}>
     {usage === 'plan' && onDemo && <View style={{ flexDirection: 'row', gap: 10 }}>
       {(['2d','3d'] as const).map(mode => <GoPressable key={mode} testID={`space-demo-plan-${mode}`} onPress={() => onDemo(mode)}
         style={{ flex: 1, minHeight: 56, borderRadius: 14, padding: 12, backgroundColor: '#eaf4fd' }}>
@@ -102,6 +105,7 @@ export function SpaceFilesPanel({ userId, spaceId, usage, onOpen, onLayer, onDem
     <GoPressable onPress={importFile} style={{ minHeight: 48, padding: 14, borderRadius: 14, backgroundColor: '#087deb' }}>
       <Text style={{ color: '#fff', textAlign: 'center', fontWeight: '800' }}>{pending.current ? 'Reintentar guardado' : usage === 'plan' ? 'Importar plano' : usage === 'photo' ? 'Añadir fotografía' : 'Añadir documento'}</Text>
     </GoPressable>
+    </View>
     </View>
   </ScrollView>;
 }

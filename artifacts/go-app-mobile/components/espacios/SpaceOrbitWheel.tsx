@@ -3,7 +3,7 @@ import { View, Text, useWindowDimensions } from "react-native";
 import { GoPressable as Pressable } from "@/components/ui/GoPressable";
 import { Feather } from "@expo/vector-icons";
 import { GoAiIdentity } from "@/components/ai/GoAiIdentity";
-import { SpaceOrbitLabel } from './SpaceOrbitLabel';
+import { SpaceOrbitLabel, useSpaceOrbitTypography } from './SpaceOrbitLabel';
 import { spaceCaptureOrbitLayout, spaceCaptureOrbitPositions,
   spaceOrbitLayout, spaceOrbitPositions } from "./spaceOrbit";
 
@@ -28,6 +28,7 @@ export function SpaceOrbitWheel({ actions, variant, onAction, onGoAi, badgeCount
   const layout = isCapture ? spaceCaptureOrbitLayout(width) : spaceOrbitLayout(width, size.height);
   const stations = isCapture ? spaceCaptureOrbitPositions(width, actions.length) : spaceOrbitPositions(width, size.height);
   const diameter = layout.diameter;
+  const typography = useSpaceOrbitTypography(diameter, actions.map(action => action.label));
   const stageStyle = isCapture
     ? { width: "100%" as const, height: layout.minHeight, position: "relative" as const }
     : { flexGrow: 1, minHeight: layout.minHeight, position: "relative" as const };
@@ -55,7 +56,7 @@ export function SpaceOrbitWheel({ actions, variant, onAction, onGoAi, badgeCount
           alignItems: "center", justifyContent: "center", paddingHorizontal: 3, gap: 2 }}>
         <Feather name={action.icon} size={isCapture ? (diameter >= 70 ? 24 : 21)
           : (diameter >= 80 ? 27 : 23)} color="#17365f" />
-        <SpaceOrbitLabel label={action.label} diameter={diameter} />
+        <SpaceOrbitLabel label={action.label} {...typography} />
         {!!count && <View style={{ position: "absolute", right: -1, top: -1, minWidth: 21, height: 21,
           borderRadius: 11, backgroundColor: "#087deb", paddingHorizontal: 3,
           justifyContent: "center", alignItems: "center" }}><Text style={{ color: "#fff", fontSize: 10,
