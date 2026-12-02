@@ -1,0 +1,55 @@
+{
+  "mission": "Desplazamiento manual del conjunto orbital completo",
+  "date": "2026-12-02",
+  "baseMain": "c839902b88a609d067414049d4642ea200062695",
+  "scope": [
+    "Un solo gesto nativo Pan en GO central, activacion a 500 ms, un dedo y bloqueo del cierre vertical durante ese gesto",
+    "Una traslacion comun para GO, orbitas principales/negras y botones blancos; AYUDA recibe las mismas coordenadas desde los mismos valores compartidos",
+    "HUMANITY, ADMIN inferior izquierdo, QR, paneles y navegacion externos conservan su posicion",
+    "Toque corto original intacto. Pulsacion larga y su liberacion no abren IA. Otros modos conservan sus acciones anteriores",
+    "Persistencia local con AsyncStorage existente, por cuenta y alineacion; no sincronizacion remota ni escrituras de negocio"
+  ],
+  "positionRecord": {
+    "keyPrefix": "go_landing_orbit_position_v1",
+    "version": 1,
+    "fields": [
+      "center (puntos de superficie)",
+      "translation (puntos)",
+      "footprint (rectangulo de todas las areas tactiles)",
+      "viewport width/height",
+      "surface x/y/width/height",
+      "alignment",
+      "preset",
+      "savedAt"
+    ],
+    "log": "[landing-orbit-position]: solo coordenadas de interfaz y dimensiones tras confirmar escritura; sin identidad, conversaciones, GPS ni transmision externa",
+    "rotation": "Reproyeccion por dimensiones y limites seguros en visualizacion; no sobreescribe la posicion elegida. Volver a las dimensiones anteriores recupera la preferencia.",
+    "writes": "Solo al soltar correctamente. Cola serial impide que guardados anteriores mas lentos sobrescriban el ultimo; lecturas esperan escrituras pendientes. Cancelacion no guarda."
+  },
+  "verification": {
+    "automated": "Pruebas de limites para siete tamanos (iPhone, Android y tablet), tres presets, ambas lateralidades, ADMIN/USER/BUSINESS; gesto, toque, interrupcion, metadatos, fallos y aislamiento. Persistencia con archivo real y dos instancias independientes, sin tocar datos del propietario.",
+    "nativeCompatibility": "Se reutiliza activateAfterLongPress(500) del RNGH instalado en Expo SDK 58. Inspeccion de implementaciones iOS/Android y evento de cancelacion onEnd(false). Transformacion Babel iOS real: worklets compilados; no se ha ejecutado un gesto fisico por estas pruebas.",
+    "typescript": "tsc -p tsconfig.json --noEmit",
+    "diff": "git diff --check",
+    "knownBaselineTestFailures": [
+      "go-entry-landing.test.mjs: Landing details remain open (selector de un useEffect anterior)",
+      "landing-gestures.test.mjs: calendar header remains (selector de antiguo toggle inline)"
+    ],
+    "baselineFailureEvidence": "Ambos reproducidos sin cambios sobre el codigo publicado c839902, mismos mensajes. No se modifica la logica ni los tests de calendario/detalles fuera de alcance.",
+    "served": "Comprobar manifiesto y bundle iOS 8088, sourcesContent igual al nuevo SHA publicado.",
+    "physical": "Pendiente de Raul: mantener GO 500 ms, arrastrar, soltar, cerrar/reabrir y comprobar todos los accesos en iPhone. No se declara prueba nativa fisica."
+  },
+  "systemsUnchanged": [
+    "PC1",
+    "8089",
+    "Backend/Railway",
+    "Supabase",
+    "API y credenciales",
+    "Tailscale",
+    "Reservas, GO IA y presupuestos",
+    "Fabrica apagada"
+  ],
+  "dependenciesAdded": false,
+  "paidCalls": 0,
+  "officialReference": "https://docs.swmansion.com/react-native-gesture-handler/docs/gestures/pan-gesture/"
+}

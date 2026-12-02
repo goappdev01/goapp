@@ -1,3 +1,5 @@
+import {useLandingOrbitDrag} from "@/hooks/useLandingOrbitDrag";
+import {landingOrbitFootprint} from "@/components/landing/landingOrbitPosition";
 import {LandingSocialPanel} from "@/components/landing/LandingSocialPanel";
 import {landingAccessRect,placeLandingAdminCorner} from "@/components/landing/landingAccessPlacement";
 import {GoPressable} from "@/components/ui/GoPressable";
@@ -13510,12 +13512,11 @@ function HomeScreenContent() {
     // Inner Animated.View: centered within the dock, translated by pan.
     //   pan = (0,0) → orbital center at dock center = bottom-right anchor.
     //   pan.x < 0 → moved left; pan.y < 0 → moved up.
-    // Overflow remains visible. The Landing position is anchored and cannot
-    // be moved by touch; `pan` is reserved for existing safe-layout anchors.
+    // One translation moves the complete Landing; legacy pan still owns other layers.
     return (
-      <View
-        pointerEvents="box-none"
-        style={{
+      <Reanimated.View
+        testID="landing-orbital-group" pointerEvents="box-none"
+        style={[{
           position: "absolute",
           ...(compactLandingActive ? {
             left: compactLandingGeometry.center.x - systemBoundingRadius,
@@ -13523,7 +13524,7 @@ function HomeScreenContent() {
           } : { bottom: insets.bottom + SYSTEM_MARGIN_Y - landingOffsetY, right: dockRight }),
           width: systemBoundingRadius * 2,
           height: systemBoundingRadius * 2,
-        }}
+        }, compactLandingActive ? landingOrbitDrag.style : undefined]}
       >
         <Animated.View
           style={{
@@ -13544,7 +13545,7 @@ function HomeScreenContent() {
         >
           {inner}
         </Animated.View>
-      </View>
+      </Reanimated.View>
     );
   };
 
@@ -14370,6 +14371,21 @@ function HomeScreenContent() {
   const landingAccessSlots={orbital:landingSocialSlotRect,lowerLeft:landingCornerAdminSlot};
   const landingAdminRect=landingAdminAuthorized&&compactLandingActive&&shoppingShortcutVisible&&!adminDashOpen?landingAccessRect("admin",landingAccessSlots):null;
   const landingSocialRect=compactLandingActive&&shoppingShortcutVisible&&!adminDashOpen?landingAccessRect("social",landingAccessSlots):null;
+
+  const landingOrbitDragLayout = {
+    center:compactLandingGeometry.center,
+    footprint:landingOrbitFootprint([...compactLandingGeometry.obstacles.filter(rect=>rect.key!=="reservations"),
+      supportRect,...[compactLandingGeometry.anchored.reservations,landingShoppingRect,landingSocialRect,landingEspaciosRect]
+        .filter((rect):rect is NonNullable<typeof rect>=>!!rect)]),
+    bounds:compactLandingBounds,viewport:{width:landingWindow.width,height:landingWindow.height},
+    surface:{...landingSurfaceOrigin,width:screen.width,height:screen.height},alignment:landingAlignment,preset:uiScale,
+  };
+  const landingOrbitDrag = useLandingOrbitDrag({
+    account:completionIdentity.ready?(completionIdentity.scope?.userId||"device"):null,
+    layout:landingOrbitDragLayout,parentGesture:universalSwipeGesture,onRelease:scheduleResumeBreath,
+    enabled:compactLandingActive&&shoppingShortcutVisible&&!supportMode&&!voiceActive&&kbHeight===0,
+    onError:message=>showToast(message,"error"),
+  });
 
   // Keep the approved header reservation: relocating QR must not shift panels or confirmations.
   const landingHeaderControls = [
@@ -17142,9 +17158,14 @@ function HomeScreenContent() {
                 }}
               />
             )}
-            <TouchableOpacity
-              onPressIn={() => { if (!voiceActive) pauseBreath(); }}
+            <GestureDetector gesture={landingOrbitDrag.gesture}>
+            <View testID="landing-go-drag-handle" collapsable={false}>
+            <GoPressable testID="landing-go-button"
+              accessibilityRole="button" accessibilityLabel="GO"
+              accessibilityHint={landingOrbitDrag.holdToMove?(lang==="en"?"Hold half a second and drag to move all orbits":"Mantén medio segundo y arrastra para mover todas las órbitas"):undefined}
+              onPressIn={() => { landingOrbitDrag.startTouch(); if (!voiceActive) pauseBreath(); }}
               onPress={() => {
+                if (landingOrbitDrag.blocksTap()) return;
                 if (supportMode) {
                   setSupportKind("help"); setSupportOpen(true); setSupportAiRequest(value=>value+1);
                 } else if (voiceActive) {
@@ -17175,6 +17196,7 @@ function HomeScreenContent() {
                 }
               }}
               onLongPress={() => {
+                if (landingOrbitDrag.holdToMove) { landingOrbitDrag.suppressTap(); return; }
                 if (supportMode) {
                   setSupportKind("help"); setSupportOpen(true); setSupportAiRequest(value=>value+1);
                 } else if (!voiceActive) {
@@ -17187,8 +17209,7 @@ function HomeScreenContent() {
                   }
                 }
               }}
-              delayLongPress={450}
-              activeOpacity={0.9}
+              delayLongPress={landingOrbitDrag.holdToMove?500:450}
               style={[
                 styles.goButton,
                 voiceActive
@@ -17216,6 +17237,7 @@ function HomeScreenContent() {
                       borderWidth: 2,
                       borderColor: "#ffffff",
                     },
+                landingOrbitDrag.dragging&&{borderColor:"#FBBF24"},
               ]}
             >
               {voiceActive ? (
@@ -17347,7 +17369,9 @@ function HomeScreenContent() {
                   )}
                 </>
               )}
-            </TouchableOpacity>
+            </GoPressable>
+            </View>
+            </GestureDetector>
           </Animated.View>
 
 
@@ -24898,14 +24922,14 @@ function HomeScreenContent() {
 
 
       {!anyOverlayOpen && !goAuthOpen && !empresaOpen && !adminDashOpen && !rutasMode && kbHeight === 0 && (
-        <View testID="landing-support-orbit" style={{position:"absolute",left:supportRect.x,top:supportRect.y,width:supportRect.width,height:supportRect.height,alignItems:"center",justifyContent:"center",zIndex:100,
-          paddingTop:!compactLandingActive&&!supportMode&&landingCornerPair?1:0}}>
+        <Reanimated.View testID="landing-support-orbit" style={[{position:"absolute",left:supportRect.x,top:supportRect.y,width:supportRect.width,height:supportRect.height,alignItems:"center",justifyContent:"center",zIndex:100,
+          paddingTop:!compactLandingActive&&!supportMode&&landingCornerPair?1:0}, compactLandingActive ? landingOrbitDrag.helpStyle : undefined]}>
           {supportMode ? <GoCloseButton level="container" preserveTouchSize touchSize={supportRect.width} accessibilityLabel="Salir del modo ayuda" onPress={toggleLandingHelp}/> : (
             <LandingSpecialShortcut testID="landing-help-button" label="AYUDA" icon="message-circle"
               left={0} top={0} touchSize={supportRect.width} visualSize={fourthLevel.visualSize} onPress={toggleLandingHelp}/>
 
           )}
-        </View>
+        </Reanimated.View>
       )}
       {landingAdminAuthorized && landingAdminRect && <View testID="landing-admin-corner" pointerEvents="box-none" style={{position:"absolute",left:landingAdminRect.x,top:landingAdminRect.y,width:fourthLevel.touchSize,height:fourthLevel.touchSize,zIndex:110}}>
         <LandingAdminShortcut touchSize={fourthLevel.touchSize} visualSize={fourthLevel.visualSize}
