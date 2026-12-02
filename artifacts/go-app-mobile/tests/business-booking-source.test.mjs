@@ -402,6 +402,9 @@ test('compact contact rows load legacy numbers, share the country selector and p
   assert.match(h.text(row(field).children[0].children[1]),/\+44/);
   row(field).children[1].props.onChangeText(pasted);
   await h.turn();
+  assert.equal(row(field).children[1].props.value,pasted,'pasted text stays untouched until editing ends');
+  row(field).children[1].props.onEndEditing({nativeEvent:{text:pasted}});
+  await h.turn();
   assert.equal(row(field).children[1].props.value,national);
   const reopened=f.make();
   await reopened.load();
@@ -409,6 +412,45 @@ test('compact contact rows load legacy numbers, share the country selector and p
   assert.equal(reopened.getSnapshot().config[normalized],'+44'+national);
   assert.equal(reopened.getSnapshot().config.countryCode,'GB');
  }
+});
+
+test('phone entry keeps native text stable while editing, validates on end, and persists an explicitly cleared optional landline', async () => {
+ const h=await wizardFixture(), f=h.dataFixture();
+ await f.store.updateConfig({businessName:'Empresa local',sectorId:'belleza',subId:'unas',countryCode:'ES',phone:'+34 912 345 678',mobile:'612345678',whatsapp:'612345679'});
+ const ui=h.uiFixture(f),Screen=ui.load('components/empresa/EmpresaConfigScreen.tsx').EmpresaConfigScreen;
+ const props={onBack(){},startAtSteps:true,initialStep:1};
+ const render=()=>ui.render(Screen,props);
+ const input=field=>{
+  const step=h.component(render(),'StepUbicacion'),form=ui.render(step.type,step.props);
+  return {form,node:h.nodes(form).find(node=>node.type==='TextInput'&&node.props.accessibilityLabel===field)};
+ };
+ let current=input('biz_landline');assert.equal(current.node.props.value,'912345678');
+ current.node.props.onFocus();current.node.props.onChangeText('912');await h.turn();
+ current=input('biz_landline');assert.equal(current.node.props.value,'912','partial deletion is not reformatted');
+ assert.equal(h.nodes(current.form).some(node=>node.props.accessibilityRole==='alert'),false,'no validation error while typing');
+ current.node.props.onChangeText('912345678');await h.turn();current=input('biz_landline');
+ assert.equal(current.node.props.value,'912345678','replacement text remains exactly as entered');
+ current.node.props.onEndEditing({nativeEvent:{text:'912345678'}});await h.turn();
+ assert.equal(f.store.getSnapshot().config.phone,'912345678');assert.equal(f.store.getSnapshot().config.phoneE164,'+34912345678');
+
+ current=input('Móvil');current.node.props.onFocus();current.node.props.onChangeText('612');await h.turn();current=input('Móvil');
+ assert.equal(current.node.props.value,'612');assert.equal(h.nodes(current.form).some(node=>node.props.accessibilityRole==='alert'),false);
+ current.node.props.onEndEditing({nativeEvent:{text:'612'}});await h.turn();current=input('Móvil');
+ assert.equal(h.nodes(current.form).some(node=>node.props.accessibilityRole==='alert'),true,'invalid number is explained after editing ends');
+ current.node.props.onFocus();current.node.props.onChangeText('612345678');await h.turn();current=input('Móvil');
+ assert.equal(h.nodes(current.form).some(node=>node.props.accessibilityRole==='alert'),false,'editing resumes without an intrusive live error');
+ current.node.props.onEndEditing({nativeEvent:{text:'612345678'}});await h.turn();
+ assert.equal(f.store.getSnapshot().config.mobile,'612345678');assert.equal(f.store.getSnapshot().config.mobileE164,'+34612345678');
+
+ current=input('biz_landline');current.node.props.onFocus();current.node.props.onChangeText('');await h.turn();current=input('biz_landline');
+ assert.equal(current.node.props.value,'','full deletion stays empty');
+ current.node.props.onEndEditing({nativeEvent:{text:''}});await h.turn();
+ let saved=f.store.getSnapshot().config;assert.equal(saved.phone,'');assert.equal(saved.phoneE164,'');
+ const reopened=f.make();await reopened.load();saved=reopened.getSnapshot().config;
+ assert.equal(saved.phone,'','cleared landline survives reload');assert.equal(saved.phoneE164,'','old normalized phone is not restored');
+ assert.equal(saved.mobile,'612345678');assert.equal(saved.whatsapp,'612345679');
+ const next=h.nodes(render()).find(node=>node.props.testID==='business-wizard-next');assert.equal(next.props.disabled,false,'a valid mobile is enough to continue with the optional fixed line empty');
+ await ui.unmount(Screen);
 });
 
 test('the header opens the actual business dropdown and selecting another company preserves both independent configurations', async () => {

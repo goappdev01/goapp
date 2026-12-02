@@ -122,6 +122,7 @@ function blockDemoExternal(lang: string) {
 // Local format validation does not prove number ownership or WhatsApp registration.
 export type BusinessPhoneCountry = "ES" | "US" | "GB" | "FR" | "BR";
 type BusinessPhoneKind = "landline" | "mobile" | "whatsapp";
+type BusinessPhoneField = "phone" | "mobile" | "whatsapp";
 const PHONE_PLANS = {
   ES: { prefix: "34", min: 9, max: 9, trunk: false },
   US: { prefix: "1", min: 10, max: 10, trunk: false },
@@ -552,7 +553,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
   // Paso Ubicación (1) — el botón Siguiente se activa cuando:
   //   a) el usuario tiene al menos un campo de contacto relleno, o
   //   b) ha desplazado la pantalla lo suficiente para ver CONTACTO (~80 px)
-  const hasContact = !!(config.phone?.trim() || config.whatsapp?.trim());
+  const hasContact = !!(config.phone?.trim() || config.mobile?.trim() || config.whatsapp?.trim());
   const canProceed = currentStep !== 1 || hasContact || contactSectionSeen;
 
   const advanceBusy = useRef(false);
@@ -1013,6 +1014,29 @@ function StepUbicacion({ onFocusField }: { onFocusField?: (input: TextInputInsta
   });
   const country = isPhoneCountry(config.countryCode) ? config.countryCode : fallbackCountry;
   const selectedCountry = PHONE_COUNTRIES.find(item => item.code === country)!;
+  const [phoneDrafts, setPhoneDrafts] = useState<Record<BusinessPhoneField, string>>(() => ({
+    phone: businessPhoneInput(config.phone ?? "", country),
+    mobile: businessPhoneInput(config.mobile ?? "", country),
+    whatsapp: businessPhoneInput(config.whatsapp ?? "", country),
+  }));
+  const [phoneTouched, setPhoneTouched] = useState<Partial<Record<BusinessPhoneField, boolean>>>({});
+  const editingPhoneFields = useRef(new Set<BusinessPhoneField>());
+  useEffect(() => {
+    const saved: Record<BusinessPhoneField, string> = {
+      phone: businessPhoneInput(config.phone ?? "", country),
+      mobile: businessPhoneInput(config.mobile ?? "", country),
+      whatsapp: businessPhoneInput(config.whatsapp ?? "", country),
+    };
+    setPhoneDrafts(previous => {
+      let changed = false;
+      const next = { ...previous };
+      for (const field of ["phone", "mobile", "whatsapp"] as const) {
+        if (editingPhoneFields.current.has(field) || next[field] === saved[field]) continue;
+        next[field] = saved[field]; changed = true;
+      }
+      return changed ? next : previous;
+    });
+  }, [country, config.phone, config.mobile, config.whatsapp]);
   useEffect(() => {
     if (config.countryCode) return;
     let active = true;
@@ -1076,9 +1100,9 @@ function StepUbicacion({ onFocusField }: { onFocusField?: (input: TextInputInsta
     [...PHONE_COUNTRIES.map(item => ({ text: item.flag + " " + item.countryName + " " + item.prefix, onPress: () => {
       setFallbackCountry(item.code);
       updateConfig({ countryCode: item.code,
-        phoneE164: validateBusinessPhone(config.phone ?? "", item.code, "landline").international,
-        mobileE164: validateBusinessPhone(config.mobile ?? "", item.code, "mobile").international,
-        whatsappE164: validateBusinessPhone(config.whatsapp ?? "", item.code).international });
+        phoneE164: validateBusinessPhone(phoneDrafts.phone, item.code, "landline").international,
+        mobileE164: validateBusinessPhone(phoneDrafts.mobile, item.code, "mobile").international,
+        whatsappE164: validateBusinessPhone(phoneDrafts.whatsapp, item.code).international });
     } })), { text: t("biz_cancel"), style: "cancel" as const }]);
   const contacts: Array<{ field: "phone" | "mobile" | "whatsapp"; normalized: "phoneE164" | "mobileE164" | "whatsappE164"; kind: BusinessPhoneKind; label: string; icon: "phone" | "smartphone" | "message-circle"; color: string }> = [
     { field: "phone", normalized: "phoneE164", kind: "landline", label: t("biz_landline"), icon: "phone", color: activityColor(BLUE) },
@@ -1102,7 +1126,7 @@ function StepUbicacion({ onFocusField }: { onFocusField?: (input: TextInputInsta
         <Feather name="navigation" size={15} color={activityColor(GREEN)} /><Text style={c.gpsBtnTxt}>{t("biz_use_current_location")}</Text>
       </TouchableOpacity>
       {contacts.map(contact => {
-        const value = config[contact.field] ?? "";
+        const value = phoneDrafts[contact.field] ?? "";
         const checked = validateBusinessPhone(value, country, contact.kind);
         const shortLabel = contact.field === "whatsapp" ? "WhatsApp" : contact.label;
         return (
@@ -1118,16 +1142,33 @@ function StepUbicacion({ onFocusField }: { onFocusField?: (input: TextInputInsta
                 </TouchableOpacity>
               </View>
               <TextInput ref={input => { contactInputs.current[contact.field] = input; }}
-                onFocus={() => { const input = contactInputs.current[contact.field]; if (input) onFocusField?.(input); }}
-                style={[c.nameInput, c.contactInput, { flexBasis: contactInputWidth }]} value={businessPhoneInput(value, country)}
+                onFocus={() => {
+                  editingPhoneFields.current.add(contact.field);
+                  setPhoneTouched(previous => previous[contact.field] ? { ...previous, [contact.field]: false } : previous);
+                  const input = contactInputs.current[contact.field]; if (input) onFocusField?.(input);
+                }}
+                style={[c.nameInput, c.contactInput, { flexBasis: contactInputWidth }]} value={value}
                 accessibilityLabel={contact.label} placeholder={lang === "en" ? "Number" : "Número"} placeholderTextColor={DIM}
                 keyboardType="phone-pad" textContentType="telephoneNumber" autoComplete="tel" returnKeyType="done" maxLength={64}
                 onChangeText={input => {
-                  const national = businessPhoneInput(input, country), result = validateBusinessPhone(input, country, contact.kind);
-                  updateConfig({ [contact.field]: national, [contact.normalized]: result.international, countryCode: country });
+                  const result = validateBusinessPhone(input, country, contact.kind);
+                  setPhoneDrafts(previous => previous[contact.field] === input ? previous : { ...previous, [contact.field]: input });
+                  setPhoneTouched(previous => previous[contact.field] ? { ...previous, [contact.field]: false } : previous);
+                  updateConfig({ [contact.field]: input, [contact.normalized]: result.international, countryCode: country });
+                }}
+                onEndEditing={event => {
+                  const input = event.nativeEvent.text ?? phoneDrafts[contact.field] ?? "";
+                  const result = validateBusinessPhone(input, country, contact.kind);
+                  // Keep invalid/partial text intact for correction. Empty optional fields
+                  // are valid and explicitly persist both the empty value and empty E.164.
+                  const saved = result.valid ? result.national : input;
+                  editingPhoneFields.current.delete(contact.field);
+                  setPhoneDrafts(previous => previous[contact.field] === saved ? previous : { ...previous, [contact.field]: saved });
+                  setPhoneTouched(previous => previous[contact.field] ? previous : { ...previous, [contact.field]: true });
+                  updateConfig({ [contact.field]: saved, [contact.normalized]: result.international, countryCode: country });
                 }} />
             </View>
-            {!checked.valid && <Text accessibilityRole="alert" style={{ color: RED, fontSize: 12, marginTop: 5 }}>
+            {phoneTouched[contact.field] && !checked.valid && <Text accessibilityRole="alert" style={{ color: RED, fontSize: 12, marginTop: 5 }}>
               {businessPhoneError(value, country, contact.kind, lang)}
             </Text>}
           </View>
