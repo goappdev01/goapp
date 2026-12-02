@@ -14,7 +14,7 @@ if (!$config.gitExecutable) {
   $existingGit=(Get-Command git.exe -ErrorAction Stop).Source
   Copy-Item -LiteralPath $resolvedConfig -Destination ($resolvedConfig+'.before-git-path') -ErrorAction Stop
   $config | Add-Member -NotePropertyName gitExecutable -NotePropertyValue $existingGit
-  $config | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $resolvedConfig -Encoding utf8
+  [IO.File]::WriteAllText($resolvedConfig, ($config | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
 }
 $owner=[Security.Principal.WindowsIdentity]::GetCurrent().Name
 if ($InstallLogonTask) {

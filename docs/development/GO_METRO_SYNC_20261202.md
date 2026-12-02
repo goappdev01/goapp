@@ -68,3 +68,6 @@ El checkout 8088 no tenía remoto `origin`: las actualizaciones anteriores llega
 La tarea por usuario `GO Metro MAIN Sync - DESKTOP-D05P009` se instaló y arrancó. Su entorno no hereda el PATH temporal de Codex y la primera ejecución detectó SYNC_ENOENT. El instalador conserva la ruta del Git existente como gitExecutable en la configuración local, sin cambiar variables globales. El motor y el sello utilizan esa ruta también al ejecutarse fuera de Codex. Se añade una regresión con PATH vacío.
 
 La comprobación real corrigió además el límite de salida Git (el Landing supera 1 MB) y la conservación del salto de línea final en comparaciones de fuentes. La prueba incluye un archivo de más de 1 MB con salto final y rechaza código distinto aunque responda HTTP 200. No se relajan las comprobaciones para obtener un resultado positivo.
+
+
+El instalador escribe la configuración UTF-8 sin BOM también en Windows PowerShell, para que el mismo JSON sea compatible con Node. Se conserva la configuración previa antes de completar la ruta de Git. La tarea de PC2 usa el usuario interactivo autorizado, sin contraseña ni elevación global; los Metros permanecen independientes de su parada o arranque.
