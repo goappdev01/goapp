@@ -104,22 +104,26 @@ test('without a common baseline, complete copies remain intact and incompatible 
     assert.equal(p.remote.current.lists[0].id,p.row.id);assert.equal(p.first.doc().items.length,2);
   }finally{p.close();}
 });
-test('the actual Compras screen opens the review, displays both quantities and confirms once',async()=>{
+test('Compras keeps the approved orbits and navigation; reviewing quantities is optional and returns to the same screen',async()=>{
   const p=await pair();let ui;try{
     const review=await conflict(p),field=review.conflicts.find(field=>field.path.at(-1)==='quantity');
     p.first.api=()=>p.api;ui=await shoppingUI(p.first,{startList:false});
-    assert.ok(ui.hosts.has('shopping-conflict-review'));assert.match(ui.container.textContent,/Leche × 2/);assert.match(ui.container.textContent,/Leche × 5/);
-    assert.equal(ui.hosts.get('shopping-conflict-apply').disabled,true);assert.equal(ui.hosts.has('shopping-seven-orbits'),false);
-    const index=review.conflicts.findIndex(value=>value.id===field.id);await ui.tap('shopping-conflict-'+index+'-remote');
+    assert.ok(ui.hosts.has('shopping-seven-orbits'));assert.ok(ui.hosts.has('shopping-search-open'));assert.ok(ui.hosts.has('shopping-manage-lists'));assert.ok(ui.hosts.has('shopping-list'));
+    assert.equal(ui.hosts.has('shopping-conflict-review'),false);assert.equal(p.first.doc().items[0].quantity,2);assert.equal(p.remote.current.lists[0].note.shopping.items[0].quantity,5);
+    await ui.tap('shopping-conflict-open-orbit');assert.ok(ui.hosts.has('shopping-conflict-review'));assert.match(ui.container.textContent,/Leche · Cantidad/);assert.match(ui.container.textContent,/Este dispositivo: 2/);assert.match(ui.container.textContent,/Otro dispositivo: 5/);
+    assert.equal(ui.hosts.get('shopping-conflict-apply').disabled,true);
+    await ui.tap('shopping-conflict-back');assert.equal(ui.hosts.has('shopping-conflict-review'),false);assert.ok(ui.hosts.has('shopping-seven-orbits'));
+    await ui.tap('shopping-conflict-open-orbit');const index=review.conflicts.findIndex(value=>value.id===field.id);await ui.tap('shopping-conflict-'+index+'-remote');
     const before=p.remote.writes;await ui.run(()=>{const apply=ui.hosts.get('shopping-conflict-apply');apply.onPress();apply.onPress();});await ui.idle();
     assert.equal(p.first.doc().items[0].quantity,5);assert.equal(p.remote.writes,before+1);
-    assert.equal(ui.hosts.has('shopping-conflict-review'),false);assert.ok(ui.hosts.has('shopping-item-'+p.milk.id));
+    assert.equal(ui.hosts.has('shopping-conflict-review'),false);assert.ok(ui.hosts.has('shopping-seven-orbits'),'confirmation does not redirect away from the original Landing');
+    await ui.tap('shopping-list');assert.ok(ui.hosts.has('shopping-item-'+p.milk.id));
     await ui.tap('shopping-more');await ui.tap('shopping-recovery-copies');
     const copies=JSON.parse(ui.calls.find(call=>call[0]==='share')[1].message);
-    assert.equal(copies[0].value.review.local[0].note.shopping.items[0].quantity,2);
-    assert.equal(copies[0].value.review.remote.lists[0].note.shopping.items[0].quantity,5);
+    assert.equal(copies[0].value.review.local[0].note.shopping.items[0].quantity,2);assert.equal(copies[0].value.review.remote.lists[0].note.shopping.items[0].quantity,5);
   }finally{await ui?.close();p.close();}
 });
+
 test('same-instance mutations are serialized through acknowledgement and keep independent quantities',async()=>{
   const p=await pair();try{
     await Promise.all([[p.milk.id,4],[p.bread.id,6]].map(([id,value],index)=>p.api.runShoppingOperation(p.first.disk.scope,p.first.disk.active,{type:'quantity',id,value,operationId:'parallel-'+index},p.row.id)));
@@ -152,14 +156,14 @@ test('a local edit made while the sync marker is read is merged from the latest 
   }finally{p.close();}
 });
 
-test('an already open Compras screen routes list refresh conflicts into the same review',async()=>{
+test('list refresh keeps Mis listas usable and exposes a separate voluntary review',async()=>{
   const p=await pair();let ui;try{
     p.first.api=()=>p.api;ui=await shoppingUI(p.first,{startList:false});
-    assert.ok(ui.hosts.has('shopping-manage-lists'));
     await ui.run(()=>conflict(p));await ui.tap('shopping-manage-lists');await ui.idle();
-    assert.ok(ui.hosts.has('shopping-conflict-review'));assert.match(ui.container.textContent,/Leche × 2/);assert.match(ui.container.textContent,/Leche × 5/);
-    await p.first.disk.setUser('another-user');
-    await assert.rejects(()=>p.api.shoppingRecoveryCopies(p.first.disk.scope,p.first.disk.active),/cuenta|usuario|sesión/i);
+    assert.ok(ui.hosts.has('shopping-lists-content'));assert.equal(ui.hosts.has('shopping-conflict-review'),false);
+    await ui.tap('shopping-conflict-open-lists');assert.ok(ui.hosts.has('shopping-conflict-review'));assert.match(ui.container.textContent,/Este dispositivo: 2/);assert.match(ui.container.textContent,/Otro dispositivo: 5/);
+    await ui.tap('shopping-conflict-back');assert.ok(ui.hosts.has('shopping-lists-content'));
+    await p.first.disk.setUser('another-user');await assert.rejects(()=>p.api.shoppingRecoveryCopies(p.first.disk.scope,p.first.disk.active),/cuenta|usuario|sesión/i);
   }finally{await ui?.close();p.close();}
 });
 
@@ -207,4 +211,64 @@ test('no-baseline arrays without safe IDs remain explicit conflicts while one-si
   assert.deepEqual(copy(result.note.shopping.categoryOrder),['food','home']);assert.deepEqual(copy(result.note.shopping.operations),['op-b','op-a']);
   assert.deepEqual(copy(result.localOnly),{unknown:'preserved'});assert.deepEqual(copy(result.remoteOnly),{unknown:'also preserved'});
   assert.deepEqual(local,originalLocal);assert.deepEqual(remote,originalRemote);
+});
+
+test('technical creation/update/catalog stamps reconcile internally, retaining exact originals without a choice',async()=>{
+  const p=await pair();let ui;try{
+    const base=copy(p.first.disk.rows[0]),local=copy(base),remote=copy(base);
+    local.createdAt=1700000000100;remote.createdAt=1700000000200;local.updatedAt=1700000000300;remote.updatedAt=1700000000400;
+    local.note.shopping.items[0].catalogStamp=1700000000500;remote.note.shopping.items[0].catalogStamp=1700000000600;
+    await p.first.disk.store.updateGoLog(rows=>({entries:rows.map(row=>row.id===base.id?local:row),result:null}));
+    const snapshot=p.remote.current;snapshot.revision++;snapshot.lists=[remote];p.remote.current=snapshot;
+    const merged=recovery.buildShoppingRecovery([local],snapshot,null,base.id);
+    assert.equal(merged.conflicts.length,0);assert.equal(merged.merged[0].createdAt,local.createdAt);assert.equal(merged.merged[0].updatedAt,remote.updatedAt);
+    assert.equal(merged.merged[0].note.shopping.items[0].catalogStamp,remote.note.shopping.items[0].catalogStamp);
+    await p.a.syncShopping(p.first.disk.scope,p.first.disk.active);
+    const copies=await p.api.shoppingRecoveryCopies(p.first.disk.scope,p.first.disk.active);
+    assert.deepEqual(copy(copies[0].value.review.local),[local]);assert.deepEqual(copy(copies[0].value.review.remote),snapshot);
+    p.first.api=()=>p.api;ui=await shoppingUI(p.first,{startList:false});assert.ok(ui.hosts.has('shopping-seven-orbits'));assert.equal(ui.hosts.has('shopping-conflict-review'),false);
+    assert.doesNotMatch(ui.container.textContent,/createdAt|updatedAt|catalogStamp|170000000/);
+    await p.b.syncShopping(p.second.scope,p.second.active);assert.deepEqual(copy(p.second.rows),copy(p.first.disk.rows));
+  }finally{await ui?.close();p.close();}
+});
+
+test('a conflicted view is read-only and cannot bypass the guarded write path, even after reopening',async()=>{
+  const p=await pair();let ui;try{
+    await conflict(p);const local=copy(p.first.disk.rows),remote=p.remote.current,writes=p.remote.writes;
+    const view=await p.api.openShoppingView(p.first.disk.scope,p.first.disk.active);assert.ok(view.recovery);assert.equal(view.entry.id,p.row.id);assert.equal(view.entry.note.shopping.items[0].quantity,2);
+    assert.deepEqual(copy(p.first.disk.rows),local);assert.deepEqual(p.remote.current,remote);assert.equal(p.remote.writes,writes);
+    await assert.rejects(()=>p.api.runShoppingOperation(p.first.disk.scope,p.first.disk.active,{type:'quantity',id:p.milk.id,value:99,operationId:'must-not-write'},p.row.id),error=>error.code==='SHOPPING_SYNC_CONFLICT');
+    assert.deepEqual(copy(p.first.disk.rows),local);assert.deepEqual(p.remote.current,remote);
+    await p.first.disk.reopen();const restarted=loadSync(p.first.disk,p.first.model,p.remote),api=loadApi(p.first.disk,p.first.model,restarted);p.first.api=()=>api;
+    ui=await shoppingUI(p.first,{startList:false,width:375});assert.ok(ui.hosts.has('shopping-seven-orbits'));
+    await ui.tap('shopping-list');assert.ok(ui.hosts.has('shopping-item-'+p.milk.id));assert.equal(ui.hosts.has('shopping-conflict-review'),false);
+    await ui.tap('shopping-conflict-open-list');assert.ok(ui.hosts.has('shopping-conflict-review'));await ui.tap('shopping-conflict-back');assert.ok(ui.hosts.has('shopping-item-'+p.milk.id));
+    const archive=await api.shoppingRecoveryCopies(p.first.disk.scope,p.first.disk.active);assert.ok(archive.length);assert.deepEqual(copy(archive[0].value.review.local),local);assert.deepEqual(copy(archive[0].value.review.remote),remote);
+    assert.equal(p.remote.writes,writes);
+  }finally{await ui?.close();p.close();}
+});
+
+test('only human-readable labels and values are presented, without technical field names or raw JSON',()=>{
+  const review={local:[{id:'one',note:{title:'Compra',shopping:{items:[]}}}],remote:{lists:[]}};
+  assert.equal(recovery.shoppingConflictLabel(review,{listId:'one',path:['note','unknownTechnicalProperty']}),'Compra · Detalle pendiente');
+  assert.equal(recovery.shoppingRecoveryValue({createdAt:1700000000000,revision:99,operationId:'private-id'}),'Información conservada');
+  assert.equal(recovery.shoppingRecoveryValue(1700000000000),'Información conservada');
+});
+
+test('catalog browsing, pending quantities and the original bottom navigation remain available during a real conflict',async()=>{
+  const p=await pair();let ui;try{
+    await conflict(p);p.first.api=()=>p.api;ui=await shoppingUI(p.first,{startList:false,width:375,handedness:'left'});
+    await ui.tap('shopping-orbit-bakery-hit');const group=[...ui.hosts].find(([id,p])=>id.startsWith('shopping-subgroup-')&&p.accessibilityLabel==='Panadería y repostería');await ui.tap(group[0]);
+    const row='shopping-catalog-bakery-Pan común';assert.ok(ui.hosts.has(row));await ui.tap(row);await ui.tap(row+'-plus');
+    assert.equal(ui.hosts.get(row+'-quantity-value').children,2);const before=p.remote.current,writes=p.remote.writes;
+    await ui.tap('shopping-catalog-save');assert.ok(ui.hosts.has(row));assert.equal(ui.hosts.get(row+'-quantity-value').children,2,'a rejected save preserves pending selection');
+    assert.deepEqual(p.remote.current,before);assert.equal(p.remote.writes,writes);assert.doesNotMatch(ui.container.textContent,/createdAt|catalogStamp|operationId/);assert.equal(ui.hosts.has('shopping-conflict-review'),false);
+  }finally{await ui?.close();p.close();}
+});
+
+test('the non-blocking read still rejects a changed identity or inactive scope',async()=>{
+  const p=await pair();try{
+    await conflict(p);await assert.rejects(()=>p.api.openShoppingView(p.first.disk.scope,()=>false),/cuenta|contexto|cambiado/i);
+    await p.first.disk.setUser('different-owner');await assert.rejects(()=>p.api.openShoppingView(p.first.disk.scope,p.first.disk.active),/cuenta|usuario|sesión/i);
+  }finally{p.close();}
 });

@@ -50,6 +50,24 @@ export async function openShoppingNote(scope:TaskScope,active:()=>boolean,listId
   });
   const saved=await verified(entry,undefined,scope,active);await selectShoppingList(scope,active,saved.id);return saved;
 }
+/** Read access stays available during a conflict. This projection is never written or used to authorize a mutation. */
+export async function shoppingListsView(scope:TaskScope,active:()=>boolean){
+  await check(scope,active);let recovery:ShoppingRecoveryReview|null=null;
+  try{await syncShopping(scope,active);}catch(error){recovery=shoppingConflictReview(error);if(!recovery)throw error;}
+  await check(scope,active);
+  const lists=recovery?JSON.parse(JSON.stringify(recovery.merged)) as GoEntry[]:(await readGoLog()).filter(row=>noteInScope(row,scope)&&row.note?.shopping!==undefined);
+  for(const row of lists){if(!noteInScope(row,scope))throw Error("La lista no pertenece a esta cuenta.");validateShopping(row.note!.shopping!);}
+  const activeListId=recovery?.localActiveListId||await AsyncStorage.getItem(activeListKey(scope))||recovery?.remote.activeListId||undefined;
+  await check(scope,active);return {lists,recovery,activeListId};
+}
+export async function openShoppingView(scope:TaskScope,active:()=>boolean,listId?:string){
+  const view=await shoppingListsView(scope,active),selected=listId||view.activeListId;
+  if(selected&&!view.lists.some(row=>row.id===selected))throw Error("No se encuentra la lista activa guardada. Se conservan las copias sin crear una sustitución.");
+  const existing=canonical(view.lists,scope,selected);
+  if(existing){if(!view.recovery&&view.activeListId!==existing.id)await selectShoppingList(scope,active,existing.id);await check(scope,active);return {...view,entry:existing};}
+  if(view.recovery)throw Error("Las listas se conservan. Revisa los cambios antes de crear otra lista.");
+  const entry=await openShoppingNote(scope,active,listId);return {...view,entry,lists:[entry,...view.lists]};
+}
 /** A deleted shopping list remains in the trash until its owner explicitly confirms restoration. */
 export async function restoreShoppingNote(scope:TaskScope,active:()=>boolean,noteId:string):Promise<GoEntry>{
   await check(scope,active);

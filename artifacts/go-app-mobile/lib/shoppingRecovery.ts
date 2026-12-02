@@ -35,6 +35,13 @@ export function buildShoppingRecovery(local:GoEntry[],remote:ShoppingRemoteSnaps
   }
   function merge(listId:string,path:string[],base:unknown,left:unknown,right:unknown):unknown{
     if(sameShoppingValue(left,right))return clone(left);
+    // These stamps describe storage, not a choice about a product. Keep exact originals in checkpoints.
+    const stamp=path.at(-1);
+    if(stamp==="createdAt"||stamp==="updatedAt"||stamp==="catalogStamp"){
+      const time=(value:unknown)=>typeof value==="number"&&Number.isFinite(value)?value:typeof value==="string"&&/^\d{4}-\d{2}-\d{2}T/.test(value)?Date.parse(value):NaN;
+      const a=time(left),b=time(right);
+      if(Number.isFinite(a)&&Number.isFinite(b))return clone(stamp==="createdAt"?(a<=b?left:right):(a>=b?left:right));
+    }
     if(sameShoppingValue(left,base))return clone(right);
     if(sameShoppingValue(right,base))return clone(left);
     const field=path.at(-1);
@@ -89,19 +96,22 @@ export function resolveShoppingRecovery(review:ShoppingRecoveryReview,choices:Sh
 const fieldNames:Record<string,string>={quantity:"Cantidad",name:"Producto",unit:"Unidad",bought:"Cogido",selected:"En la lista",notes:"Notas",title:"Nombre de lista",store:"Supermercado",pendingEditor:"Borrador",prices:"Precios",deleted:"Papelera",estado:"Estado",categoryOrder:"Orden de categorías",order:"Orden",preferredStore:"Supermercado preferido",brand:"Marca",format:"Formato"};
 export function shoppingConflictLabel(review:ShoppingRecoveryReview,field:ShoppingConflict):string{
   const row=review.local.find(row=>row.id===field.listId)||review.remote.lists.find(row=>row.id===field.listId);
-  const items=row?.note?.shopping?.items??[],item=items.find(item=>field.path.includes(item.id));
-  return (row?.note?.title||"Lista")+" · "+(item?item.name+" · ":"")+(field.path.length?(fieldNames[field.path.at(-1)!]||field.path.at(-1)):"Lista completa");
+  const items=[...(row?.note?.shopping?.items??[]),...(review.remote.lists.find(row=>row.id===field.listId)?.note?.shopping?.items??[])],item=items.find(item=>field.path.includes(item.id));
+  return (row?.note?.title||"Lista")+" · "+(item?item.name+" · ":"")+(field.path.length?(fieldNames[field.path.at(-1)!]||"Detalle pendiente"):"Lista completa");
 }
 export function shoppingRecoveryValue(value:unknown):string{
   if(value===undefined)return "No figura en esta versión";
   if(value===null)return "Sin valor";
   if(typeof value==="boolean")return value?"Sí":"No";
-  if(typeof value!=="object")return String(value);
+  if(typeof value!=="object")return typeof value==="number"&&Math.abs(value)>1e11?"Información conservada":String(value);
   if(Array.isArray(value))return value.map(shoppingRecoveryValue).join(" · ")||"Vacío";
   const record=value as Record<string,unknown>;
   if(record.note&&typeof record.note==="object"){
     const note=record.note as {title?:string;shopping?:{items?:{name:string;quantity:number;unit:string;selected:boolean;bought:boolean}[]}};
     return (note.title||"Lista")+"\n"+(note.shopping?.items??[]).map(item=>item.name+" × "+item.quantity+" "+item.unit+(item.bought?" · Cogido":item.selected?" · Pendiente":" · Fuera de la lista")).join("\n");
   }
-  return JSON.stringify(value);
+  if(typeof record.name==="string")return record.name+(typeof record.quantity==="number"?" × "+record.quantity+(typeof record.unit==="string"?" "+record.unit:""):"");
+  if(typeof record.price==="number")return record.price+" "+(record.currency||"EUR")+(typeof record.store==="string"?" · "+record.store:"");
+  if(typeof record.title==="string")return record.title;
+  return "Información conservada";
 }

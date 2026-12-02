@@ -22,7 +22,7 @@ import { useGoNotification } from "@/contexts/GoNotificationContext";
 import type { TaskScope } from "@/lib/goTaskReminders";
 import { subscribeGoLog, getGoLogSnapshot } from "@/lib/goLogStore";
 import { noteInScope } from "@/lib/unifiedNotes";
-import { createShoppingList, deleteShoppingList, listShoppingLists, openShoppingNote, oldShoppingNotes, renameShoppingList, restoreShoppingNote, runShoppingOperation, shoppingRecoveryCopies, recoverShoppingNotes, shoppingConflictReview, ShoppingNoteDeletedError } from "@/lib/shoppingNoteStore";
+import { createShoppingList, deleteShoppingList, listShoppingLists, oldShoppingNotes, renameShoppingList, restoreShoppingNote, runShoppingOperation, shoppingRecoveryCopies, recoverShoppingNotes, shoppingConflictReview, openShoppingView, shoppingListsView, ShoppingNoteDeletedError } from "@/lib/shoppingNoteStore";
 import { shoppingConflictLabel, shoppingRecoveryValue, type ShoppingRecoveryReview, type ShoppingRecoveryChoices } from "@/lib/shoppingRecovery";
 import { isShoppingQuantity, legacyShoppingCandidates, SHOPPING_QUANTITY_ERROR, sameShoppingPresentation, shoppingEditor, shoppingEstimate, shoppingId, shoppingName, shoppingPresentationPrice, stepShoppingDraftQuantity, stepShoppingQuantity, suggestShoppingCategory, visibleShopping, groupedShopping,
   SHOPPING_CATEGORIES, type ShoppingDocument, type ShoppingEditorDraft, type ShoppingFilter, type ShoppingItem, type ShoppingOperation, type ShoppingCatalogReference } from "@/lib/shoppingNote";
@@ -94,8 +94,12 @@ export function GoShoppingNote({visible,scope,ready:scopeReady,handedness,onClos
     if(clippingViewport)clippingViewport.measureInWindow((x,y,width,height)=>measure({x,y,width,height}));else measure();
   });};
   const [entry,setEntry]=useState<GoEntry|null>(null),[lists,setLists]=useState<GoEntry[]>([]),[listName,setListName]=useState(""),[error,setError]=useState(""),[restoreId,setRestoreId]=useState<string|null>(null),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false);
-  const [recovery,setRecovery]=useState<ShoppingRecoveryReview|null>(null),[recoveryChoices,setRecoveryChoices]=useState<ShoppingRecoveryChoices>({});
-  function captureShoppingError(value:unknown){const review=shoppingConflictReview(value);if(review){setRecovery(review);setRecoveryChoices({});}setError((value as Error).message);}
+  const [recovery,setRecovery]=useState<ShoppingRecoveryReview|null>(null),[recoveryChoices,setRecoveryChoices]=useState<ShoppingRecoveryChoices>({}),[recoveryOpen,setRecoveryOpen]=useState(false);
+  function captureShoppingError(value:unknown){
+    const review=shoppingConflictReview(value);
+    if(review){setRecovery(review);setRecoveryChoices({});setLists(review.merged);setEntry(previous=>review.merged.find(row=>row.id===previous?.id)||review.merged.find(row=>!row.deleted&&row.estado!=="rechazado")||previous);setError("Revisa los cambios de la lista antes de guardar.");}
+    else setError((value as Error).message);
+  }
   const [filter,setFilter]=useState<ShoppingFilter>("all"),[arrange,setArrange]=useState(false),[dragging,setDragging]=useState(false);
   const [editor,setEditor]=useState<ShoppingEditorDraft|null>(null),[draftStatus,setDraftStatus]=useState(""),[next,setNext]=useState<string[]|null>(null);
   const [repeat,setRepeat]=useState<{purchaseId:string;ids:string[]}|null>(null);
@@ -118,11 +122,11 @@ export function GoShoppingNote({visible,scope,ready:scopeReady,handedness,onClos
   const active=(expected:string,epoch:number)=>mounted.current&&latest.current.visible&&latest.current.ready&&latest.current.identity===expected&&generation.current===epoch;
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;generation.current++;};},[]);
   useEffect(()=>{
-    const epoch=++generation.current;setEntry(null);setRecovery(null);setRecoveryChoices({});setLists([]);setEditor(null);setRepeat(null);setNext(null);setLegacy(null);setOldNotes([]);setError("");setRestoreId(null);setFilter("all");setArrange(false);setBusy(false);setScreen("add");setOrbit(null);setSubgroup(null);setSearchQuery("");setCatalogSelection([]);setCatalogMessage("");setUtility(null);setAnswer("");setCommand("");lock.current=false;retries.current.clear();rowContacts.current.clear();draftSequence.current++;
+    const epoch=++generation.current;setEntry(null);setRecovery(null);setRecoveryChoices({});setRecoveryOpen(false);setLists([]);setEditor(null);setRepeat(null);setNext(null);setLegacy(null);setOldNotes([]);setError("");setRestoreId(null);setFilter("all");setArrange(false);setBusy(false);setScreen("add");setOrbit(null);setSubgroup(null);setSearchQuery("");setCatalogSelection([]);setCatalogMessage("");setUtility(null);setAnswer("");setCommand("");lock.current=false;retries.current.clear();rowContacts.current.clear();draftSequence.current++;
     if(!visible||!ready||!scope)return;
     const expected=identity,valid=()=>active(expected,epoch);setLoading(true);
-    void openShoppingNote(scope,valid,initialListId).then(async row=>{
-      const [old,known]=await Promise.all([oldShoppingNotes(scope,valid),listShoppingLists(scope,valid)]);if(!valid())return;setEntry(row);setLists(known);setEditor(null);setOldNotes(old);
+    void openShoppingView(scope,valid,initialListId).then(async view=>{
+      const old=await oldShoppingNotes(scope,valid);if(!valid())return;const row=view.entry;setEntry(row);setLists(view.lists);setRecovery(view.recovery);setEditor(null);setOldNotes(old);
       setDraftStatus(row.note!.shopping!.pendingEditor?"Borrador recuperado del teléfono. Revisa y guarda el producto.":"");
     }).catch(async e=>{if(valid()){captureShoppingError(e);setRestoreId(e instanceof ShoppingNoteDeletedError?e.noteId:null);if(!shoppingConflictReview(e))try{const known=await listShoppingLists(scope,valid);if(valid())setLists(known);}catch{ /* Preserve the original failure; never repair malformed records implicitly. */ }}}).finally(()=>{if(valid())setLoading(false);});
     return()=>{generation.current++;};
@@ -131,7 +135,7 @@ export function GoShoppingNote({visible,scope,ready:scopeReady,handedness,onClos
     const current=currentEntry.current;if(!current||!latest.current.ready||!latest.current.scope||!noteInScope(current,latest.current.scope))return;
     const snapshot=getGoLogSnapshot();const row=snapshot.find(row=>row.id===current.id&&noteInScope(row,latest.current.scope!));if(row)setEntry(row);setLists(snapshot.filter(row=>noteInScope(row,latest.current.scope!)&&row.note?.shopping));
   }),[]);
-  const validView=visible&&ready&&scope&&entry&&!recovery&&noteInScope(entry,scope),doc=validView?entry.note?.shopping:undefined;
+  const validView=visible&&ready&&scope&&entry&&noteInScope(entry,scope),doc=validView?entry.note?.shopping:undefined;
   const editorDocument=editorTarget.current&&editorTarget.current!==entry?.id?lists.find(row=>row.id===editorTarget.current)?.note?.shopping:doc;
   const editorItem=editor&&editorDocument?.items.find(item=>item.id===editor.id);
   const editorPrice=editorItem?shoppingPresentationPrice(editorItem,doc?.store):undefined;
@@ -143,7 +147,7 @@ export function GoShoppingNote({visible,scope,ready:scopeReady,handedness,onClos
     if(blocking){lock.current=true;setBusy(true);}setError("");
     try{
       const result=await runShoppingOperation(scope,valid,{...input,operationId} as ShoppingOperation,targetListId);retries.current.delete(signature);
-      if(valid()){if(result.id===entry.id)setEntry(old=>(old?.note?.revision||0)>result.note!.revision?old:result);setLists(old=>old.map(row=>row.id===result.id?result:row));}
+      if(valid()){setRecovery(null);setRecoveryOpen(false);if(result.id===entry.id)setEntry(old=>(old?.note?.revision||0)>result.note!.revision?old:result);setLists(old=>old.map(row=>row.id===result.id?result:row));}
       return result;
     }catch(e){if(valid())captureShoppingError(e);throw e;}
     finally{if(blocking){lock.current=false;if(valid())setBusy(false);}}
@@ -181,6 +185,7 @@ export function GoShoppingNote({visible,scope,ready:scopeReady,handedness,onClos
   }
   function back(){
     if(busy||dragging)return;
+    if(recoveryOpen){setRecoveryOpen(false);return;}
     if(keyboard.isActive()){void keyboard.dismiss();return;}
     if(utility){voice.abort();setUtility(null);setUtilityItem(null);return;}
     if(editor&&draftStatus.startsWith("Borrador pendiente")){setError("No se guardó el borrador. Reintenta.");return;}
@@ -303,18 +308,16 @@ export function GoShoppingNote({visible,scope,ready:scopeReady,handedness,onClos
   };
   const openRoute=(item?:ShoppingItem)=>{setUtilityItem(item||null);setUtility("route");};
   const go=()=>{if(presentCentralActions&&validView&&entry){voice.abort();Keyboard.dismiss();setCentralList(entry.id);return;}setAnswer("");setUtility("assistant");};
-  async function refreshLists(){if(!scope||!ready)return;const expected=identity,epoch=generation.current,valid=()=>active(expected,epoch);try{const known=await listShoppingLists(scope,valid);if(valid())setLists(known);}catch(e){if(valid())captureShoppingError(e);}}
-  async function openList(id:string){if(!scope)return;try{const row=await openShoppingNote(scope,()=>latest.current.visible&&latest.current.ready&&latest.current.identity===identity,id);setError("");setEntry(row);setUtility(null);setScreen("list");setEditor(null);await refreshLists();}catch(e){captureShoppingError(e);}}
+  async function refreshLists(){if(!scope||!ready)return;const expected=identity,epoch=generation.current,valid=()=>active(expected,epoch);try{const view=await shoppingListsView(scope,valid);if(valid()){setLists(view.lists);setRecovery(view.recovery);if(!view.recovery)setRecoveryOpen(false);}}catch(e){if(valid())captureShoppingError(e);}}
+  async function openList(id:string){if(!scope)return;const expected=identity,epoch=generation.current,valid=()=>active(expected,epoch);try{const view=await openShoppingView(scope,valid,id);if(!valid())return;setError("");setEntry(view.entry);setLists(view.lists);setRecovery(view.recovery);setUtility(null);setScreen("list");setEditor(null);}catch(e){if(valid())captureShoppingError(e);}}
   async function confirmRecovery(){
     if(!scope||!ready||!recovery||lock.current)return;
     const expected=identity,epoch=generation.current,valid=()=>active(expected,epoch),review=recovery,choices={...recoveryChoices};
     lock.current=true;setBusy(true);
     try{
-      await recoverShoppingNotes(scope,valid,review,choices);if(!valid())return;
-      setRecovery(null);setRecoveryChoices({});
-      const row=await openShoppingNote(scope,valid,initialListId);
-      const known=await listShoppingLists(scope,valid);if(!valid())return;
-      setEntry(row);setLists(known);setError("");setRestoreId(null);setEditor(null);setUtility(null);setScreen("list");
+      await recoverShoppingNotes(scope,valid,review,choices);if(!valid())return;setRecovery(null);setRecoveryOpen(false);
+      const view=await openShoppingView(scope,valid,entry?.id||initialListId);if(!valid())return;
+      setEntry(view.entry);setLists(view.lists);setRecovery(view.recovery);setRecoveryChoices({});setRecoveryOpen(false);setError("");setRestoreId(null);
     }catch(e){if(valid()){captureShoppingError(e);setRestoreId(e instanceof ShoppingNoteDeletedError?e.noteId:null);}}
     finally{lock.current=false;if(valid())setBusy(false);}
   }
@@ -338,31 +341,17 @@ export function GoShoppingNote({visible,scope,ready:scopeReady,handedness,onClos
           </TouchableOpacity>
           <View style={[s.totalCard,s.currentTotal]}><Text style={s.totalLabel}>Compra</Text><Text testID="shopping-picked-total" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.7} style={s.totalAmount}>{displayTotal(pickedTotals)}</Text></View>
           <View testID="shopping-total-card" style={s.totalCard} accessibilityLabel={"Total previsto conocido. "+withoutPrice+" productos sin precio"}><Text testID="shopping-total-title" style={s.totalLabel}>TOTAL PREVISTO</Text><Text testID="shopping-estimate" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.7} style={s.totalAmount}>{displayTotal(totals)}</Text><Text testID="shopping-total-products" style={s.totalUnknown}>{items.filter(i=>i.selected).length} productos</Text></View>
-        </View><View testID="shopping-active-list" style={s.activeListBar}><Text numberOfLines={1} accessibilityRole="header" style={s.activeListName}>{entry?.note?.title||"Compras"}</Text></View></>:orbitHome?<LinearGradient colors={["#ffffff","#e9f4ff","#cfe8ff"]} style={s.orbitBanner}><View style={s.bannerCart}><Feather name="shopping-cart" size={27} color="#fff"/></View><View style={{flex:1}}><Text testID="shopping-banner-title" accessibilityRole="header" accessibilityLabel="GO Compras" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.75} style={s.bannerTitle}>{"GO Compras"}</Text><Text style={s.bannerSubtitle}>Añadir productos</Text><Text testID="shopping-orbit-active-list" style={s.activeListIndicator}>Lista activa: {entry?.note?.title||"Compras"}</Text></View><Text style={s.bannerArt}>🧺</Text></LinearGradient>
+        </View><View testID="shopping-active-list" style={s.activeListBar}><GoPressable testID="shopping-conflict-open-list" disabled={!recovery} onPress={()=>setRecoveryOpen(true)} accessibilityRole={recovery?"button":undefined} accessibilityLabel={recovery?"Revisar cambios de la lista de compra":undefined}><Text numberOfLines={1} accessibilityRole="header" style={s.activeListName}>{entry?.note?.title||"Compras"}{recovery?" · Revisar cambios":""}</Text></GoPressable></View></>:orbitHome?<LinearGradient colors={["#ffffff","#e9f4ff","#cfe8ff"]} style={s.orbitBanner}><View style={s.bannerCart}><Feather name="shopping-cart" size={27} color="#fff"/></View><View style={{flex:1}}><Text testID="shopping-banner-title" accessibilityRole="header" accessibilityLabel="GO Compras" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.75} style={s.bannerTitle}>{"GO Compras"}</Text><Text style={s.bannerSubtitle}>Añadir productos</Text><GoPressable testID="shopping-conflict-open-orbit" disabled={!recovery} onPress={()=>setRecoveryOpen(true)} accessibilityRole={recovery?"button":undefined} accessibilityLabel={recovery?"Revisar cambios de la lista de compra":undefined}><Text testID="shopping-orbit-active-list" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.7} style={s.activeListIndicator}>Lista activa: {entry?.note?.title||"Compras"}{recovery?" · Revisar cambios":""}</Text></GoPressable></View><Text style={s.bannerArt}>🧺</Text></LinearGradient>
           :<Text accessibilityRole="header" style={[s.heading,(utility==="assistant"||utility==="lists")&&s.compactHeading]}>{editor?(editor.expectedRevision?"Editar producto":"Añadir producto"):next?"Habituales":legacy?"Incorporar nota":utility==="assistant"?"GO Compras":utility==="lists"?"Mis listas":utility==="route"?"Ruta de compra":utility==="map"?"Mapa de la tienda":utility==="history"?"Compras realizadas":utility==="store"?"Supermercado":utility==="location"?"Ubicación manual":adding?"Elegir producto":"Compras"}</Text>}
       </View>
       {!ready||!scope?<Text style={s.message}>{accessMessage}</Text>:loading?<Text style={s.message}>Abriendo tu lista personal…</Text>:null}
       {!!error&&<View style={s.message}><Text testID="shopping-error" accessibilityRole="alert" style={s.error}>{error}</Text>{!doc&&!recovery&&restoreId&&button("Restaurar mi lista",confirmRestore,"shopping-restore",true,loading)}{!doc&&!recovery&&restoreId&&button("Crear otra lista",()=>void newList("Compras"),"shopping-create-after-delete",false,loading)}{!doc&&!recovery&&lists.filter(row=>!row.deleted&&row.estado!=="rechazado").map(row=><React.Fragment key={row.id}>{button("Abrir «"+(row.note?.title||"Compras")+"»",()=>void openList(row.id),"shopping-recover-list-"+row.id)}</React.Fragment>)}{!doc&&!recovery&&button("Reintentar",()=>setRetry(v=>v+1),"shopping-retry",false,loading)}</View>}
-      {recovery&&<ScrollView testID="shopping-conflict-review" style={{flex:1}} contentContainerStyle={s.message}>
-        <Text accessibilityRole="header" style={s.heading}>Revisar las dos versiones</Text>
-        <Text style={s.text}>Tus productos y cantidades siguen conservados. Los cambios independientes se combinan; elige cada valor que cambió en ambas copias.</Text>
-        <Text style={s.sectionTitle}>En este dispositivo</Text><Text testID="shopping-conflict-local" style={s.text}>{recovery.local.map(shoppingRecoveryValue).join("\n\n")||"Sin listas"}</Text>
-        <Text style={s.sectionTitle}>Sincronizado en GO</Text><Text testID="shopping-conflict-remote" style={s.text}>{recovery.remote.lists.map(shoppingRecoveryValue).join("\n\n")||"Sin listas"}</Text>
-        {recovery.conflicts.map((field,index)=><View key={field.id} testID={"shopping-conflict-field-"+index} style={s.details}>
-          <Text style={s.sectionTitle}>{shoppingConflictLabel(recovery,field)}</Text>
-          <Text style={s.hint}>Referencia anterior: {shoppingRecoveryValue(field.base)}</Text>
-          {(["local","remote"] as const).map(side=><GoPressable key={side} testID={"shopping-conflict-"+index+"-"+side} accessibilityRole="button" accessibilityState={{selected:recoveryChoices[field.id]===side}} disabled={busy||side==="remote"&&field.path.length===0&&field.remote===undefined} onPress={()=>setRecoveryChoices(old=>({...old,[field.id]:side}))} style={[s.button,recoveryChoices[field.id]===side&&s.chosen]}><Text style={[s.buttonText,recoveryChoices[field.id]===side&&{color:"#fff"}]}>{(side==="local"?"Este dispositivo: ":"GO sincronizado: ")+shoppingRecoveryValue(field[side])}</Text></GoPressable>)}
-        </View>)}
-        <GoPressable testID="shopping-conflict-share" accessibilityRole="button" busy={busy} onPress={async()=>{try{await Share.share({message:JSON.stringify(recovery,null,2)});}catch(e){captureShoppingError(e);}}} style={s.button}><Text style={s.buttonText}>Compartir copias completas</Text></GoPressable>
-        <GoPressable testID="shopping-conflict-apply" accessibilityRole="button" busy={busy} disabled={recovery.conflicts.some(field=>!recoveryChoices[field.id])} onPress={confirmRecovery} style={s.button}><Text style={s.buttonText}>Confirmar valores y abrir Compras</Text></GoPressable>
-        <GoPressable testID="shopping-conflict-refresh" accessibilityRole="button" disabled={busy} onPress={()=>setRetry(value=>value+1)} style={s.button}><Text style={s.buttonText}>Volver a consultar las versiones</Text></GoPressable>
-        <Text style={s.hint}>Las copias completas quedan conservadas en este dispositivo antes de guardar. La confirmación requiere conexión con GO.</Text>
-      </ScrollView>}
       {doc&&<>
       <View testID="shopping-list-viewport" ref={listViewportRef} collapsable={false} onLayout={measureNavigationObstacles} style={[{flex:1,minHeight:0},(panel||adding)&&{display:"none"}]}>
         <ShoppingReorderSurface enabled={!busy&&!panel&&!adding&&!keyboard.visible&&!loading} onDrop={reorder} onDragging={setDragging} scrollRef={scroll}
           initialOffset={shoppingPositions.get(identity)||0} onOffsetChange={offset=>shoppingPositions.set(identity,offset)}>
           {more&&<View style={s.details}>
+            {!!recovery&&button("Revisar cambios",()=>setRecoveryOpen(true),"shopping-conflict-open")}
             <GoPressable testID="shopping-recovery-copies" accessibilityRole="button" disabled={busy} onPress={shareRecoveryCopies} style={s.button}><Text style={s.buttonText}>Compartir copias conservadas</Text></GoPressable>
             {doc.pendingEditor&&!editor&&button("Recuperar borrador",()=>{const draft=doc.pendingEditor;if(draft){setEditor(draft);draftRef.current=draft;setError("");}},"shopping-resume-draft")}
             <View style={s.row}>{([["pending","Pendientes"],["all","Todos"],["bought","Cogidos"]] as const).map(([key,label])=><React.Fragment key={key}>{button(label,()=>{if(!dragging)setFilter(key);},"shopping-filter-"+key,filter===key,dragging)}</React.Fragment>)}</View>
@@ -437,6 +426,7 @@ export function GoShoppingNote({visible,scope,ready:scopeReady,handedness,onClos
       {utility&&<View testID="shopping-utility-viewport" ref={utilityViewportRef} collapsable={false} onLayout={measureNavigationObstacles} style={{flex:1,minHeight:0}}><ScrollView ref={utility==="lists"||utility==="assistant"?editScroll:undefined} testID={"shopping-"+utility+"-scroll"} keyboardShouldPersistTaps="never" onScrollEndDrag={measureNavigationObstacles} onMomentumScrollEnd={measureNavigationObstacles} contentContainerStyle={utility==="lists"?s.listsContent:utility==="assistant"?s.assistantContent:{padding:16,gap:12}}>
         {utility==="lists"&&<View testID="shopping-lists-content" ref={utilityContentRef} collapsable={false} onLayout={measureNavigationObstacles} style={{gap:6}}>
           <Text testID="shopping-lists-active" style={s.activeListIndicator}>Lista activa: {entry?.note?.title||"Compras"}</Text>
+          {!!recovery&&button("Revisar cambios",()=>setRecoveryOpen(true),"shopping-conflict-open-lists")}
           {lists.map(list=><TouchableOpacity key={list.id} testID={"shopping-list-select-"+list.id} accessibilityRole="button" accessibilityLabel={(list.note?.title||"Compras")+(list.deleted?", en papelera":"")} onPress={()=>list.deleted?Alert.alert("Restaurar lista",list.note?.title||"Compras",[{text:"Cancelar",style:"cancel"},{text:"RESTAURAR",onPress:()=>{if(!scope)return;void restoreShoppingNote(scope,()=>latest.current.visible&&latest.current.ready&&latest.current.identity===identity,list.id).then(async row=>{setEntry(row);setUtility(null);setScreen("list");await refreshLists();}).catch(captureShoppingError);}}]):void openList(list.id)} style={[s.catalogRow,s.listChoice,s.listTab,{width:listMenu.formWidth,marginLeft:listMenu.formLeft}]}><Feather name={list.deleted?"trash-2":"list"} size={20} color="#2177bd"/><Text style={[s.catalogName,s.listChoiceName]}>{list.note?.title||"Compras"}</Text><Text style={s.catalogStatus}>{list.deleted?"Restaurar":entry?.id===list.id?"Activa":"Abrir"}</Text></TouchableOpacity>)}
           <View testID="shopping-lists-editor" onLayout={event=>setListMenuWidth(event.nativeEvent.layout.width)} style={s.listsEditor}>
             <TextInput testID="shopping-list-name" accessibilityLabel="Nombre de la lista" value={listName} onChangeText={setListName} onFocus={event=>{if(event.target!==undefined)editScroll.current?.scrollResponderScrollNativeHandleToKeyboard(event.target,12,true);}} style={[s.input,s.compactInput,{width:listMenu.formWidth,marginLeft:listMenu.formLeft,borderRadius:27}]} placeholder="Nombre de la lista"/>
@@ -537,6 +527,23 @@ export function GoShoppingNote({visible,scope,ready:scopeReady,handedness,onClos
     </View></GoNavigationFloating>
     </KeyboardAvoidingView></View>
     </GestureHandlerRootView>
+    {recoveryOpen&&recovery&&<GoScreenModal visible animationType="slide" onRequestClose={()=>{if(!busy)setRecoveryOpen(false);}}>
+      <View testID="shopping-conflict-review" style={[s.root,{paddingTop:insets.top,paddingBottom:Math.max(8,insets.bottom),paddingHorizontal:14}]}>
+        <Text accessibilityRole="header" style={[s.heading,{paddingVertical:12}]}>Revisar cambios</Text>
+        <Text style={s.hint}>Elige el dato que quieres conservar. Las dos copias completas siguen guardadas.</Text>
+        {!!error&&<Text accessibilityRole="alert" style={s.error}>{error}</Text>}
+        <ScrollView style={{flex:1,minHeight:0}} contentContainerStyle={{paddingVertical:12,gap:12}}>
+          {recovery.conflicts.map((field,index)=><View key={field.id} testID={"shopping-conflict-field-"+index} style={s.details}>
+            <Text style={s.sectionTitle}>{shoppingConflictLabel(recovery,field)}</Text>
+            {(["local","remote"] as const).map(side=><GoPressable key={side} testID={"shopping-conflict-"+index+"-"+side} accessibilityRole="button" accessibilityState={{selected:recoveryChoices[field.id]===side}} disabled={busy||side==="remote"&&field.path.length===0&&field.remote===undefined} onPress={()=>setRecoveryChoices(old=>({...old,[field.id]:side}))} style={[s.button,recoveryChoices[field.id]===side&&s.chosen]}><Text style={[s.buttonText,recoveryChoices[field.id]===side&&{color:"#fff"}]}>{(side==="local"?"Este dispositivo: ":"Otro dispositivo: ")+shoppingRecoveryValue(field[side])}</Text></GoPressable>)}
+          </View>)}
+        </ScrollView>
+        <View style={{gap:8,paddingTop:8,flexDirection:handedness==="left"?"row-reverse":"row"}}>
+          <GoPressable testID="shopping-conflict-back" accessibilityRole="button" disabled={busy} onPress={()=>{setRecoveryOpen(false);setError("");}} style={[s.button,{flex:1}]}><Text style={s.buttonText}>Volver a Compras</Text></GoPressable>
+          <GoPressable testID="shopping-conflict-apply" accessibilityRole="button" busy={busy} disabled={recovery.conflicts.some(field=>!recoveryChoices[field.id])} onPress={confirmRecovery} style={[s.button,{flex:1}]}><Text style={s.buttonText}>Confirmar cambios</Text></GoPressable>
+        </View>
+      </View>
+    </GoScreenModal>}
     {visible&&ready&&centralList===entry?.id&&entry&&scope&&presentCentralActions?.(entry.id,()=>currentEntry.current,async command=>{
       const listId=entry.id,epoch=generation.current,expected=identity;
       const valid=()=>active(expected,epoch)&&currentEntry.current?.id===listId;
