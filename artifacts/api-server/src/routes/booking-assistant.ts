@@ -1,3 +1,4 @@
+import { AiUsageBlocked, fetchMeasuredAi } from "../lib/aiUsage";
 import { Router, type IRouter, type Request, type Response } from "express";
 import {
   goContextSchema, goPlanSchema, goPlanJsonSchema, parseGoPlan,
@@ -105,7 +106,8 @@ router.post("/interpret", async (req, res) => {
     ]),
   );
   try {
-    const result = await fetch("https://api.openai.com/v1/responses", {
+    const model = process.env.GO_ASSISTANT_MODEL || "gpt-4o-mini";
+    const result = await fetchMeasuredAi("https://api.openai.com/v1/responses", {
       method: "POST",
       headers: {
         Authorization: "Bearer " + key,
@@ -113,7 +115,7 @@ router.post("/interpret", async (req, res) => {
       },
       signal: AbortSignal.timeout(20000),
       body: JSON.stringify({
-        model: process.env.GO_ASSISTANT_MODEL || "gpt-4o-mini",
+        model,
         store: false,
         max_output_tokens: 600,
         instructions:
@@ -138,7 +140,7 @@ router.post("/interpret", async (req, res) => {
           },
         },
       }),
-    });
+    }, { authorization: req.header("authorization"), module: "booking", model, repeatableText: text });
     if (!result.ok) throw new Error("Provider unavailable");
     const data = (await result.json()) as {
       output?: { content?: { type: string; text?: string }[] }[];
@@ -149,7 +151,8 @@ router.post("/interpret", async (req, res) => {
     const parsed = bookingRequestSchema.safeParse(JSON.parse(output ?? "null"));
     if (!parsed.success) throw new Error("Invalid interpretation");
     res.json({ request: parsed.data, mode: "ai" });
-  } catch {
+  } catch (error) {
+    if (error instanceof AiUsageBlocked) { res.status(423).json({error: error.message}); return; }
     res.json({ request: fallback, mode: "rules" });
   }
 });
@@ -190,13 +193,11 @@ router.post("/transcribe", async (req, res) => {
   }
   const body = new FormData();
   body.append("file", new Blob([bytes], { type: mime }), "go." + types[mime]);
-  body.append(
-    "model",
-    process.env.GO_TRANSCRIPTION_MODEL || "gpt-4o-mini-transcribe",
-  );
+  const model = process.env.GO_TRANSCRIPTION_MODEL || "gpt-4o-mini-transcribe";
+  body.append("model", model);
   body.append("language", "es");
   try {
-    const upstream = await fetch(
+    const upstream = await fetchMeasuredAi(
       "https://api.openai.com/v1/audio/transcriptions",
       {
         method: "POST",
@@ -204,11 +205,13 @@ router.post("/transcribe", async (req, res) => {
         body,
         signal: AbortSignal.timeout(30000),
       },
+      { authorization: req.header("authorization"), module: "transcription", model },
     );
     if (!upstream.ok) throw new Error("Transcription unavailable");
     const data = (await upstream.json()) as { text?: string };
     res.json({ text: (data.text ?? "").slice(0, 2000) });
-  } catch {
+  } catch (error) {
+    if (error instanceof AiUsageBlocked) {res.status(423).json({error: error.message});return;}
     res
       .status(502)
       .json({
@@ -323,12 +326,13 @@ router.post("/plan", async (req, res) => {
   const userId = await authenticated(req, res);
   if (!userId || !allow("ai:" + userId, res)) return;
   try {
-    const response = await fetch("https://api.openai.com/v1/responses", {
+    const model = process.env.GO_ASSISTANT_MODEL || "gpt-4o-mini";
+    const response = await fetchMeasuredAi("https://api.openai.com/v1/responses", {
       method: "POST",
       headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
       signal: AbortSignal.timeout(20000),
       body: JSON.stringify({
-        model: process.env.GO_ASSISTANT_MODEL || "gpt-4o-mini",
+        model,
         store: false, max_output_tokens: 1800,
         instructions: [
           "Clasifica y estructura hasta cuatro acciones solicitadas explícitamente por el usuario en GO.",
@@ -347,13 +351,14 @@ router.post("/plan", async (req, res) => {
         input: JSON.stringify({ text, today, context: context.data }),
         text: { format: { type: "json_schema", name: "go_action_plan", strict: true, schema: goPlanJsonSchema } },
       }),
-    });
+    }, { authorization: req.header("authorization"), module: "planner", model, repeatableText: text });
     if (!response.ok) throw new Error("Provider unavailable");
     const data = await response.json() as { output?: { content?: { type: string; text?: string }[] }[] };
     const output = data.output?.flatMap(item => item.content ?? []).find(item => item.type === "output_text")?.text;
     const plan = goPlanSchema.parse(JSON.parse(output ?? "null"));
     res.json({ plan, mode: "ai" });
-  } catch {
+  } catch (error) {
+    if (error instanceof AiUsageBlocked) { res.status(423).json({error: error.message}); return; }
     res.json({ plan: fallback, mode: "rules" });
   }
 });

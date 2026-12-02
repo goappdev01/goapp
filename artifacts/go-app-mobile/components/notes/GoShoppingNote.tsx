@@ -1,4 +1,5 @@
 import {ShoppingOrbitControl,ShoppingOrbitContents} from "./ShoppingOrbitControl";
+import { GoPressable } from "@/components/ui/GoPressable";
 import React, { useEffect, useRef, useState } from "react";
 import { Alert, Keyboard, KeyboardAvoidingView, Platform, ScrollView, Share, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View, type TextInputProps, type ViewInstance } from "react-native";
 import { Feather } from "@expo/vector-icons";
@@ -33,13 +34,16 @@ import { ShoppingProductRow } from "./ShoppingProductRow";
 import { ShoppingCatalogChoice } from "./ShoppingCatalogChoice";
 import { ShoppingReorderHandle, ShoppingReorderRow, ShoppingReorderSurface } from "./ShoppingReorderSurface";
 
-type Props={visible:boolean;scope:TaskScope|null;ready:boolean;handedness:"left"|"right";onClose:()=>void;closeRequested?:boolean;initialListId?:string};
+export type ShoppingActionsPresenter = (listId:string, read:()=>GoEntry|null, save:(op:Extract<ShoppingOperation,{type:"command"}>)=>Promise<GoEntry>, close:()=>void) => React.ReactNode;
+type Props={visible:boolean;scope:TaskScope|null;ready:boolean;handedness:"left"|"right";onClose:()=>void;closeRequested?:boolean;initialListId?:string;presentCentralActions?:ShoppingActionsPresenter};
 type InputOperation=ShoppingOperation extends infer O?O extends ShoppingOperation?Omit<O,"operationId">:never:never;
 const decimal=(n:number)=>n.toLocaleString("es-ES",{maximumFractionDigits:3});
 const money=(n:number,currency:string)=>n.toLocaleString("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2})+" "+(currency==="EUR"?"€":currency);
 // Only view position is cached; product data always comes from the verified canonical store.
 const shoppingPositions=new Map<string,number>();
-export function GoShoppingNote({visible,scope,ready:scopeReady,handedness,onClose,closeRequested,initialListId}:Props){
+export function GoShoppingNote({visible,scope,ready:scopeReady,handedness,onClose,closeRequested,initialListId,presentCentralActions}:Props){
+  const [centralList,setCentralList]=useState<string|null>(null);
+  useEffect(()=>{setCentralList(null);},[visible,scope?.userId,scope?.context]);
   const admin=useAdminAccess(),view=useGoView();
   const {deviceHaptics}=useGoNotification();
   const isAdminView=view.view==="ADMIN";
@@ -295,7 +299,7 @@ export function GoShoppingNote({visible,scope,ready:scopeReady,handedness,onClos
     ]);
   };
   const openRoute=(item?:ShoppingItem)=>{setUtilityItem(item||null);setUtility("route");};
-  const go=()=>{setAnswer("");setUtility("assistant");};
+  const go=()=>{if(presentCentralActions&&validView&&entry){voice.abort();Keyboard.dismiss();setCentralList(entry.id);return;}setAnswer("");setUtility("assistant");};
   async function refreshLists(){if(scope&&ready)setLists(await listShoppingLists(scope,()=>latest.current.visible&&latest.current.ready&&latest.current.identity===identity));}
   async function openList(id:string){if(!scope)return;try{const row=await openShoppingNote(scope,()=>latest.current.visible&&latest.current.ready&&latest.current.identity===identity,id);setError("");setEntry(row);setUtility(null);setScreen("list");setEditor(null);await refreshLists();}catch(e){setError((e as Error).message);}}
   async function shareList(){if(!doc)return;
@@ -474,7 +478,7 @@ export function GoShoppingNote({visible,scope,ready:scopeReady,handedness,onClos
         {keyboard.visible?<TouchableOpacity testID="shopping-keyboard-done" accessibilityRole="button" accessibilityLabel="Listo, ocultar teclado"
           onPress={()=>void keyboard.dismiss()} style={[s.listTab,listsHome&&{width:listMenu.widths[4]},primaryFullWidth&&s.landingAction,primaryFullWidth&&landingRows.actionsIconAbove&&s.landingIconAbove]}><Feather name="check" size={21} color="#123e72"/><Text style={s.listTabText}>Listo</Text></TouchableOpacity>:orbitHome?<TouchableOpacity testID="shopping-manage-lists" accessibilityRole="button" accessibilityLabel="Mis listas de compra" onPress={()=>{setListName("");setUtility("lists");void refreshLists();}} style={[s.listTab,s.landingAction,landingRows.actionsIconAbove&&s.landingIconAbove]}><Feather name="list" size={18} color="#316b9a"/><Text testID="shopping-lists-label" numberOfLines={2} adjustsFontSizeToFit={orbitHome} minimumFontScale={.85} style={s.listTabText}>Mis listas</Text></TouchableOpacity>:<TouchableOpacity testID="shopping-list" accessibilityRole="button" accessibilityLabel="Volver a la lista de compra" disabled={busy||dragging} style={[s.listTab,listsHome&&{width:listMenu.widths[4]},primaryFullWidth&&s.landingAction,primaryFullWidth&&landingRows.actionsIconAbove&&s.landingIconAbove]}
           onPress={()=>leaveCatalog(()=>{if(editor&&(draftStatus==="Guardando borrador…"||draftStatus.startsWith("Borrador pendiente"))){setError("Espera a guardar el borrador antes de volver a la lista.");return;}voice.abort();if(editor)setError("");setEditor(null);draftRef.current=null;setUtility(null);setNext(null);setLegacy(null);if(listHome){setListName("");setUtility("lists");void refreshLists();}else{setScreen("list");setOrbit(null);setSubgroup(null);}})}><Feather name="list" size={21} color="#123e72"/><Text numberOfLines={primaryFullWidth||listsHome?1:undefined} adjustsFontSizeToFit={orbitHome||listsHome} minimumFontScale={.7} style={[s.listTabText,listsHome&&s.fittedListLabel]}>Lista</Text></TouchableOpacity>}
-        {!keyboard.visible&&listHome&&<TouchableOpacity testID="shopping-go" accessibilityRole="button" accessibilityLabel="Hablar o escribir a GO Compras" disabled={busy||dragging} onPress={go} style={[s.go,{backgroundColor:"transparent",borderWidth:0,shadowOpacity:0}]}><GoAiIdentity testID="shopping-dock-go-identity" size={64} activity={assistantActivity({voice:voice.status,busy,error:!!voice.error})}/></TouchableOpacity>}
+        {!keyboard.visible&&listHome&&<GoPressable testID="shopping-go" accessibilityRole="button" accessibilityLabel="Hablar o escribir a GO Compras" disabled={busy||dragging} onPress={go} style={[s.go,{backgroundColor:"transparent",borderWidth:0,shadowOpacity:0}]}><GoAiIdentity testID="shopping-dock-go-identity" size={64} activity={assistantActivity({voice:voice.status,busy,error:!!voice.error})}/></GoPressable>}
         {!keyboard.visible&&listHome&&<TouchableOpacity testID="shopping-add" accessibilityRole="button" accessibilityLabel="Volver a las categorías de productos" disabled={busy||dragging} style={[s.addTab,primaryFullWidth&&s.landingAction,primaryFullWidth&&landingRows.actionsIconAbove&&s.landingIconAbove]} onPress={()=>{setUtility(null);setNext(null);setLegacy(null);setScreen("add");setOrbit(null);setSubgroup(null);setSearchQuery("");setMore(false);}}><Feather name="plus" size={20} color="#fff"/><Text numberOfLines={primaryFullWidth?1:undefined} adjustsFontSizeToFit={orbitHome} minimumFontScale={.85} style={s.addTabText}>Añadir</Text></TouchableOpacity>}
         {orbitHome&&!keyboard.visible&&<TouchableOpacity testID="shopping-list" accessibilityRole="button" accessibilityLabel="Abrir la lista de compra activa" disabled={busy||dragging} onPress={()=>{setScreen("list");setOrbit(null);setSubgroup(null);}} style={[s.listTab,s.landingAction,landingRows.actionsIconAbove&&s.landingIconAbove]}><Feather name="list" size={21} color="#123e72"/><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.85} style={s.listTabText}>Lista</Text></TouchableOpacity>}
         {adding&&!!orbit&&!panel&&<TouchableOpacity testID="shopping-catalog-save" accessibilityRole="button" accessibilityLabel={"Guardar "+catalogSelection.length+" productos en "+(entry?.note?.title||"Compras")} disabled={busy||!catalogSelection.length} onPress={()=>void saveCatalog()} style={[s.saveTab,(busy||!catalogSelection.length)&&{opacity:.45}]}><Text style={s.saveText}>GUARDAR {catalogSelection.length||""}</Text></TouchableOpacity>}
@@ -494,6 +498,13 @@ export function GoShoppingNote({visible,scope,ready:scopeReady,handedness,onClos
     </View></GoNavigationFloating>
     </KeyboardAvoidingView></View>
     </GestureHandlerRootView>
+    {visible&&ready&&centralList===entry?.id&&entry&&scope&&presentCentralActions?.(entry.id,()=>currentEntry.current,async command=>{
+      const listId=entry.id,epoch=generation.current,expected=identity;
+      const valid=()=>active(expected,epoch)&&currentEntry.current?.id===listId;
+      const result=await runShoppingOperation(scope,valid,command,listId);
+      if(valid()){currentEntry.current=result;setEntry(result);}
+      return result;
+    },()=>setCentralList(null))}
   </GoScreenModal>;
 }
 const s=StyleSheet.create({

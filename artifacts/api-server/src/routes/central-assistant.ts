@@ -1,3 +1,4 @@
+import { AiUsageBlocked, aiUsageRecording } from "../lib/aiUsage";
 import {Router,type IRouter} from "express";
 import {centralConversationSchema,centralHistoryWriteSchema} from "@workspace/api-zod";
 import {requireAdmin} from "../middleware/requireAdmin";
@@ -21,8 +22,9 @@ router.get("/capabilities",async(req,res)=>{
     history:historyEnabled()?"account-opt-in":"local-opt-in"});
 });
 
-const failure=(res:any,error:unknown)=>res.status(error instanceof CentralAiError?error.status:503)
-  .json({code:error instanceof CentralAiError?error.code:"AI_UNAVAILABLE",error:error instanceof CentralAiError?error.message:"No se pudo comprobar la operación. No se confirma ningún resultado."});
+const failure=(res:any,error:unknown)=>res.status(error instanceof CentralAiError?error.status:error instanceof AiUsageBlocked?423:503)
+  .json({code:error instanceof CentralAiError?error.code:error instanceof AiUsageBlocked?"AI_PAUSED":"AI_UNAVAILABLE",
+    error:error instanceof CentralAiError||error instanceof AiUsageBlocked?error.message:"No se pudo comprobar la operación. No se confirma ningún resultado."});
 router.get("/proposal/current",async(req,res)=>{
   if(!centralBookingsEnabled()){res.json({proposal:null});return;}
   try{res.json({proposal:await centralControl(req.header("authorization"),"current")});}catch(error){failure(res,error);}
@@ -80,6 +82,7 @@ router.put("/history",async(req,res)=>{
 });
 router.post("/transcribe",(_req,res)=>{res.status(503).json({error:"Esta prueba no utiliza audio de pago. Puedes usar el dictado del teclado del dispositivo o escribir."});});
 router.post("/respond",async(req,res)=>{
+  if(aiUsageRecording("demo")){res.status(403).json({error:"Usa una función de GO, como buscar una cita en GO Reservas."});return;}
   if(req.body?.consent!==true){res.status(400).json({error:"Autoriza el envío de esta conversación a OpenAI antes de continuar."});return;}
   if(!centralSettings().enabled){res.status(503).json({error:"La conversación real requiere verificar cuenta, saldo y control acumulado de gasto."});return;}
   const conversation=centralConversationSchema.safeParse(req.body);

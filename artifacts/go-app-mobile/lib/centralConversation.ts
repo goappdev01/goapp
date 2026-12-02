@@ -21,7 +21,7 @@ export class CentralHistoryConflict extends Error{}
 export const CENTRAL_CONSENT_VERSION=2;
 /** Only explicit conversation text is ever transmitted. No GO data/action dispatcher. */
 export class CentralConversation{
-  messages:CentralMessage[]=[];consent=false;consentReviewed=false;remember=false;voice=true;busy=false;speaking=false;speechPaused=false;speechMessageIndex:number|null=null;speechError="";completed=false;notice="";ready=false;cloudEnabled=false;
+  messages:CentralMessage[]=[];consent=false;consentReviewed=false;remember=false;voice=true;busy=false;speaking=false;speechPaused=false;speechMessageIndex:number|"demo-result"|null=null;speechError="";completed=false;notice="";ready=false;cloudEnabled=false;
   speech=centralSpeechPreferences(null);
   usage={inputTokens:0,outputTokens:0,lastLatencyMs:0,measuredCalls:0};
   proposal:CentralProposal|null=null;submitting=false;
@@ -99,14 +99,19 @@ export class CentralConversation{
   setRemember(value:boolean){if(!this.ready||this.cloudEnabled&&!value)return;this.remember=value;this.persistPreferences();void this.persist();this.change();}
   setVoice(value:boolean){if(!this.ready)return;this.voice=value;if(!value)this.stopSpeech();this.persistPreferences();this.change();}
   setSpeech(value:Partial<CentralSpeechPreferences>){if(!this.ready)return;this.speech=centralSpeechPreferences({...this.speech,...value});this.persistPreferences();this.change();}
-  private startSpeech(text:string,index:number,epoch=this.epoch){
+  private startSpeech(text:string,index:number|"demo-result",epoch=this.epoch){
     this.stopSpeech();const token=++this.speechEpoch;this.speechMessageIndex=index;this.speechError="";this.change();
-    this.deps.speak(text,
-      ()=>{if(epoch===this.epoch&&token===this.speechEpoch){this.speaking=true;this.change();}},
-      ()=>{if(epoch===this.epoch&&token===this.speechEpoch){this.speaking=false;this.speechPaused=false;this.speechMessageIndex=null;this.finish();}},
-      ()=>{if(epoch===this.epoch&&token===this.speechEpoch){this.speaking=false;this.speechPaused=false;this.speechMessageIndex=null;this.speechError="No se pudo reproducir la respuesta. Puedes leerla en el chat.";this.change();}});
+    const current=()=>epoch===this.epoch&&token===this.speechEpoch;
+    const end=(failed:boolean)=>{
+      if(!current())return;
+      this.speechEpoch++;this.speaking=false;this.speechPaused=false;this.speechMessageIndex=null;
+      if(failed){this.speechError="No se pudo reproducir la respuesta. Puedes leerla en el chat.";this.change();}
+      else this.finish();
+    };
+    this.deps.speak(text,()=>{if(current()){this.speaking=true;this.change();}},()=>end(false),()=>end(true));
   }
   playResponse(index:number){const message=this.messages[index];if(!message||message.role!=="assistant")return;this.startSpeech(message.text,index);}
+  playLocalResponse(text:string){if(this.ready&&text.trim())this.startSpeech(text,"demo-result");}
   stopSpeech(){this.speechEpoch++;this.speaking=false;this.speechPaused=false;this.speechMessageIndex=null;this.deps.stop();this.change();}
   async pauseSpeech(){if(!this.speaking||this.speechMessageIndex===null||!this.deps.pause)return;const token=this.speechEpoch;
     try{await this.deps.pause();if(token===this.speechEpoch){this.speaking=false;this.speechPaused=true;this.change();}}

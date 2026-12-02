@@ -60,6 +60,25 @@ test('previous native replies can be replayed, paused and resumed without a new 
  a.setSpeech({rate:2});assert.equal(a.speech.rate,2);a.stopSpeech();assert.equal(a.speechMessageIndex,null);
  a.playResponse(0);assert.equal(f.spoken.length,1,'user messages cannot be spoken as GO replies');
 });
+test('DEMO availability can be read locally without altering conversation history or calling the AI',async()=>{
+ const f=fixture(),a=f.model('A');await a.restore();
+ a.playLocalResponse('Peluquería Rosa. Corte, a las 10:30.');
+ assert.deepEqual(f.spoken,['Peluquería Rosa. Corte, a las 10:30.']);
+ assert.equal(a.speechMessageIndex,'demo-result');assert.equal(a.speaking,false);
+ f.speechCallbacks[0].onStart();assert.equal(a.speaking,true);
+ a.setVoice(false);assert.equal(a.speaking,false);
+ f.speechCallbacks[0].onStart();assert.equal(a.speaking,false);
+ assert.equal(f.sent.length,0);assert.equal(a.messages.length,0);
+});
+
+test('native playback completion prevents a late resume from leaving GO speaking',async()=>{
+ const f=fixture(),a=f.model('A');let release;
+ f.deps.pause=async()=>{};f.deps.resume=()=>new Promise(resolve=>release=resolve);
+ await a.restore();a.playLocalResponse('Una cita a las diez.');
+ f.speechCallbacks[0].onStart();await a.pauseSpeech();
+ const resume=a.resumeSpeech();f.speechCallbacks[0].onDone();release();await resume;
+ assert.equal(a.speechMessageIndex,null);assert.equal(a.speechPaused,false);assert.equal(a.speaking,false);
+});
 test('provider failure preserves context and cannot manufacture a reply or erase remembered text',async()=>{
  const f=fixture(),a=f.model('A');await a.restore();a.setConsent(true);await a.respond('Historia');f.setResponse(async()=>{throw Error('Sin conexión');});await assert.rejects(()=>a.respond('Continúa'),/conexión/);assert.equal(a.messages.length,2);assert.equal(a.busy,false);
 });

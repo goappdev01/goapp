@@ -76,6 +76,7 @@ export async function runShoppingOperation(scope:TaskScope,active:()=>boolean,op
       if(duplicate)throw Error("Este producto ya está en tu catálogo. Selecciónalo o edita su ficha, sin duplicarlo.");
     }
     if(old.operations.includes(op.operationId))return {entries:rows,result:previous};
+    if(op.type==="command"&&previous.note!.revision!==op.revision)throw Error("La lista cambió. Revisa los productos y vuelve a enviar la orden.");
     if(op.type==="importLegacy"){
       if(op.confirmed!==true||!op.names.length)throw Error("Selecciona y confirma los productos a incorporar.");
       const source=rows.find(row=>row.id===op.sourceId&&isNoteEntry(row)&&noteInScope(row,scope)&&!row.deleted&&row.estado!=="rechazado"&&!row.note?.shopping);

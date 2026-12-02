@@ -44,6 +44,27 @@ test('delayed native voice enumeration cannot speak after interrupting or revoki
  const a=runtime.centralConversationFor('A');await a.restore();a.setConsent(true);await a.respond('Hola');a.interrupt();release(rows);await tick();assert.equal(spoken.length,0);
 });
 
+test('a new reading waits for native stop and only the latest account can start audio',async()=>{
+ const calls=[],stops=[];
+ const runtime=load('lib/centralConversationRuntime.ts',{
+  '@react-native-async-storage/async-storage':{getItem:async()=>null,setItem:async()=>{},removeItem:async()=>{}},
+  'expo-speech':{getAvailableVoicesAsync:async()=>rows,stop:()=>new Promise(resolve=>stops.push(resolve)),speak:(text,options)=>calls.push({text,options})},
+  './centralConversation':modelModule,'./centralVoicePreferences':voice,'./centralAssistant':{},
+ });
+ const a=runtime.centralConversationFor('A'),b=runtime.centralConversationFor('B');
+ await Promise.all([a.restore(),b.restore()]);
+ a.playLocalResponse('Primera lectura.');await tick();assert.equal(calls.length,0);
+ b.playLocalResponse('Lectura vigente.');await tick();assert.equal(calls.length,0);assert.equal(a.speechMessageIndex,null);
+ stops.shift()();await tick(); // Invalidate the outdated start.
+ stops.shift()();await tick(); // Finish the old owner's queued cancellation.
+ assert.equal(calls.length,0);
+ stops.shift()();await tick();
+ assert.equal(calls.length,1);assert.equal(calls[0].text,'Lectura vigente.');
+ calls[0].options.onStart();assert.equal(b.speaking,true);
+ a.interrupt();assert.equal(b.speaking,true);
+ calls[0].options.onDone();assert.equal(b.speaking,false);
+});
+
 test('GO IA gear contains only conversation voice preferences and uses real accents/voices',async()=>{
  const model={ready:true,voice:true,speech:voice.centralSpeechPreferences(null),subscribe:()=>()=>{},setSpeech:update=>{model.speech=voice.centralSpeechPreferences({...model.speech,...update});},setVoice:v=>{model.voice=v;}};
  const f=ui('components/booking-assistant/CentralVoiceSettings.tsx','CentralVoiceSettings',{'expo-speech':{getAvailableVoicesAsync:async()=>rows},'@/lib/centralVoicePreferences':voice,'@/contexts/LanguageContext':{useLanguage:()=>({locale:'es-ES',lang:'es'})}},{model});
@@ -103,4 +124,26 @@ test('one informed authorization is shared, and a late allow after leaving the a
  assert.equal(consent.requestCentralConsent(model,()=>current),first);assert.equal(alerts,1);
  current=false;buttons.find(b=>b.text==='Permitir').onPress();assert.match((await outcome).message,/sesión/);assert.equal(changes,0);assert.equal(model.consent,false);
  const source=readFileSync('components/booking-assistant/CentralAssistant.tsx','utf8');assert.match(source,/return\(\)=>\{current=false;if\(active.current.model===model\)active.current.visible=false/);
+});
+
+
+test('AI usage waits for server schema approval and never mounts reports or forms while migration is pending',async()=>{
+ const calls=[];
+ const f=ui('components/empresa/AiUsageScreen.tsx','AiUsageScreen',{
+  'react-native':{Text:'Text',View:'View',TextInput:'TextInput',StyleSheet:{create:value=>value}},
+  '@/components/ui/GoPressable':{GoPressable:'Button'},
+  '@/lib/authSession':{getAuthApiBase:()=>'/api',fetchWithAuth:async(url,_options,_required,userId)=>{calls.push({url,userId});return{ok:true,json:async()=>({available:false})};}}
+ },{userId:'owner'});
+ f.render();await tick();const tree=f.render();assert.match(texts(tree),/pendientes de instalación autorizada/);
+ assert.equal(calls.length,1);assert.ok(calls[0].url.endsWith('/capabilities'));assert.equal(calls[0].userId,'owner');
+ assert.equal(nodes(tree).some(node=>node.type==='TextInput'||node.type?.name==='AiUsageDashboard'),false);
+});
+test('AI usage capability from a previous identity never opens another account dashboard',async()=>{
+ const f=ui('components/empresa/AiUsageScreen.tsx','AiUsageScreen',{
+  'react-native':{Text:'Text',View:'View',TextInput:'TextInput',StyleSheet:{create:value=>value}},
+  '@/components/ui/GoPressable':{GoPressable:'Button'},
+  '@/lib/authSession':{getAuthApiBase:()=>'/api',fetchWithAuth:async()=>({ok:true,json:async()=>({available:true})})}
+ },{userId:'owner'});
+ f.render();await tick();assert.equal(f.render().type.name,'AiUsageDashboard');
+ assert.notEqual(f.render({userId:'other'}).type?.name,'AiUsageDashboard');
 });

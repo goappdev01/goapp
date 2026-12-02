@@ -11,6 +11,9 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { useAdminAccess } from "@/contexts/GoAdminAccessContext";
 import { getCatalogImportUsage, type CatalogImportUsage } from "@/data/catalogImport";
 
+import { GoPressable } from "@/components/ui/GoPressable";
+import { AiUsageScreen } from "./AiUsageScreen";
+
 const LIGHT = { BG: "#F7F8FA", CARD: "#FFFFFF", BORD: "rgba(0,0,0,0.08)", TEXT: "#111827", GRAY: "#6B7280", DIM: "#9CA3AF", AVATAR_BG: "#EFF6FF", AVATAR_TXT: "#4A80BD" };
 const DARK  = { BG: "#0D0E11", CARD: "#1A1B1F", BORD: "rgba(255,255,255,0.08)", TEXT: "#FFFFFF", GRAY: "rgba(255,255,255,0.50)", DIM: "rgba(255,255,255,0.28)", AVATAR_BG: "rgba(74,128,189,0.20)", AVATAR_TXT: "#6aabff" };
 
@@ -40,6 +43,8 @@ const MOCK_POR_DEPT_ES = [
 export function ConsumoScreen({ guidanceLevel: _g = 5, dark = false }: { guidanceLevel?: number; dark?: boolean }) {
   const { lang } = useLanguage();
   const admin = useAdminAccess();
+  const [aiOpen,setAiOpen] = useState(false);
+  const authorized = admin.allowed && !admin.checking && !admin.unavailable && admin.permissions.includes("ownership.manage");
   const [catalogUsage, setCatalogUsage] = useState<CatalogImportUsage | null>(null);
   const [catalogError, setCatalogError] = useState("");
   useEffect(() => {
@@ -61,6 +66,13 @@ export function ConsumoScreen({ guidanceLevel: _g = 5, dark = false }: { guidanc
 
   return (
     <ScrollView style={[s.container, { backgroundColor: C.BG }]} showsVerticalScrollIndicator={false}>
+      {authorized && admin.userId && <>
+        <GoPressable testID="admin-ai-usage-open" accessibilityRole="button" accessibilityState={{expanded:aiOpen}}
+          onPress={()=>setAiOpen(value=>!value)} style={[s.heroCard,{backgroundColor:C.CARD,borderColor:C.BORD,minHeight:44}]}>
+          <Text style={[s.heroLabel,{color:C.TEXT}]}>{lang === "en" ? "AI Consumption" : "Consumo de IA"}</Text>
+        </GoPressable>
+        {aiOpen && <AiUsageScreen key={admin.userId} userId={admin.userId}/>}
+      </>}
       <View style={[s.heroCard, { backgroundColor: C.CARD, borderColor: C.BORD }]}>
         <Text style={[s.heroLabel, { color: C.DIM }]}>{lang === "en" ? "GO used this month" : "GO usados este mes"}</Text>
         <Text style={[s.heroVal, { color: C.TEXT }]}>{v.goCreados.toLocaleString()}</Text>

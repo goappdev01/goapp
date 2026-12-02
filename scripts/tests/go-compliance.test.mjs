@@ -88,7 +88,7 @@ test('actual catalogue AI boundary preserves consent/capability gates, selected 
  const calls=[];let capable=true;
  const module=await load('artifacts/go-app-mobile/data/catalogImport.ts',{'@workspace/api-zod':{projectAllowedFields},'./booking':{
   getAuthenticatedUserId:async()=> 'owner',isCloudId:()=>true,supabaseApiRequest:async(path,init,required,user)=>{
-   calls.push({path,init,required,user});return path.endsWith('/capabilities')?{goAi:capable}:{ok:true,services:[]};}}});
+   calls.push({path,init,required,user});return path.split('?')[0].endsWith('/capabilities')?{goAi:capable}:{ok:true,services:[]};}}});
  await assert.rejects(()=>module.interpretCatalogWithGoAi('business','Texto',null,false));assert.equal(calls.length,0);
  capable=false;await assert.rejects(()=>module.interpretCatalogWithGoAi('business','Texto',null,true));assert.equal(calls.length,1);
  capable=true;await module.interpretCatalogWithGoAi('business','Texto',{source:'pdf',mime:'application/pdf',content_base64:'selected-document',

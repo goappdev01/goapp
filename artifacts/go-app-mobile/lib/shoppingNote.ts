@@ -39,8 +39,11 @@ export type ShoppingDocument = {
 /** Same canonical presentation comparison used by catalog imports and favorite controls. */
 export function sameShoppingPresentation(a:ShoppingItem,b:ShoppingItem){return a.id===b.id||a.category===b.category&&shoppingName(a.name)===shoppingName(b.name)&&shoppingName(a.brand??"")===shoppingName(b.brand??"")&&shoppingName(a.format??"")===shoppingName(b.format??"")&&shoppingName(a.variety??"")===shoppingName(b.variety??"")&&a.unit===b.unit&&a.packageQuantity===b.packageQuantity&&a.packageUnit===b.packageUnit;}
 export type ShoppingCatalogReference={name:string;category:ShoppingCategory;id?:string;sourceListId?:string;quantity?:number};
+export type ShoppingCommandChange = {type:"saveItem";draft:ShoppingEditorDraft} | {type:"quantity";id:string;value:number}
+  | {type:"select"|"bought";id:string;value:boolean};
 export type ShoppingOperation = { operationId:string } & (
   {type:"addCatalog"; products:ShoppingCatalogReference[]} |
+  {type:"command";revision:number;changes:ShoppingCommandChange[]} |
   {type:"saveItem"; draft:ShoppingEditorDraft} | {type:"draft"; draft?:ShoppingEditorDraft} |
   {type:"bought"; id:string; value:boolean} | {type:"select"; id:string; value:boolean} |
   {type:"quantity"; id:string; value:number} | {type:"delete"; id:string; confirmed:true} |
@@ -189,6 +192,11 @@ export function applyShoppingOperation(current:ShoppingDocument,op:ShoppingOpera
   validateShopping(current);
   if(!op.operationId||typeof op.operationId!=="string")throw Error("Falta el identificador de operación.");
   if(current.operations.includes(op.operationId))return current;
+  if(op.type==="command"){
+    if(!Array.isArray(op.changes)||!op.changes.length||op.changes.length>60||op.changes.some(change=>!change||!["saveItem","quantity","select","bought"].includes(change.type)))throw Error("Orden de compras no válida.");
+    const next=op.changes.reduce((doc,change,index)=>applyShoppingOperation(doc,{...change,operationId:op.operationId+":"+index} as ShoppingOperation),current);
+    return {...next,operations:[...current.operations,op.operationId].slice(-200)};
+  }
   const doc:ShoppingDocument=JSON.parse(JSON.stringify(current));
   const item=(id:string)=>{const i=doc.items.find(i=>i.id===id);if(!i)throw Error("El producto ya no está disponible.");return i;};
   const permutation=(before:string[],after:string[])=>before.length===after.length&&new Set(after).size===after.length&&after.every(id=>before.includes(id));
