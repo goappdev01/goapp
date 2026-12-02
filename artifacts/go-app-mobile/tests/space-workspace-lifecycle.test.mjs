@@ -26,13 +26,14 @@ const item = { id: 'video-one', kind: 'video', mimeType: 'video/mp4', name: 'ori
 const model = { id: 'model', spaceId: salon, versionId: version, modelVersion: 'colmap-1234567890123456', name: 'SALÓN · texturas', partial: true };
 const anchor = { spaceId: salon, versionId: version, location: { mode: 'mesh3d', calibratedMeters: false, point: { x: 1, y: 2, z: 3 } } };
 const incident = { id: 'incident', space_id: salon, revision: 0, record: { id: 'incident', number: 1, title: 'Grieta', description: 'Pared', status: 'pendiente', priority: 'media', anchor: { modelVersion: model.modelVersion }, spatialAnchor: anchor } };
+let incidentRows = [incident];
 const gateway = {
   reconstructionRetryAvailable: async () => false,
   loadPrivateCaptureSpaces: async () => spaces,
   loadHostedCaptureMedia: async (_user, id) => { calls.push(['media', id]); return id === salon ? [item] : []; },
   loadSpaceReconstructionJobs: async () => [],
   loadHostedReferences: async () => [], loadHostedSpaceCalendar: async () => [],
-  loadModelIncidents: async (_user, id) => { calls.push(['incidents', id]); return id === salon ? [incident] : []; },
+  loadModelIncidents: async (_user, id) => { calls.push(['incidents', id]); return id === salon ? incidentRows : []; },
   saveModelIncident: async (user, space, record, request, revision) => {
     assert.equal(space,salon);assert.equal(revision,incident.revision);assert.deepEqual(record.spatialAnchor,anchor);
     incident.record=record;incident.revision++;calls.push(['save-incident',record.status]);return incident;
@@ -94,6 +95,19 @@ test('real workspace routes preserve account, player/library, model and incident
   await flush(() => get('space-active-orbit').onAction('incidents'));
   assert.notEqual(get('space-incidents-list'),get('space-incidents-controls'));
   assert.equal(get('space-incidents-list').style.flex,1,'cards scroll independently above the controls');
+  assert.equal(get('space-incidents-list').contentContainerStyle.flexGrow,1);
+  assert.equal(get('space-incidents-list').contentContainerStyle.justifyContent,'flex-end','one or two cards stay immediately above the controls');
+  const cardIds=()=>React.Children.toArray(get('space-incidents-list').children).map(row=>row.props.testID);
+  assert.deepEqual(cardIds(),['space-incident-card-incident']);
+  await flush(()=>get('navigation').onBack());
+  incidentRows=[incident,{...incident,id:'second',record:{...incident.record,id:'second',number:2,title:'Segunda',priority:'baja',updatedAt:'2026-12-03T08:00:00.000Z'}}];
+  await flush(()=>get('space-active-orbit').onAction('incidents'));
+  assert.deepEqual(cardIds(),['space-incident-card-second','space-incident-card-incident'],'newest-first data order is preserved');
+  await flush(()=>get('choice-Orden').onChange('priority'));
+  assert.deepEqual(cardIds(),['space-incident-card-incident','space-incident-card-second'],'the selected priority ordering is preserved');
+  await flush(()=>get('navigation').onBack());incidentRows=[incident];
+  await flush(()=>get('space-active-orbit').onAction('incidents'));
+  await flush(()=>get('choice-Orden').onChange('recent'));
   assert.equal(get('space-incidents-controls').style.flexGrow,0,'filters do not belong to the cards scroll');
   await flush(()=>render('raul','left'));
   assert.equal(get('space-incidents-controls').contentContainerStyle.at(-1).paddingLeft,80);
@@ -121,6 +135,11 @@ test('real workspace routes preserve account, player/library, model and incident
   assert.ok(calls.some(call=>call[0]==='external'&&call[1]==='commercial'));
   await flush(()=>get('navigation').onBack());
   await flush(()=>get('space-active-orbit').onAction('calendar'));
+  assert.equal(get('space-calendar-controls').style.at(-1).alignItems,'flex-end');
+  assert.ok(get('space-open-calendar').style.at(-1).minHeight>=70);
+  await flush(()=>render('raul','left'));
+  assert.equal(get('space-calendar-controls').style.at(-1).alignItems,'flex-start');
+  await flush(()=>render('raul','right'));
   await flush(()=>get('space-open-calendar').onPress());
   assert.ok(calls.some(call=>call[0]==='external'&&call[1]==='calendar'));
   await flush(()=>get('navigation').onBack());

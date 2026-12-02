@@ -1159,16 +1159,17 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
         contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', gap: 10, paddingBottom: 150 }}>{incidentForm}</ScrollView>
       : capturePage === 'calendar' && selected ? <View style={{ flex: 1, gap: 12 }}>
         <Text style={styles.heading}>Calendario</Text>
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 12, paddingBottom: 8 }}>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', gap: 12, paddingBottom: 8 }}>
         {projectModelIncidentCalendar(modelIncidents.filter(row => row.space_id === selected.id), '0001-01-01', '9999-12-31')
           .sort((a, b) => a.dateISO.localeCompare(b.dateISO)).map(event => <Pressable key={event.id}
             onPress={() => { const row = modelIncidents.find(row => row.id === event.incidentId); if (row) return goToIncident(row); }}
             style={styles.videoCard}><Text style={styles.fileText}>{event.title}</Text>
             <Text style={styles.note}>{event.dateISO.split('-').reverse().join('/')}{event.dateISO < localDay() ? ' · Vencida' : ''}</Text></Pressable>)}
         </ScrollView>
-        <View testID="space-calendar-controls" style={[styles.lowerControls, sideControls]}>
-          <Pressable testID="space-open-calendar" onPress={() => onExternal?.('calendar', selected.id)} style={[styles.primaryAction, styles.compactAction]}>
-            <Feather name="calendar" size={22} color="#fff" /><Text style={styles.primaryActionText}>Abrir calendario GO</Text></Pressable>
+        <View testID="space-calendar-controls" style={[styles.lowerControls, sideControls, { alignItems: hand === 'left' ? 'flex-start' : 'flex-end' }]}>
+          <Pressable testID="space-open-calendar" onPress={() => onExternal?.('calendar', selected.id)} style={[styles.primaryAction, styles.compactAction, styles.calendarAction]}>
+            <View style={styles.calendarIcon}><Feather name="calendar" size={24} color="#fff" /></View>
+            <Text style={[styles.primaryActionText, { flexShrink: 1 }]}>Abrir calendario GO</Text></Pressable>
         </View>
       </View> : capturePage === 'management' ? <View style={{ flex: 1, gap: 12 }}>
         <Text style={styles.heading}>Gestión</Text>
@@ -1176,17 +1177,17 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
           <Pressable testID="space-open-commercial" onPress={() => onExternal?.('commercial')} style={[styles.spaceChoice, styles.compactAction]}>
             <Text style={{ color: '#17365f', fontSize: 15, fontWeight: '700' }}>Tarifas y contratación</Text></Pressable>
         </View>
-      </View> : capturePage === 'incidents' && selected ? <View style={{ flex: 1, gap: 10 }}>
+      </View> : capturePage === 'incidents' && selected ? <View style={{ flex: 1, gap: 8 }}>
         <Text style={styles.heading}>Incidencias</Text><ScrollView testID="space-incidents-list" ref={pageScroll}
         onScroll={event => { scrollOffsets.current.incidents = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={100}
         onContentSizeChange={() => pageScroll.current?.scrollTo({ y: scrollOffsets.current.incidents ?? 0, animated: false })}
-        style={{ flex: 1 }} contentContainerStyle={{ gap: 10, paddingBottom: 8 }} keyboardShouldPersistTaps="handled">
+        style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', gap: 10 }} keyboardShouldPersistTaps="handled">
         {modelIncidents.filter(row => row.space_id === selected.id && (incidentStatus === 'all' || row.record.status === incidentStatus)
           && `${row.record.title} ${row.record.description}`.toLocaleLowerCase('es').includes(incidentSearch.toLocaleLowerCase('es')))
           .sort((a, b) => incidentOrder === 'priority' ? ['alta','media','baja'].indexOf(a.record.priority) - ['alta','media','baja'].indexOf(b.record.priority)
             : incidentOrder === 'date' ? (a.record.plannedFor ?? '9999').localeCompare(b.record.plannedFor ?? '9999')
               : (b.record.updatedAt ?? '').localeCompare(a.record.updatedAt ?? ''))
-          .map(row => <View key={row.id} style={[styles.videoCard,
+          .map(row => <View key={row.id} testID={`space-incident-card-${row.id}`} style={[styles.videoCard,
             { borderLeftWidth: 5, borderLeftColor: row.record.status === 'resuelta' ? '#15945b' : '#d69a19' }]}>
             <Text style={styles.fileText}>#{row.record.number} · {row.record.title}</Text>
             <Text style={styles.note}>{STATUS_LABELS[row.record.status]} · {row.record.plannedFor?.split('-').reverse().join('/') ?? 'Sin fecha'}</Text>
@@ -1200,12 +1201,12 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
       <ScrollView testID="space-incidents-controls" style={{ flexGrow: 0, flexShrink: 1, maxHeight: windowHeight * 0.45 }}
         contentContainerStyle={[styles.lowerControls, sideControls]} keyboardShouldPersistTaps="handled">
         <TextInput value={incidentSearch} onChangeText={setIncidentSearch} accessibilityLabel="Buscar incidencias del espacio"
-          placeholder="Buscar incidencia" placeholderTextColor="#6b8095" style={[styles.input, { width: '100%', maxWidth: 360 }]} />
-        <View style={[styles.row, { alignSelf: 'stretch' }]}><SpaceChoicePicker compact compactMinWidth={120} label="Estado" value={incidentStatus} onChange={setIncidentStatus}
+          placeholder="Buscar incidencia" placeholderTextColor="#6b8095" style={[styles.input, { width: '100%', minHeight: 52, maxWidth: 360 }]} />
+        <View style={[styles.row, { alignSelf: 'stretch', alignItems: 'flex-start' }]}><SpaceChoicePicker compact fitContent label="Estado" value={incidentStatus} onChange={setIncidentStatus}
           options={[{ value: 'all', label: 'Todos' }, ...INCIDENT_STATUSES.map(value => ({ value, label: STATUS_LABELS[value] }))]} />
-        <SpaceChoicePicker compact compactMinWidth={120} label="Orden" value={incidentOrder} onChange={setIncidentOrder}
+        <SpaceChoicePicker compact fitContent label="Orden" value={incidentOrder} onChange={setIncidentOrder}
           options={[{ value: 'recent', label: 'Más recientes' }, { value: 'date', label: 'Próxima actuación' }, { value: 'priority', label: 'Prioridad' }]} /></View>
-        <Pressable testID="space-incident-templates" onPress={() => onExternal?.('templates')} style={[styles.retryAction, styles.compactAction]}>
+        <Pressable testID="space-incident-templates" onPress={() => onExternal?.('templates')} style={[styles.retryAction, styles.compactAction, { alignSelf: 'stretch', justifyContent: 'center', minHeight: 46 }]}>
           <Text style={[styles.tabText, { flexShrink: 1 }]}>Plantillas sectoriales</Text></Pressable>
       </ScrollView></View> : capturePage === 'viewer' ? null : capturePage === "home" ? <ScrollView
         style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-end",
@@ -1353,7 +1354,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
         <View style={actionDock}><Pressable testID="space-import-video" disabled={busy || loading} onPress={() => pick(false)} style={styles.primaryAction}>
           <Feather name="upload" size={20} color="#fff" /><Text style={styles.primaryActionText}>Importar vídeos</Text></Pressable></View>
       </View> : selected && capturePage === 'visit' ? <ScrollView style={{ flex: 1 }}
-        contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', gap: 12, paddingBottom: 150 }}>
+        contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', gap: 12, paddingBottom: 12, ...actionDock }}>
         {localModelCards}
         {jobsLoading && <ActivityIndicator color="#087def" accessibilityLabel="Buscando espacios realistas" />}
         {!jobsLoading && jobs.filter(job => job.state === "review" && !!job.result_media_id)
@@ -1380,6 +1381,11 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
   lowerControls: { gap: 8, paddingTop: 4, paddingBottom: 8, alignItems: 'flex-start' },
   compactAction: { flexGrow: 0, flexShrink: 1, maxWidth: '100%', paddingVertical: 8 },
+  calendarAction: { minHeight: 70, paddingVertical: 14, paddingHorizontal: 16, gap: 10, borderRadius: 18,
+    borderWidth: 1, borderColor: '#0468c4', shadowColor: '#17365f', shadowOpacity: 0.18,
+    shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 3 },
+  calendarIcon: { width: 40, height: 40, borderRadius: 12, flexShrink: 0,
+    backgroundColor: '#ffffff29', alignItems: 'center', justifyContent: 'center' },
   title: { flex: 1, color: "#172d51", fontSize: 23, fontWeight: "800" },
   captureHeader: { gap: 7 },
   headerClearance: { minHeight: 56, paddingHorizontal: 64, justifyContent: 'center' },

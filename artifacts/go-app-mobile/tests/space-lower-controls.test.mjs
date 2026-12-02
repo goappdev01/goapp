@@ -51,3 +51,15 @@ test('compact selection preserves the complete chosen wording instead of ellipsi
   assert.ok(get('Orden: Más recientes').style.minHeight>=44);
   await flush(()=>root.unmount());
 });
+test('lower filters keep the selected phrase on one line and use matching heights',async()=>{
+  const {SpaceChoicePicker}=evaluate('components/espacios/SpaceChoicePicker.tsx',{
+    'react-native':rn,'@/components/ui/GoPressable':{GoPressable:host('Pressable')},'@expo/vector-icons':{Feather:()=>null},
+  });
+  const root=createRoot(document.createElement('div'));
+  await flush(()=>root.render(React.createElement(rn.View,{},
+    React.createElement(SpaceChoicePicker,{compact:true,fitContent:true,label:'Estado',value:'all',options:[{value:'all',label:'Todos'}],onChange(){}}),
+    React.createElement(SpaceChoicePicker,{compact:true,fitContent:true,label:'Orden',value:'recent',options:[{value:'recent',label:'Más recientes'}],onChange(){}}))));
+  assert.equal(get('Estado: Todos').style.height,52);assert.equal(get('Orden: Más recientes').style.height,52);
+  const chosen=[...texts].find(text=>text.children==='Más recientes');assert.equal(chosen.numberOfLines,1);assert.equal(chosen.style.flexShrink,0);
+  await flush(()=>root.unmount());
+});
