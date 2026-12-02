@@ -1,0 +1,23 @@
+{
+  "mission": "Ajuste final: bajar solo ADMIN grande",
+  "date": "2026-12-02",
+  "baseMain": "dd801781e58f76f0572bf6f48da6b19804f96815",
+  "physicalFeedback": "Propietario confirma todas las posiciones correctas salvo ADMIN grande, que toca AJUSTES.",
+  "change": "Solo ADMIN grande desciende hasta 6 puntos adicionales. Se conserva un minimo de 2 puntos entre areas tactiles de ADMIN/QR y se impide recorte inferior.",
+  "unchanged": [
+    "ADMIN pequeno y mediano",
+    "QR en los tres tamanos",
+    "HUMANITY",
+    "Conjunto orbital completo, diametros, angulos, distancias, preferencias y arrastre",
+    "Permisos, acciones, backend, PC1, 8089 y Tailscale"
+  ],
+  "verification": [
+    "Comparacion con la version aprobada dd80178: QR identico, ADMIN pequeno/mediano identicos, solo delta vertical de ADMIN grande.",
+    "Pruebas dirigidas de controles externos y componentes reales.",
+    "TypeScript y git diff --check.",
+    "Verificar bundle iOS 8088 al commit publicado."
+  ],
+  "pending": "Comprobacion fisica de la separacion ADMIN-AJUSTES en grande. La recuperacion de poses para defaults permanentes sigue pendiente del export del propietario; no se han inventado ni reemplazado coordenadas.",
+  "paidCalls": 0,
+  "factory": "Permanece apagada"
+}

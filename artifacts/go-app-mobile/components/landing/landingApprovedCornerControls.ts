@@ -15,5 +15,8 @@ export function landingApprovedCornerControls({preset,qr,admin,qrSize,qrHit,phys
   // Already aligned large controls keep exactly their gap and share the same small descent.
   const nextAdmin=preset==="grande"&&sharedColumn&&aligned&&stacked?{...admin,y:admin.y+drop}:
     {...admin,x:axis-admin.width/2,y:sharedColumn?nextQr.y-qrHit-8-admin.height:nextQr.y+qrSize+qrHit-admin.height};
-  return {qr:nextQr,admin:nextAdmin};
+  // Only the large ADMIN descends a little further; QR and every other anchor stay unchanged.
+  const lowerLimit=sharedColumn?Math.min(physicalBottom-8-nextAdmin.height,nextQr.y-qrHit-2-nextAdmin.height):physicalBottom-8-nextAdmin.height;
+  const adminDrop=preset==="grande"?Math.min(6,Math.max(0,lowerLimit-nextAdmin.y)):0;
+  return {qr:nextQr,admin:adminDrop?{...nextAdmin,y:nextAdmin.y+adminDrop}:nextAdmin};
 }

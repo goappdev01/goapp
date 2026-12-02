@@ -5,7 +5,7 @@ for(const d of [...h.devices.filter(d=>d.width<d.height),{width:768,height:1024,
  let reference;for(const preset of ['compacto','estandar','grande'])for(const hand of ['right','left']){
  const f=h.fixture(d,preset,'ADMIN',hand),a=f.landingFixedControlAnchors.admin,q=f.landingFixedControlAnchors.qr,g=f.landingHumanityFixedRect;
  if(!reference)reference=plain(g);assert.deepEqual(plain(g),reference,'globe frame independent of preset and orbital hand');assert.ok(g.x>=d.insets.left&&g.y>=d.insets.top);assert.ok(g.x+g.width<=d.width&&g.y+g.height<=d.height-d.insets.bottom);assert.ok(g.width>=g.globe&&g.height>=g.globe+20);
- assert.ok(a&&a.x>=d.insets.left&&a.x+a.width<d.width/2);assert.ok(a.y>d.height/2&&a.y+a.height<=d.height);if(hand==='right')assert.ok(a.y+a.height+8<=q.y-f.closeQrHit+.001,'full touch rectangles have a gap');else assert.ok(Math.abs(a.y+a.height-q.y-f.closeQrSize-f.closeQrHit)<.001,'left-hand ADMIN stays lower-left, independent of right-side QR');
+ assert.ok(a&&a.x>=d.insets.left&&a.x+a.width<d.width/2);assert.ok(a.y>d.height/2&&a.y+a.height<=d.height);if(hand==='right')assert.ok(a.y+a.height+(preset==='grande'?2:8)<=q.y-f.closeQrHit+.001,'full touch rectangles have a gap');else assert.ok(Math.abs(a.y+a.height-q.y-f.closeQrSize-f.closeQrHit-(preset==='grande'?Math.min(6,Math.max(0,d.height-8-q.y-f.closeQrSize-f.closeQrHit)):0))<.001,'left-hand ADMIN stays lower-left, independent of right-side QR');
  const before=f.landingQrPosition;assert.equal(q.x,before.x);assert.equal(q.y-before.y,preset==='grande'?Math.min(8,Math.max(0,d.height-8-(before.y+f.closeQrSize+f.closeQrHit))):0);
  for(const c of f.compactLandingGeometry.obstacles.filter(c=>c.key!=='reservations'))assert.ok(edge(a,c)>=-.001,`${preset}/${hand}/ADMIN ${c.key}`);
  }
