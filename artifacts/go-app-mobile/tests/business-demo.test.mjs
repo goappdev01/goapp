@@ -2084,6 +2084,54 @@ test("shared automatic floor packing balances new mixed resources, is determinis
  const fixed=[{id:"custom",x:200,y:40,width:170,height:90},{id:"custom2",x:200,y:170,width:110,height:80}],before=plain(fixed),added=storeModule.layoutNewFloorElements([{id:"added",x:0,y:0,width:88,height:88}],fixed);assert.deepEqual(plain(fixed),before);noFloorOverlaps([...fixed,...added]);
 });
 
+test("table defaults scale by seating capacity, ignore labels, and automatic layout preserves owner-sized tables",()=>{
+ const size=capacity=>storeModule.newFloorElementSize("mesa","Mesa",72,72,capacity);
+ const two=size(2),four=size(4),six=size(6),eight=size(8),twelve=size(12);
+ assert.ok(two.width<four.width&&four.width<six.width&&six.width<eight.width&&eight.width<twelve.width);
+ assert.deepEqual(plain(size(2)),plain(storeModule.newFloorElementSize("mesa","VIP terraza",120,62,2)));
+ assert.equal(four.width,four.height);assert.equal(two.width,two.height);
+ const original=[
+  {id:"two",type:"mesa",label:"Mesa 2",capacity:2,x:0,y:0,width:88,height:88,dimensionsCustomized:false,status:"disponible",reservable:true},
+  {id:"four",type:"mesa",label:"Mesa 4",capacity:4,x:0,y:0,width:64,height:64,dimensionsCustomized:false,status:"disponible",reservable:true},
+  {id:"custom",type:"mesa",label:"Mesa especial",capacity:2,x:0,y:0,width:150,height:92,dimensionsCustomized:true,status:"disponible",reservable:true},
+ ];
+ const plan=storeModule.arrangeAutomaticFloorPlan({id:"capacity-plan",businessId:"capacity-business",layout:{mode:"automatic"},elements:original,updatedAt:1},1.2);
+ assert.equal(plan.elements.find(el=>el.id==="two").width,two.width);
+ assert.equal(plan.elements.find(el=>el.id==="four").width,four.width);
+ assert.deepEqual([plan.elements.find(el=>el.id==="custom").width,plan.elements.find(el=>el.id==="custom").height],[150,92]);
+ noFloorOverlaps(plan.elements);
+ const manual=storeModule.arrangeAutomaticFloorPlan({id:"manual-plan",businessId:"capacity-business",layout:{mode:"manual"},elements:original,updatedAt:1},1.2);
+ assert.deepEqual(manual.elements.map(el=>[el.width,el.height]),original.map(el=>[el.width,el.height]));
+});
+
+test("restaurant table creation and automatic capacity changes use real capacity without changing IDs or reservations",()=>{
+ const businessId="restaurant-capacity-test",group=(id,label,capacity)=>({id,label,emoji:"🍽️",elementType:"mesa",count:1,capacity,zone:"Interior"});
+ const data={config:{businessId,sectorId:"restauracion",plantillaItems:[group("two-auto","Mesa pequeña",2),group("four","Mesa grande",4),group("two-custom","Mesa especial",2)]},
+  plan:{id:"capacity-plan",businessId,layout:{mode:"automatic"},elements:[],updatedAt:1},bookings:[],reservations:[]};
+ storeModule.reconcileBusinessDemoPhysicalPlan(data,true);
+ let tables=data.plan.elements;const automaticTwo=tables.find(el=>el.demoSpaceId.endsWith("two-auto_0")),four=tables.find(el=>el.demoSpaceId.endsWith("four_0")),custom=tables.find(el=>el.demoSpaceId.endsWith("two-custom_0"));
+ assert.ok(automaticTwo.width<four.width);assert.equal(four.width,storeModule.newFloorElementSize("mesa","Otro nombre",72,72,4).width);
+ custom.width=148;custom.height=96;custom.dimensionsCustomized=true;
+ const preservedId=automaticTwo.id,customId=custom.id;data.reservations=[{id:"reservation-kept",elementId:customId,status:"confirmada"}];
+ data.config.plantillaItems[0].capacity=6;data.config.plantillaItems[2].capacity=6;
+ storeModule.reconcileBusinessDemoPhysicalPlan(data,true);
+ tables=storeModule.arrangeAutomaticFloorPlan(data.plan,1.25).elements;
+ const resized=tables.find(el=>el.id===preservedId),preserved=tables.find(el=>el.id===customId);
+ assert.equal(resized.capacity,6);assert.equal(resized.width,storeModule.newFloorElementSize("mesa","Mesa pequeña 1",72,72,6).width);
+ assert.deepEqual([preserved.width,preserved.height],[148,96]);assert.equal(preserved.capacity,6);
+ assert.deepEqual(data.reservations,[{id:"reservation-kept",elementId:customId,status:"confirmada"}]);
+ assert.equal(new Set(tables.map(el=>el.id)).size,tables.length);noFloorOverlaps(tables);
+});
+
+test("a manually resized table keeps its size override through store reload and automatic arrangement",async()=>{
+ const f=dataFixture();await f.store.updateConfig({sectorId:"restauracion",subId:"restaurante",plantillaItems:[{id:"table-group",label:"Mesas interiores",emoji:"🍽️",elementType:"mesa",count:1,capacity:2}]});
+ await f.store.reconcileProfessionalPlan();const plan=plain(f.store.getSnapshot().plan);plan.layout={mode:"automatic"};
+ const table=plan.elements.find(el=>el.type==="mesa");table.width=150;table.height=92;table.dimensionsCustomized=true;
+ await f.store.saveFloorPlan(plan);const reopened=f.make();await reopened.load();const saved=reopened.getSnapshot().plan;
+ assert.deepEqual([saved.elements[0].width,saved.elements[0].height,saved.elements[0].dimensionsCustomized],[150,92,true]);
+ const arranged=storeModule.arrangeAutomaticFloorPlan(saved);assert.deepEqual([arranged.elements[0].width,arranged.elements[0].height],[150,92]);
+});
+
 test("manual restaurant quantity fills horizontal gaps without moving saved tables; reload, capacities and types remain stable",async()=>{
  const f=dataFixture();await f.store.updateConfig({sectorId:"restauracion",subId:"restaurante",plantillaItems:[{id:"table-group",label:"Mesas interiores",emoji:"🍽️",elementType:"mesa",count:1}]});await f.store.reconcileProfessionalPlan();await f.store.saveFloorPlan({...f.store.getSnapshot().plan,layout:{mode:"manual"}});
  for(let count=2;count<=12;count++){const old=plain(f.store.getSnapshot().plan.elements);await f.store.updateConfig({plantillaItems:f.store.getSnapshot().config.plantillaItems.map(i=>({...i,count}))});const current=f.store.getSnapshot().plan.elements;for(const element of old)assert.deepEqual(plain(current.find(e=>e.id===element.id)),element);noFloorOverlaps(current);}

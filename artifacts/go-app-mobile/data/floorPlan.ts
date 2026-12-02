@@ -47,6 +47,8 @@ export type FloorElement = {
   demoArchived?: boolean;
   /** Configuration group for layout only; never changes resource identity. */
   layoutGroup?: string;
+  /** True after an owner resize; automatic table sizing must preserve these dimensions. */
+  dimensionsCustomized?: boolean;
 };
 
 export type FloorPlan = {

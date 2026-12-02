@@ -533,17 +533,23 @@ function buildElementsFromPlantilla(
       const label = staffName
         ? staffName
         : item.count > 1 ? `${slotEmoji} ${i + 1}` : slotEmoji;
+      const elementType = item.elementType ? itemType : elType;
+      const capacity = item.capacity ?? (item.elementType ? itemDefs.capacity : defs.capacity) ?? 1;
+      const size = isPillType && !item.elementType
+        ? { width: itemW, height: itemH }
+        : newFloorElementSize(elementType, label, itemW, itemH, capacity);
 
       elements.push({
         id: makeElementId(),
         layoutGroup: item.id,
-        type: item.elementType ? itemType : elType,
+        type: elementType,
         label,
-        capacity: item.capacity ?? (item.elementType ? itemDefs.capacity : defs.capacity) ?? 1,
+        capacity,
         ...(item.zone ? { zone: item.zone } : {}),
         x: 0,
         y: 0,
-        ...(isPillType && !item.elementType ? { width: itemW, height: itemH } : newFloorElementSize(item.elementType ? itemType : elType, label, itemW, itemH)),
+        ...size,
+        ...(elementType === "mesa" ? { dimensionsCustomized: false } : {}),
         status:    "disponible",
         reservable: true,
       });
@@ -2143,17 +2149,20 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
   const addElement = useCallback((type: FloorElementType) => {
     const defaults = ELEMENT_DEFAULTS[type];
     const n   = countByType(plan.elements, type);
-    const elW = defaults.width  ?? 80;
-    const elH = defaults.height ?? 80;
+    const baseWidth = defaults.width ?? 80;
+    const baseHeight = defaults.height ?? 80;
+    const capacity = defaults.capacity ?? 2;
+    const label = `${t(floorElementKey(type))} ${n}`;
+    const size = type === "mesa" ? newFloorElementSize(type, label, baseWidth, baseHeight, capacity) : { width: baseWidth, height: baseHeight };
 
     const el: FloorElement = {
       id: makeElementId(), type,
-      label:    `${t(floorElementKey(type))} ${n}`,
+      label,
       ...(demo ? { demoKind: "physical" as const } : {}),
-      capacity: defaults.capacity ?? 2,
+      capacity,
       x: 0, y: 0,
-      width:    elW,
-      height:   elH,
+      ...size,
+      ...(type === "mesa" ? { dimensionsCustomized: false } : {}),
       status:   "disponible",
       reservable: true,
     };
@@ -2181,7 +2190,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
     if (!original || Math.abs(original.width-width)<0.5 && Math.abs(original.height-height)<0.5) return;
     updatePlan(p => ({
       ...p, layout: { mode: "manual" },
-      elements: p.elements.map(e => e.id === id ? { ...e, width, height } : e),
+      elements: p.elements.map(e => e.id === id ? { ...e, width, height, ...(e.type === "mesa" ? { dimensionsCustomized: true } : {}) } : e),
     }));
     Haptics.selectionAsync().catch(() => {});
   }, [plan.elements, updatePlan]);
@@ -2202,10 +2211,27 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
   }, []);
 
   const handleSaveElement = useCallback((updated: FloorElement) => {
-    updatePlan(p => ({
-      ...p, layout: p.elements.some(e => e.id === updated.id && (e.x !== updated.x || e.y !== updated.y || e.width !== updated.width || e.height !== updated.height)) ? { mode: "manual" } : p.layout,
-      elements: p.elements.map(e => e.id === updated.id ? updated : e),
-    }));
+    updatePlan(p => {
+      const original = p.elements.find(e => e.id === updated.id);
+      if (!original) return p;
+      const positionChanged = original.x !== updated.x || original.y !== updated.y;
+      const manuallyResized = original.width !== updated.width || original.height !== updated.height;
+      const capacityChanged = original.type === "mesa" && original.capacity !== updated.capacity;
+      const resizeForCapacity = capacityChanged && p.layout?.mode === "automatic" && original.dimensionsCustomized !== true;
+      const capacitySize = resizeForCapacity
+        ? newFloorElementSize("mesa", updated.label, original.width, original.height, updated.capacity)
+        : {};
+      const nextElement = {
+        ...updated,
+        ...capacitySize,
+        ...(original.type === "mesa" ? { dimensionsCustomized: manuallyResized ? true : resizeForCapacity ? false : original.dimensionsCustomized } : {}),
+      };
+      return {
+        ...p,
+        layout: positionChanged || manuallyResized ? { mode: "manual" } : p.layout,
+        elements: p.elements.map(e => e.id === updated.id ? nextElement : e),
+      };
+    });
     setSelectedId(null);
   }, [updatePlan]);
 

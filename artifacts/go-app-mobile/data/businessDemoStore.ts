@@ -120,9 +120,11 @@ function balancedFloorRows<T extends Pick<FloorElement, "x" | "y" | "width" | "h
   return items.map(item=>({...item,...positions.get(item)!}));
 }
 
-/** Explicitly automatic plans reflow on additions/removals; unknown/manual plans never do. */
+/** Automatic plans reflow and size uncustomized tables by capacity; manual plans keep saved geometry. */
 export function arrangeAutomaticFloorPlan(plan: FloorPlan, aspect=plan.layout?.aspect ?? 1): FloorPlan {
-  const ratio=floorLayoutAspect(aspect,1),visible=visibleBusinessDemoElements(plan);
+  const ratio=floorLayoutAspect(aspect,1),automaticDimensions=plan.layout?.mode === "automatic";
+  const visible=visibleBusinessDemoElements(plan).map(element => automaticDimensions && element.type === "mesa" && element.dimensionsCustomized !== true
+    ? { ...element, ...newFloorElementSize(element.type, element.label, element.width, element.height, element.capacity) } : element);
   // Archived resources are hidden, retain their data, and rejoin the pack only on restoration.
   const placed=layoutNewFloorElements(visible,[],ratio);
   const byId=new Map(placed.map(e=>[e.id,e]));
@@ -182,11 +184,15 @@ export function floorViewportTransform(elements: Pick<FloorElement, "x" | "y" | 
   return { scale, panX: width / 2 - (minX + maxX) / 2 * scale, panY: height / 2 - (minY + maxY) / 2 * scale };
 }
 
-/** Size only generated resources; saved custom geometry is never resized. */
-export function newFloorElementSize(type: FloorElement["type"], label: string, width: number, height: number) {
+/** Generated tables scale by capacity only; other generated shapes also keep label-safe bounds. */
+export function newFloorElementSize(type: FloorElement["type"], label: string, width: number, height: number, capacity?: number) {
   const longest = Math.max(1, ...label.split(/\s+/).map(word => Array.from(word).length));
   const textWidth = Math.ceil((longest * 6.4 + 22) / 4) * 4;
-  if (type === "mesa") { const diameter = Math.max(width, height, 88, textWidth); return { width: diameter, height: diameter }; }
+  if (type === "mesa") {
+    const seats = typeof capacity === "number" && Number.isFinite(capacity) && capacity > 0 ? Math.min(capacity, 20) : 4;
+    const diameter = Math.round(Math.max(60, Math.min(144, 80 * Math.sqrt(seats / 4))) / 2) * 2;
+    return { width: diameter, height: diameter };
+  }
   return { width: Math.max(width, textWidth), height: Math.max(height, label.length > 10 ? 76 : 64) };
 }
 
@@ -294,6 +300,8 @@ export function reconcileBusinessDemoPhysicalPlan(data: Pick<BusinessDemoData, "
           || hasActiveReservation(element.id) && !activeBookings.length && slot.capacity < (element.capacity ?? 1))
           throw new Error("No se puede reducir la capacidad: el puesto tiene una reserva vinculada que debe protegerse.");
         element.capacity = slot.capacity; element.demoSpaceCapacity = slot.capacity;
+        if (element.type === "mesa" && plan.layout?.mode === "automatic" && element.dimensionsCustomized !== true)
+          Object.assign(element, newFloorElementSize(element.type, element.label, element.width, element.height, slot.capacity));
       }
       if (slot.zone !== undefined && slot.zone !== element.demoSpaceZone) { element.zone = slot.zone.trim(); element.demoSpaceZone = slot.zone.trim(); }
       element.zone ??= slot.label.replace(/ \d+$/, "");
@@ -309,11 +317,12 @@ export function reconcileBusinessDemoPhysicalPlan(data: Pick<BusinessDemoData, "
     const dimensions = { mesa: [72,72,4], habitacion: [110,80,2], sala: [130,95,10], plaza: [90,55,1], zona: [150,110,20], silla: [48,48,1], butaca: [52,56,1], custom: [90,72,2] };
     const additions: FloorElement[] = [];
     for (const [slotId, slot] of desired) if (!assigned.has(slotId)) {
-      const [width, height, capacity] = dimensions[slot.type], size = newFloorElementSize(slot.type, slot.label, width, height);
+      const [width, height, capacity] = dimensions[slot.type], resolvedCapacity = slot.capacity ?? capacity;
+      const size = newFloorElementSize(slot.type, slot.label, width, height, resolvedCapacity);
       additions.push({ id: (plan.businessId.startsWith("demo_business_") ? "demo_space_element_" : "space_element_") + slotId, demoSpaceId: slotId, demoSpaceLabel: slot.label,
         ...(slot.capacity === undefined ? {} : { demoSpaceCapacity: slot.capacity }), ...(slot.zone === undefined ? {} : { demoSpaceZone: slot.zone.trim() }),
-        demoKind: "physical", demoArchived: false, type: slot.type, label: slot.label, zone: slot.zone?.trim() ?? slot.label.replace(/ \d+$/, ""), x: 0, y: 0, ...size, capacity: slot.capacity ?? capacity,
-        status: "disponible", reservable: true });
+        demoKind: "physical", demoArchived: false, type: slot.type, label: slot.label, zone: slot.zone?.trim() ?? slot.label.replace(/ \d+$/, ""), x: 0, y: 0, ...size, capacity: resolvedCapacity,
+        ...(slot.type === "mesa" ? { dimensionsCustomized: false } : {}), status: "disponible", reservable: true });
     }
     elements.push(...layoutNewFloorElements(additions, elements));
   }
