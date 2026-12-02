@@ -37,11 +37,16 @@ for (let i = 0; i < nPoints; i++) {
   angles.push(Math.acos(Math.max(-1, Math.min(1, minimumCosine))) * 180 / Math.PI); trackLengths.push(length);
 }
 const sorted = values => [...values].sort((a,b)=>a-b), percentile = (values, fraction) => sorted(values)[Math.floor((values.length - 1) * fraction)];
-const frames = JSON.parse(await readFile(join(root, 'frames.json'), 'utf8'));
+let frames;
+try { frames = JSON.parse(await readFile(join(root, 'recordings.json'), 'utf8')); }
+catch(error) { if(error.code!=='ENOENT')throw error; frames=JSON.parse(await readFile(join(root,'frames.json'),'utf8')); }
+const recordings=frames.recordings||[frames], selected=recordings.flatMap(record=>record.selected);
 const views = [...cameras.values()].map(({position,...camera}) => ({ ...camera,
-  timeSeconds: frames.selected.find(frame => frame.name === camera.name)?.time ?? null }));
+  timeSeconds: selected.find(frame => frame.name === camera.name)?.time ?? null }));
 const result = { version: 1, sourceSha256: frames.sourceSha256, room: frames.room, cameras: nCameras, sparsePoints: nPoints,
-  selectedFrames: frames.selected.length, allSelectedRegistered: nCameras === frames.selected.length,
+  selectedFrames: selected.length, allSelectedRegistered: nCameras === selected.length,
+  recordings:recordings.map(record=>({sourceId:record.sourceId||null,sourceSha256:record.sourceSha256,
+    selected:record.selected.length,registered:views.filter(view=>record.selected.some(frame=>frame.name===view.name)).length})),
   meanReprojectionErrorPixels: errors.reduce((a,b)=>a+b,0)/errors.length,
   medianReprojectionErrorPixels: percentile(errors,.5), medianTrackLength: percentile(trackLengths,.5),
   medianSampledMaximumTriangulationAngleDegrees: percentile(angles,.5),

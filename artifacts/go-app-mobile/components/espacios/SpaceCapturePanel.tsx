@@ -109,7 +109,6 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
   const materializeInFlight = useRef(false);
   const modelOpenInFlight = useRef(false);
   const splatOpenInFlight = useRef(false);
-  const recoveryAttempted = useRef(new Set<string>());
   const recoveryInFlight = useRef(false);
   const request = useRef<{ id: string; name: string } | null>(null);
   const selected = spaces.find(row => row.id === selectedId) ?? null;
@@ -711,16 +710,8 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
     finally { recoveryInFlight.current = false; setBusy(false); }
   };
 
-  // The owner explicitly authorised recovery of SALÓN's existing originals.
-  // Run once when their device opens this library, never loop or start reconstruction.
-  useEffect(() => {
-    if (!visible || purpose !== 'manage' || capturePage !== 'videos' || !selected || loading || busy
-      || !canRecoverCapturesOnPc1(selected.id) || !pending.length && !remote.length) return;
-    const scope = `${userId}:${selected.id}`;
-    if (recoveryAttempted.current.has(scope)) return;
-    recoveryAttempted.current.add(scope);
-    void recoverOriginals();
-  }, [visible, purpose, capturePage, selected?.id, userId, loading, busy, pending.length, remote.length]);
+  // The authorised one-off recovery is complete. Further copies are explicit:
+  // revisiting the library must not resend a gigabyte of unchanged originals.
 
   const open = async (item: SpaceAttachment) => {
     if (!selected || busy) return;

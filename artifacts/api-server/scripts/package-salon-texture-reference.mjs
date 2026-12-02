@@ -24,13 +24,17 @@ if (newScene) {
   const sources = frames.recordings || [{source:frames.source,sourceSha256:frames.sourceSha256}];
   if(frames.awaitingAudits?.length)throw Error('Some recordings are not analysed yet.');
   for(const record of sources)if(hash(await readFile(record.source))!==record.sourceSha256)throw Error('Changed source.');
-  const cameras = colmapCameraAlignment(await readFile(join(previous, 'camera-full', 'images.txt'), 'utf8'));
+  // The original landscape recording has been visually checked upright. Other
+  // sessions include camera roll; they must not cancel the shared up estimate.
+  const upReference=frames.recordings?.find(record=>record.sourceId==='mx4m3g1g-u67nvvn4kq')?.sourceId;
+  const cameras = colmapCameraAlignment(await readFile(join(previous, 'camera-full', 'images.txt'), 'utf8'),upReference?upReference+'/':null);
   alignment = cameras.rotation;
   metadata = { version: 1, spaceId: '5111d445-783c-44e4-be07-0360014ae4af', provider: 'colmap-openmvs',
     calibratedMeters: false, partial: true, initialCamera: cameras.initialCamera, provenance: {
       sourceVideoSha256: sources.length===1?sources[0].sourceSha256:undefined,
       sourceVideoHashes:sources.map(source=>source.sourceSha256), recordingCount:sources.length,
       cameras: cameras.cameraCount, cameraUpAlignment: 'estimated',
+      upReferenceRecording:upReference||null,upReferenceSamples:cameras.upReferenceSamples,
       holesFilled: false, decimation: false, metricPrecisionVerified: false } };
 } else {
   metadata = JSON.parse(await readFile(join(previous, 'manifest.json'), 'utf8'));
@@ -50,7 +54,7 @@ for (const line of (await readFile(join(folder,'salon-reference.mtl'),'utf8')).s
   }
 }
 const v = [], vt = [], groups = new Map();
-let faces = 0, dark = 0, measured = 0;
+let faces = 0, dark = 0, measured = 0, excludedUntexturedFaces=0;
 for (const line of source.split('\n')) {
   if (line.startsWith('v ')) v.push(line.trim().split(/\s+/).slice(1).map(Number));
   else if (line.startsWith('vt ')) vt.push(line.trim().split(/\s+/).slice(1).map(Number));
@@ -59,11 +63,26 @@ for (const line of source.split('\n')) {
     const material = materials.get(currentMaterial);
     if (!material?.image) throw Error('Face has no photographic atlas.');
     const { image } = material;
+    const corners = line.trim().split(/\s+/).slice(1);
+    if (corners.length !== 3) throw Error('Non-triangle reference.');
+    if(newScene){
+      // New exports explicitly use --empty-color 16711935 (magenta), never a
+      // photographed texture, for unseen faces. Preserve the raw OBJ, but do
+      // not offer these estimated/unobserved faces as inspectable surfaces.
+      const faceUv=corners.map(corner=>vt[Number(corner.split('/')[1])-1]);
+      if(faceUv.some(uv=>!uv))throw Error('Missing face UV.');
+      const weights=[[1,0,0],[0,1,0],[0,0,1],[.5,.5,0],[.5,0,.5],[0,.5,.5],[1/3,1/3,1/3]];
+      const unseen=weights.every(w=>{
+        const u=faceUv.reduce((sum,uv,i)=>sum+uv[0]*w[i],0),v=1-faceUv.reduce((sum,uv,i)=>sum+uv[1]*w[i],0);
+        const x=Math.max(0,Math.min(image.width-1,Math.floor(u*image.width)));
+        const y=Math.max(0,Math.min(image.height-1,Math.floor(v*image.height))),p=(y*image.width+x)*4;
+        return image.data[p]>=240&&image.data[p+1]<=15&&image.data[p+2]>=240;
+      });
+      if(unseen){excludedUntexturedFaces++;continue;}
+    }
     let group = groups.get(currentMaterial);
     if (!group) { group = {positions:[],uvs:[],indices:[],vertices:new Map()}; groups.set(currentMaterial,group); }
     const {positions,uvs,indices,vertices} = group;
-    const corners = line.trim().split(/\s+/).slice(1);
-    if (corners.length !== 3) throw Error('Non-triangle reference.');
     let u = 0, vv = 0;
     for (const corner of corners) {
       const [vi, ti] = corner.split('/').map(Number), p = v[vi - 1], uv = vt[ti - 1];
@@ -140,6 +159,7 @@ const result = { ...metadata, id, versionId, modelVersion: 'colmap-' + digest.sl
     coordinateAlignment: newScene ? 'new COLMAP coordinate frame; previous anchors stay in their original versions'
       : 'same COLMAP geometry and identical orientation; no anchor migration', triangleCount: faces,
     vertices: uniqueCorners, uvCentroidBlackFraction: dark / measured,
+    excludedUntexturedFaces, rawTriangleCount:faces+excludedUntexturedFaces,
     quantization,
   } };
 await writeFile(join(outputDir, 'model.glb'), bytes, { flag: 'wx' });
