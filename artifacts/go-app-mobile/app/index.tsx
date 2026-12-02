@@ -1,4 +1,7 @@
-import {useLandingOrbitDrag} from "@/hooks/useLandingOrbitDrag";
+import {LandingHumanityShortcut} from "@/components/landing/LandingHumanityShortcut";
+import {landingHumanityCorner} from "@/components/landing/landingHumanityCorner";
+import {landingApprovedCornerControls} from "@/components/landing/landingApprovedCornerControls";
+import {useLandingOrbitDrag,readSavedLandingOrbitPositions} from "@/hooks/useLandingOrbitDrag";
 import {landingOrbitFootprint,landingOrbitManualBounds,landingOrbitPaintedBottom} from "@/components/landing/landingOrbitPosition";
 import {LandingSocialPanel} from "@/components/landing/LandingSocialPanel";
 import {landingAccessRect,placeLandingAdminCorner} from "@/components/landing/landingAccessPlacement";
@@ -14372,6 +14375,24 @@ function HomeScreenContent() {
   const landingAdminRect=landingAdminAuthorized&&compactLandingActive&&shoppingShortcutVisible&&!adminDashOpen?landingAccessRect("admin",landingAccessSlots):null;
   const landingSocialRect=compactLandingActive&&shoppingShortcutVisible&&!adminDashOpen?landingAccessRect("social",landingAccessSlots):null;
 
+  const landingHumanityFixedRect=landingHumanityCorner({...landingSurfaceOrigin,width:screen.width,height:screen.height},landingWindow,insets);
+  const landingFixedControlAnchors=landingApprovedCornerControls({preset:uiScale,qr:landingQrPosition,admin:landingAdminRect,
+    qrSize:closeQrSize,qrHit:closeQrHit,physicalBottom:landingWindow.height-landingSurfaceOrigin.y,leftEdge:compactLandingBounds.left+8});
+  const [copyingLandingPosition,setCopyingLandingPosition]=useState(false);
+  const landingPositionCopyLock=useRef(false);
+  const copyLandingPositions=async()=>{
+    if(!__DEV__||!landingAdminAuthorized||landingPositionCopyLock.current)return;
+    landingPositionCopyLock.current=true;setCopyingLandingPosition(true);
+    try{
+      const identity=await captureAuthIdentity();
+      if(!identity||identity.userId!==adminAccess.userId)throw Error("No se pudo verificar la cuenta activa.");
+      const data=await readSavedLandingOrbitPositions(identity.userId,landingAlignment);
+      if(!await isAuthIdentityCurrent(identity))throw Error("La sesión ha cambiado.");
+      await Clipboard.setStringAsync(JSON.stringify(data));
+      showToast("Posiciones copiadas. Pégalas en el chat de Codex.","success");
+    }catch(error){showToast((error as Error).message||"No se pudieron copiar las posiciones.","error");}
+    finally{landingPositionCopyLock.current=false;setCopyingLandingPosition(false);}
+  };
   const landingOrbitDragLayout = {
     center:compactLandingGeometry.center,
     footprint:landingOrbitFootprint([...compactLandingGeometry.obstacles.filter(rect=>rect.key!=="reservations"),
@@ -14401,87 +14422,8 @@ function HomeScreenContent() {
     { x: closeQrX, y: closeQrY - landingOffsetY, width: closeQrSize, height: closeQrSize },
     ...(landingInlineHumanity ? [inlineHumanityRect] : []),
   ];
-  const renderLandingHumanity = (placement: HumanityRect & { globe: number }) => (
-        <TouchableOpacity
-          activeOpacity={0.82}
-          onPress={() => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-            setHumanityOpen(true);
-          }}
-          style={{
-            position: "absolute",
-            left: placement.x,
-            top: placement.y + landingOffsetY,
-            width: placement.width,
-            height: placement.height,
-            borderRadius: placement.globe / 2,
-            zIndex: 9990,
-            shadowColor: "#1d6fa8",
-            shadowOpacity: 0.55,
-            shadowRadius: 14,
-            shadowOffset: { width: 0, height: 0 },
-            elevation: 12,
-            alignItems: "center",
-            justifyContent: "flex-start",
-            paddingTop: 5,
-            overflow: "visible",
-          }}
-        >
-          {/* Glow ring */}
-          <View
-            pointerEvents="none"
-            style={{
-              position: "absolute",
-              top: 2,
-              width: placement.globe + 6,
-              height: placement.globe + 6,
-              borderRadius: (placement.globe + 6) / 2,
-              borderWidth: 1.2,
-              borderColor: "rgba(80,180,255,0.28)",
-            }}
-          />
-          {/* Cinematic Earth globe — photorealistic satellite image */}
-          <View style={{
-            width: placement.globe,
-            height: placement.globe,
-            borderRadius: placement.globe / 2,
-            overflow: "hidden",
-            borderWidth: 1,
-            borderColor: "rgba(100,200,255,0.30)",
-          }}>
-            <Image
-              source={require("../assets/images/humanity_globe.png")}
-              style={{ width: placement.globe, height: placement.globe }}
-              resizeMode="cover"
-            />
-            {/* Atmospheric limb glow */}
-            <View
-              pointerEvents="none"
-              style={{
-                position: "absolute",
-                top: 0, left: 0, right: 0, bottom: 0,
-                borderRadius: placement.globe / 2,
-                borderWidth: Math.round(placement.globe * 0.055),
-                borderColor: "rgba(80,180,255,0.22)",
-              }}
-            />
-          </View>
-          {/* Label */}
-          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={{
-            position: "absolute",
-            bottom: 0,
-            width: "100%",
-            color: "rgba(255,255,255,0.72)",
-            fontSize: 9,
-            lineHeight: 12,
-            fontWeight: "700",
-            letterSpacing: 0.4,
-            textAlign: "center",
-          }}>
-            HUMANITY
-          </Text>
-        </TouchableOpacity>
-  );
+  const renderLandingHumanity = (placement: HumanityRect & { globe: number }) => <LandingHumanityShortcut placement={placement}
+    onPress={()=>{Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(()=>{});setHumanityOpen(true);}}/>;
   const openCompletionChange = (entry: CompletionEntry) => {
     try {
       const scope = actionCompletion.scope;
@@ -15001,7 +14943,6 @@ function HomeScreenContent() {
         )}
       </View>
 
-      {landingInlineHumanity && renderLandingHumanity(inlineHumanityRect)}
       <LandingContentViewport frame={landingFrame} offsetY={landingOffsetY} closingGesture={universalSwipeGesture}>
       {landingActionsOpen && (() => {
         const space = landingScrollPanelSpace({panel:landingDisplayPanels.region,frame:landingFrame,insets:landingInformationInsets,
@@ -15819,8 +15760,8 @@ function HomeScreenContent() {
         const qrHit = Math.max(6, (44 - BTN_SZ) / 2);
         const touchSize = BTN_SZ + 2 * qrHit;
         const touchTop = qrHit;
-        const initialLeft = landingQrPosition.x - qrHit;
-        const initialTop = landingQrPosition.y - touchTop;
+        const initialLeft = landingFixedControlAnchors.qr.x - qrHit;
+        const initialTop = landingFixedControlAnchors.qr.y - touchTop;
         return (
           <View testID="landing-qr-fixed-host" pointerEvents="box-none"
             style={{position:"absolute",left:initialLeft,top:initialTop,width:touchSize,height:touchSize,zIndex:80}}>
@@ -24940,14 +24881,15 @@ function HomeScreenContent() {
           )}
         </Reanimated.View>
       )}
-      {landingAdminAuthorized && landingAdminRect && <View testID="landing-admin-corner" pointerEvents="box-none" style={{position:"absolute",left:landingAdminRect.x,top:landingAdminRect.y,width:fourthLevel.touchSize,height:fourthLevel.touchSize,zIndex:110}}>
+      {landingAdminAuthorized && landingAdminRect && <View testID="landing-admin-corner" pointerEvents="box-none" style={{position:"absolute",left:landingFixedControlAnchors.admin!.x,top:landingFixedControlAnchors.admin!.y,width:fourthLevel.touchSize,height:fourthLevel.touchSize,zIndex:110}}>
         <LandingAdminShortcut touchSize={fourthLevel.touchSize} visualSize={fourthLevel.visualSize}
           left={0} top={0} label={lang==="en"?"Open Admin GO":"Abrir Admin GO"}
+          busy={copyingLandingPosition} onLongPress={__DEV__?()=>{void copyLandingPositions();}:undefined}
           onPress={()=>{Haptics.selectionAsync().catch(()=>{});return handleOpenAdmin();}}/>
       </View>}
       {/* HUMANITY retains its original slot whenever it fits. */}
-      {fullLandingArchitecture && !anyOverlayOpen && !rutasMode && kbHeight === 0 && orbitSecondLevel === null && humanityPlacement && (
-        renderLandingHumanity(humanityPlacement)
+      {fullLandingArchitecture && !anyOverlayOpen && !rutasMode && kbHeight === 0 && orbitSecondLevel === null && posReady && (
+        renderLandingHumanity(landingHumanityFixedRect)
       )}
       {/* ── HUMANITY GO — módulos globales del sistema ──────────────── */}
       <HumanityScreen

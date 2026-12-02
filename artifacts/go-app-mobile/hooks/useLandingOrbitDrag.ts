@@ -123,3 +123,18 @@ export function useLandingOrbitDrag({ account, layout, enabled, parentGesture, o
     suppressTap: () => { blockedPress.current = true; },
     blocksTap: () => blockedPress.current || started.value };
 }
+
+/** Explicit owner diagnostic only. Reads the three scoped preferences; no identity or unrelated storage is exported. */
+export async function readSavedLandingOrbitPositions(account:string,alignment:OrbitDragLayout["alignment"]){
+  if(!account)throw Error("Cuenta no disponible.");
+  const legacy=await store.read(landingOrbitPositionKey(account,alignment)!);
+  const positions:OrbitPosition[]=[],missing:string[]=[];
+  for(const preset of ["compacto","estandar","grande"]){
+    const current=await store.read(landingOrbitPositionKey(account,alignment,preset)!);
+    const record=current??(legacy?.preset===preset?legacy:null);
+    if(record){const {version,center,translation,footprint,viewport,surface,alignment,preset,savedAt}=record;
+      positions.push({version,center,translation,footprint,viewport,surface,alignment,preset,savedAt});
+    }else missing.push(preset);
+  }
+  return {version:1,positions,missing};
+}

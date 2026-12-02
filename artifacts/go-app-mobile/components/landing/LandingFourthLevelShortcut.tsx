@@ -14,14 +14,15 @@ type Props = {
   visualSize: number;
   onPress: () => void | Promise<void>;
   onLongPress?: () => void;
+  busy?: boolean;
   children: React.ReactNode;
 };
 
 /** One pearl finish for the exterior fourth-level satellites. */
 export function LandingFourthLevelShortcut({ testID, label, hint, left, top, touchSize, visualSize,
-  onPress, onLongPress, children }: Props) {
+  onPress, onLongPress, busy, children }: Props) {
   return <GoPressable testID={testID} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint}
-    onPress={onPress} onLongPress={onLongPress}
+    onPress={onPress} onLongPress={onLongPress} busy={busy}
     style={{ position: "absolute", left, top, width: touchSize, height: touchSize,
       alignItems: "center", justifyContent: "center", zIndex: 5 }}>
     <View style={{ width: visualSize, height: visualSize, borderRadius: visualSize / 2,

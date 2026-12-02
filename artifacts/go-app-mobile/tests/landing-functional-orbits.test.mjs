@@ -40,7 +40,7 @@ test('white Reservations invokes the existing booking engine directly, without o
 test('Help keeps the current support action; Admin and Espacios keep exactly their effective authorization predicates',()=>{
  const help=jsx('landing-help-button');assert.equal(attr(help,'onPress').expression.getText(ast),'toggleLandingHelp');let open=false;
  const fn=vm.runInNewContext(transpile('result='+decl('toggleLandingHelp').initializer.getText(ast)),{result:null,setSupportMode:apply=>{open=apply(open);}});fn();assert.equal(open,true);fn();assert.equal(open,false);
- for(const name of ['landingAdminAuthorized','handleOpenAdmin','handleSelectOwnerView','renderLandingHumanity','goSize','orbitRadius','orbitBtnSize','microSz','microR','INTENTS']){
+ for(const name of ['landingAdminAuthorized','handleOpenAdmin','handleSelectOwnerView','goSize','orbitRadius','orbitBtnSize','microSz','microR','INTENTS']){
   const current=decl(name)||nodes.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text===name),prior=oldNodes.find(n=>ts.isVariableDeclaration(n)&&n.name.getText(old)===name||ts.isFunctionDeclaration(n)&&n.name?.text===name);assert.ok(current&&prior,name);assert.equal(current.getText(ast).replace(/\s+/g,''),prior.getText(old).replace(/\s+/g,''),name+' remains intact');
  }
 });
