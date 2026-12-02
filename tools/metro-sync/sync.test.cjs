@@ -1,5 +1,5 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),cp=require('node:child_process'),http=require('node:http');
-const {plan,clean,dependencyChange,acquire,verify,start}=require('./sync.cjs');const {readBuildInfo,writeBuildInfo,withBuildInfo}=require('./build-info.cjs');
+const {plan,clean,dependencyChange,acquire,verify,start,syncTarget}=require('./sync.cjs');const {readBuildInfo,writeBuildInfo,withBuildInfo}=require('./build-info.cjs');
 function fixture(){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'go-sync-test-'));const git=(...args)=>cp.execFileSync('git',args,{cwd:dir,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();git('init','-b','main');git('config','user.name','Isolated test');git('config','user.email','test@example.invalid');
  fs.writeFileSync(path.join(dir,'.gitignore'),'artifacts/go-app-mobile/lib/__generated__/goBuildInfo.js\n.env.local\n');fs.mkdirSync(path.join(dir,'artifacts/go-app-mobile'),{recursive:true});fs.writeFileSync(path.join(dir,'artifacts/go-app-mobile/expo-env.d.ts'),'type Existing = string;\n');fs.writeFileSync(path.join(dir,'data.txt'),'first');git('add','.');git('commit','-m','Initial');const first=git('rev-parse','HEAD');git('update-ref','refs/remotes/origin/main',first);return{dir,git,first,remove:()=>fs.rmSync(dir,{recursive:true,force:true})};}
 test('real Git: current, clean fast-forward, owned development commits and divergence remain distinct',()=>{const f=fixture();try{assert.equal(plan(f.dir,'main',f.first).state,'current');fs.writeFileSync(path.join(f.dir,'data.txt'),'second');f.git('commit','-am','Second');const second=f.git('rev-parse','HEAD');assert.equal(plan(f.dir,'development',f.first).state,'development_ahead');assert.equal(plan(f.dir,'main',f.first).state,'integration_required');f.git('switch','--detach',f.first);assert.equal(plan(f.dir,'main',second).state,'fast_forward');f.git('switch','-c','codex/isolated');fs.writeFileSync(path.join(f.dir,'local.txt'),'own');f.git('add','.');f.git('commit','-m','Own work');assert.equal(plan(f.dir,'development',second).state,'integration_required');}finally{f.remove();}});
@@ -15,3 +15,51 @@ test('served proof rejects stale source code despite HTTP 200 and verifies both 
 test('starting a managed Metro refuses an occupied port instead of launching a duplicate',async()=>{const server=http.createServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));try{await assert.rejects(start({port:server.address().port},os.tmpdir()),/METRO_PORT_ALREADY_ACTIVE/);}finally{await new Promise(r=>server.close(r));}});
 
 test('scheduled execution finds the existing explicit Git without Codex PATH',()=>{const f=fixture(),beforePath=process.env.PATH,beforeGit=process.env.GO_SYNC_GIT;try{const executable=cp.execFileSync(process.platform==='win32'?'where.exe':'which',['git'],{encoding:'utf8'}).trim().split(/\r?\n/)[0];process.env.GO_SYNC_GIT=executable;process.env.PATH='';assert.equal(readBuildInfo(f.dir,8088).sha,f.first);}finally{process.env.PATH=beforePath;if(beforeGit===undefined)delete process.env.GO_SYNC_GIT;else process.env.GO_SYNC_GIT=beforeGit;f.remove();}});
+
+test('official start works on the existing Node without unsupported flags and preserves explicit port/API',async()=>{
+ const f=fixture();try{
+  const mobile=path.join(f.dir,'artifacts/go-app-mobile'),cli=path.join(mobile,'node_modules/expo/bin/cli'),result=path.join(f.dir,'started.json');
+  fs.mkdirSync(path.dirname(cli),{recursive:true});fs.writeFileSync(path.join(mobile,'.env.example'),'EXPO_PUBLIC_API_URL=https://goapp-api-production.up.railway.app/api\n');
+  fs.writeFileSync(cli,`require('node:fs').writeFileSync(${JSON.stringify(result)},JSON.stringify({args:process.execArgv,port:process.env.RCT_METRO_PORT,api:process.env.EXPO_PUBLIC_API_URL}));`);
+  const listener=require('node:net').createServer();await new Promise(r=>listener.listen(0,'127.0.0.1',r));const port=listener.address().port;await new Promise(r=>listener.close(r));
+  await start({workspace:f.dir,host:'127.0.0.1',port},f.dir);
+  const deadline=Date.now()+10000;while(!fs.existsSync(result)&&Date.now()<deadline)await new Promise(r=>setTimeout(r,30));
+  const actual=JSON.parse(fs.readFileSync(result,'utf8'));assert.equal(actual.port,String(port));assert.equal(actual.api,'https://goapp-api-production.up.railway.app/api');
+  assert.equal(actual.args.includes('--use-system-ca'),process.allowedNodeEnvironmentFlags.has('--use-system-ca'));
+ }finally{f.remove();}
+});
+
+test('real isolated upstream publication fast-forwards MAIN; pending work and development divergence remain intact',async()=>{
+ const f=fixture(),area=fs.mkdtempSync(path.join(os.tmpdir(),'go-sync-upstream-')),beforeFetch=global.fetch;
+ const execute=(cwd,...args)=>cp.execFileSync('git',args,{cwd,encoding:'utf8',windowsHide:true,stdio:['ignore','pipe','pipe']}).trim();
+ try{
+  const mobile=path.join(f.dir,'artifacts/go-app-mobile'),source='app/index.tsx';fs.mkdirSync(path.join(mobile,'app'));fs.writeFileSync(path.join(mobile,source),'export const published = 1;\n');f.git('add','.');f.git('commit','-m','Initial mobile');
+  const bare=path.join(area,'upstream.git');execute(area,'init','--bare','--initial-branch=main',bare);f.git('push',bare,'main');
+  const peer=path.join(area,'publisher');execute(area,'clone',bare,peer);execute(peer,'config','user.name','Isolated publisher');execute(peer,'config','user.email','test@example.invalid');
+  f.git('remote','add','origin','https://github.com/goappdev01/goapp.git');
+  // Keep the repository guard intact. This test transport redirects only fetch
+  // to a disposable local upstream; all Git ancestry/writes are real and isolated.
+  const scope={module:{exports:{}},process,URL,AbortSignal,Buffer,console,setTimeout,fetch:(...args)=>global.fetch(...args),
+   require:name=>name==='node:child_process'?{...cp,execFileSync:(exe,args,options)=>{
+    if(options?.cwd===f.dir&&args[0]==='fetch'){assert.deepEqual(Array.from(args),['fetch','--no-tags','origin','main']);return cp.execFileSync(exe,['fetch',bare,'main:refs/remotes/origin/main'],options);}
+    return cp.execFileSync(exe,args,options);
+   }}:name==='./build-info.cjs'?require('./build-info.cjs'):require(name)};
+  require('node:vm').runInNewContext(fs.readFileSync(path.join(__dirname,'sync.cjs'),'utf8'),scope);
+  const isolatedSync=scope.module.exports.syncTarget;
+  const state=path.join(area,'state');fs.mkdirSync(state);const origin='http://127.0.0.1:8088';
+  global.fetch=async input=>{
+   const url=String(input);assert.ok(url.startsWith(origin));const head=f.git('rev-parse','HEAD');let body;
+   if(url===origin+'/')body={launchAsset:{url:origin+'/index.bundle'}};
+   else if(url===origin+'/index.bundle')return new Response('https://goapp-api-production.up.railway.app/api\n//# sourceMappingURL='+origin+'/index.map');
+   else if(url===origin+'/index.map')body={sources:['root/'+source,'root/lib/__generated__/goBuildInfo.js'],sourcesContent:[fs.readFileSync(path.join(mobile,source),'utf8'),fs.readFileSync(path.join(mobile,'lib/__generated__/goBuildInfo.js'),'utf8')]};
+   else if(url===origin+'/__go/version')body={sha:head,dirty:false};else throw Error('Unexpected fixture request');
+   return new Response(JSON.stringify(body),{headers:{'content-type':'application/json'}});
+  };
+  const publish=number=>{fs.writeFileSync(path.join(peer,'artifacts/go-app-mobile',source),`export const published = ${number};\n`);execute(peer,'commit','-am','Published '+number);execute(peer,'push','origin','main');return execute(peer,'rev-parse','HEAD');};
+  const next=publish(2),target={workspace:f.dir,branch:'main',mode:'main',host:'127.0.0.1',port:8088,verifyPaths:[source]};
+  const updated=await isolatedSync(target,state);assert.equal(updated.state,'verified');assert.equal(f.git('rev-parse','HEAD'),next);assert.equal(updated.proof.checkedSources[0].exact,true);
+  fs.writeFileSync(path.join(f.dir,'pending.txt'),'Keep this');publish(3);assert.equal((await isolatedSync(target,state)).state,'local_changes');assert.equal(f.git('rev-parse','HEAD'),next);assert.equal(fs.readFileSync(path.join(f.dir,'pending.txt'),'utf8'),'Keep this');
+  f.git('switch','-c','codex/independent');f.git('add','pending.txt');f.git('commit','-m','Independent work');const own=f.git('rev-parse','HEAD');
+  assert.equal((await isolatedSync({...target,branch:'codex/independent',mode:'development'},state)).state,'integration_required');assert.equal(f.git('rev-parse','HEAD'),own);
+ }finally{global.fetch=beforeFetch;f.remove();assert.ok(path.resolve(area).startsWith(path.resolve(os.tmpdir())+path.sep));fs.rmSync(area,{recursive:true,force:true});}
+});
