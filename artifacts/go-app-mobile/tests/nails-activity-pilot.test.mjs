@@ -88,7 +88,9 @@ test('actual owner Empresa → activity creation → Belleza → Uñas enters th
   assert.equal(f.catalog.getCompanies().filter(value=>value.id===id).length,1);assert.equal(f.catalog.getCompanies().length,initialCompanies+1);
   ui.unmount(Panel);ui.unmount(Config);tree=panel();await h.turn();tree=panel();wizard=h.component(tree,'EmpresaConfigScreen');
   assert.equal(wizard.props.startAtSteps,true);page=ui.render(Config,wizard.props);
-  for(const step of ['nombre','ubicacion','horario','servicios','espacios','reservas','plano','publicar'])assert.ok(byId(page,'config-step-'+step),'existing wizard step: '+step);
+  const stepOrder=h.nodes(page).filter(node=>node.props.testID?.startsWith('config-step-')&&node.props.testID!=='config-step-heading').map(node=>node.props.testID.replace('config-step-',''));
+  assert.deepEqual(plain(stepOrder),['nombre','ubicacion','horario','servicios','espacios','plano','reservas','publicar']);
+  assert.ok(byId(page,'config-step-plano'),'Uñas uses the shared business floor plan');
   const name=h.component(page,'StepNombre');let editor=ui.render(name.type,name.props),field=h.nodes(editor).find(node=>node.type==='TextInput');
   field.props.onChangeText('UÑAS PILOTO PRIVADO');editor=ui.render(name.type,name.props);h.nodes(editor).find(node=>node.type==='TextInput').props.onBlur?.();await h.turn();
   const reopened=catalogModule.createBusinessDemoCatalog({ownerUserId:owner,storage:f.storage,canUse:()=>true,initialConfig:h.initial});
@@ -97,6 +99,22 @@ test('actual owner Empresa → activity creation → Belleza → Uñas enters th
   assert.equal(reopened.getSelectedStore().getSnapshot().config.isBusinessActive,false);
   for(const salon of salons)assert.deepEqual(plain(salon.store.getSnapshot()),plain(salon.snapshot));
   assert.equal(ui.calls.external,0);assert.equal(ui.calls.liveAgenda,0);assert.equal(ui.calls.liveFloor,0);
+});
+
+test('enterprise wizard order is shared across Restaurants, Hair and Nails and omits the plan for home services',async()=>{
+  for(const [sectorId,subId,expected] of [
+    ['restauracion','restaurante',['nombre','ubicacion','horario','servicios','espacios','plano','reservas','publicar']],
+    ['belleza','peluqueria',['nombre','ubicacion','horario','servicios','espacios','plano','reservas','publicar']],
+    ['belleza','unas',['nombre','ubicacion','horario','servicios','espacios','plano','reservas','publicar']],
+    ['hogar','fontanero',['nombre','ubicacion','horario','servicios','espacios','reservas','publicar']],
+  ]){
+    const f=h.dataFixture();await f.store.updateConfig({businessName:'Negocio de prueba',sectorId,subId,completedSteps:[0,1,2,3,4,5,6,7]});
+    const ui=h.uiFixture(f),Screen=ui.load('components/empresa/EmpresaConfigScreen.tsx').EmpresaConfigScreen;
+    const tree=ui.render(Screen,{startAtSteps:true,onBack(){}});
+    const order=h.nodes(tree).filter(node=>node.props.testID?.startsWith('config-step-')&&node.props.testID!=='config-step-heading').map(node=>node.props.testID.replace('config-step-',''));
+    assert.deepEqual(plain(order),expected,sectorId+'/'+subId);
+    assert.deepEqual(plain(f.store.getSnapshot().config.completedSteps),[0,1,2,3,4,5,6,7],'reordering leaves legacy progress IDs intact');
+  }
 });
 
 function liveNailsSource(saved){

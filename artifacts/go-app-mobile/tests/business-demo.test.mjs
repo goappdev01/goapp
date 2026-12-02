@@ -433,6 +433,37 @@ test("the existing setup screen advances through all eight steps and saves progr
   assert.equal(finished,1); assert.deepEqual(plain(f.store.getSnapshot().config.completedSteps),[0,1,2,3,4,5,6,7]);
   assert.equal(ui.calls.external,0); assert.equal(ui.calls.liveFloor,0);
 });
+test('Restaurant, Hair and Nails complete the operational-first sequence, allow summary edits, and finish without activation',async()=>{
+ for(const [sectorId,subId] of [['restauracion','restaurante'],['belleza','peluqueria'],['belleza','unas']]){
+  const f=dataFixture();const restaurant=sectorId==='restauracion';
+  const item={id:'resource-'+subId,label:restaurant?'Mesas':'Puestos',count:1,staffNames:['Profesional'],
+   ...(restaurant?{capacity:4,zone:'Sala'}:{})};
+  await f.store.updateConfig({businessName:'Negocio '+subId,address:'Dirección de prueba',phone:'912345678',sectorId,subId,
+   activeDays:[1,2],services:[{name:'Servicio inicial',duration:30,price:0,capacity:1}],plantillaItems:[item],paymentPolicy:0,approvalPolicy:0,cancelPolicy:0});
+  await f.store.saveFloorPlan({id:f.store.planId,businessId:f.store.businessId,elements:[{id:'element-'+subId,type:restaurant?'mesa':'silla',label:item.label,
+   capacity:restaurant?4:1,x:0,y:0,width:90,height:60,status:'disponible',reservable:true}],updatedAt:1});
+  const ui=configurationUI(f,0,{reactCompiler:true}),Screen=ui.Screen;ui.props.startAtSteps=true;
+  let finished=0;ui.props.onFinalizarConfig=()=>finished++;
+  ui.render();await turn();
+  for(let visibleStep=0;visibleStep<7;visibleStep++){
+   const page=ui.render(),next=nodes(page).find(node=>node.props?.testID==='business-wizard-next');assert.ok(next,subId+' step '+(visibleStep+1)+': '+text(page));await next.props.onPress();await turn();
+  }
+  let page=ui.render();assert.ok(component(page,'StepPublicar'),subId+' operational review');
+  const review=component(page,'StepPublicar'),reviewTree=ui.renderComponent(review.type,review.props);
+  const editSummary=nodes(reviewTree).find(node=>node.props?.testID==='config-summary-servicios');assert.ok(editSummary,subId+' review row');await editSummary.props.onPress();await turn();
+  page=ui.render();assert.ok(component(page,'StepServicios'),subId+' summary returns to Services');
+  const reviewPill=nodes(page).find(node=>node.props?.testID==='config-step-publicar');assert.ok(reviewPill);await reviewPill.props.onPress();await turn();
+  page=ui.render();assert.ok(component(page,'StepPublicar'));
+  await nodes(page).find(node=>node.props?.testID==='business-wizard-next').props.onPress();await turn();
+  page=ui.render();assert.ok(nodes(page).some(node=>node.props?.testID==='business-payment-preview-methods'));
+  nodes(page).find(node=>node.props?.testID==='payment-preview-next').props.onPress();
+  page=ui.render();nodes(page).find(node=>node.props?.testID==='payment-preview-finish').props.onPress();
+  assert.equal(finished,1,subId+' explicit final action');const reopened=f.make();await reopened.load();const saved=reopened.getSnapshot().config;
+  assert.equal(saved.services[0].name,'Servicio inicial');assert.deepEqual(plain(saved.completedSteps),[0,1,2,3,4,5,6,7]);
+  assert.equal(saved.isBusinessActive,false);assert.equal(saved.bookingEnabled,false);assert.equal(saved.paymentMethod,null);
+  assert.equal(ui.calls.external,0);assert.equal(ui.calls.liveAgenda,0);assert.equal(ui.calls.liveFloor,0);
+ }
+});
 test("the panel opens existing configuration and DEMO bookings without activation or real verification callbacks", async () => {
   const f=dataFixture(), ui=uiFixture(f), Panel=ui.load("components/empresa/EmpresaPanel.tsx").EmpresaPanel;
   for(const modulo of ["empresa_config","reservas_config"]) {
@@ -1062,6 +1093,21 @@ test('Next from Name blurs the input before Location opens, preserves edits and 
   const saved=await f.make().load();assert.equal(saved.config.address,'Dirección conservada al volver');
   assert.deepEqual(plain(saved.config.services),before.services);assert.deepEqual(plain(saved.config.plantillaItems),before.plantillaItems);
   assert.ok(saved.config.completedSteps.includes(0));assert.equal(ui.calls.external,0);
+});
+test('Back from Services saves the current draft before returning to Spaces',async()=>{
+ const f=dataFixture();await configuredSalon(f);const ui=configurationUI(f,3),{step,page}=ui.enterStep('StepServicios');
+ const name=nodes(page()).find(n=>n.type==='TextInput'&&n.props.placeholder?.startsWith('biz_service_placeholder'));assert.ok(name);
+ name.props.onChangeText('Servicio conservado al volver');page();
+ await ui.props.goPrevRef.current();await turn();assert.ok(component(ui.render(),'StepHorario'));
+ const saved=(await f.make().load()).config.services;assert.equal(saved[0].name,'Servicio conservado al volver');
+ assert.equal(ui.calls.external,0);assert.equal(ui.calls.liveFloor,0);ui.unmount(step.type);
+});
+test('Review summary opens the selected operating step after saving current edits',async()=>{
+ const f=dataFixture();await configuredSalon(f);const ui=configurationUI(f,7),{page}=ui.enterStep('StepPublicar');
+ const services=nodes(page()).find(n=>n.props.testID==='config-summary-servicios');assert.ok(services);
+ await services.props.onPress();await turn();assert.ok(component(ui.render(),'StepServicios'));
+ assert.deepEqual(plain((await f.make().load()).config.services),plain(f.store.getSnapshot().config.services));
+ assert.equal(ui.calls.external,0);assert.equal(ui.calls.liveFloor,0);
 });
 test("reopening the salon and reselecting its actual sector/activity preserves staff, services and all floor positions",async()=>{
   const f=dataFixture();await configuredSalon(f);const before=plain(f.store.getSnapshot()),ui=configurationUI(f);
@@ -1948,6 +1994,20 @@ test("field validation names every existing requirement and keeps optional conta
  assert.deepEqual(plain(result.missingFields[3]),["serviceName:1","serviceDuration:1","servicePrice:1","serviceCapacity:1"]);
  const es=messages.businessSetupValidationMessage(result.missingFields[3],"es"),en=messages.businessSetupValidationMessage(result.missingFields[3],"en");
  for(const field of ["Nombre","Duración","Precio","Capacidad"])assert.ok(es.includes(field));for(const field of ["name","duration","price","capacity"])assert.ok(en.includes(field));
+});
+
+test("wizard progress preserves legacy IDs while counting only the activity's applicable floor-plan step",()=>{
+ const base={...initial,businessId:"demo_business_flow",businessName:"Negocio de prueba",address:"Dirección de prueba",activeDays:[1],openFrom:"09:00",openTo:"17:00",
+  services:[{name:"Servicio de prueba",duration:30,price:0,capacity:1}],plantillaItems:[{id:"resource",label:"Puesto",count:1}],
+  paymentPolicy:0,approvalPolicy:0,cancelPolicy:0,completedSteps:[0,1,2,3,4,5,7]};
+ const home=storeModule.getBusinessDemoSetupState({...base,sectorId:"hogar",subId:"fontanero"},null);
+ assert.deepEqual(plain(home.stepOrder),[0,1,2,3,4,5,7]);assert.equal(home.total,7);assert.equal(home.completed,7);assert.equal(home.ready,true);assert.equal(home.steps[6],true);
+ const restaurantConfig={...base,sectorId:"restauracion",subId:"restaurante",completedSteps:[0,1,2,3,4,6,7]};
+ const restaurantPlan={id:"plan",businessId:restaurantConfig.businessId,elements:[{id:"table",type:"mesa",label:"Mesa",capacity:2,x:0,y:0,width:60,height:60,status:"disponible",reservable:true}],updatedAt:1};
+ const restaurant=storeModule.getBusinessDemoSetupState(restaurantConfig,restaurantPlan);
+ assert.deepEqual(plain(restaurant.stepOrder),[0,1,2,3,4,6,5,7]);assert.equal(restaurant.total,8);assert.equal(restaurant.nextStep,5);assert.equal(restaurant.nextStepPosition,6);assert.equal(restaurant.ready,false);
+ const missingPlan=storeModule.getBusinessDemoSetupState({...restaurantConfig,completedSteps:[0,1,2,3,4,5,7]},null);
+ assert.equal(missingPlan.nextStep,6);assert.equal(missingPlan.nextStepPosition,5);assert.equal(missingPlan.missingFields[6][0],"floorPlan");
 });
 
 test("location reports each invalid optional contact plus missing location without requiring blank contacts",async()=>{

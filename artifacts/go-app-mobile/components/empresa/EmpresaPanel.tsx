@@ -587,7 +587,7 @@ export function EmpresaPanel({ visible, onClose, initialModulo, onModuloChange, 
             </TouchableOpacity>}
             {/* Existing GO Reservas home: configuration and daily operations. */}
             {(() => {
-                const { completed, total, nextStep, statusColor, statusDot } = computeConfigProgress(businessConfig, demo ? businessDemo?.getSnapshot().plan : undefined);
+                const { completed, total, nextStep, nextStepPosition, statusColor, statusDot } = computeConfigProgress(businessConfig, demo ? businessDemo?.getSnapshot().plan : undefined);
                 const isAllDone = completed === total;
                 const progressFraction = completed / total;
                 return (
@@ -624,23 +624,19 @@ export function EmpresaPanel({ visible, onClose, initialModulo, onModuloChange, 
                         </View>
                         {/* Lista informativa en 2 columnas — sin apariencia de botón */}
                         {(() => {
-                          const validSteps = getBusinessDemoSetupState(businessConfig, demo ? businessDemo?.getSnapshot().plan : undefined).steps;
+                          const progress = getBusinessDemoSetupState(businessConfig, demo ? businessDemo?.getSnapshot().plan : undefined);
+                          const validSteps = progress.steps;
                           const done = new Set(validSteps.flatMap((valid, i) => valid ? [i] : []));
-                          // Entrelazado: col izq = pasos 1-4, col dcha = pasos 5-8
-                          // Row 1: Nombre   | Servicios
-                          // Row 2: Ubicación | Reservas
-                          // Row 3: Horarios  | Plano
-                          // Row 4: Espacios  | Publicación
                           const items: { label: string; step: number }[] = [
                             { label: t("biz_panel_name"),       step: 0 },
-                            { label: t("biz_panel_services"),   step: 3 },
                             { label: t("biz_panel_location"),   step: 1 },
-                            { label: t("biz_panel_booking_step"),   step: 5 },
                             { label: t("biz_panel_schedule"),   step: 2 },
-                            { label: t("biz_panel_floor_plan"), step: 6 },
+                            { label: t("biz_panel_services"),   step: 3 },
                             { label: t("biz_panel_spaces"),     step: 4 },
+                            { label: t("biz_panel_floor_plan"), step: 6 },
+                            { label: t("biz_panel_booking_step"), step: 5 },
                             { label: t("biz_panel_publishing"), step: 7 },
-                          ];
+                          ].filter(item => progress.stepOrder.includes(item.step));
                           return (
                             <View style={{ flexDirection: "row", flexWrap: "wrap", marginTop: 10 }}>
                               {items.map(({ label, step }) => {
@@ -658,7 +654,7 @@ export function EmpresaPanel({ visible, onClose, initialModulo, onModuloChange, 
                           );
                         })()}
                         <Text style={[s.suiteDesc, { marginTop: 8, color: statusColor, fontWeight: "700" }]}>
-                          {isAllDone ? t("biz_panel_ready_review") : t("biz_panel_continue_step").replace("__STEP__", String((nextStep >= 0 ? nextStep : 0) + 1))}
+                          {isAllDone ? t("biz_panel_ready_review") : t("biz_panel_continue_step").replace("__STEP__", String(nextStepPosition + 1))}
                         </Text>
                       </TouchableOpacity>
 

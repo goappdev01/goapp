@@ -46,6 +46,8 @@ export type Sector = {
   label: string;
   desc: string;
   color: string;
+  /** Whether this activity uses the shared reservable business floor plan. */
+  usesFloorPlan: boolean;
   isDeportes?: boolean;
   subs: SubActivity[];
 };
@@ -55,7 +57,7 @@ export type Sector = {
 
 export const SECTORS: Sector[] = [
   {
-    id: "belleza", emoji: "💇", label: "Belleza", color: "#eab308",
+    id: "belleza", emoji: "💇", label: "Belleza", color: "#eab308", usesFloorPlan: true,
     desc: "Peluquerías, estética y bienestar personal",
     subs: [
       { id: "peluqueria",  emoji: "💇", name: "Peluquería",  desc: "Cortes, tintes y peinados" },
@@ -68,7 +70,7 @@ export const SECTORS: Sector[] = [
     ],
   },
   {
-    id: "restauracion", emoji: "🍽️", label: "Restauración", color: "#f97316",
+    id: "restauracion", emoji: "🍽️", label: "Restauración", color: "#f97316", usesFloorPlan: true,
     desc: "Restaurantes, bares y espacios de hostelería",
     subs: [
       { id: "restaurante",   emoji: "🍽️", name: "Restaurante",   desc: "Mesas y reservas de sala" },
@@ -81,7 +83,7 @@ export const SECTORS: Sector[] = [
     ],
   },
   {
-    id: "deportes", emoji: "🏅", label: "Deportes", color: "#15803d",
+    id: "deportes", emoji: "🏅", label: "Deportes", color: "#15803d", usesFloorPlan: true,
     desc: "Pistas, canchas y espacios deportivos",
     isDeportes: true,
     subs: [
@@ -108,7 +110,7 @@ export const SECTORS: Sector[] = [
     ],
   },
   {
-    id: "salud", emoji: "🏥", label: "Salud", color: "#1e40af",
+    id: "salud", emoji: "🏥", label: "Salud", color: "#1e40af", usesFloorPlan: true,
     desc: "Clínicas, consultas y profesionales sanitarios",
     subs: [
       { id: "clinica",       emoji: "🏥",  name: "Clínica",       desc: "Consultas médicas" },
@@ -121,7 +123,7 @@ export const SECTORS: Sector[] = [
     ],
   },
   {
-    id: "actividades", emoji: "🎭", label: "Actividades", color: "#c026d3",
+    id: "actividades", emoji: "🎭", label: "Actividades", color: "#c026d3", usesFloorPlan: true,
     desc: "Ocio, entretenimiento y experiencias",
     subs: [
       { id: "escape_room", emoji: "🔐", name: "Escape Room",  desc: "Salas de escape temáticas" },
@@ -134,7 +136,7 @@ export const SECTORS: Sector[] = [
     ],
   },
   {
-    id: "servicios", emoji: "💼", label: "Servicios", color: "#78350f",
+    id: "servicios", emoji: "💼", label: "Servicios", color: "#78350f", usesFloorPlan: true,
     desc: "Talleres, consultas, academias y espacios",
     subs: [
       { id: "taller",         emoji: "🔧", name: "Taller",         desc: "Reparaciones y mantenimiento" },
@@ -146,7 +148,7 @@ export const SECTORS: Sector[] = [
     ],
   },
   {
-    id: "hogar", emoji: "🏠", label: "Hogar", color: "#d97706",
+    id: "hogar", emoji: "🏠", label: "Hogar", color: "#d97706", usesFloorPlan: false,
     desc: "Profesionales a domicilio: fontanero, electricista y más",
     subs: [
       { id: "fontanero",    emoji: "🔧", name: "Fontanero",    desc: "Reparaciones de fontanería" },
@@ -160,7 +162,7 @@ export const SECTORS: Sector[] = [
     ],
   },
   {
-    id: "hoteles", emoji: "🏨", label: "Hoteles & Alojamientos", color: "#7c3aed",
+    id: "hoteles", emoji: "🏨", label: "Hoteles & Alojamientos", color: "#7c3aed", usesFloorPlan: true,
     desc: "Hoteles, apartamentos y casas rurales",
     subs: [
       { id: "hotel",       emoji: "🏨", name: "Hotel",       desc: "Habitaciones y servicios" },
@@ -170,13 +172,18 @@ export const SECTORS: Sector[] = [
     ],
   },
   {
-    id: "otros", emoji: "✨", label: "Otros", color: "#6B7280",
+    id: "otros", emoji: "✨", label: "Otros", color: "#6B7280", usesFloorPlan: true,
     desc: "Configura cualquier tipo de reserva personalizada",
     subs: [
       { id: "personalizado", emoji: "➕", name: "Configurar desde cero", desc: "Define tus propios espacios y servicios" },
     ],
   },
 ];
+
+/** Activities without a physical reservable layout omit that wizard step. */
+export function businessActivityUsesFloorPlan(sectorId: string | null | undefined): boolean {
+  return SECTORS.find(sector => sector.id === sectorId)?.usesFloorPlan ?? false;
+}
 
 // ─── Suggested services per sub-activity ─────────────────────────────────────
 // Usado en EmpresaSetupGuide Step 2 para precargar los servicios del asistente.

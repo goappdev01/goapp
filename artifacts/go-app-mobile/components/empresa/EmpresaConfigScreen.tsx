@@ -77,6 +77,7 @@ import {
   EMOJI_PALETTE,
   PEOPLE_SECTORS,
   SECTORS,
+  businessActivityUsesFloorPlan,
   SUB_TO_SECTOR,
   getAddLabel,
   spaceRowLayout,
@@ -226,6 +227,7 @@ type StepKey = "nombre" | "ubicacion" | "horario" | "espacios" | "servicios" | "
 
 type StepDefCfg = {
   key:      StepKey;
+  persistedStep: number;
   icon:     keyof typeof Feather.glyphMap;
   label:    string;
   title:    string;
@@ -233,17 +235,25 @@ type StepDefCfg = {
   color:    string;
 };
 
-function buildStepsCfg(t: (k: any) => string, color: string): StepDefCfg[] {
+function buildStepsCfg(t: (k: any) => string, color: string, includeFloorPlan: boolean): StepDefCfg[] {
   return [
-    { key: "nombre",    icon: "briefcase", label: t("biz_cfg_step_name"),      title: t("biz_cfg_name_title"),      subtitle: t("biz_cfg_name_subtitle"),      color },
-    { key: "ubicacion", icon: "map-pin",   label: t("biz_cfg_step_location"),  title: t("biz_cfg_location_title"),  subtitle: t("biz_cfg_location_subtitle"),  color },
-    { key: "horario",   icon: "clock",     label: t("biz_cfg_step_schedule"),  title: t("biz_cfg_schedule_title"),  subtitle: t("biz_cfg_schedule_subtitle"),  color },
-    { key: "servicios", icon: "list",      label: t("biz_cfg_step_services"),  title: t("biz_cfg_services_title"),  subtitle: t("biz_cfg_services_subtitle"),  color },
-    { key: "espacios",  icon: "layers",    label: t("biz_cfg_step_staff"),     title: t("biz_cfg_staff_title"),     subtitle: t("biz_cfg_staff_subtitle"),     color },
-    { key: "reservas",  icon: "shield",    label: t("biz_cfg_step_bookings"),  title: t("biz_cfg_bookings_title"),  subtitle: t("biz_cfg_bookings_subtitle"),  color },
-    { key: "plano",     icon: "map",       label: t("biz_cfg_step_plan"),      title: t("biz_cfg_plan_title"),      subtitle: t("biz_cfg_plan_subtitle"),      color },
-    { key: "publicar",  icon: "share-2",   label: t("biz_cfg_step_publish"),   title: t("biz_cfg_publish_title"),   subtitle: t("biz_cfg_publish_subtitle"),   color },
+    { key: "nombre",    persistedStep: 0, icon: "briefcase", label: t("biz_cfg_step_name"),      title: t("biz_cfg_name_title"),      subtitle: t("biz_cfg_name_subtitle"),      color },
+    { key: "ubicacion", persistedStep: 1, icon: "map-pin",   label: t("biz_cfg_step_location"),  title: t("biz_cfg_location_title"),  subtitle: t("biz_cfg_location_subtitle"),  color },
+    { key: "horario",   persistedStep: 2, icon: "clock",     label: t("biz_cfg_step_schedule"),  title: t("biz_cfg_schedule_title"),  subtitle: t("biz_cfg_schedule_subtitle"),  color },
+    { key: "servicios", persistedStep: 3, icon: "list",      label: t("biz_cfg_step_services"),  title: t("biz_cfg_services_title"),  subtitle: t("biz_cfg_services_subtitle"),  color },
+    { key: "espacios",  persistedStep: 4, icon: "layers",    label: t("biz_cfg_step_staff"),     title: t("biz_cfg_staff_title"),     subtitle: t("biz_cfg_staff_subtitle"),     color },
+    ...(includeFloorPlan ? [{ key: "plano" as const, persistedStep: 6, icon: "map" as const, label: t("biz_cfg_step_plan"), title: t("biz_cfg_plan_title"), subtitle: t("biz_cfg_plan_subtitle"), color }] : []),
+    { key: "reservas",  persistedStep: 5, icon: "shield",    label: t("biz_cfg_step_bookings"),  title: t("biz_cfg_bookings_title"),  subtitle: t("biz_cfg_bookings_subtitle"),  color },
+    { key: "publicar",  persistedStep: 7, icon: "check-circle", label: t("biz_cfg_step_publish"), title: t("biz_cfg_publish_title"), subtitle: t("biz_cfg_publish_subtitle"), color },
   ];
+}
+
+/** Panel progress keeps legacy persisted IDs; map them into this activity's visible sequence. */
+function wizardIndexForPersistedStep(steps: StepDefCfg[], persistedStep: number): number {
+  const exact = steps.findIndex(step => step.persistedStep === persistedStep);
+  if (exact >= 0) return exact;
+  const next = steps.findIndex(step => step.persistedStep > persistedStep);
+  return next >= 0 ? next : Math.max(0, steps.length - 1);
 }
 
 function buildPaymentOptsCfg(t: (k: any) => string) {
@@ -356,7 +366,8 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
   const insets = useSafeAreaInsets();
   const { t, lang } = useLanguage();
   const { config, loaded, loadError, reloadConfig, updateConfig, resetToSubActivity, demo, waitForConfigSave } = useBusinessConfig();
-  const STEPS = buildStepsCfg(t, SECTORS.find(s=>s.id===config.sectorId)?.color ?? businessActivityTheme(config.sectorId).accent);
+  const STEPS = buildStepsCfg(t, SECTORS.find(s=>s.id===config.sectorId)?.color ?? businessActivityTheme(config.sectorId).accent,
+    businessActivityUsesFloorPlan(config.sectorId));
   const theme = businessActivityTheme(config.sectorId, SECTORS.find(s=>s.id===config.sectorId)?.color);
   const {styles:c, color:activityColor, foreground:activityForeground} = businessActivityPresentation(baseConfigStyles,theme);
   const { catalog, locationReturn, consumeLocationReturn } = useOwnerBusinessDemo();
@@ -384,7 +395,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
   };
   const stepSaveRef = useRef<(() => Promise<void>) | null>(null);
 
-  const [currentStep,    setCurrentStep]    = useState(() => resumeLocation?.step ?? Math.min(Math.max(initialStep, 0), STEPS.length - 1));
+  const [currentStep,    setCurrentStep]    = useState(() => wizardIndexForPersistedStep(STEPS, resumeLocation?.step ?? initialStep));
   // Visual handoff after the eight saved steps. No banking value is collected or persisted here.
   const [paymentPreview, setPaymentPreview] = useState<"methods" | "bank" | null>(null);
   const previewFinishBusy = useRef(false);
@@ -405,7 +416,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
   const scrollOffset=useRef(0),revealSequence=useRef(0);
   const activeReveal=useRef<((input:TextInputInstance)=>void)|null>(null);
   const [spaceNavigationHeight, setSpaceNavigationHeight] = useState(136);
-  const floatingScrollStep = currentStep === 2 || currentStep === 4 || currentStep === 7;
+  const floatingScrollStep = ["horario", "espacios", "publicar"].includes(STEPS[currentStep]?.key ?? "");
   const [wizardActionHeight, setWizardActionHeight] = useState(0);
   const [spaceContentTop, setSpaceContentTop] = useState(0);
   const spaceTopRequest = useRef<{ input: TextInputInstance; y: number } | null>(null);
@@ -512,7 +523,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
   const currentSector = SECTORS.find(s => s.id === config.sectorId) ?? null;
   const currentSub    = currentSector?.subs.find(s => s.id === config.subId) ?? null;
   const step   = STEPS[currentStep];
-  const isLast = currentStep === STEPS.length - 1;
+  const isLast = step.key === "publicar";
 
   const animateToStep = (next: number) => {
     if (next === 0 || next === 1) Keyboard.dismiss();
@@ -565,6 +576,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
       await stepSaveRef.current?.();
       if (demo) await demo.flushConfig();
       const savedConfig = demo?.getSnapshot().config ?? config;
+      const persistedStep = step.persistedStep;
       if (isLast && savedConfig.subId === "peluqueria" && savedConfig.hairCatalogReviewRequired)
         throw new Error(lang === "en" ? "Review and confirm the hair salon catalogue before publishing."
           : "Revisa y confirma el catálogo de peluquería antes de publicar.");
@@ -594,20 +606,20 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
         // Serialized after pending field edits: never announce completion before the data reaches disk.
         const complete = (current: BusinessConfig) => {
           const done = new Set(Array.isArray(current.completedSteps) ? current.completedSteps : []);
-          done.add(currentStep);
-          const next = { ...current, completedSteps: [...done] };
+          done.add(persistedStep);
+          const next = { ...current, completedSteps: [...done].sort((a, b) => a - b) };
           const progress = getBusinessDemoSetupState(next, demo.getSnapshot().plan);
-          if (!progress.steps[currentStep] || (isLast && !progress.ready)) {
-            const missing = isLast ? progress.nextStep : currentStep;
+          if (!progress.steps[persistedStep] || (isLast && !progress.ready)) {
+            const missing = isLast ? progress.nextStep : persistedStep;
             throw new Error(businessSetupValidationMessage(progress.missingFields[missing], lang));
           }
           return next;
         };
-        if (savedConfig.completedSteps?.includes(currentStep)) complete(savedConfig);
+        if (savedConfig.completedSteps?.includes(persistedStep)) complete(savedConfig);
         else await demo.transformConfig(complete);
       } else {
         const alreadyDone = Array.isArray(config.completedSteps) ? config.completedSteps : [];
-        if (!alreadyDone.includes(currentStep)) updateConfig({ completedSteps: [...alreadyDone, currentStep] });
+        if (!alreadyDone.includes(persistedStep)) updateConfig({ completedSteps: [...alreadyDone, persistedStep].sort((a, b) => a - b) });
         if (config.businessId) await waitForConfigSave?.(config.businessId);
       }
       if (isLast) { setPaymentPreview("methods"); } else { animateToStep(currentStep + 1); }
@@ -624,7 +636,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
   // Activity / subsector vista    → volver a sectores
   // Steps / paso 0                → volver a activity (selección de actividad)
   // Steps / paso N>0              → paso N-1
-  const goPrev = () => {
+  const goPrev = async () => {
     if (paymentPreview === "bank") { setPaymentPreview("methods"); return; }
     if (paymentPreview === "methods") { setPaymentPreview(null); return; }
     if (phase === "activity") {
@@ -635,8 +647,16 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
         onBack();
       }
     } else {
-      if (currentStep === 0) { setPhase("activity"); }
-      else { animateToStep(currentStep - 1); }
+      if (navigationBusy.current || advanceBusy.current) return;
+      navigationBusy.current = true; setNavigating(true);
+      try {
+        await commitBeforeNavigation();
+        if (currentStep === 0) setPhase("activity");
+        else animateToStep(currentStep - 1);
+      } catch (error) {
+        Alert.alert(lang === "en" ? "Could not save changes" : "No se pudieron guardar los cambios",
+          error instanceof Error ? error.message : (lang === "en" ? "Try again." : "Inténtalo de nuevo."));
+      } finally { navigationBusy.current = false; setNavigating(false); }
     }
   };
 
@@ -767,7 +787,11 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
               setLocalSubId(id);
               if (id && localSector) resetToSubActivity(localSector.id, id);
             }}
-            onSubConfirmed={() => { setCurrentStep(Math.min(Math.max(initialStep, 0), STEPS.length - 1)); setPhase("steps"); }}
+            onSubConfirmed={() => {
+              const activitySteps = buildStepsCfg(t, localSector?.color ?? theme.accent, businessActivityUsesFloorPlan(localSector?.id ?? config.sectorId));
+              setCurrentStep(wizardIndexForPersistedStep(activitySteps, initialStep));
+              setPhase("steps");
+            }}
           />
           {contextNavigation && <View testID="config-context-management">{contextNavigation}</View>}
         </ScrollView>
@@ -839,7 +863,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
           {/* Step progress pills — desplazables */}
           <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={c.stepsBar}>
             {STEPS.map((s, i) => {
-              const isDone   = demo ? getBusinessDemoSetupState(config, demo.getSnapshot().plan).steps[i] : (config.completedSteps ?? []).includes(i);
+              const isDone   = demo ? getBusinessDemoSetupState(config, demo.getSnapshot().plan).steps[s.persistedStep] : (config.completedSteps ?? []).includes(s.persistedStep);
               const isActive = i === currentStep;
               const dotColor = s.color;
               return (
@@ -883,13 +907,19 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
             {currentStep === 2 && <StepHorario key={config.businessId ?? "draft"} currentSector={currentSector} onManageConflicts={onManageCalendarConflicts} />}
             {currentStep === 3 && <StepServicios currentSector={currentSector} saveRef={stepSaveRef} />}
             {currentStep === 4 && <StepEspacios currentSector={currentSector} saveRef={stepSaveRef} onRevealProfessional={revealProfessional} onRevealField={revealSpaceField} />}
-            {currentStep === 5 && <StepReservas saveRef={stepSaveRef} />}
-            {currentStep === 6 && <StepPlano currentSector={currentSector} onOpenEditor={openFloorEditor} />}
-            {currentStep === 7 && (
+            {step.key === "reservas" && <StepReservas saveRef={stepSaveRef} />}
+            {step.key === "plano" && <StepPlano currentSector={currentSector} onOpenEditor={openFloorEditor} />}
+            {step.key === "publicar" && (
               <StepPublicar
                 onOpenVerificacion={onOpenVerificacion}
-                onGoToStep={animateToStep}
-                onGoToActivity={() => setPhase("activity")}
+                onGoToStep={key => {
+                  const target = STEPS.findIndex(item => item.key === key);
+                  return target >= 0 ? navigateToStep(target) : undefined;
+                }}
+                onGoToActivity={async () => {
+                  try { await commitBeforeNavigation(); setPhase("activity"); }
+                  catch (error) { Alert.alert(t("biz_cfg_publish_title"), error instanceof Error ? error.message : String(error)); }
+                }}
               />
             )}
           </View>
@@ -906,7 +936,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
           busy={isAdvancing || navigating}
           disabled={!canProceed}
           style={[c.nextBtn, { minHeight:56,paddingVertical:14,paddingHorizontal:28,
-            backgroundColor: canProceed ? (isLast ? GREEN : theme.accent) : "rgba(0,0,0,0.10)",
+            backgroundColor: canProceed ? theme.accent : "rgba(0,0,0,0.10)",
             borderWidth: canProceed ? 0 : 1,
             borderColor: "rgba(0,0,0,0.10)",
           }]}
@@ -915,14 +945,14 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
             {isLast ? t("biz_finish_config") : t("biz_next")}
           </Text>
           <Feather
-            name={isLast ? "check-circle" : "arrow-right"}
+            name="arrow-right"
             size={17}
             color={canProceed ? theme.foreground : "rgba(0,0,0,0.25)"}
           />
         </GoPressable>
       </View>
 
-      {/* ── PlanoEmpresaScreen — modal overlay for step 7 ── */}
+      {/* ── PlanoEmpresaScreen — modal overlay for the applicable plan step ── */}
       <Modal
         visible={planoEditorOpen}
         animationType="slide"
@@ -3367,8 +3397,8 @@ function StepPublicar({
   onGoToActivity,
 }: {
   onOpenVerificacion?: () => void;
-  onGoToStep?:         (step: number) => void;
-  onGoToActivity?:     () => void;
+  onGoToStep?:         (step: StepKey) => void | Promise<unknown>;
+  onGoToActivity?:     () => void | Promise<unknown>;
 }) {
   const {styles:c, color:activityColor, foreground:activityForeground} = useBusinessActivityPresentation(baseConfigStyles);
   const { config, demo } = useBusinessConfig();
@@ -3457,20 +3487,21 @@ function StepPublicar({
     }
   };
 
-  // step: número del paso al que navega al pulsar (-1 = actividad, null = no navega)
+  const includesFloorPlan = businessActivityUsesFloorPlan(config.sectorId);
+  // step: key del paso operativo al que navega; la actividad se edita en su selector.
   const summaryItems: {
     icon:    keyof typeof Feather.glyphMap;
     label:   string;
     value:   string;
     ok:      boolean;
-    step:    number | "activity" | null;
+    step:    StepKey | "activity" | null;
   }[] = [
     {
       icon:  "briefcase",
       label: t("biz_cfg_step_name"),
       value: config.businessName?.trim() || t("no_name"),
       ok:    !!(config.businessName?.trim()),
-      step:  0,
+      step:  "nombre",
     },
     {
       icon:  "tag",
@@ -3482,11 +3513,18 @@ function StepPublicar({
       step:  "activity",
     },
     {
+      icon:  "map-pin",
+      label: t("biz_cfg_step_location"),
+      value: config.address?.trim() || (lang === "en" ? "No location" : "Sin ubicación"),
+      ok:    !!config.address?.trim() || !!config.coordinates,
+      step:  "ubicacion",
+    },
+    {
       icon:  "clock",
       label: t("biz_cfg_step_schedule"),
       value: `${config.activeDays.length} ${config.activeDays.length !== 1 ? t("biz_days") : t("biz_day")} · ${config.openFrom}–${config.openTo}`,
       ok:    config.activeDays.length > 0,
-      step:  2,
+      step:  "horario",
     },
     {
       icon:  "list",
@@ -3495,7 +3533,7 @@ function StepPublicar({
         ? config.services.slice(0, 3).map(s => trSector(s.name, lang)).join(", ") + (config.services.length > 3 ? ` +${config.services.length - 3}` : "")
         : t("biz_no_services"),
       ok:    config.services.length > 0,
-      step:  3,
+      step:  "servicios",
     },
     {
       icon:  "layers",
@@ -3507,7 +3545,7 @@ function StepPublicar({
           : t("biz_no_spaces");
       })(),
       ok:    config.plantillaItems.length > 0,
-      step:  4,
+      step:  "espacios",
     },
     ...(PEOPLE_SECTORS.has(SUB_TO_SECTOR[config.subId ?? ""] ?? "") ? [{
       icon:  "users" as const,
@@ -3523,28 +3561,28 @@ function StepPublicar({
         return total > 0 ? `${total} ${total !== 1 ? t("biz_professionals_pl") : t("biz_professional")}` : t("biz_no_professionals");
       })(),
       ok:    config.plantillaItems.flatMap(it => it.staffNames?.filter(n => n.trim()) ?? []).length > 0,
-      step:  4 as number | "activity" | null,
+      step:  "espacios" as StepKey,
+    }] : []),
+    ...(includesFloorPlan ? [{
+      icon:  "map" as const,
+      label: t("biz_cfg_step_plan"),
+      value: t("biz_view_edit_layout"),
+      ok:    demo ? !!demo.getSnapshot().plan?.elements.length : (config.completedSteps ?? []).includes(6),
+      step:  "plano" as StepKey,
     }] : []),
     {
       icon:  "shield",
       label: t("biz_cfg_step_bookings"),
       value: ([t("biz_free_booking"), t("biz_prepay"), t("biz_partial_payment")] as const)[config.paymentPolicy ?? 0] ?? t("biz_not_configured"),
-      ok:    true,
-      step:  5,
-    },
-    {
-      icon:  "map",
-      label: t("biz_cfg_step_plan"),
-      value: t("biz_view_edit_layout"),
-      ok:    true,
-      step:  6,
+      ok:    (config.completedSteps ?? []).includes(5),
+      step:  "reservas",
     },
   ];
 
-  const handleSummaryTap = (step: number | "activity" | null) => {
+  const handleSummaryTap = (step: StepKey | "activity" | null) => {
     Haptics.selectionAsync().catch(() => {});
-    if (step === "activity") { onGoToActivity?.(); }
-    else if (typeof step === "number") { onGoToStep?.(step); }
+    if (step === "activity") return onGoToActivity?.();
+    if (step) return onGoToStep?.(step);
   };
 
   return (
@@ -3556,9 +3594,11 @@ function StepPublicar({
           {t("biz_summary_review_hint")}
         </Text>
         {summaryItems.map(item => (
-          <TouchableOpacity
+          <GoPressable
             key={item.label}
-            activeOpacity={item.step !== null ? 0.75 : 1}
+            testID={`config-summary-${item.step ?? "status"}`}
+            accessibilityRole={item.step !== null ? "button" : undefined}
+            disabled={item.step === null}
             onPress={() => handleSummaryTap(item.step)}
             style={[
               c.summaryRow,
@@ -3576,7 +3616,7 @@ function StepPublicar({
               ? <Feather name="chevron-right" size={16} color={item.ok ? activityColor(BLUE) + "99" : RED + "99"} />
               : <Feather name={item.ok ? "check-circle" : "alert-circle"} size={18} color={item.ok ? GREEN : RED} />
             }
-          </TouchableOpacity>
+          </GoPressable>
         ))}
       </View>
 

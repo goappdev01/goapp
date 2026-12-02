@@ -305,8 +305,7 @@ test('business selector follows the persisted right, left and center preference 
    assert.equal(flattenStyle(ancestor.props.style).maxHeight,undefined,'Company identity has no fixed height cap');
    assert.notEqual(flattenStyle(ancestor.props.style).overflow,'hidden');
   }
-  const steps = h.nodes(tree).find(node=>node.type==='ScrollView'&&node.props.horizontal);
-  const pills = steps.children.filter(node=>node?.type==='TouchableOpacity');assert.equal(pills.length,8);
+  const pills = h.nodes(tree).filter(node=>node.props.testID?.startsWith('config-step-')&&node.props.testID!=='config-step-heading');assert.equal(pills.length,8);
   assert.ok(pills.every(node=>flattenStyle(node.props.style).width>=92*viewport.fontScale));
   ui.emitKeyboard('keyboardWillShow');tree=renderScreen();
   assert.ok(byTestId(h,tree,'config-company-list'));assert.equal(byTestId(h,tree,'config-business-name'),undefined);
@@ -343,7 +342,7 @@ test('location and all three contacts persist after compact-header navigation, w
  const before=plain(f.store.getSnapshot().config);assert.match(before.address,/Calle de prueba 12/);assert.deepEqual(before.coordinates,{latitude:40.4,longitude:-3.7});
  assert.equal(before.phoneE164,'+34912345678');assert.equal(before.mobileE164,'+34612345678');assert.equal(before.whatsappE164,'+34612345679');
  tree=ui.render(Screen,props);assert.equal(h.text(tree).includes('Cambiar contexto'),false);
- back.current();tree=ui.render(Screen,props);assert.ok(h.component(tree,'StepNombre'));
+ await back.current();tree=ui.render(Screen,props);assert.ok(h.component(tree,'StepNombre'));
  ui.unmount(Screen);tree=ui.render(Screen,props);assert.ok(h.component(tree,'StepUbicacion'));
  const reopened=f.make();await reopened.load();assert.deepEqual(plain(reopened.getSnapshot().config),before);
  const activity=ui.load('components/empresa/EmpresaConfigScreen.tsx').EmpresaConfigScreen;ui.unmount(activity);

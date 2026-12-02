@@ -211,7 +211,7 @@ const es = {
   biz_panel_schedule: "Horarios",
   biz_panel_floor_plan: "Plano",
   biz_panel_spaces: "Espacios",
-  biz_panel_publishing: "Publicación",
+  biz_panel_publishing: "Revisión",
   biz_panel_ready_review: "Todo listo · toca para revisar",
   biz_panel_continue_step: "Continuar en el paso __STEP__ →",
   biz_panel_daily: "Operaciones diarias",
@@ -969,9 +969,9 @@ const es = {
   biz_cfg_step_plan:          "Plano",
   biz_cfg_plan_title:         "Plano del local",
   biz_cfg_plan_subtitle:      "Diseña tu espacio: mesas, cabinas, pistas, salas.",
-  biz_cfg_step_publish:       "Publicar",
-  biz_cfg_publish_title:      "Resumen y publicación",
-  biz_cfg_publish_subtitle:   "Comparte tu negocio y activa las reservas públicas.",
+  biz_cfg_step_publish:       "Revisión",
+  biz_cfg_publish_title:      "Resumen y comprobación",
+  biz_cfg_publish_subtitle:   "Revisa la configuración operativa antes de continuar a pagos.",
 
   // ── EmpresaConfigScreen — horarios ────────────────────────────────────
   biz_open:                   "Abierto",
@@ -1029,7 +1029,7 @@ const es = {
   biz_no_spaces_hint:         "Añade espacios o zonas al local.",
   biz_unnamed_slots_title:    "Puestos sin nombre",
   biz_unnamed_slots_msg:      "Algunos puestos no tienen nombre. Añade uno para identificarlos.",
-  biz_finish_config:          "Finalizar configuración",
+  biz_finish_config:          "Continuar a pagos",
   biz_continue_anyway:        "Continuar de todas formas",
 
   // ── EmpresaConfigScreen — textos adicionales i18n ─────────────────────
@@ -1894,7 +1894,7 @@ const en: typeof es = {
   biz_panel_schedule: "Schedule",
   biz_panel_floor_plan: "Floor plan",
   biz_panel_spaces: "Spaces",
-  biz_panel_publishing: "Publishing",
+  biz_panel_publishing: "Review",
   biz_panel_ready_review: "All set · tap to review",
   biz_panel_continue_step: "Continue at step __STEP__ →",
   biz_panel_daily: "Daily operations",
@@ -2652,9 +2652,9 @@ const en: typeof es = {
   biz_cfg_step_plan:          "Plan",
   biz_cfg_plan_title:         "Venue plan",
   biz_cfg_plan_subtitle:      "Design your space: tables, cabins, courts, rooms.",
-  biz_cfg_step_publish:       "Publish",
-  biz_cfg_publish_title:      "Summary & publishing",
-  biz_cfg_publish_subtitle:   "Share your business and enable public bookings.",
+  biz_cfg_step_publish:       "Review",
+  biz_cfg_publish_title:      "Summary & review",
+  biz_cfg_publish_subtitle:   "Review the operational setup before continuing to payments.",
 
   // ── EmpresaConfigScreen — schedule ────────────────────────────────────
   biz_open:                   "Open",
@@ -2712,7 +2712,7 @@ const en: typeof es = {
   biz_no_spaces_hint:         "Add spaces or zones to the venue.",
   biz_unnamed_slots_title:    "Unnamed slots",
   biz_unnamed_slots_msg:      "Some slots have no name. Add a name to identify them.",
-  biz_finish_config:          "Finish setup",
+  biz_finish_config:          "Continue to payments",
   biz_continue_anyway:        "Continue anyway",
 
   // ── EmpresaConfigScreen — additional i18n strings ─────────────────────

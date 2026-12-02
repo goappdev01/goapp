@@ -3377,7 +3377,7 @@ function HomeScreenContent() {
 
 
   // ── EMPRESA GO ───────────────────────────────────────────────────────────
-  const { config: bCfg, loaded: bizLoaded, updateConfig: updateBizCfg } = useBusinessConfig();
+  const { config: bCfg, loaded: bizLoaded } = useBusinessConfig();
   const [empresaOpen, setEmpresaOpenState] = useState(false);
   const setEmpresaOpen = (open: boolean) => {
     if (open && goView.isOwner && !goView.isBusinessPreview) { openOwnerContextSelector(); return; }
@@ -3458,13 +3458,11 @@ function HomeScreenContent() {
     }
   }, [empresaOpen, isBusinessMode]);
 
-  // empresaConfigurada: true cuando:
-  //   a) ActivacionCobrosScreen completó (isBusinessActive), O
-  //   b) wizard 8/8 completado (completedSteps.length >= 8) — cubre installs
-  //      existentes donde el seed guard impidió escribir isBusinessActive.
+  // empresaConfigurada: true cuando el negocio está activo o la configuración
+  // operativa está completa para los pasos que realmente aplican a su actividad.
   const empresaConfigurada = goView.isBusinessPreview ? ownerDemo.loaded && empresaDemoSetup?.ready === true : isBusinessMode && (
     bCfg.isBusinessActive ||
-    (Array.isArray(bCfg.completedSteps) && bCfg.completedSteps.length >= 8)
+    getBusinessDemoSetupState(bCfg).ready
   );
 
   // Dismiss hint automatically when bCfg.isBusinessActive becomes true
@@ -24805,14 +24803,11 @@ function HomeScreenContent() {
         guidanceLevel={effectiveGuidanceLevel}
         onOpenVerificacion={() => { setEmpresaOpen(false); setVerificacionOpen(true); }}
         onFinalizarWizard={() => {
-          // The post-wizard payment preview is visual only. Finishing it must not
-          // launch the legacy payment activation flow or choose a payment method.
+          // Finishing setup closes the wizard only. Payment setup and publication
+          // remain explicit flows and are never activated by this callback.
           setEmpresaOpen(false);
           setEmpresaModulo("home");
           dismissEmpresaHint();
-          // Preserve the existing publication path for an already configured
-          // business; a preview must never invent or select a payment method.
-          if (bCfg.paymentMethod) updateBizCfg({ isBusinessActive: true, bookingEnabled: true });
         }}
       />}
 

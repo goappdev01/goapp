@@ -2,6 +2,7 @@ import type { BusinessConfig } from "@/contexts/GoBusinessConfigContext";
 import type { FloorElement, FloorPlan, FloorReservation } from "./floorPlan";
 import type { Booking, Staff } from "./booking";
 import type { GoEntry } from "@/components/AgendaOperativa";
+import { businessActivityUsesFloorPlan } from "./goSectorData";
 
 export type DemoReservation = FloorReservation & {
   dateISO?: string; durationMinutes?: number; endDatetime?: string; serviceId?: string; staffId?: string;
@@ -800,6 +801,9 @@ export type BusinessDemoStore = ReturnType<typeof createBusinessDemoStore>;
 /** Valid persisted setup, shared by Landing, company UI and the private DEMO catalogue. */
 export function getBusinessDemoSetupState(config: BusinessConfig, plan?: FloorPlan | null) {
   const marked = new Set(config.completedSteps ?? []);
+  const usesFloorPlan = businessActivityUsesFloorPlan(config.sectorId);
+  // Persisted step IDs remain stable: 6 is the historical plan step, 5 policy, 7 review.
+  const stepOrder = usesFloorPlan ? [0, 1, 2, 3, 4, 6, 5, 7] : [0, 1, 2, 3, 4, 5, 7];
   const validTime = (value: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
   const validShift = (shift?: { from: string; to: string; active: boolean }) => !!shift?.active && validTime(shift.from) && validTime(shift.to) && shift.from < shift.to;
   const coordinates = config.coordinates;
@@ -832,12 +836,17 @@ export function getBusinessDemoSetupState(config: BusinessConfig, plan?: FloorPl
   for (const [index, value] of [config.paymentPolicy, config.approvalPolicy, config.cancelPolicy].entries())
     requireField(5, Number.isInteger(value) && value >= 0 && value <= (index === 0 || index === 2 ? 2 : 1), ["paymentPolicy", "approvalPolicy", "cancelPolicy"][index]);
   if (config.paymentPolicy === 2) requireField(5, Number.isInteger(config.bookingDepositPercent) && config.bookingDepositPercent! >= 1 && config.bookingDepositPercent! <= 99, "deposit");
-  requireField(6, plan === undefined ? marked.has(6) : !!plan?.elements.length && plan.businessId === config.businessId, "floorPlan");
+  if (usesFloorPlan)
+    requireField(6, plan === undefined ? marked.has(6) : !!plan?.elements.length && plan.businessId === config.businessId, "floorPlan");
   requireField(7, marked.has(7), "publishReview");
   const validSteps = missingFields.map(fields => fields.length === 0);
   // Suggested defaults are not completed work: each DEMO step must be reviewed
   // and saved for this business. A checkmark alone never makes invalid data ready.
-  const steps = validSteps.map((valid, index) => valid && (!config.businessId?.startsWith("demo_business_") || marked.has(index)));
-  const completed = steps.filter(Boolean).length;
-  return { steps, missingFields, completed, total: 8, ready: completed === 8, nextStep: Math.max(0, steps.findIndex(value => !value)) };
+  const steps = validSteps.map((valid, index) => valid && (!config.businessId?.startsWith("demo_business_") || marked.has(index) || index === 6 && !usesFloorPlan));
+  const completed = stepOrder.filter(index => steps[index]).length;
+  const total = stepOrder.length;
+  const firstIncomplete = stepOrder.find(index => !steps[index]);
+  const nextStep = firstIncomplete ?? 0;
+  return { steps, stepOrder, missingFields, completed, total, ready: completed === total, nextStep,
+    nextStepPosition: Math.max(0, stepOrder.indexOf(nextStep)) };
 }
