@@ -1,12 +1,12 @@
 const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process'),os=require('node:os');
-const git=(cwd,...args)=>cp.execFileSync('git',args,{cwd,encoding:'utf8',timeout:20000,windowsHide:true,stdio:['ignore','pipe','pipe']}).trim();
+const git=(cwd,...args)=>cp.execFileSync(process.env.GO_SYNC_GIT||'git',args,{cwd,encoding:'utf8',timeout:20000,windowsHide:true,stdio:['ignore','pipe','pipe']}).trim();
 function readBuildInfo(root,port){
  let sha='unavailable',branch='unavailable',mainBase=null,dirty=true;
  try{
   sha=git(root,'rev-parse','HEAD');if(!/^[a-f0-9]{40}$/.test(sha))throw Error('Invalid commit');
   try{branch=git(root,'symbolic-ref','--short','-q','HEAD');}catch{branch='detached';}
   try{mainBase=git(root,'merge-base','HEAD','origin/main');}catch{}
-  const status=cp.execFileSync('git',['status','--porcelain=v1','-uall'],{cwd:root,encoding:'utf8',timeout:20000,windowsHide:true});
+  const status=cp.execFileSync(process.env.GO_SYNC_GIT||'git',['status','--porcelain=v1','-uall'],{cwd:root,encoding:'utf8',timeout:20000,windowsHide:true});
   dirty=status.split(/\r?\n/).some(line=>{
    if(!line)return false;const name=line.slice(3);
    if(name==='artifacts/go-app-mobile/expo-env.d.ts'){
