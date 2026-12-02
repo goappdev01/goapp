@@ -126,3 +126,14 @@ test('contextual GO reviews dictated text before sending it to the action', asyn
  await tick();
  assert.deepEqual(requests,['Apunta una nota corregida']);
 });
+
+test('central landscape and keyboard keep a short mirrored dock, hide the expanded footer inside settings',()=>{
+ for(const handedness of ['left','right'])for(const landscape of [false,true]){
+  const f=fixture(async()=>({answer:'Respuesta'}));f.props.handedness=handedness;if(landscape){f.dimensions.width=844;f.dimensions.height=390;}
+  f.props.consultation={...f.props.consultation,navigationKey:'central-assistant',compactConversation:true,settings:'Voice preferences'};f.render();let tree=f.render();if(!landscape){f.keyboard(true);tree=f.render();}
+  const floating=nodes(tree).find(node=>node.type==='GoNavigationFloating'),group=nodes(tree).find(node=>node.props.testID==='support-assistant-thumb-controls');assert.equal(floating.props.height,64);assert.equal(floating.props.width,136);assert.equal(group.props.style.flexDirection,handedness==='left'?'row-reverse':'row');
+  const warning=nodes(tree).find(node=>node.type==='GoAiLimitNotice');assert.equal(warning.props.compact,true);if(landscape)assert.equal(warning.props.visible,false);assert.equal(typeof warning.props.onOpenDetails,'function');
+  warning.props.onOpenDetails();tree=f.render();assert.ok(nodes(tree).find(node=>node.props.testID==='central-ai-settings-panel'));const editor=nodes(tree).find(node=>node.props.testID==='support-assistant-composer'),footer=nodes(tree).find(node=>node.children.includes(editor));assert.equal(footer.props.style.display,'none');
+  const gear=nodes(tree).find(node=>node.props.testID==='central-ai-settings-toggle');assert.ok(gear.props.style.width>=56);assert.equal(gear.props.accessibilityState.expanded,true);gear.props.onPress();tree=f.render();assert.equal(nodes(tree).some(node=>node.props.testID==='central-ai-settings-panel'),false);
+ }
+});

@@ -4,17 +4,39 @@ import { assertTaskUser } from "./goTaskAccess";
 import { readGoLog } from "./goLogStore";
 import { prepareGoNote } from "./goNotePreparation";
 import { saveUnifiedNote } from "./unifiedNoteStore";
-import { noteDraft, noteEntryDestination, noteInScope, type NoteDestination, type UnifiedNoteDraft } from "./unifiedNotes";
+import { noteDraft, noteEntryDestination, noteInScope, validNoteDate, type NoteDestination, type UnifiedNoteDraft } from "./unifiedNotes";
 import type { GoEntry } from "@/components/AgendaOperativa";
 import type { TaskScope } from "./goTaskReminders";
 
 const destinations: Record<string, NoteDestination> = { archivo:"archive", pendientes:"pending", calendario:"calendar" };
 const title = (entry: GoEntry) => entry.note?.title || entry.notes || entry.note?.content?.split("\n")[0] || "Nota sin título";
 
+/** Normalize an explicit spoken instruction without changing note content or consulting a provider. */
+export function centralNoteInstruction(query: string) {
+  let text = stripGoAddress(query).trim().replace(/^[¿¡]+/, "");
+  for (let i = 0; i < 3; i++) text = text.replace(/^(?:por favor[, ]+|(?:me )?(?:puedes|podr[ií]as)\s+|(?:quiero|necesito) que\s+)/i, "");
+  const verbs: Record<string, string> = { cambiar:"cambia", modificar:"modifica", mover:"mueve", pasar:"pasa", reprogramar:"reprograma", editar:"edita", crear:"crea", buscar:"busca", mostrar:"muestra" };
+  text = text.replace(/^(cambiar|modificar|mover|pasar|reprogramar|editar|crear|buscar|mostrar)\b/i, verb => verbs[verb.toLowerCase()]);
+  return text.replace(/^c[aá]mbia(?:la|lo|me)\b/i,"cambia").replace(/^mu[eé]ve(?:la|lo|me)\b/i,"mueve").replace(/^p[aá]sa(?:la|lo|me)\b/i,"pasa").replace(/^mu[eé]strame\b/i,"muestra");
+}
+function relativeNoteDate(text: string, base: string | undefined) {
+  const n = normalizeBookingText(text), numbers: Record<string,number> = { un:1, uno:1, una:1, dos:2, tres:3, cuatro:4, cinco:5, seis:6, siete:7, ocho:8, nueve:9, diez:10 };
+  const shifts = [...n.matchAll(/\b(un|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|\d{1,3}) (dias?|semanas?) (despues|mas tarde|antes|mas adelante)\b/g)];
+  const next = /\bal dia siguiente\b/.test(n);
+  if (!shifts.length && !next) return { mentioned:false, date:null as string|null };
+  if (shifts.length + Number(next) !== 1 || !base || !validNoteDate(base)) return { mentioned:true, date:null as string|null };
+  const match = shifts[0], amount = next ? 1 : (numbers[match[1]] ?? Number(match[1])) * (match[2].startsWith("semana") ? 7 : 1) * (match[3] === "antes" ? -1 : 1);
+  if (!Number.isSafeInteger(amount) || !amount) return { mentioned:true, date:null as string|null };
+  const date = new Date(base + "T12:00:00"); date.setDate(date.getDate() + amount);
+  const result = String(date.getFullYear()).padStart(4,"0") + "-" + String(date.getMonth()+1).padStart(2,"0") + "-" + String(date.getDate()).padStart(2,"0");
+  return { mentioned:true, date:validNoteDate(result) ? result : null };
+}
+
 /** A contextual command session. Pending choices and retry keys stay in memory, scoped to this presenter. */
 export function centralNoteSession(scope: TaskScope, active: () => boolean, targetId?: string, onSaved?: (entry: GoEntry) => void) {
   let held: { text: string; draft: UnifiedNoteDraft; needs?: "date" | "time"; times?: string[] } | null = null;
   let undo: { before: GoEntry; saved: GoEntry } | null = null;
+  let focusId=targetId;
   const check = async () => { await assertTaskUser(scope.userId); if(!active())throw Error("La cuenta o el contexto han cambiado."); };
   async function commit(draft: UnifiedNoteDraft) {
     const result = await saveUnifiedNote(draft,scope,active).catch(error=>{
@@ -25,13 +47,15 @@ export function centralNoteSession(scope: TaskScope, active: () => boolean, targ
     held = null;
     if(draft.original) undo={before:draft.original,saved:result.entry};
     else undo=null;
+    focusId=result.entry.id;
     onSaved?.(result.entry);
     const reminder = await result.reminderSync;
     return [result.message,reminder.message].filter(Boolean).join(" ");
   }
-  return async (query: string) => {
+  const run = async (query: string) => {
     await check();
-    const text=stripGoAddress(query), n=normalizeBookingText(text);
+    const text=centralNoteInstruction(query), n=normalizeBookingText(text);
+    if(/^(?:cancela|cancelar|descarta|olvidalo)(?: el cambio| la operacion)?[.!]?$/.test(n)){const pending=!!held;held=null;return pending?"Cambio descartado. No se ha modificado la nota.":"No hay un cambio pendiente. Para revertir el anterior, di Deshacer.";}
     if(/^(?:borra|elimina|descarta)\b/.test(n)) return "Abre la nota y usa Eliminar para revisar y confirmar la operación.";
     if(held?.needs || held?.times){
       const choice=parseTaskPatch(text,localToday());
@@ -52,7 +76,7 @@ export function centralNoteSession(scope: TaskScope, active: () => boolean, targ
       }
     }
     if(held?.text===text) return commit(held.draft);
-    if(/^(?:deshacer|deshaz)(?: ultimo cambio)?[.!]?$/.test(n)&&undo){
+    if(/^(?:deshacer|deshaz)(?: (?:el )?ultimo cambio)?[.!]?$/.test(n)&&undo){
       const previous=noteDraft(undo.before), current=noteDraft(undo.saved);
       held={text,draft:{...previous,original:undo.saved,operationId:current.operationId}};
       const answer=await commit(held.draft);undo=null;return answer;
@@ -67,10 +91,11 @@ export function centralNoteSession(scope: TaskScope, active: () => boolean, targ
     const selector=n.replace(/^(?:busca|localiza|muestra|consulta)\s+(?:(?:la|las|mis)\s+)?(?:notas?\s*(?:de|sobre)?\s*)?/,"");
     if(read){
       const matches=named.length?named:entries.filter(row=>!selector||selector===n||normalizeBookingText(`${title(row)} ${row.note?.content??row.detail??""}`).includes(selector));
+      focusId=matches.length===1?matches[0].id:targetId;
       return matches.length ? matches.slice(0,8).map(row=>`${title(row)} · ${row.note?.schedule.dateISO||row.dateISO||"sin fecha"} ${row.note?.schedule.time||row.time||""}`).join("\n") : "No encontré notas con esa búsqueda.";
     }
     if(!create && named.length>1)return "Encontré varias notas con ese nombre. Abre la nota exacta y vuelve a pedir el cambio.";
-    const existing=create?undefined:named[0]??(targetId?entries.find(row=>row.id===targetId):undefined);
+    const existing=create?undefined:named[0]??(focusId?entries.find(row=>row.id===focusId):undefined);
     if(!create&&!existing)return "¿Qué nota quieres modificar? Indica el título completo o ábrela.";
     const content = text.replace(/^(?:apunta|anota|crea(?: una nota)?|escribe|guarda una nota)\s*[: ,]?\s*/i, "");
     const edit = text.match(/\b(?:contenido|texto)\s+(?:a|por)\s*[:]?\s*(.+)$/is)?.[1];
@@ -78,7 +103,10 @@ export function centralNoteSession(scope: TaskScope, active: () => boolean, targ
     const scheduleText=existing&&named.length?normalizeBookingText(instruction).replace(normalizeBookingText(title(existing)),""):instruction;
     const patch=await prepareGoNote(scheduleText,{localOnly:true});
     await check();
-    const schedule=parseTaskPatch(scheduleText,localToday());
+    const parsedSchedule=parseTaskPatch(scheduleText,localToday());
+    const relative=relativeNoteDate(scheduleText,existing?noteDraft(existing).dateISO:undefined);
+    if(relative.mentioned&&!relative.date)return "Indica una fecha concreta; no puedo desplazar una nota sin fecha o con un intervalo ambiguo.";
+    const schedule={...parsedSchedule,date:relative.date??parsedSchedule.date};
     const draft=noteDraft(existing);
     const destination=Object.entries(destinations).find(([key])=>new RegExp(`\\b(?:a|en|al) ${key}\\b`).test(n))?.[1];
     if(create){draft.title=patch.patch.title||content.split(/\s+(?:mañana|hoy|a las?|y avísame)\b/i)[0].slice(0,200);draft.content=content;}
@@ -104,4 +132,5 @@ export function centralNoteSession(scope: TaskScope, active: () => boolean, targ
     }
     return commit(draft);
   };
+  return Object.assign(run,{pending:()=>!!held?.needs||!!held?.times});
 }

@@ -13,6 +13,7 @@ type Target = {kind:"notes";id?:string;onSaved:(row:GoEntry)=>void} | {kind:"sho
 export function CentralPersonalActions({scope,target,authorized,handedness,onClose}: {
   scope:TaskScope;target:Target;authorized:()=>boolean;handedness:"left"|"right";onClose:()=>void;
 }) {
+  const listenRequest=useRef(Date.now()).current;
   const key=`${scope.userId}:${scope.context}:${target.kind}:${target.id??"new"}`;
   const latest=useRef({target,authorized,key});latest.current={target,authorized,key};
   const mounted=useRef(false);
@@ -32,7 +33,7 @@ export function CentralPersonalActions({scope,target,authorized,handedness,onClo
       return current.save(operation);
     });
   },[key]);
-  return <CentralAssistant key={key} userId={scope.userId} visible handedness={handedness} onClose={onClose}
+  return <CentralAssistant key={key} userId={scope.userId} visible handedness={handedness} onClose={onClose} listenRequest={listenRequest}
     personal={{key,title:target.kind==="notes"?"GO Notas":"GO Compras",run,
       introduction:target.kind==="notes"?"Pide crear, buscar o cambiar una nota de este perfil.":"Pide añadir productos, cambiar cantidades o marcar un producto como comprado."}}/>;
 }

@@ -14,14 +14,15 @@ function load(file,modules={}){
 const {translations}=load("i18n/translations.ts"),colors=load("constants/colors.ts").default;
 const {generateTesoTheme}=load("theme/tesoThemeEngine.ts");
 const approved={es:"GO IA puede cometer errores. Comprueba la información importante antes de tomar decisiones.",en:"GO AI can make mistakes. Check important information before making decisions."};
-function render({lang="es",scheme="light",theme=null,uiScale="estandar",dismissible=false,visible=true,appearance,state}={}){
+function render({lang="es",scheme="light",theme=null,uiScale="estandar",dismissible=false,visible=true,appearance,state,compact=false,onOpenDetails}={}){
   const react={useState:value=>[state?.dismissed??value,next=>{if(state)state.dismissed=next;}],useEffect:()=>{},createElement:(type,props,...children)=>({type,props:{...props,children}})};
   return load("components/booking-assistant/GoAiLimitNotice.tsx",{
+    "@/components/ui/GoPressable":{GoPressable:"TouchableOpacity"},
     react,"react-native":{Text:"Text",View:"View",TouchableOpacity:"TouchableOpacity",useColorScheme:()=>scheme},
     "@/constants/colors":{default:colors,__esModule:true},
     "@/contexts/LanguageContext":{useLanguage:()=>({lang,t:key=>translations[lang][key]})},
     "@/theme/TesoThemeContext":{useTesoThemeOptional:()=>theme},
-  }).GoAiLimitNotice({uiScale,dismissible,visible,appearance});
+  }).GoAiLimitNotice({uiScale,dismissible,visible,appearance,compact,onOpenDetails});
 }
 
 test("central entry warning has a real close action, leaves no spacer, and matches the light conversation even on dark iOS",()=>{
@@ -96,4 +97,8 @@ test("equivalent bilingual terms remain a legal-review draft, and authorization 
   const screen=read("components/booking-assistant/BookingAssistantScreen.tsx");
   assert.match(screen,/onPress=\{\(\) => \{\s*voice.abort\(\);\s*void a.confirm\(\);/);
   assert.match(terms,/no se formula como una exención general de responsabilidad/);
+});
+
+test("central compact notice opens the complete in-settings disclosure without rendering the long copy over the editor",()=>{
+ let opened=0;const tree=render({dismissible:true,compact:true,onOpenDetails:()=>opened++});const button=tree.props.children.find(node=>node?.props?.testID==='go-ai-limit-notice-details');assert.ok(button);assert.ok(button.props.style.minHeight>=44);button.props.onPress();assert.equal(opened,1);assert.equal(tree.props.children.some(node=>node?.props?.testID==='go-ai-limit-notice-text'),false);
 });

@@ -57,7 +57,7 @@ test('previous native replies can be replayed, paused and resumed without a new 
  a.playResponse(1);assert.equal(f.spoken.length,1);assert.equal(f.sent.length,1);
  f.speechCallbacks[0].onStart();assert.equal(a.speaking,true);await a.pauseSpeech();assert.equal(pauses,1);assert.equal(a.speechPaused,true);
  await a.resumeSpeech();assert.equal(resumes,1);assert.equal(a.speaking,true);
- a.setSpeech({rate:2});assert.equal(a.speech.rate,2);a.stopSpeech();assert.equal(a.speechMessageIndex,null);
+ a.setSpeech({rate:2});assert.equal(a.speech.rate,1.5);a.stopSpeech();assert.equal(a.speechMessageIndex,null);
  a.playResponse(0);assert.equal(f.spoken.length,1,'user messages cannot be spoken as GO replies');
 });
 test('DEMO availability can be read locally without altering conversation history or calling the AI',async()=>{

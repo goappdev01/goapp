@@ -9,7 +9,7 @@ import {
 import * as FileSystem from "expo-file-system/legacy";
 import { assistantApi, AssistantApiError } from "@/lib/bookingAssistant";
 import { getAuthenticatedUserId } from "@/data/booking";
-import type {DeviceSpeechPort} from "@/lib/deviceSpeechRecognition";
+import { createDeviceSpeechRecognition, type DeviceSpeechPort } from "@/lib/deviceSpeechRecognition";
 
 type Recognition = {
   lang: string;
@@ -31,7 +31,7 @@ type SpeechWindow = {
   SpeechRecognition?: new () => Recognition;
   webkitSpeechRecognition?: new () => Recognition;
 };
-export type BookingVoiceOptions={localRecognition?:DeviceSpeechPort;requireTranscriptionReady?:boolean;capabilities?:()=>Promise<{transcription:boolean}>;transcribe?:(body:{audio:string;mime:string})=>Promise<{text:string}>;beforeStart?:()=>Promise<void>};
+export type BookingVoiceOptions={directRecognition?:{locale:string};localRecognition?:DeviceSpeechPort;requireTranscriptionReady?:boolean;capabilities?:()=>Promise<{transcription:boolean}>;transcribe?:(body:{audio:string;mime:string})=>Promise<{text:string}>;beforeStart?:()=>Promise<void>};
 export function useBookingVoice(onText: (text: string, zone: boolean) => void, options?: BookingVoiceOptions) {
   const optionsRef=useRef(options);optionsRef.current=options;
   const recorderStatus = useRef<(event: { hasError: boolean; isFinished: boolean; mediaServicesDidReset?: boolean; url?: string | null }) => void>(() => {});
@@ -113,13 +113,14 @@ export function useBookingVoice(onText: (text: string, zone: boolean) => void, o
       changeStatus("preparing");
       try{await optionsRef.current?.beforeStart?.();}catch(error){if(generation.current===token){setError(error instanceof Error?error.message:"No se pudo iniciar la voz. Puedes escribir.");changeStatus("idle");}return;}
       if(generation.current!==token)return;
-      const local=optionsRef.current?.localRecognition;
+      const local=optionsRef.current?.localRecognition ?? (optionsRef.current?.directRecognition && Platform.OS !== "web"
+        ? createDeviceSpeechRecognition(optionsRef.current.directRecognition.locale) : undefined);
       if(local){localRecognizer.current=local;
         try{await local.start({started:()=>{if(generation.current===token)changeStatus("listening");},
           partial:text=>{if(generation.current===token)setTranscript(text);},
           ended:text=>{if(generation.current!==token)return;localRecognizer.current=null;changeStatus("idle");setTranscript("");
             if(text)callback.current(text,targetZone.current);else setError("No se ha detectado voz. Pulsa GO para intentarlo de nuevo.");},
-          failed:message=>{if(generation.current===token){localRecognizer.current=null;changeStatus("idle");setError(message);}},
+          failed:message=>{if(generation.current===token){localRecognizer.current=null;changeStatus("idle");setTranscript("");setError(message);}},
         });}catch(error){if(generation.current===token){localRecognizer.current=null;changeStatus("idle");setError(error instanceof Error?error.message:"No se pudo iniciar el reconocimiento local.");}}return;}
       if (Platform.OS === "web") {
         const scope = globalThis as unknown as SpeechWindow;
@@ -136,7 +137,7 @@ export function useBookingVoice(onText: (text: string, zone: boolean) => void, o
         let latestText = "";
         let delivered = false;
         recognizer.current = recognition;
-        recognition.lang = "es-ES";
+        recognition.lang = optionsRef.current?.directRecognition?.locale ?? "es-ES";
         recognition.continuous = true;
         recognition.interimResults = true;
         recognition.onstart = () => {

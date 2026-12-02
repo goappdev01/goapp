@@ -148,6 +148,7 @@ function nativeVoiceFixture(options = {}) {
       },
       deleteAsync: async uri => { deleted.push(uri); },
     },
+    '@/lib/deviceSpeechRecognition': { createDeviceSpeechRecognition: locale => { options.directLocales ??= []; options.directLocales.push(locale); return options.directPort ?? {start:async()=>{throw Error('Expo Go no incluye el reconocimiento de voz directo. Para hablar con GO necesitas una compilación propia. Puedes escribir aquí.');},stop(){},abort(){}}; } },
     '@/lib/bookingAssistant': api,
     '@/data/booking': { getAuthenticatedUserId: async () => session?.access_token ? session.user?.id || null : null },
   }, globals);
@@ -397,4 +398,16 @@ test('central local voice never records/uploads audio; final text sends once and
  await f.render().start();const stale=callbacks;f.render().abort();stale.ended('No enviar');assert.equal(f.received.length,1);assert.ok(aborts>0);
  const missing=nativeVoiceFixture({voiceOptions:{localRecognition:{...local,start:async()=>{throw Error('Expo Go no incluye reconocimiento de voz directo.');}}}});
  await missing.render().start();assert.match(missing.render().error,/Expo Go/);assert.equal(missing.recorder.starts,0);assert.equal(missing.requests.length,0);
+});
+
+
+test('direct Note recognition uses the native adapter locale without recording, permissions via expo-audio or backend capability checks',async()=>{
+ let callbacks;const native={start:async c=>{callbacks=c;c.started();},stop:()=>callbacks.ended('Una nota dictada'),abort(){}};
+ const f=nativeVoiceFixture({voiceOptions:{directRecognition:{locale:'en-US'}},directPort:native,available:false});
+ await f.render().start();assert.equal(f.render().status,'listening');assert.deepEqual(f.options.directLocales,['en-US']);
+ await f.render().stop();assert.deepEqual(f.received,[{text:'Una nota dictada',zone:false}]);assert.equal(f.recorder.starts,0);assert.equal(f.requests.length,0);assert.equal(f.permissionRequests.length,0);f.unmount();
+});
+test('direct Note recognition in Expo Go reports the native build dependency and retains manual input without remote fallback',async()=>{
+ const f=nativeVoiceFixture({voiceOptions:{directRecognition:{locale:'es-ES'}},available:false});await f.render().start();
+ assert.match(f.render().error,/Expo Go.*compilación propia.*escribir/);assert.equal(f.render().status,'idle');assert.equal(f.recorder.starts,0);assert.equal(f.permissionRequests.length,0);assert.equal(f.requests.length,0);f.unmount();
 });

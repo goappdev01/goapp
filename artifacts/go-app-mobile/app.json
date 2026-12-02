@@ -55,7 +55,7 @@
         "expo-audio",
         {
           "enableBackgroundRecording": false,
-          "microphonePermission": "Permite que GO escuche tu solicitud de reserva.",
+          "microphonePermission": "Permite que GO escuche lo que le dictas al pulsar el micrófono.",
           "enableBackgroundPlayback": false
         }
       ],

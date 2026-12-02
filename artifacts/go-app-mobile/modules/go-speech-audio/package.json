@@ -1,0 +1,7 @@
+{
+  "name": "go-speech-audio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "GO private on-device speech audio synthesis",
+  "license": "UNLICENSED"
+}

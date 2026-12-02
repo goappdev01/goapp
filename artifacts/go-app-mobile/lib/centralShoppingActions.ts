@@ -101,7 +101,7 @@ function plan(doc:ShoppingDocument,text:string,resolved:ResolvedChoice[]):{messa
 export function centralShoppingSession(read:()=>GoEntry|null, save:(command:Command)=>Promise<GoEntry>) {
   let pending:{text:string;command:Command;message:string}|null=null;
   let clarification:{text:string;choice:Choice;resolved:ResolvedChoice[]}|null=null;
-  return async(text:string)=>{
+  const run=async(text:string)=>{
     const entry=read();if(!entry?.note?.shopping)throw Error("La lista activa ya no está disponible.");
     if(pending?.text!==text){
       let request=text;
@@ -125,4 +125,5 @@ export function centralShoppingSession(read:()=>GoEntry|null, save:(command:Comm
     try{const current=pending;await save(current.command);pending=null;return current.message;}
     catch(error){if(error instanceof Error&&/La lista cambió/.test(error.message))pending=null;throw error;}
   };
+  return Object.assign(run,{pending:()=>!!pending||!!clarification});
 }

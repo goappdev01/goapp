@@ -5,7 +5,8 @@ import { assertTaskUser } from "./goTaskAccess";
 import { readGoLog } from "./goLogStore";
 import { buildNoteEntry, isNoteEntry, noteDraft, noteInScope } from "./unifiedNotes";
 import { applyShoppingOperation, emptyShopping, legacyShoppingCandidates, shoppingEditor, shoppingId, shoppingName, sameShoppingPresentation, suggestShoppingCategory, validateShopping, type ShoppingOperation } from "./shoppingNote";
-import { selectShoppingList, syncShopping, updateShoppingLog } from "./shoppingSync";
+import { readShoppingRecoveryHistory, applyShoppingRecovery, selectShoppingList, syncShopping, updateShoppingLog } from "./shoppingSync";
+import type { ShoppingRecoveryReview, ShoppingRecoveryChoices } from "./shoppingRecovery";
 
 export const shoppingNoteId=(scope:TaskScope)=>"shopping_note:"+encodeURIComponent(scope.userId)+":"+encodeURIComponent(scope.context);
 const activeListKey=(scope:TaskScope)=>shoppingNoteId(scope)+":active_list";
@@ -153,3 +154,16 @@ export async function deleteShoppingList(scope:TaskScope,active:()=>boolean,list
   return entry;
 }
 export const newShoppingOperationId=shoppingId;
+
+/** Review data is returned only by the authenticated shopping synchronization path. */
+export function shoppingConflictReview(error:unknown):ShoppingRecoveryReview|null {
+  const value=error as {code?:string;review?:ShoppingRecoveryReview};
+  return value?.code==="SHOPPING_SYNC_CONFLICT"&&value.review?.version===1?value.review:null;
+}
+export async function recoverShoppingNotes(scope:TaskScope,active:()=>boolean,review:ShoppingRecoveryReview,choices:ShoppingRecoveryChoices){
+  await check(scope,active);await applyShoppingRecovery(scope,active,review,choices);await check(scope,active);
+}
+
+export async function shoppingRecoveryCopies(scope:TaskScope,active:()=>boolean){
+  await check(scope,active);const copies=await readShoppingRecoveryHistory(scope,active);await check(scope,active);return copies;
+}

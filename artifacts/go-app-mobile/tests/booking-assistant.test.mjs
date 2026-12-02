@@ -427,6 +427,7 @@ test("web microphone starts, shows progressive text and sends once on second tou
         useAudioRecorder: () => ({}),
         RecordingPresets: { HIGH_QUALITY: {} },
       },
+      "@/lib/deviceSpeechRecognition": {},
       "expo-file-system/legacy": {},
       "@/lib/bookingAssistant": {},
       "@/data/booking": {},
@@ -500,7 +501,8 @@ function nativeVoiceFixture({
       setAudioModeAsync: async () => {},
       AudioModule: { requestRecordingPermissionsAsync: () => permission },
     },
-    "expo-file-system/legacy": {
+    "@/lib/deviceSpeechRecognition": {},
+      "expo-file-system/legacy": {
       getInfoAsync: async () => ({ exists: true, size: emptyAudio ? 0 : 200 }),
       readAsStringAsync: async (uri) => "audio:" + uri,
       EncodingType: { Base64: "base64" },
@@ -583,6 +585,7 @@ test("web late events after abort cannot send or change a new listening session"
         useAudioRecorder: () => ({}),
         RecordingPresets: { HIGH_QUALITY: {} },
       },
+      "@/lib/deviceSpeechRecognition": {},
       "expo-file-system/legacy": {},
       "@/lib/bookingAssistant": {},
       "@/data/booking": {},

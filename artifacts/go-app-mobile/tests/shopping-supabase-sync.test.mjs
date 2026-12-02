@@ -20,7 +20,7 @@ function remoteFixture(){
 }
 function sync(disk,model,remote){return h.load('lib/shoppingSync.ts',{
   '@react-native-async-storage/async-storage':disk.storage,'./goLogStore':disk.store,
-  './unifiedNotes':disk.model,'./shoppingNote':model,'./shoppingRemoteStore':remote});}
+  './shoppingRecovery':h.load('lib/shoppingRecovery.ts'),'./unifiedNotes':disk.model,'./shoppingNote':model,'./shoppingRemoteStore':remote});}
 
 test('migrates the original list and history, then hydrates another device for the same account',async()=>{
   const first=await shoppingFixture(),second=await h.diskFixture(),remote=remoteFixture();

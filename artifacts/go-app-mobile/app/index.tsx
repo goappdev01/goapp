@@ -83,6 +83,8 @@ import * as Contacts from "expo-contacts/legacy";
 import { ContactPlacesPanel } from "@/components/contactos/ContactPlacesPanel";
 import * as Haptics from "expo-haptics";
 import * as Speech from "expo-speech";
+import {GoAudioPlayer} from "@/components/ui/GoAudioPlayer";
+import {centralSpeechRates} from "@/lib/centralVoicePreferences";
 import { GoAiIdentity } from "@/components/ai/GoAiIdentity";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Linking from "expo-linking";
@@ -160,6 +162,7 @@ import {
 } from "@/hooks/useReceptionCountdown";
 import { MessagesScreen } from "@/components/MessagesScreen";
 import { CentralPersonalActions } from "@/components/booking-assistant/CentralPersonalActions";
+import { createCentralDeviceActions } from "@/lib/centralDeviceActions";
 import type { NoteActionsPresenter } from "@/components/notes/GoNoteEditor";
 import type { ShoppingActionsPresenter } from "@/components/notes/GoShoppingNote";
 import { GOChatScreen } from "@/components/GOChatScreen";
@@ -2938,6 +2941,7 @@ function HomeScreenContent() {
   const [playbackRate, setPlaybackRate] = useState(1);
   const [audioCurrentTime, setAudioCurrentTime] = useState(0);
   const [audioDuration, setAudioDuration] = useState(0);
+  const [audioPlaybackError,setAudioPlaybackError]=useState("");
   const mediaRecorderRef = useRef<any>(null);
   const audioStreamRef = useRef<any>(null);
   const recordedChunksRef = useRef<any[]>([]);
@@ -4202,6 +4206,16 @@ function HomeScreenContent() {
   };
   const noteIdentity = completionIdentity;
   const noteIdentityRef = useRef(noteIdentity); noteIdentityRef.current = noteIdentity;
+  const centralDeviceVisible = useRef(goChatOpen); centralDeviceVisible.current = goChatOpen;
+  const centralDeviceActions = useMemo(() => {
+    const scope = noteIdentity.scope;
+    if (!scope) return undefined;
+    return { key: scope.userId + ":" + scope.context, run: createCentralDeviceActions(scope, () => {
+      const current = noteIdentityRef.current;
+      return centralDeviceVisible.current && AppState.currentState === "active" && current.ready
+        && current.scope?.userId === scope.userId && current.scope.context === scope.context;
+    }) };
+  }, [noteIdentity.scope?.userId, noteIdentity.scope?.context]);
   useEffect(()=>{setRemindOpen(false);setRemindTitle("");setRemindText("");setRemindTime("");setCalculatorOpen(false);setSocialOpen(false);
     void torchController.stop().then(()=>setTorchActive(false)).catch(()=>{});
   },[noteIdentity.scope?.userId,noteIdentity.scope?.context,torchController]);
@@ -5546,18 +5560,21 @@ function HomeScreenContent() {
       const a = new (window as any).Audio(audioUri);
       a.preload = "metadata";
       a.playbackRate = playbackRate;
-      a.onplay = () => setIsPlaying(true);
-      a.onpause = () => setIsPlaying(false);
+      const current = () => audioElRef.current === a;
+      a.onplay = () => {if(current())setIsPlaying(true);};
+      a.onpause = () => {if(current())setIsPlaying(false);};
       a.onended = () => {
+        if(!current())return;
         setIsPlaying(false);
-        setAudioCurrentTime(0);
+        setAudioCurrentTime(Number.isFinite(a.currentTime) ? a.currentTime : 0);
       };
-      a.ontimeupdate = () => setAudioCurrentTime(a.currentTime || 0);
+      a.ontimeupdate = () => {if(current())setAudioCurrentTime(Number.isFinite(a.currentTime) ? a.currentTime : 0);};
       a.onloadedmetadata = () => {
+        if(!current())return;
         const d = a.duration;
         setAudioDuration(Number.isFinite(d) ? d : 0);
       };
-      a.onerror = () => setIsPlaying(false);
+      a.onerror = () => {if(current())setIsPlaying(false);};
       audioElRef.current = a;
       return a;
     } catch {
@@ -5565,47 +5582,29 @@ function HomeScreenContent() {
     }
   };
 
-  const togglePlayback = () => {
-    const a = ensureAudioEl();
-    if (!a) return;
-    try {
-      if (a.paused) {
-        a.playbackRate = playbackRate;
-        const p = a.play?.();
-        if (p && typeof p.catch === "function") p.catch(() => setIsPlaying(false));
-      } else {
-        a.pause?.();
-      }
-    } catch {}
+  const togglePlayback = async () => {
+    const audio = ensureAudioEl();
+    if (!audio) throw Error("No se pudo abrir el audio grabado.");
+    setAudioPlaybackError("");
+    if (audio.paused) { audio.playbackRate=playbackRate; await audio.play(); }
+    else audio.pause();
   };
 
-  const seekBy = (delta: number) => {
-    const a = ensureAudioEl();
-    if (!a) return;
-    try {
-      const dur = Number.isFinite(a.duration) ? a.duration : 0;
-      const next = Math.min(Math.max(0, (a.currentTime || 0) + delta), dur || 0);
-      a.currentTime = next;
-      setAudioCurrentTime(next);
-    } catch {}
+  const seekAudioTo = async (seconds:number) => {
+    const audio = ensureAudioEl();
+    if (!audio || !Number.isFinite(audio.duration) || audio.duration<=0) throw Error("El audio todavía no está preparado.");
+    const target=Math.max(0,Math.min(audio.duration,seconds));
+    audio.currentTime=target;setAudioCurrentTime(target);
+    await Promise.resolve();
+    if(audioElRef.current!==audio)return;
+    if(target<audio.duration)await audio.play();else audio.pause();
   };
 
   const cyclePlaybackRate = () => {
-    const next = playbackRate === 1 ? 1.5 : playbackRate === 1.5 ? 2 : 1;
+    const rates:readonly number[]=centralSpeechRates;
+    const next=rates[(rates.indexOf(playbackRate)+1)%rates.length];
     setPlaybackRate(next);
-    const a = audioElRef.current;
-    if (a) {
-      try {
-        a.playbackRate = next;
-      } catch {}
-    }
-  };
-
-  const formatAudioTime = (s: number) => {
-    if (!Number.isFinite(s) || s < 0) s = 0;
-    const m = Math.floor(s / 60);
-    const sec = Math.floor(s % 60);
-    return `${m}:${sec < 10 ? "0" : ""}${sec}`;
+    if(audioElRef.current)audioElRef.current.playbackRate=next;
   };
 
   const resetAudio = () => {
@@ -5619,7 +5618,7 @@ function HomeScreenContent() {
       }
       return null;
     });
-    setPlaybackRate(1);
+    setPlaybackRate(1);setAudioPlaybackError("");
   };
 
   const startRecognition = (
@@ -14538,6 +14537,7 @@ function HomeScreenContent() {
   }
 
   const goChatScreen = (<GOChatScreen
+        deviceActions={centralDeviceActions}
         onGoToLanding={goDirectlyToLanding}
         visible={goChatOpen}
         spaceIncidentId={spaceAiIncidentId}
@@ -22954,74 +22954,9 @@ function HomeScreenContent() {
         compact
         dragToClose
       >
-        {/* Reproductor de audio IA — solo visible si hay audio grabado.
-            Regla global: Play/Pause al borde del pulgar dominante.
-            Diestro (default) → Play a la derecha.
-            Zurdo             → Play a la izquierda.                    */}
-        {audioUri ? (
-          <View
-            style={{
-              height: 60,
-              maxHeight: 60,
-              flexDirection: "row",
-              alignItems: "center",
-              paddingHorizontal: 14,
-              marginBottom: 8,
-              borderRadius: 16,
-              backgroundColor: "transparent",
-              borderWidth: 1,
-              borderColor: "rgba(255,255,255,0.55)",
-              shadowColor: "#ffffff",
-              shadowOffset: { width: 0, height: 0 },
-              shadowOpacity: 0.5,
-              shadowRadius: 10,
-              elevation: 6,
-            }}
-          >
-            {/* Play/Pause — izquierda cuando zurdo */}
-            {handedness === "left" && (
-              <TouchableOpacity
-                onPress={togglePlayback}
-                activeOpacity={0.7}
-                style={{ width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "rgba(255,255,255,0.55)", marginRight: 8 }}
-              >
-                <Feather name={isPlaying ? "pause" : "play"} size={18} color="#ffffff" />
-              </TouchableOpacity>
-            )}
-
-            {/* Controles centrales: seek ±15, progreso, velocidad */}
-            <TouchableOpacity onPress={() => seekBy(-15)} activeOpacity={0.7} style={{ flexDirection: "row", alignItems: "center", gap: 3, paddingHorizontal: 6, paddingVertical: 6 }}>
-              <Feather name="rotate-ccw" size={18} color="#ffffff" />
-              <Text style={{ color: "#ffffff", fontWeight: "700", fontSize: 10 }}>15</Text>
-            </TouchableOpacity>
-            <View style={{ flex: 1, paddingHorizontal: 8 }}>
-              <Text style={{ color: "#ffffff", fontSize: 10, fontWeight: "600", textAlign: "center" }}>
-                {formatAudioTime(audioCurrentTime)} / {formatAudioTime(audioDuration)}
-              </Text>
-              <View style={{ marginTop: 4, height: 2, borderRadius: 1, backgroundColor: "rgba(255,255,255,0.18)", overflow: "hidden" }}>
-                <View style={{ height: "100%", width: `${audioDuration > 0 ? Math.min(100, (audioCurrentTime / audioDuration) * 100) : 0}%`, backgroundColor: "#ffffff" }} />
-              </View>
-            </View>
-            <TouchableOpacity onPress={() => seekBy(15)} activeOpacity={0.7} style={{ flexDirection: "row", alignItems: "center", gap: 3, paddingHorizontal: 6, paddingVertical: 6 }}>
-              <Feather name="rotate-cw" size={18} color="#ffffff" />
-              <Text style={{ color: "#ffffff", fontWeight: "700", fontSize: 10 }}>15</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={cyclePlaybackRate} activeOpacity={0.7} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: "rgba(255,255,255,0.55)", marginLeft: 4 }}>
-              <Text style={{ color: "#ffffff", fontFamily: "Inter_700Bold", fontWeight: "800", fontSize: 11, letterSpacing: 0.5 }}>{playbackRate}x</Text>
-            </TouchableOpacity>
-
-            {/* Play/Pause — derecha cuando diestro (default) */}
-            {handedness !== "left" && (
-              <TouchableOpacity
-                onPress={togglePlayback}
-                activeOpacity={0.7}
-                style={{ width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "rgba(255,255,255,0.55)", marginLeft: 8 }}
-              >
-                <Feather name={isPlaying ? "pause" : "play"} size={18} color="#ffffff" />
-              </TouchableOpacity>
-            )}
-          </View>
-        ) : null}
+        {audioUri&&<GoAudioPlayer testID="go-recording-player" appearance="dark" handedness={handedness} playing={isPlaying} rate={playbackRate}
+          position={audioCurrentTime} duration={audioDuration} onToggle={togglePlayback} onSeek={seekAudioTo} onRate={cyclePlaybackRate} onClose={resetAudio}
+          status={audioPlaybackError||(!audioDuration?"Pulsa reproducir para cargar el audio":undefined)} onActionError={()=>setAudioPlaybackError("No se pudo ajustar el audio grabado. Puedes reintentarlo.")}/>}
 
         {/* Fila única — input + ENVIAR (condicional) + minimizar en la misma línea */}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>

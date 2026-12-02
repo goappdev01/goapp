@@ -1,4 +1,5 @@
 const { hostname } = require("node:os");
+const { withNativeSpeechRecognition } = require("./scripts/native-speech-config.cjs");
 
 const EXPO_GO_MACHINES = {
   "DESKTOP-CES4UCF": "RAÚL — PC1",
@@ -8,6 +9,7 @@ const EXPO_GO_MACHINES = {
 // Expo CLI sets RCT_METRO_PORT to its resolved port before serving manifests.
 // Change only the Expo Go display name; retain the app/project identity.
 module.exports = ({ config }) => {
+  config = withNativeSpeechRecognition(config);
   const port = process.env.RCT_METRO_PORT;
   // The launcher may set a process-local Expo Go label without changing app identity.
   const localName = (port === "8088" || port === "8089")

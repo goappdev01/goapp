@@ -77,6 +77,7 @@ export function GoNoteEditor({visible,initial,seed,scope,ready,handedness,onClos
   const toggleTop=Math.max(8,Math.min(toggleBoundsHeight-56,Math.round(workspaceBounds.height*.74)));
   const [locations,setLocations]=useState<{latitude:number;longitude:number;label:string}[]>([]);
   const [preparing,setPreparing]=useState(false),[preparedNotice,setPreparedNotice]=useState(""),[floatingNotice,setFloatingNotice]=useState("");
+  const [noticeExpanded,setNoticeExpanded]=useState(false);
   const preparation=useRef(0),draftRef=useRef(draft);draftRef.current=draft;
   const saveLock=useRef(false),workLock=useRef(false),session=useRef(""),latest=useRef({scope,ready,visible,id:draft.id});latest.current={scope,ready,visible,id:draft.id};
   const saved=useRef(false),wasVisible=useRef(false),operation=useRef({value:"",id:noteId()});
@@ -123,7 +124,8 @@ export function GoNoteEditor({visible,initial,seed,scope,ready,handedness,onClos
   const voice=useGoNoteVoice({visible,identity:JSON.stringify(scope),title:draft.title,setTitle:value=>{saved.current=false;setMessage("");setDraft(d=>({...d,title:typeof value==="function"?value(d.title):value}));},
     setDetail:value=>{saved.current=false;setMessage("");setDraft(d=>({...d,content:typeof value==="function"?value(d.content):value}));},english:false,titleLimit:200,onPreparedText:text=>void prepare(text)});
   useEffect(()=>{const feedback=voice.error||voice.notice;if(visible&&feedback)setFloatingNotice(feedback);},[visible,voice.error,voice.notice]);
-  useEffect(()=>{if(!floatingNotice)return;const timer=setTimeout(()=>setFloatingNotice(""),6000);return()=>clearTimeout(timer);},[floatingNotice]);
+  useEffect(()=>setNoticeExpanded(false),[floatingNotice]);
+  useEffect(()=>{if(!floatingNotice||noticeExpanded)return;const timer=setTimeout(()=>setFloatingNotice(""),6000);return()=>clearTimeout(timer);},[floatingNotice,noticeExpanded]);
   useEffect(()=>{if(!visible){setCentralOpen(false);preparation.current++;setPreparing(false);setFloatingNotice("");}},[visible]);
   useEffect(()=>setCentralOpen(false),[scope?.userId,scope?.context]);
   async function prepare(text:string){
@@ -372,6 +374,12 @@ export function GoNoteEditor({visible,initial,seed,scope,ready,handedness,onClos
           onLayout={event=>{const height=Math.max(120,Math.floor(event.nativeEvent.layout.height-110));setWritingHeight(current=>Math.abs(current-height)<=2?current:height);}}
           keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" bounces={false} alwaysBounceVertical={false} overScrollMode="never" automaticallyAdjustKeyboardInsets={false} automaticallyAdjustContentInsets={false} contentInsetAdjustmentBehavior="never" removeClippedSubviews={false} contentContainerStyle={{paddingBottom:12,gap:12}}>
           {goAttachment&&<Text testID="note-go-target" style={s.hint}>Destino · GO</Text>}
+          {!!floatingNotice&&<View testID="note-floating-notice" style={{flexDirection:handedness==="left"?"row-reverse":"row",alignItems:"center",gap:6,paddingHorizontal:8,paddingVertical:4,borderRadius:10,borderWidth:1,borderColor:"#D6BD75",backgroundColor:"#FFF7D6"}}>
+            <GoPressable testID="note-notice-details" accessibilityRole="button" accessibilityLabel={noticeExpanded?"Contraer aviso":"Leer aviso completo"} accessibilityState={{expanded:noticeExpanded}} onPress={()=>setNoticeExpanded(value=>!value)} style={{flex:1,minHeight:44,justifyContent:"center"}}>
+              <Text accessibilityLiveRegion="polite" numberOfLines={noticeExpanded?undefined:2} style={{color:"#334155",fontSize:12}}>{floatingNotice}</Text>
+            </GoPressable>
+            <GoPressable testID="note-notice-close" accessibilityRole="button" accessibilityLabel="Cerrar aviso" onPress={()=>setFloatingNotice("")} style={{minWidth:44,minHeight:44,alignItems:"center",justifyContent:"center"}}><Feather name="x" size={18} color="#334155"/></GoPressable>
+          </View>}
           {input("note-title","TÍTULO (OPCIONAL)",draft.title,title=>change({title}),{onFocus:(event:Parameters<NonNullable<TextInputProps["onFocus"]>>[0])=>{focusedToolTarget.current=null;focusedWritingTarget.current=event.target??event.nativeEvent.target??null;voice.focus("title");},maxLength:200})}
           {input("note-content","CONTENIDO",draft.content,content=>change({content}),{onFocus:(event:Parameters<NonNullable<TextInputProps["onFocus"]>>[0])=>{focusedToolTarget.current=null;focusedWritingTarget.current=event.target??event.nativeEvent.target??null;voice.focus("detail");},multiline:true,textAlignVertical:"top",scrollEnabled:true,
             style:[s.input,s.content,{height:writingHeight}]})}
@@ -392,7 +400,6 @@ export function GoNoteEditor({visible,initial,seed,scope,ready,handedness,onClos
         {!!error&&<Text testID="note-save-error" accessibilityRole="alert" style={s.warning}>{error}</Text>}
         {!!message&&<Text testID="note-save-confirmation" accessibilityLiveRegion="polite" style={s.success}>{message}</Text>}
         <GoScreenCloseGuide/>
-        {!!floatingNotice&&<View testID="note-floating-notice" pointerEvents="none" accessibilityRole="alert" accessibilityLiveRegion="polite" style={[s.floating,{top:insets.top+64}]}><Text style={s.text}>{floatingNotice}</Text></View>}
         <View testID="note-editor-footer" onLayout={event=>{const {height,y}=event.nativeEvent.layout;footerHeight.current=height;if(Number.isFinite(y))setFooterBottom(y+height);}} style={[s.footer,{paddingBottom:Math.max(insets.bottom,12),flexDirection:handedness==="left"?"row-reverse":"row"}]}>
           <TouchableOpacity testID="unified-note-save" accessibilityRole="button" disabled={busy||toolFinishing||closingSaved||attachmentBusy||preparing||voice.status!=="idle"} activeOpacity={0.78} onPress={()=>void save()} style={s.save}><LinearGradient pointerEvents="none" colors={["rgba(255,255,255,0.58)","rgba(255,255,255,0.02)"]} style={[StyleSheet.absoluteFill,{borderRadius:18}]}/><Text style={s.saveText}>{busy?"GUARDANDO…":"GUARDAR"}</Text></TouchableOpacity>
           <GoPressable testID="note-microphone" accessibilityRole="button" accessibilityLabel={voice.status==="listening"?"Detener escucha de GO":presentCentralActions&&!goAttachment?"Abrir GO para acciones de Notas":"Hablar con GO para preparar la nota"} accessibilityState={{selected:voice.status==="listening",disabled:busy||attachmentBusy||preparing||voice.status==="preparing"||voice.status==="transcribing"}}

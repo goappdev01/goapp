@@ -4,6 +4,7 @@ import {centralSpeechPreferences,type CentralSpeechPreferences} from "./centralV
 export type CentralReply={answer:string;proposal?:CentralProposal;boardProposal?:CentralBoardProposal;boardOpenId?:string;metrics?:{latencyMs?:number;inputTokens?:number;outputTokens?:number;
   actualMicroUsd?:number;estimatedMaximumMicroUsd?:number;chargedMicroUsd?:number;remainingMicroUsd?:number}};
 
+export type CentralSpeechPlayback={position:number;duration:number;playing:boolean;seekable:boolean};
 export type CentralConversationDependencies={
   read:(key:string)=>Promise<string|null>;write:(key:string,value:string)=>Promise<void>;remove:(key:string)=>Promise<void>;
   respond:(messages:CentralMessage[],signal:AbortSignal)=>Promise<CentralReply>;
@@ -11,8 +12,8 @@ export type CentralConversationDependencies={
   cancelProposal?:()=>Promise<unknown>;
   confirmBoard?:(id:string)=>Promise<Array<{id:string;version:number}>>;
   cancelBoard?:()=>Promise<unknown>;
-  speak:(text:string,onStart:()=>void,onDone:()=>void,onError:()=>void)=>void;stop:()=>void;
-  pause?:()=>Promise<void>;resume?:()=>Promise<void>;
+  speak:(text:string,onStart:()=>void,onDone:()=>void,onError:()=>void,onPlayback?:(state:CentralSpeechPlayback)=>void)=>void;stop:()=>void;
+  timedSpeech?:boolean;pause?:()=>Promise<void|"restart">;resume?:()=>Promise<void>;seek?:(seconds:number)=>Promise<void>;setRate?:(rate:number)=>Promise<void>;
   cloud?:{read:()=>Promise<{revision:number;messages:CentralMessage[]}>;
     write:(revision:number,messages:CentralMessage[])=>Promise<{revision:number}>};
 };
@@ -21,13 +22,15 @@ export class CentralHistoryConflict extends Error{}
 export const CENTRAL_CONSENT_VERSION=2;
 /** Only explicit conversation text is ever transmitted. No GO data/action dispatcher. */
 export class CentralConversation{
-  messages:CentralMessage[]=[];consent=false;consentReviewed=false;remember=false;voice=true;busy=false;speaking=false;speechPaused=false;speechMessageIndex:number|"demo-result"|null=null;speechError="";completed=false;notice="";ready=false;cloudEnabled=false;
+  messages:CentralMessage[]=[];consent=false;consentReviewed=false;remember=false;voice=true;busy=false;speaking=false;speechPaused=false;speechRestartRequired=false;speechMessageIndex:number|"demo-result"|null=null;speechError="";completed=false;notice="";ready=false;cloudEnabled=false;
   speech=centralSpeechPreferences(null);
+  speechPlayback:CentralSpeechPlayback={position:0,duration:0,playing:false,seekable:false};
   usage={inputTokens:0,outputTokens:0,lastLatencyMs:0,measuredCalls:0};
   proposal:CentralProposal|null=null;submitting=false;
   boardProposal:CentralBoardProposal|null=null;boardOpenId:string|null=null;
   budget:{actualMicroUsd:number;estimatedMaximumMicroUsd:number;chargedMicroUsd:number;remainingMicroUsd:number}|null=null;
   private epoch=0;private speechEpoch=0;private completionTimer:ReturnType<typeof setTimeout>|null=null;private controller:AbortController|null=null;private writes=Promise.resolve();
+  private speechText="";
   private cloudRevision=0;private cloudEpoch=0;
   private restoring:Promise<void>|null=null;
   private listeners=new Set<()=>void>();
@@ -36,6 +39,7 @@ export class CentralConversation{
   subscribe(listener:()=>void){this.listeners.add(listener);return()=>{this.listeners.delete(listener);};}
   private change(){for(const listener of this.listeners)listener();}
   get revision(){return this.epoch;}
+  get speechTimelineSupported(){return this.deps.timedSpeech??!!this.deps.seek;}
   restoreProposal(value:unknown,revision=this.epoch){if(revision!==this.epoch||this.busy||this.submitting)return;this.proposal=value==null?null:centralProposalSchema.parse(value);this.change();}
   restoreBoardProposal(value:unknown,revision=this.epoch){if(revision!==this.epoch||this.busy||this.submitting)return;this.boardProposal=value==null?null:centralBoardProposalSchema.parse(value);this.change();}
   async cancelBoardProposal(){if(this.submitting)return;await this.deps.cancelBoard?.();this.boardProposal=null;this.change();}
@@ -100,25 +104,30 @@ export class CentralConversation{
   setVoice(value:boolean){if(!this.ready)return;this.voice=value;if(!value)this.stopSpeech();this.persistPreferences();this.change();}
   setSpeech(value:Partial<CentralSpeechPreferences>){if(!this.ready)return;this.speech=centralSpeechPreferences({...this.speech,...value});this.persistPreferences();this.change();}
   private startSpeech(text:string,index:number|"demo-result",epoch=this.epoch){
-    this.stopSpeech();const token=++this.speechEpoch;this.speechMessageIndex=index;this.speechError="";this.change();
+    this.stopSpeech();this.speechText=text;const token=++this.speechEpoch;this.speechMessageIndex=index;this.speechError="";this.change();
     const current=()=>epoch===this.epoch&&token===this.speechEpoch;
     const end=(failed:boolean)=>{
       if(!current())return;
-      this.speechEpoch++;this.speaking=false;this.speechPaused=false;this.speechMessageIndex=null;
+      if(!failed&&this.speechPlayback.seekable){this.speaking=false;this.speechPaused=true;this.finish();return;}
+      this.speechEpoch++;this.speaking=false;this.speechPaused=false;this.speechRestartRequired=false;this.speechText="";this.speechMessageIndex=null;
       if(failed){this.speechError="No se pudo reproducir la respuesta. Puedes leerla en el chat.";this.change();}
       else this.finish();
     };
-    this.deps.speak(text,()=>{if(current()){this.speaking=true;this.change();}},()=>end(false),()=>end(true));
+    this.deps.speak(text,()=>{if(current()){this.speaking=true;this.speechPaused=false;this.change();}},()=>end(false),()=>end(true),state=>{if(current()){this.speechPlayback=state;this.speaking=state.playing;if(state.seekable)this.speechPaused=!state.playing;this.change();}});
   }
   playResponse(index:number){const message=this.messages[index];if(!message||message.role!=="assistant")return;this.startSpeech(message.text,index);}
   playLocalResponse(text:string){if(this.ready&&text.trim())this.startSpeech(text,"demo-result");}
-  stopSpeech(){this.speechEpoch++;this.speaking=false;this.speechPaused=false;this.speechMessageIndex=null;this.deps.stop();this.change();}
+  stopSpeech(){this.speechEpoch++;this.speaking=false;this.speechPaused=false;this.speechRestartRequired=false;this.speechText="";this.speechPlayback={position:0,duration:0,playing:false,seekable:false};this.speechMessageIndex=null;this.deps.stop();this.change();}
   async pauseSpeech(){if(!this.speaking||this.speechMessageIndex===null||!this.deps.pause)return;const token=this.speechEpoch;
-    try{await this.deps.pause();if(token===this.speechEpoch){this.speaking=false;this.speechPaused=true;this.change();}}
+    try{const mode=await this.deps.pause();if(token===this.speechEpoch){if(mode==="restart")this.speechEpoch++;this.speaking=false;this.speechPaused=true;this.speechRestartRequired=mode==="restart";this.change();}}
     catch{if(token===this.speechEpoch){this.speechError="Este dispositivo no permite pausar la lectura.";this.change();}}}
-  async resumeSpeech(){if(!this.speechPaused||this.speechMessageIndex===null||!this.deps.resume)return;const token=this.speechEpoch;
-    try{await this.deps.resume();if(token===this.speechEpoch){this.speaking=true;this.speechPaused=false;this.change();}}
+  async resumeSpeech(){if(!this.speechPaused||this.speechMessageIndex===null)return;
+    if(this.speechRestartRequired){this.startSpeech(this.speechText,this.speechMessageIndex);return;}
+    if(!this.deps.resume)return;const token=this.speechEpoch;
+    try{await this.deps.resume();if(token===this.speechEpoch){if(!this.speechPlayback.seekable)this.speaking=true;this.speechPaused=false;this.change();}}
     catch{if(token===this.speechEpoch){this.speechError="Este dispositivo no permite reanudar la lectura.";this.change();}}}
+  async seekSpeech(seconds:number){if(!this.speechPlayback.seekable||this.speechMessageIndex===null||!this.deps.seek)return;const token=this.speechEpoch;try{await this.deps.seek(Math.max(0,Math.min(this.speechPlayback.duration,seconds)));}catch{if(token===this.speechEpoch){this.speechError="No se pudo mover la lectura. Puedes reintentarlo.";this.change();}}}
+  async changeSpeechRate(rate:number){this.setSpeech({rate});if(this.speechTimelineSupported&&this.speechMessageIndex!==null&&this.deps.setRate)await this.deps.setRate(this.speech.rate);}
   private finish(){this.completed=true;this.change();if(this.completionTimer)clearTimeout(this.completionTimer);this.completionTimer=setTimeout(()=>{this.completed=false;this.completionTimer=null;this.change();},900);}
   interrupt(){this.epoch++;if(this.completionTimer)clearTimeout(this.completionTimer);this.completionTimer=null;this.completed=false;this.controller?.abort();this.controller=null;this.busy=false;this.stopSpeech();this.change();}
   clear(){if(this.submitting)return;const hadProposal=!!this.proposal;const hadBoard=!!this.boardProposal;this.interrupt();this.messages=[];this.proposal=null;this.boardProposal=null;this.boardOpenId=null;this.notice="";

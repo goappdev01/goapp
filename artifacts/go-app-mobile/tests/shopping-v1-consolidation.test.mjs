@@ -40,8 +40,9 @@ test('category multiselection saves once to the active list, returns to Landing,
   ui=await shoppingUI(f,{startList:false});await ui.tap('shopping-orbit-bakery');await ui.tap('shopping-subgroup-0');
   await ui.tap('shopping-catalog-bakery-Pan común');await ui.tap('shopping-catalog-bakery-Baguette');
   assert.equal(f.doc().items.length,0);assert.equal(ui.hosts.get('shopping-catalog-bakery-Pan común').accessibilityState.checked,true);
-  await ui.tap('shopping-back');assert.match(ui.alerts.at(-1).message,/todavía no/);assert.ok(ui.hosts.has('shopping-catalog-bakery-Baguette'));
-  await ui.run(()=>ui.alerts.at(-1).buttons[0].onPress?.());
+  await ui.tap('shopping-back');assert.equal(ui.alerts.length,0);assert.ok(ui.hosts.has('shopping-catalog-save'));
+  await ui.tap('shopping-subgroup-0');
+  assert.equal(ui.hosts.get('shopping-catalog-bakery-Pan común').accessibilityState.checked,true);assert.equal(ui.hosts.get('shopping-catalog-bakery-Baguette').accessibilityState.checked,true);
   const save=ui.hosts.get('shopping-catalog-save');await ui.run(()=>{save.onPress();save.onPress();});await ui.idle();
   assert.equal(f.doc().items.length,2);assert.ok(ui.hosts.has('shopping-seven-orbits'));assert.match(ui.container.textContent,/Selección guardada en «COMPRAS»/);
   assert.equal(ui.hosts.has('shopping-catalog-save'),false);

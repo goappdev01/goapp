@@ -7,7 +7,7 @@ type Field = "title" | "detail";
 type Props = { visible: boolean; identity: string; title: string; setTitle: Dispatch<SetStateAction<string>>;
   setDetail: Dispatch<SetStateAction<string>>; english: boolean; titleLimit?: number; onPreparedText?:(text:string)=>void };
 
-/** Uses the existing recorder/transcriber; it never sends a task, message or booking. */
+/** Direct device dictation returns editable text; it never sends a task, message or booking. */
 export function useGoNoteVoice({ visible, identity, title, setTitle, setDetail, english, titleLimit = 16, onPreparedText }: Props) {
   const field = useRef<Field>("title"), target = useRef<Field>("title");
   const captureIdentity = useRef(identity);
@@ -26,7 +26,7 @@ export function useGoNoteVoice({ visible, identity, title, setTitle, setDetail, 
       setNotice(english ? `The title allows ${titleLimit} characters. Dictation was not truncated: ${text}. Select the details field and dictate there.`
         : `El título admite ${titleLimit} caracteres. No se ha recortado el dictado: ${text}. Selecciona el campo de detalle para dictarlo allí.`);
     }
-  }, { requireTranscriptionReady: true });
+  }, { directRecognition: { locale: english ? "en-US" : "es-ES" } });
   const abort = useRef(voice.abort); abort.current = voice.abort;
   useEffect(() => {
     if (!visible || captureIdentity.current !== identity) { abort.current(); setNotice(""); }

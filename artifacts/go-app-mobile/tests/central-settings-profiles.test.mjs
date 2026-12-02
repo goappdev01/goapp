@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {createRequire} from 'node:module';import vm from 'node:vm';
 const require=createRequire(import.meta.url),ts=require('typescript'),tick=()=>new Promise(setImmediate);
-function load(file,imports={}){const context={exports:{},AbortController,Date,Intl,setTimeout,clearTimeout,console,require:name=>{if(name in imports)return imports[name];throw Error('Unexpected '+name+' in '+file);}};
+function load(file,imports={}){imports={"./deviceSpeechAudio":{createDeviceSpeechAudio:()=>null},"@/components/ui/GoPressable":{GoPressable:"Button"},...imports};const context={exports:{},AbortController,Date,Intl,setTimeout,clearTimeout,console,require:name=>{if(name in imports)return imports[name];throw Error('Unexpected '+name+' in '+file);}};
  vm.runInNewContext(ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React,esModuleInterop:true}}).outputText,context);return context.exports;}
 const voice=load('lib/centralVoicePreferences.ts'),contract=load('../../lib/api-zod/src/central-assistant.ts',{zod:require('zod')});
 const modelModule=load('lib/centralConversation.ts',{'@workspace/api-zod':contract,'./centralVoicePreferences':voice});
@@ -23,7 +23,7 @@ test('voice catalogue only exposes actual identifiers/locales; missing gender is
  const prefs=voice.centralSpeechPreferences({locale:'es-MX',voiceId:'mx-a',rate:1.25});
  assert.deepEqual(JSON.parse(JSON.stringify(voice.centralSpeechOptions(actual,prefs,'es-ES'))),{language:'es-MX',rate:1.25,voice:'mx-a'});
  const absent=voice.centralSpeechOptions(actual,{...prefs,voiceId:'removed-voice'},'es-ES');assert.equal(absent.voice,'mx-a');
- assert.equal(voice.centralSpeechPreferences({rate:50,locale:'javascript:bad'}).rate,2);assert.equal(voice.centralSpeechPreferences({locale:'javascript:bad'}).locale,null);
+ assert.equal(voice.centralSpeechPreferences({rate:50,locale:'javascript:bad'}).rate,1.5);assert.equal(voice.centralSpeechPreferences({locale:'javascript:bad'}).locale,null);
 });
 
 test('conversation and general privacy share one account model; old consent/history and new voice settings persist together',async()=>{
@@ -67,10 +67,10 @@ test('a new reading waits for native stop and only the latest account can start 
 
 test('GO IA gear contains only conversation voice preferences and uses real accents/voices',async()=>{
  const model={ready:true,voice:true,speech:voice.centralSpeechPreferences(null),subscribe:()=>()=>{},setSpeech:update=>{model.speech=voice.centralSpeechPreferences({...model.speech,...update});},setVoice:v=>{model.voice=v;}};
- const f=ui('components/booking-assistant/CentralVoiceSettings.tsx','CentralVoiceSettings',{'expo-speech':{getAvailableVoicesAsync:async()=>rows},'@/lib/centralVoicePreferences':voice,'@/contexts/LanguageContext':{useLanguage:()=>({locale:'es-ES',lang:'es'})}},{model});
+ const f=ui('components/booking-assistant/CentralVoiceSettings.tsx','CentralVoiceSettings',{'expo-speech':{getAvailableVoicesAsync:async()=>rows},'@/lib/centralVoicePreferences':voice,'@/contexts/LanguageContext':{useLanguage:()=>({locale:'es-ES',lang:'es',t:()=>"GO puede cometer errores."})}},{model});
  f.render();await tick();let tree=f.render();assert.match(texts(tree),/Idioma/);assert.match(texts(tree),/Acento/);assert.match(texts(tree),/no informa/);assert.doesNotMatch(texts(tree),/OpenAI|presupuesto|gpt-|Privacidad|Borrar/);
  nodes(tree).find(n=>n.props.testID==='central-ai-accent').props.onPress();tree=f.render();
- const choice=nodes(tree).find(n=>n.type==='Button'&&texts(n)==='es-MX');assert.ok(choice);choice.props.onPress();assert.equal(model.speech.locale,'es-MX');
+ const choice=nodes(tree).find(n=>n.type==='Button'&&texts(n)==='es-MX');assert.ok(choice);await choice.props.onPress();assert.equal(model.speech.locale,'es-MX');
  tree=f.render();nodes(tree).find(n=>n.props.testID==='central-ai-native-voice').props.onPress();tree=f.render();assert.match(texts(tree),/Voz B/);assert.doesNotMatch(texts(tree),/Voice C/);
  nodes(tree).find(n=>n.props.testID==='central-ai-speak').props.onPress();assert.equal(model.voice,false);
 });
@@ -146,4 +146,17 @@ test('AI usage capability from a previous identity never opens another account d
  },{userId:'owner'});
  f.render();await tick();assert.equal(f.render().type.name,'AiUsageDashboard');
  assert.notEqual(f.render({userId:'other'}).type?.name,'AiUsageDashboard');
+});
+
+test('native runtime retains the timed source at completion and changes rate/position without synthesis',async()=>{
+ const calls=[],adapters=[];const runtime=load('lib/centralConversationRuntime.ts',{
+  '@react-native-async-storage/async-storage':{getItem:async()=>null,setItem:async()=>{},removeItem:async()=>{}},'expo-speech':{getAvailableVoicesAsync:async()=>rows,stop:async()=>{}},'./centralConversation':modelModule,'./centralVoicePreferences':voice,'./centralAssistant':{},
+  './deviceSpeechAudio':{createDeviceSpeechAudio:()=>{const adapter={start(text,options,callbacks){adapter.callbacks=callbacks;calls.push(['start',text,options.rate]);},async stop(){calls.push(['stop']);},async pause(){calls.push(['pause']);},async resume(){calls.push(['resume']);},async seek(seconds){calls.push(['seek',seconds]);},async setRate(rate){calls.push(['rate',rate]);}};adapters.push(adapter);return adapter;}}
+ });
+ const model=runtime.centralConversationFor('timed');await model.restore();model.playLocalResponse('Respuesta de prueba');await tick();const callbacks=adapters[0].callbacks;callbacks.onPlayback({position:563,duration:948,playing:true,seekable:true});callbacks.onStart();await model.changeSpeechRate(1.5);await model.seekSpeech(578);callbacks.onPlayback({position:948,duration:948,playing:false,seekable:true});callbacks.onDone();await model.resumeSpeech();assert.equal(calls.filter(row=>row[0]==='start').length,1);assert.ok(calls.some(row=>row[0]==='seek'&&row[1]===578));assert.ok(calls.some(row=>row[0]==='rate'&&row[1]===1.5));assert.ok(calls.some(row=>row[0]==='resume'));model.stopSpeech();
+});
+
+test('a rejected native system pause becomes a truthful stopped replay instead of a pretend Android resume',async()=>{
+ const spoken=[];const runtime=load('lib/centralConversationRuntime.ts',{'@react-native-async-storage/async-storage':{getItem:async()=>null,setItem:async()=>{},removeItem:async()=>{}},'expo-speech':{getAvailableVoicesAsync:async()=>rows,speak:(text,options)=>spoken.push({text,options}),stop:async()=>{},pause:async()=>{throw Error('Android pause unavailable');}},'./centralConversation':modelModule,'./centralVoicePreferences':voice,'./centralAssistant':{}});
+ const model=runtime.centralConversationFor('android');await model.restore();model.playLocalResponse('Respuesta íntegra');await tick();spoken[0].options.onStart();await model.pauseSpeech();assert.equal(model.speechRestartRequired,true);assert.equal(model.speaking,false);spoken[0].options.onStopped();assert.equal(model.speechMessageIndex,'demo-result');await model.resumeSpeech();await tick();assert.equal(spoken.length,2);assert.equal(spoken[1].text,'Respuesta íntegra');assert.equal(model.speaking,false);model.stopSpeech();
 });

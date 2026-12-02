@@ -1,16 +1,18 @@
 import React,{useEffect,useMemo,useReducer,useRef,useState} from "react";
-import {AppState,Text,TouchableOpacity,View} from "react-native";
+import {AppState,Text,View} from "react-native";
 import {centralConversationFor,setCentralSpaceIncidentContext,setCentralBoardContext} from "@/lib/centralConversationRuntime";
 import {requestCentralConsent} from "@/lib/centralConsent";
 import {CentralVoiceSettings} from "./CentralVoiceSettings";
 import {centralAssistantApi} from "@/lib/centralAssistant";
 import {onSessionChanged} from "@/lib/sessionEvents";
 import {useLanguage} from "@/contexts/LanguageContext";
-import {createDeviceSpeechRecognition,deviceSpeechRecognitionAvailable} from "@/lib/deviceSpeechRecognition";
+import {createDeviceSpeechRecognition,getDeviceSpeechRecognitionSupport} from "@/lib/deviceSpeechRecognition";
 import {BookingAssistantScreen,type BookingAssistantProps} from "./BookingAssistantScreen";
 import {useCentralNotice} from "@/hooks/useCentralNotice";
 import {Feather} from "@expo/vector-icons";
 import {Platform} from "react-native";
+import {GoAudioPlayer} from "@/components/ui/GoAudioPlayer";
+import {centralSpeechRates} from "@/lib/centralVoicePreferences";
 import {emptyBookingRequest,parseBookingRequest} from "@workspace/api-zod";
 import {formatISODate} from "@/lib/time";
 import {GoPressable} from "@/components/ui/GoPressable";
@@ -23,10 +25,12 @@ export type CentralDemoBookingContext = {
   open: (suggestion: DemoBookingSuggestion) => void;
 };
 
+export type CentralDeviceActions = { key: string; run: (text: string, signal?:AbortSignal) => Promise<string | null> };
+
 export type PersonalGoActions = { key: string; title: string; introduction: string; run: (text: string) => Promise<string> };
 
 /** Reuses the existing chat/composer/voice lifecycle in read-only consultation mode. */
-export function CentralAssistant({userId,spaceIncidentId,boardId,onOpenBoard,demoBookings,personal,...props}:BookingAssistantProps&{userId:string;spaceIncidentId?:string|null;boardId?:string|null;onOpenBoard?:(id:string)=>void;demoBookings?:CentralDemoBookingContext;personal?:PersonalGoActions}){
+export function CentralAssistant({userId,spaceIncidentId,boardId,onOpenBoard,demoBookings,personal,deviceActions,...props}:BookingAssistantProps&{userId:string;spaceIncidentId?:string|null;boardId?:string|null;onOpenBoard?:(id:string)=>void;demoBookings?:CentralDemoBookingContext;personal?:PersonalGoActions;deviceActions?:CentralDeviceActions}){
   const {locale}=useLanguage();
   const [cancelRequest,setCancelRequest]=useState(0);
   const [,render]=useReducer(n=>n+1,0),[cloudError,setCloudError]=useState("");
@@ -51,7 +55,16 @@ export function CentralAssistant({userId,spaceIncidentId,boardId,onOpenBoard,dem
   const localTurn = demo && demoTurn?.repository === demoRepository ? demoTurn : null;
   useEffect(() => () => { demoFlight.current?.abort(); }, [demoRepository, props.visible]);
   const [demoPending, setDemoPending] = useState(false);
-  const voiceEnabled = useMemo(() => deviceSpeechRecognitionAvailable(), []);
+  const recognitionSupport = useMemo(() => getDeviceSpeechRecognitionSupport(), []);
+  const voiceEnabled = recognitionSupport.available;
+  const [deviceTurn,setDeviceTurn]=useState<{key:string;question:string;answer:string}|null>(null);
+  const localDeviceTurn=!personal&&!boardId&&!spaceIncidentId&&deviceTurn?.key===deviceActions?.key?deviceTurn:null;
+  const localOnlyTurn=localDeviceTurn||localTurn;
+  const deviceEpoch=useRef(0);
+  const deviceFlight=useRef<AbortController|null>(null);
+  useEffect(()=>{setDeviceTurn(null);return()=>{deviceFlight.current?.abort();deviceEpoch.current++;model.stopSpeech();};},[deviceActions?.key,props.visible,model,boardId,spaceIncidentId,personal?.key]);
+  const [devicePending,setDevicePending]=useState(false);
+  const deviceScope=useRef(deviceActions?.key);deviceScope.current=deviceActions?.key;
   const recognitionLocale=model.speech.locale??locale;
   const localRecognition=useMemo(()=>createDeviceSpeechRecognition(recognitionLocale),[model,recognitionLocale]);
   function requestConsent(){return requestCentralConsent(model,()=>active.current.model===model&&active.current.visible);}
@@ -65,8 +78,8 @@ export function CentralAssistant({userId,spaceIncidentId,boardId,onOpenBoard,dem
     }).catch(error=>{if(current)setCloudError("No se pudo comprobar la disponibilidad de GO IA. Inténtalo de nuevo.");});
     return()=>{current=false;if(active.current.model===model)active.current.visible=false;model.interrupt();localRecognition.abort();};
   },[model,props.visible,userId,personal?.key]);
-  useEffect(()=>{const stop=()=>{demoFlight.current?.abort();model.interrupt();};const off=onSessionChanged(()=>{if(active.current.model===model)active.current.visible=false;setDemoTurn(null);stop();}),app=AppState.addEventListener("change",state=>{if(state!=="active")stop();});return()=>{off();app.remove();stop();};},[model]);
-  const interruptConsultation = () => { demoFlight.current?.abort(); model.interrupt(); };
+  useEffect(()=>{const stop=()=>{deviceFlight.current?.abort();deviceEpoch.current++;demoFlight.current?.abort();model.interrupt();};const off=onSessionChanged(()=>{if(active.current.model===model)active.current.visible=false;setDemoTurn(null);stop();}),app=AppState.addEventListener("change",state=>{if(state!=="active")stop();});return()=>{off();app.remove();stop();};},[model]);
+  const interruptConsultation = () => { deviceFlight.current?.abort();deviceEpoch.current++;setDevicePending(false);demoFlight.current?.abort(); model.interrupt(); };
   const interrupt = () => { interruptConsultation(); setCancelRequest(n => n + 1); };
   function showDemoReply(reply: NonNullable<typeof demoTurn>) {
     setDemoTurn(reply);
@@ -81,6 +94,14 @@ export function CentralAssistant({userId,spaceIncidentId,boardId,onOpenBoard,dem
       if(active.current.visible&&model.voice)model.playLocalResponse(answer);
       return {answer};
     }
+    if(deviceActions&&!boardId&&!spaceIncidentId){
+      deviceFlight.current?.abort();const controller=new AbortController();deviceFlight.current=controller;
+      const key=deviceActions.key,epoch=++deviceEpoch.current;model.interrupt();setDevicePending(true);
+      let answer:string|null;try{answer=await deviceActions.run(text,controller.signal);}finally{if(deviceFlight.current===controller){deviceFlight.current=null;setDevicePending(false);}}
+      if(controller.signal.aborted||!active.current.visible||deviceScope.current!==key||deviceEpoch.current!==epoch)throw Error("Consulta interrumpida.");
+      if(answer!==null){setDemoTurn(null);setDeviceTurn({key,question:text,answer});if(model.voice)model.playLocalResponse(answer);return {answer};}
+    }
+    setDeviceTurn(null);
     if (localTurn && /^(?:s[ií]|vale|de acuerdo|confirmo|confirmar)[.!]?$/i.test(text.trim())) {
       const answer = localTurn.suggestions.length
         ? "Abre una de estas opciones para elegir los datos y confirmar en GO Reservas."
@@ -109,35 +130,35 @@ export function CentralAssistant({userId,spaceIncidentId,boardId,onOpenBoard,dem
       if (demoFlight.current === controller) { demoFlight.current = null; setDemoPending(false); }
     }
   }
-  const settings=<CentralVoiceSettings model={model}/>;
-  const rates=[.75,1,1.25,1.5,2];
+  const settings=<CentralVoiceSettings model={model} recognitionMessage={voiceEnabled?undefined:recognitionSupport.message}/>;
+  const rates:readonly number[]=centralSpeechRates;
   const replayDemo = () => { if (localTurn) model.playLocalResponse(demoBookingSpeech(localTurn.answer, localTurn.suggestions)); };
-  const nextRate=()=>{const next=rates[(rates.indexOf(model.speech.rate)+1)%rates.length];const index=model.speechMessageIndex;model.setSpeech({rate:next});if(index==="demo-result"&&personal)model.playLocalResponse(personalReply.current);else if(index==="demo-result")replayDemo();else if(index!==null)model.playResponse(index);};
-  const player=model.speechMessageIndex!==null?<View testID="central-ai-player" style={{marginHorizontal:16,marginBottom:6,paddingHorizontal:8,minHeight:48,flexDirection:props.handedness==="left"?"row-reverse":"row",alignItems:"center",justifyContent:"space-between",borderRadius:12,backgroundColor:"#E7F3EB",borderWidth:1,borderColor:"#A9CEB5"}}>
-    {Platform.OS!=="android"&&<GoPressable testID="central-ai-player-toggle" accessibilityRole="button" disabled={!model.speechPaused&&!model.speaking} accessibilityLabel={model.speechPaused?"Reanudar lectura":"Pausar lectura"} onPress={()=>model.speechPaused?model.resumeSpeech():model.pauseSpeech()} style={{minWidth:44,minHeight:44,alignItems:"center",justifyContent:"center"}}><Feather name={model.speechPaused?"play":"pause"} size={20} color="#174D3C"/></GoPressable>}
-    <Text style={{color:"#174D3C",fontSize:13,fontWeight:"600",flexShrink:1}}>{model.speechPaused?"En pausa":model.speaking?"Escuchando GO":"Preparando lectura…"}</Text>
-    <GoPressable testID="central-ai-player-rate" accessibilityRole="button" accessibilityLabel={`Velocidad ${model.speech.rate}x; cambiar y reiniciar lectura`} onPress={nextRate} style={{minWidth:44,minHeight:44,alignItems:"center",justifyContent:"center"}}><Text style={{fontWeight:"700",color:"#174D3C"}}>{model.speech.rate}×</Text></GoPressable>
-    <GoPressable testID="central-ai-player-stop" accessibilityRole="button" accessibilityLabel="Detener lectura" onPress={()=>model.stopSpeech()} style={{minWidth:44,minHeight:44,alignItems:"center",justifyContent:"center"}}><Feather name="x" size={19} color="#174D3C"/></GoPressable>
-  </View>:null;
-  const conversationActions=<>{player}{(model.busy||demoPending)&&<TouchableOpacity testID="central-ai-interrupt" accessibilityRole="button" onPress={interrupt} style={{minHeight:44,paddingHorizontal:16,paddingVertical:10,alignItems:"center",backgroundColor:"#F1F5F9"}}><Text style={{fontSize:14,color:"#183955",flexShrink:1}}>Interrumpir respuesta</Text></TouchableOpacity>}</>;
+  const replayDevice = () => { if(localDeviceTurn) model.playLocalResponse(localDeviceTurn.answer); };
+  const nextRate=async()=>{const next=rates[(rates.indexOf(model.speech.rate)+1)%rates.length];const index=model.speechMessageIndex;await model.changeSpeechRate(next);if(model.speechTimelineSupported)return;if(index==="demo-result"&&personal)model.playLocalResponse(personalReply.current);else if(index==="demo-result"&&localDeviceTurn)replayDevice();else if(index==="demo-result")replayDemo();else if(index!==null)model.playResponse(index);};
+  const player=model.speechMessageIndex!==null?<View style={{marginHorizontal:16,marginBottom:8}}><GoAudioPlayer testID="central-ai-player" handedness={props.handedness} playing={model.speaking} preparing={!model.speaking&&!model.speechPaused} rate={model.speech.rate}
+    position={model.speechPlayback.position} duration={model.speechPlayback.duration} onSeek={model.speechPlayback.seekable?seconds=>model.seekSpeech(seconds):undefined}
+    status={model.speechRestartRequired?"Lectura detenida · vuelve a escuchar desde el principio":model.speechPaused?"En pausa":model.speaking?model.speechPlayback.seekable?"Escuchando GO":"Voz del sistema · avance por segundos no disponible":"Preparando lectura…"}
+    toggleIcon={Platform.OS==="android"&&!model.speechTimelineSupported&&model.speaking?"square":undefined} rateLabel={!model.speechTimelineSupported?`Velocidad ${model.speech.rate}x; cambiar y reiniciar lectura`:undefined}
+    toggleLabel={model.speechRestartRequired?"Volver a escuchar desde el principio":model.speechPaused?"Reanudar lectura":Platform.OS==="android"&&!model.speechPlayback.seekable?"Detener para volver a escuchar":"Pausar lectura"}
+    onToggle={()=>model.speechPaused?model.resumeSpeech():model.pauseSpeech()} onRate={nextRate} onClose={()=>model.stopSpeech()} onActionError={()=>setCloudError("No se pudo ajustar la lectura. Puedes reintentarlo.")}/></View>:null;
+  const conversationActions=<>{player}{!!model.speechError&&<Text testID="central-ai-speech-error" accessibilityLiveRegion="polite" style={{fontSize:13,color:"#9B3039",paddingHorizontal:16,paddingBottom:8}}>{model.speechError}</Text>}{(model.busy||demoPending||devicePending)&&<GoPressable testID="central-ai-interrupt" accessibilityRole="button" onPress={interrupt} style={{minHeight:48,paddingHorizontal:16,paddingVertical:10,alignItems:"center",backgroundColor:"#F1F5F9"}}><Text style={{fontSize:14,color:"#183955",flexShrink:1}}>Interrumpir respuesta</Text></GoPressable>}</>;
   const boardReview=!!boardId&&model.boardProposal&&<View testID="central-ai-board-proposal" style={{padding:12,gap:10,borderWidth:1,borderColor:"#90adc0",borderRadius:12}}>
       <Text style={{fontWeight:"700"}}>Revisar cambio de Tableros · todavía sin guardar</Text>
       <Text selectable style={{flexShrink:1}}>{model.boardProposal.summary}</Text>
       <Text>Si corriges un dato, la propuesta anterior queda invalidada. Se volverán a comprobar permisos y versiones al confirmar.</Text>
-      <TouchableOpacity testID="central-ai-board-confirm" accessibilityRole="button" disabled={!model.consent||model.busy||model.submitting} onPress={()=>void model.confirmBoardProposal().catch(()=>{})} style={{minHeight:48,padding:12,backgroundColor:"#d9f0df",borderRadius:10}}><Text>{model.submitting?"Comprobando en GO…":"Confirmar cambio exacto"}</Text></TouchableOpacity>
-      <TouchableOpacity accessibilityRole="button" disabled={model.busy||model.submitting} onPress={()=>void model.cancelBoardProposal().catch(e=>setCloudError((e as Error).message))} style={{minHeight:44,padding:12}}><Text>Descartar cambio</Text></TouchableOpacity>
+      <GoPressable testID="central-ai-board-confirm" accessibilityRole="button" disabled={!model.consent||model.busy} busy={model.submitting} onPress={()=>model.confirmBoardProposal().catch(()=>{})} style={{minHeight:48,padding:12,backgroundColor:"#d9f0df",borderRadius:10}}><Text>{model.submitting?"Comprobando en GO…":"Confirmar cambio exacto"}</Text></GoPressable>
+      <GoPressable accessibilityRole="button" disabled={model.busy||model.submitting} onPress={()=>model.cancelBoardProposal().catch(e=>setCloudError((e as Error).message))} style={{minHeight:44,padding:12}}><Text>Descartar cambio</Text></GoPressable>
     </View>;
   const controls=<View testID="central-ai-conversation-status">
     {!!boardId&&<Text style={{color:"#174D3C",padding:8}}>GO Tableros · contexto autorizado. Solo se consulta lo necesario. Las escrituras requieren revisar y confirmar el cambio exacto.</Text>}
     {!!spaceIncidentId&&<Text accessibilityLiveRegion="polite" style={{color:"#174D3C",paddingHorizontal:12,paddingVertical:6}}>
       GO Espacios · incidencia seleccionada. GO IA puede consultarla; sus sugerencias no modifican el registro.
     </Text>}
-    {!localTurn&&!!model.notice&&<Text accessibilityLiveRegion="polite">{model.notice}</Text>}
+    {!localOnlyTurn&&!!model.notice&&<Text accessibilityLiveRegion="polite">{model.notice}</Text>}
     {!!cloudError&&<Text accessibilityLiveRegion="polite">{cloudError}</Text>}
-    {!!model.speechError&&<Text accessibilityLiveRegion="polite">{model.speechError}</Text>}
-    {!!boardId&&model.boardOpenId&&onOpenBoard&&<TouchableOpacity accessibilityRole="button" style={{minHeight:44,padding:12}} onPress={()=>onOpenBoard(model.boardOpenId!)}><Text>Abrir tablero</Text></TouchableOpacity>}
+    {!!boardId&&model.boardOpenId&&onOpenBoard&&<GoPressable accessibilityRole="button" style={{minHeight:44,padding:12}} onPress={()=>onOpenBoard(model.boardOpenId!)}><Text>Abrir tablero</Text></GoPressable>}
     {(!model.messages.length||model.messages.at(-1)?.role!=="assistant")&&boardReview}
-    {!localTurn&&!demoPending&&model.proposal&&<View testID="central-ai-booking-proposal" style={{padding:10,gap:8,borderWidth:1,borderColor:"#90adc0",borderRadius:12}}>
+    {!localOnlyTurn&&!demoPending&&model.proposal&&<View testID="central-ai-booking-proposal" style={{padding:10,gap:8,borderWidth:1,borderColor:"#90adc0",borderRadius:12}}>
       <Text style={{fontWeight:"700"}}>{model.proposal.state==="submitting"?"Envío pendiente de comprobar · conserva la misma referencia":"Revisar propuesta · aún sin enviar"}</Text>
       <Text>{model.proposal.summary.business} · {model.proposal.summary.services.join(", ")}</Text>
       {model.proposal.summary.professional&&<Text>Profesional · {model.proposal.summary.professional}</Text>}
@@ -154,8 +175,8 @@ export function CentralAssistant({userId,spaceIncidentId,boardId,onOpenBoard,dem
     </View>}
   </View>;
   return <BookingAssistantScreen {...props} consultation={{scopeKey:"central:"+userId+(personal?":"+personal.key:""),cancelRequest,title:personal?.title??"Conversa con GO",introduction:personal?.introduction??"Conversa sobre cualquier tema. Las reservas requieren revisar y confirmar su propuesta.",navigationKey:"central-assistant",sourceText:"",controls:personal?undefined:controls,conversationActions,settings,compactConversation:true,speaking:model.speaking,completed:model.completed,noticeVisible,
-    messages:personal?undefined:localTurn ? [{id:"demo-query",role:"user",text:localTurn.question},{id:"demo-result",role:"assistant",text:localTurn.answer}] : model.messages.map((m,i)=>({...m,id:i})),
-    messageAction:personal?undefined:message=>message.id==="demo-result" ? <View style={{gap:8}}>{localTurn?.suggestions.map(suggestion=><GoPressable key={suggestion.businessId}
+    messages:personal?undefined:localDeviceTurn ? [{id:"device-query",role:"user",text:localDeviceTurn.question},{id:"device-result",role:"assistant",text:localDeviceTurn.answer}] : localTurn ? [{id:"demo-query",role:"user",text:localTurn.question},{id:"demo-result",role:"assistant",text:localTurn.answer}] : model.messages.map((m,i)=>({...m,id:i})),
+    messageAction:personal?undefined:message=>message.id==="device-result" ? <GoPressable testID="central-ai-replay-device" accessibilityRole="button" accessibilityLabel="Escuchar de nuevo esta respuesta" onPress={replayDevice} style={{minWidth:48,minHeight:48,alignSelf:"flex-start",justifyContent:"center"}}><Feather name="volume-2" size={22} color="#174D3C"/></GoPressable> : message.id==="demo-result" ? <View style={{gap:8}}>{localTurn?.suggestions.map(suggestion=><GoPressable key={suggestion.businessId}
       testID={`central-ai-demo-booking-${suggestion.businessId}`} accessibilityRole="button" disabled={demoPending} onPress={()=>demo?.open(suggestion)} style={{padding:12,borderWidth:1,borderColor:"#a9ceb5",borderRadius:10}}>
       <Text style={{fontWeight:"700"}}>{suggestion.business}</Text>
       <Text>{suggestion.service} · {suggestion.startsAt.slice(11,16)}{suggestion.partySize ? ` · ${suggestion.partySize} comensales` : ""}</Text>

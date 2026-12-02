@@ -134,15 +134,15 @@ test('keyboard viewport adapts to screen, safe area, keyboard frame and measured
 });
 
 const settle=async fn=>React.act(async()=>{if(fn)await fn();for(let i=0;i<12;i++)await Promise.resolve();});
-async function voiceFixture() {
+async function voiceFixture({english=false}={}) {
   let callback,live,visible=true,identity='A',voiceStatus='idle',voiceError='';const calls=[];
-  const useBookingVoice=fn=>{callback=fn;return{status:voiceStatus,error:voiceError,transcript:'',
+  const configurations=[];const useBookingVoice=(fn,options)=>{callback=fn;configurations.push(options);return{status:voiceStatus,error:voiceError,transcript:'',
     start:async()=>calls.push('start'),stop:async()=>calls.push('stop'),abort:()=>calls.push('abort')}};
   const api=evaluate('hooks/useGoNoteVoice.ts',{'./useBookingVoice':{useBookingVoice},'@/lib/goNoteTools':tools});
   function Fixture(){const [title,setTitle]=React.useState('Nota'),[detail,setDetail]=React.useState('Texto escrito');
-    live={...api.useGoNoteVoice({visible,identity,title,setTitle,setDetail,english:false}),title,detail};return null;}
+    live={...api.useGoNoteVoice({visible,identity,title,setTitle,setDetail,english}),title,detail};return null;}
   const root=createRoot(document.createElement('div'));const render=()=>root.render(React.createElement(Fixture));await settle(render);
-  return {get live(){return live},calls,async emit(text){await settle(()=>callback(text));},
+  return {get live(){return live},calls,configurations,async emit(text){await settle(()=>callback(text));},
     async update(props){if('visible'in props)visible=props.visible;if('identity'in props)identity=props.identity;if('status'in props)voiceStatus=props.status;if('error'in props)voiceError=props.error;await settle(render)},
     async run(fn){await settle(fn)},async close(){await settle(()=>root.unmount())}};
 }
@@ -310,4 +310,13 @@ for(const operation of ['save','change'])test('real Note '+operation+' rechecks 
   current=companyA;await write();assert.equal(writes,1,'a rejected operation must leave the same queue available for a valid retry');
   const saved=JSON.parse(raw);assert.deepEqual(saved.find(entry=>entry.id==='other-company'),plain(other));
   assert.deepEqual(saved.find(entry=>entry.id===original.id).reminders,[30]);assert.equal(refreshes,1);
+});
+
+
+test('the actual note hook opts into direct device recognition in the selected language without booking transcription',async()=>{
+ for(const [english,locale] of [[false,'es-ES'],[true,'en-US']]){
+  const f=await voiceFixture({english});try{
+   assert.equal(f.configurations.at(-1).directRecognition.locale,locale);assert.equal(f.configurations.at(-1).requireTranscriptionReady,undefined);
+  }finally{await f.close();}
+ }
 });

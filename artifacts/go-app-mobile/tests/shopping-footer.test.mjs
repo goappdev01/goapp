@@ -8,14 +8,18 @@ test('floating avoidance measures content and actions, leaving the shared auxili
   ui.geometry.set('shopping-layout-frame',[0,20,390,824]);
   ui.geometry.set('shopping-shortcut-row',[12,580,222,64]);
   ui.geometry.set('shopping-primary-actions',[12,652,366,68]);
-  ui.geometry.set('shopping-eight-orbits',[12,200,366,372]);ui.geometry.set('shopping-orbit-home',[248,436,90,90]);ui.geometry.set('shopping-add-screen',[0,180,390,400]);
+  ui.geometry.set('shopping-seven-orbits',[12,200,366,366]);ui.geometry.set('shopping-orbit-home',[248,436,90,90]);ui.geometry.set('shopping-add-screen',[0,180,390,400]);
   ui.geometry.set('shopping-list-viewport',[0,0,0,0]);
   await ui.run(()=>ui.hosts.get('shopping-primary-actions').onLayout({nativeEvent:{layout:{height:68}}}));
-  assert.deepEqual(JSON.parse(JSON.stringify(ui.hosts.get('shopping-navigation-frame').avoidRects)),[
-   {x:12,y:468,width:222,height:64},{x:12,y:540,width:366,height:68},
-   {x:248,y:324,width:90,height:90},{x:12,y:-12,width:366,height:70},
-  ]);
-  assert.equal(ui.hosts.get('shopping-navigation-frame').initialBottom,132);
+  const rects=JSON.parse(JSON.stringify(ui.hosts.get('shopping-navigation-frame').avoidRects));
+  assert.equal(rects.length,6);
+  assert.deepEqual(rects.map(({y,height})=>({y,height})),[324,339,354,369,384,399].map(y=>({y,height:15})));
+  assert.equal(Math.min(...rects.map(rect=>rect.x)),248);assert.equal(Math.max(...rects.map(rect=>rect.x+rect.width)),338);
+  assert.ok(rects[0].x>248&&rects[0].width<90,'transparent circle corners remain available');
+  assert.ok(rects.some(rect=>rect.width===90),'the full diameter remains protected');
+  assert.ok(rects.every(rect=>rect.y+rect.height<=414),'the lower shortcuts and footer do not become excluded rows');
+  await ui.run(()=>ui.hosts.get('shopping-thumb-controls').onLayout({nativeEvent:{layout:{height:124}}}));
+  assert.equal(ui.hosts.get('shopping-navigation-frame').initialBottom,70);
   assert.equal(ui.hosts.get('shopping-navigation-frame').handedness,'right');
   await ui.render({handedness:'left'});assert.equal(ui.hosts.get('shopping-navigation-frame').handedness,'left');
  }finally{await ui?.close();f.disk.close();}

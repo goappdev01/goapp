@@ -292,13 +292,13 @@ export function BookingAssistantScreen({
                   onPress={() => {
                     if(consultation?.compactConversation)Keyboard.dismiss();
                     if(consultation?.compactConversation&&(voice.status==="preparing"||voice.status==="transcribing")){voice.abort();consultation.onInterrupt?.();return;}
-                    if (listening) void voice.stop();
+                    if (listening) return voice.stop();
                     else {
                       if(consultation?.onInterrupt){consultationEpoch.current++;consultationFlight.current=false;a.setBusy("");consultation.onInterrupt();}
                       if(consultation)setVoiceAttempt(value=>value+1);
                       const isZone = a.panel === "zone";
                       if (!isZone) a.setPanel(null);
-                      void voice.start(isZone);
+                      return voice.start(isZone);
                     }
                   }}
                   style={[s.dockButton, s.goButton, { width: goSize, minWidth: goSize, maxWidth: goSize, minHeight: goSize, height: goSize, borderRadius: goSize / 2, paddingVertical:0, gap:0, backgroundColor:"transparent", borderWidth:0, overflow:"visible" },consultation&&{marginHorizontal:0}]}
@@ -311,6 +311,8 @@ export function BookingAssistantScreen({
         style={{minWidth:64,minHeight:48,padding:10,justifyContent:"center"}}><Text style={s.dockLabel}>PARAR</Text></TouchableOpacity>}
     </View>
   );
+  const inlineCentralDock=!!consultation?.compactConversation&&(window.width>window.height||keyboardVisible);
+  const centralDockHeight=inlineCentralDock?Math.max(64,goSize):goSize+72;
   const navigationHeight=conversationLayout.height>=208?80:0;
   const toolBounds = { width: Math.max(0, conversationLayout.width - 24), height: Math.max(0,conversationLayout.height-navigationHeight) };
   const closeTools = () => { if (!saving) { a.setPanel(null); setToolsOpen(false); } };
@@ -334,7 +336,7 @@ export function BookingAssistantScreen({
           { paddingTop: insets.top, paddingBottom: keyboardVisible ? 0 : insets.bottom },
         ]}
       >
-        <View testID={consultation?.compactConversation?"central-ai-minimal-header":undefined} style={[s.header,consultation?.compactConversation&&{paddingVertical:2,minHeight:48,justifyContent:handedness==="left"?"flex-start":"flex-end"}]} onLayout={event => setHeaderHeight(event.nativeEvent.layout.height)}>
+        <View testID={consultation?.compactConversation?"central-ai-minimal-header":undefined} style={[s.header,consultation?.compactConversation&&{paddingVertical:4,minHeight:56,justifyContent:handedness==="left"?"flex-start":"flex-end"}]} onLayout={event => setHeaderHeight(event.nativeEvent.layout.height)}>
           {!consultation?.compactConversation&&<View style={{ flex: 1 }}>
             <Text style={s.eyebrow}>GO · ASISTENTE</Text>
             <Text style={s.title}>{consultation?.title??"¿Qué necesitas hacer?"}</Text>
@@ -349,7 +351,7 @@ export function BookingAssistantScreen({
           )}
           {!consultation&&keyboardVisible&&<IconButton icon="chevron-down" label="Ocultar teclado" onPress={()=>Keyboard.dismiss()}/>}
           {!consultation&&!navigationHeight&&<GoCloseButton level="panel" accessibilityLabel="Volver a la pantalla anterior" onPress={()=>close()} disabled={saving}/>}
-          {consultation?.settings&&<GoCloseButton testID="central-ai-settings-toggle" level="settings" appearance="light" touchSize={48} preserveTouchSize accessibilityLabel={toolsOpen?"Cerrar configuración de GO IA":"Configuración de GO IA"} onPress={()=>{Keyboard.dismiss();voice.abort();setToolsOpen(value=>!value);}}/>}
+          {consultation?.settings&&<GoPressable testID="central-ai-settings-toggle" accessibilityRole="button" accessibilityState={{expanded:toolsOpen}} accessibilityLabel={toolsOpen?"Cerrar configuración de GO IA":"Configuración de GO IA"} onPress={()=>{Keyboard.dismiss();voice.abort();setToolsOpen(value=>!value);}} style={{width:56,height:56,borderRadius:18,backgroundColor:"#E3E9EE",alignItems:"center",justifyContent:"center"}}><Feather name={toolsOpen?"x":"settings"} size={28} color="#183955"/></GoPressable>}
         </View>
         {consultation&&<SupportVoiceNotice key={consultation.scopeKey} message={voiceAttempt>0?voice.error:""} attempt={voiceAttempt}/>}
         {consultation?.compactConversation&&!!voiceText&&<Text testID="central-ai-listening" accessibilityLiveRegion="polite" style={{fontSize:13,color:"#41556b",paddingHorizontal:16}}>{voiceText}</Text>}
@@ -381,7 +383,7 @@ export function BookingAssistantScreen({
               if (followEnd.current) scroll.current?.scrollToEnd({ animated: true });
             }}
           >
-            <View testID="assistant-conversation-content" style={{ gap:consultation?.compactConversation?8:s.conversation.gap,paddingBottom:consultation?.compactConversation?goSize+88:consultation?82:0 }} onLayout={event => {
+            <View testID="assistant-conversation-content" style={{ gap:consultation?.compactConversation?8:s.conversation.gap,paddingBottom:consultation?.compactConversation?centralDockHeight+16:consultation?82:0 }} onLayout={event => {
               const height = event.nativeEvent.layout.height + s.conversation.padding + s.conversation.paddingBottom;
               setConversationMeasurement(previous => previous.height === height && previous.messages === conversationMessages.length
                 ? previous : { height, messages: conversationMessages.length });
@@ -752,7 +754,7 @@ export function BookingAssistantScreen({
               </Text>
             </>
           )}
-          <View onLayout={event => setFooterHeight(event.nativeEvent.layout.height)}>
+          <View style={consultation?.compactConversation&&toolsOpen?{display:"none"}:undefined} onLayout={event => setFooterHeight(event.nativeEvent.layout.height)}>
           {consultation?.conversationActions}
           <View testID={consultation?"support-assistant-composer":undefined} style={consultation?{marginHorizontal:16,marginBottom:10,padding:6,gap:6,flexDirection:handedness==="left"?"row-reverse":"row",alignItems:"flex-end",borderWidth:1,borderColor:"#b4bdc6",borderRadius:18,backgroundColor:"#fafbfc"}:s.composer}>
             <TextInput
@@ -775,10 +777,10 @@ export function BookingAssistantScreen({
               disabled={!input.trim() || !!a.busy}
             />}
           </View>
-          <GoAiLimitNotice uiScale={uiScale} visible={visible&&(consultation?.noticeVisible??true)} dismissible={!!consultation?.compactConversation} autoDismissMs={consultation?.noticeVisible===undefined?undefined:7000} appearance={consultation?.compactConversation?"light":undefined}/>
+          <GoAiLimitNotice uiScale={uiScale} visible={visible&&(consultation?.noticeVisible??true)&&(!consultation?.compactConversation||window.width<=window.height)} dismissible={!!consultation?.compactConversation} autoDismissMs={consultation?.noticeVisible===undefined?undefined:7000} appearance={consultation?.compactConversation?"light":undefined} compact={!!consultation?.compactConversation} onOpenDetails={consultation?.settings?()=>{Keyboard.dismiss();voice.abort();setToolsOpen(true);}:undefined}/>
           {!consultation && dock}
           </View>
-          {consultation&&<GoNavigationFloating screenKey={consultation.navigationKey??"support-assistant"} pointerEvents={toolsOpen&&!!consultation.settings?"none":"box-none"} safeArea={false} handedness={handedness} keyboardVisible={keyboardVisible} keyboardResponsive protectedBottom={footerHeight+(keyboardVisible?10:0)} width={consultation.compactConversation?Math.max(64,goSize):goSize+72} height={consultation.compactConversation?goSize+72:consultation.voiceEnabled===false?72:Math.max(64,goSize)}><View testID="support-assistant-thumb-controls" style={{flexDirection:consultation.compactConversation?"column":handedness==="left"?"row-reverse":"row",alignItems:consultation.compactConversation?"center":"flex-end",gap:8}}>
+          {consultation&&<GoNavigationFloating screenKey={consultation.navigationKey??"support-assistant"} pointerEvents={toolsOpen&&!!consultation.settings?"none":"box-none"} safeArea={false} handedness={handedness} keyboardVisible={keyboardVisible} keyboardResponsive protectedBottom={footerHeight+(keyboardVisible?10:0)} width={consultation.compactConversation&&!inlineCentralDock?Math.max(64,goSize):goSize+72} height={consultation.compactConversation?centralDockHeight:consultation.voiceEnabled===false?72:Math.max(64,goSize)}><View testID="support-assistant-thumb-controls" style={{flexDirection:consultation.compactConversation&&!inlineCentralDock?"column":handedness==="left"?"row-reverse":"row",alignItems:consultation.compactConversation?"center":"flex-end",gap:8}}>
             {dock}<GoCloseButton level="panel" appearance="light" keyboardVisible={keyboardVisible} disabled={saving} accessibilityLabel={keyboardVisible?"Ocultar teclado":consultation.navigationKey?"Volver a GO":"Volver a AYUDA"} onPress={consultationBack}/>
           </View></GoNavigationFloating>}
           </View>
