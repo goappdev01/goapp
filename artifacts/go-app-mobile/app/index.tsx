@@ -1,3 +1,5 @@
+import {LandingSocialPanel} from "@/components/landing/LandingSocialPanel";
+import {landingAccessRect,placeLandingAdminCorner} from "@/components/landing/landingAccessPlacement";
 import {GoPressable} from "@/components/ui/GoPressable";
 import {GoCalculator} from "@/components/landing/GoCalculator";
 import {GoReminderFields} from "@/components/landing/GoReminderFields";
@@ -2973,6 +2975,7 @@ function HomeScreenContent() {
   const [remindTitle, setRemindTitle] = useState("");
   const [remindSaving, setRemindSaving] = useState(false);
   const [calculatorOpen, setCalculatorOpen] = useState(false);
+  const [socialOpen,setSocialOpen]=useState(false);
   const torchController=useMemo(()=>createGoTorchController(deviceTorchPort()),[]);
   const [torchActive,setTorchActive]=useState(false);
   const toggleLandingTorch=async()=>{try{setTorchActive(await torchController.toggle());}catch(error){setTorchActive(torchController.active);showToast((error as Error).message,"info");}};
@@ -4190,7 +4193,7 @@ function HomeScreenContent() {
   };
   const noteIdentity = completionIdentity;
   const noteIdentityRef = useRef(noteIdentity); noteIdentityRef.current = noteIdentity;
-  useEffect(()=>{setRemindOpen(false);setRemindTitle("");setRemindText("");setRemindTime("");setCalculatorOpen(false);
+  useEffect(()=>{setRemindOpen(false);setRemindTitle("");setRemindText("");setRemindTime("");setCalculatorOpen(false);setSocialOpen(false);
     void torchController.stop().then(()=>setTorchActive(false)).catch(()=>{});
   },[noteIdentity.scope?.userId,noteIdentity.scope?.context,torchController]);
   useEffect(() => {
@@ -4649,7 +4652,7 @@ function HomeScreenContent() {
     goSearchOpen || goProveedorOpen || pedidoTrackingOpen ||
     historialPedidosOpen || calReservasOpen || calPanelOpen ||
     clockOpen || monthGridOpen || cuentaOpen || silencedOpen || blockedOpen ||
-    goFabMenuOpen || qualitySheetVisible || comoLlegarOpen || remindOpen || calculatorOpen ||
+    goFabMenuOpen || qualitySheetVisible || comoLlegarOpen || remindOpen || calculatorOpen || socialOpen ||
     fullMsgOpen || aiSummaryOpen ||
     !nextAptMinimized ||                           // PRÓXIMA CITA panel fully expanded
     goPhase === "receiving";                       // Incoming GO message card
@@ -6320,7 +6323,7 @@ function HomeScreenContent() {
   //   BottomSheet). La cabecera/título superior se mantiene visible
   //   en todas las capas para no perder orientación.
   const anyOverlayOpen =
-    supportOpen || calculatorOpen || remindOpen ||
+    supportOpen || calculatorOpen || remindOpen || socialOpen ||
     aiOpen ||
     calOpen ||
     showBookingFromCal ||
@@ -11642,6 +11645,7 @@ function HomeScreenContent() {
   // Nunca salta pasos ni cierra todo de golpe — cada pulsación retrocede
   // exactamente un nivel.
   const closeTopLayer = () => {
+    if(socialOpen){setSocialOpen(false);return;}
     if(goChatOpen&&(calculatorOpen||remindOpen)){setGoChatOpen(false);return;}
     if (calculatorOpen) { setCalculatorOpen(false); return; }
     if (remindOpen) { setRemindOpen(false); return; }
@@ -13680,7 +13684,7 @@ function HomeScreenContent() {
     setDirectLandingExit(false);
   };
   const goDirectlyToLanding = () => {
-    setCalculatorOpen(false);setRemindOpen(false);
+    setCalculatorOpen(false);setRemindOpen(false);setSocialOpen(false);
     spaceAiHomeOriginRef.current = false;
     adminModuleReturnRef.current = null;
     setAdminModulesLandingReturn(false);
@@ -14266,7 +14270,7 @@ function HomeScreenContent() {
       [...compactLandingGeometry.obstacles, ...compactLandingGeometry.fixedObstacles,
         compactLandingGeometry.help, landingNavigationCloseRect], list, food);
   })();
-  const landingAdminRect = landingAdminAuthorized && compactLandingActive && shoppingShortcutVisible && !adminDashOpen
+  const landingSocialSlotRect = compactLandingActive && shoppingShortcutVisible && !adminDashOpen
     ? placeLandingAdmin({ circles: compactLandingGeometry.obstacles,
       obstacles: [...compactLandingGeometry.fixedObstacles, compactLandingGeometry.help, landingNavigationCloseRect,
         ...(goView.isAdminView && compactLandingGeometry.espacios ? [compactLandingGeometry.espacios] : []),
@@ -14285,13 +14289,13 @@ function HomeScreenContent() {
       compactLandingBounds, [...compactLandingGeometry.obstacles,
         ...compactLandingGeometry.fixedObstacles, compactLandingGeometry.help,
         landingNavigationCloseRect, ...(landingShoppingRect ? [{ ...landingShoppingRect, key: "cart" }] : []),
-        ...(landingAdminRect ? [{ ...landingAdminRect, key: "admin" }] : [])]);
+        ...(landingSocialSlotRect ? [{ ...landingSocialSlotRect, key: "social" }] : [])]);
   })();
   // Actual exterior shortcuts may extend above the main ring on narrow devices.
   // Raise only the existing information rows enough to clear those painted controls.
   const landingDisplayPanels = landingActionPanelFrames(landingPanels,
     compactLandingActive && !landingBaseFrame.virtual
-      ? Math.min(landingSelectorFloor ?? Infinity,...[landingAdminRect,landingEspaciosRect,landingShoppingRect]
+      ? Math.min(landingSelectorFloor ?? Infinity,...[landingSocialSlotRect,landingEspaciosRect,landingShoppingRect]
         .filter((rect):rect is NonNullable<typeof rect>=>!!rect).map(rect=>rect.y-landingOffsetY-8))
       : landingSelectorFloor,
     !landingActionsSlot && landingHasActionSelector && (landingHasNext || landingHasChanges));
@@ -14352,6 +14356,20 @@ function HomeScreenContent() {
   const pairedLandingQr = isUserV1Surface && !helpOverlapsAdminSatellite && !!landingCornerPair?.qr;
   const landingQrPosition = { x: landingControlHand === "left" ? compactLandingBounds.right - 8 - closeQrSize - closeQrHit : compactLandingBounds.left + 8 + closeQrHit,
     y: compactLandingBounds.bottom - closeQrSize - closeQrHit };
+
+  const landingCornerAdminSlot = compactLandingActive && shoppingShortcutVisible ? placeLandingAdminCorner({
+    bounds:compactLandingBounds,size:fourthLevel.touchSize,
+    globe:landingInlineHumanity?inlineHumanityRect:humanityPlacement?{...humanityPlacement,y:humanityPlacement.y+landingOffsetY}:null,
+    obstacles:[...compactLandingGeometry.obstacles.filter(rect=>rect.key!=="reservations").map(rect=>({...rect,circular:true})),...compactLandingGeometry.fixedObstacles,{...compactLandingGeometry.anchored.help,circular:true},
+      ...(compactLandingGeometry.anchored.reservations?[{...compactLandingGeometry.anchored.reservations,circular:true}]:[]),
+      ...(landingSocialSlotRect?[{...landingSocialSlotRect,circular:true}]:[]),...(landingEspaciosRect?[{...landingEspaciosRect,circular:true}]:[]),...(landingShoppingRect?[{...landingShoppingRect,circular:true}]:[]),
+      landingNavigationCloseRect,{x:landingQrPosition.x-closeQrHit,y:landingQrPosition.y-closeQrHit,width:closeQrSize+2*closeQrHit,height:closeQrSize+2*closeQrHit},
+      ...[landingDisplayPanels.commands,landingDisplayPanels.region].map(rect=>{const box=toLandingRootRect(rect);return {...box,y:box.y+landingOffsetY};}),
+      ...(landingActionsRootRect?[landingActionsRootRect]:[])],
+  }):null;
+  const landingAccessSlots={orbital:landingSocialSlotRect,lowerLeft:landingCornerAdminSlot};
+  const landingAdminRect=landingAdminAuthorized&&compactLandingActive&&shoppingShortcutVisible&&!adminDashOpen?landingAccessRect("admin",landingAccessSlots):null;
+  const landingSocialRect=compactLandingActive&&shoppingShortcutVisible&&!adminDashOpen?landingAccessRect("social",landingAccessSlots):null;
 
   // Keep the approved header reservation: relocating QR must not shift panels or confirmations.
   const landingHeaderControls = [
@@ -18983,12 +19001,11 @@ function HomeScreenContent() {
             touchSize={fourthLevel.touchSize} visualSize={fourthLevel.visualSize} active={rect.key==="torch"&&torchActive}
             left={orbitWrapSize/2+rect.x-compactLandingGeometry.center.x} top={orbitWrapSize/2+rect.y-compactLandingGeometry.center.y}
             onPress={rect.key==="reminder"?openDirectReminder:rect.key==="calculator"?openLandingCalculator:toggleLandingTorch}/>)}
-          {landingAdminAuthorized && landingAdminRect && <LandingAdminShortcut
+          {landingSocialRect && <LandingSpecialShortcut testID="landing-social-shortcut" label={t('orbit_social')} icon="share-2"
             touchSize={fourthLevel.touchSize} visualSize={fourthLevel.visualSize}
-            left={orbitWrapSize / 2 + landingAdminRect.x - compactLandingGeometry.center.x}
-            top={orbitWrapSize / 2 + landingAdminRect.y - compactLandingGeometry.center.y}
-            label={lang === "en" ? "Open Admin GO" : "Abrir Admin GO"}
-            onPress={() => { Haptics.selectionAsync().catch(() => {}); void handleOpenAdmin(); }}/>}
+            left={orbitWrapSize/2+landingSocialRect.x-compactLandingGeometry.center.x}
+            top={orbitWrapSize/2+landingSocialRect.y-compactLandingGeometry.center.y}
+            onPress={()=>setSocialOpen(true)}/>}
           {shoppingShortcutVisible && landingShoppingRect && <LandingFourthLevelShortcut
             testID="landing-shopping-shortcut"
             label={lang === "en" ? "Open GO Shopping" : "Abrir GO Compras"}
@@ -21898,6 +21915,10 @@ function HomeScreenContent() {
           })()}
         </View>
       </Modal>
+
+      <BottomSheet visible={socialOpen} onClose={()=>setSocialOpen(false)} title={t('orbit_social')} paddingBottom={paddingBottom+12} compactHeader dragToClose containerBg="#11141D">
+        <LandingSocialPanel handedness={handedness} lang={lang}/>
+      </BottomSheet>
 
       <BottomSheet visible={calculatorOpen} onClose={()=>{if(goChatOpen)setGoChatOpen(false);else setCalculatorOpen(false);}}
         blockPan={goChatOpen} modalOverlay={calculatorOpen&&goChatOpen?<GoScreenHost>{goChatScreen}</GoScreenHost>:undefined} title={lang==="en"?"Calculator":"Calculadora"} paddingBottom={paddingBottom+20} compactHeader dragToClose>
@@ -24886,6 +24907,11 @@ function HomeScreenContent() {
           )}
         </View>
       )}
+      {landingAdminAuthorized && landingAdminRect && <View testID="landing-admin-corner" pointerEvents="box-none" style={{position:"absolute",left:landingAdminRect.x,top:landingAdminRect.y,width:fourthLevel.touchSize,height:fourthLevel.touchSize,zIndex:110}}>
+        <LandingAdminShortcut touchSize={fourthLevel.touchSize} visualSize={fourthLevel.visualSize}
+          left={0} top={0} label={lang==="en"?"Open Admin GO":"Abrir Admin GO"}
+          onPress={()=>{Haptics.selectionAsync().catch(()=>{});return handleOpenAdmin();}}/>
+      </View>}
       {/* HUMANITY retains its original slot whenever it fits. */}
       {fullLandingArchitecture && !anyOverlayOpen && !rutasMode && kbHeight === 0 && orbitSecondLevel === null && humanityPlacement && (
         renderLandingHumanity(humanityPlacement)

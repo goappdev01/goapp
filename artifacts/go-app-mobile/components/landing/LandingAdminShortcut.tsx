@@ -4,7 +4,7 @@ import { Feather } from "@expo/vector-icons";
 import { LandingFourthLevelShortcut } from "./LandingFourthLevelShortcut";
 
 export function LandingAdminShortcut({ touchSize, visualSize, left, top, onPress, label }: {
-  touchSize: number; visualSize: number; left: number; top: number; onPress: () => void; label: string;
+  touchSize: number; visualSize: number; left: number; top: number; onPress: () => void | Promise<void>; label: string;
 }) {
   return <LandingFourthLevelShortcut testID="landing-admin-shortcut" label={label} left={left} top={top}
     touchSize={touchSize} visualSize={visualSize} onPress={onPress}>

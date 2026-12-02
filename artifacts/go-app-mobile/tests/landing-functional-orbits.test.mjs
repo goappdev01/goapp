@@ -70,7 +70,7 @@ test('final Help and Reservations border anchoring preserves the published cente
   const overrides={landingAlignment:hand},before=fixture(d,preset,profile,hand==='left'?'left':'right',{...overrides,compactLandingOrbit:input=>{const g=legacy.compactLandingOrbit(input);return {...g,anchored:{help:g.help,reservations:g.reservations}};}}),after=fixture(d,preset,profile,hand==='left'?'left':'right',overrides);
   assert.deepEqual(plain(after.compactLandingGeometry.center),plain(before.compactLandingGeometry.center));
   assert.deepEqual(plain(after.compactLandingGeometry.obstacles),plain(before.compactLandingGeometry.obstacles));
-  for(const name of ['landingAdminRect','landingEspaciosRect','landingShoppingRect','landingNavigationCloseRect','landingActionsRootRect'])assert.deepEqual(plain(after[name]),plain(before[name]),name+' does not move');
+  for(const name of ['landingSocialSlotRect','landingEspaciosRect','landingShoppingRect','landingNavigationCloseRect','landingActionsRootRect'])assert.deepEqual(plain(after[name]),plain(before[name]),name+' does not move');
  }
 });
 

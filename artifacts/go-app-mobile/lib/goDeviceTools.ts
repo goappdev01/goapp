@@ -25,3 +25,11 @@ export async function openNativeGoCalculator():Promise<boolean>{
   if(!launcher)return false;
   try{await launcher.startActivity("android.intent.action.MAIN",{category:"android.intent.category.APP_CALCULATOR"});return true;}catch{return false;}
 }
+
+/** Same optional native Expo dispatcher used by Calculator; no package enumeration or permissions. */
+export async function openNativeGoApplication(packageName:string):Promise<boolean>{
+ if(Platform.OS!=="android"||!/^\w+(?:\.\w+)+$/.test(packageName))return false;
+ const launcher=requireOptionalNativeModule<{openApplication?:(name:string)=>void|Promise<void>}>("ExpoIntentLauncher");
+ if(!launcher?.openApplication)return false;
+ try{await launcher.openApplication(packageName);return true;}catch{return false;}
+}

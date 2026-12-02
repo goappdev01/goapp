@@ -107,7 +107,7 @@ test('the existing Admin GO panel, protected routes and user-switch wording rema
  assert.match(source,/adminAccess.allowed && goView.isAdminView && <GoAdminDashboard/);
  assert.match(source,/onClose=\{\(\) => setAdminDashOpen\(false\)\}/);
  assert.equal((source.match(/<LandingAdminShortcut\b/g)??[]).length,1);
- assert.match(source,/landingAdminAuthorized && landingAdminRect && <LandingAdminShortcut/);
+ assert.match(source,/landingAdminAuthorized && landingAdminRect && <View testID="landing-admin-corner"/);
  assert.ok(!fs.existsSync('app/admin.tsx'),'No duplicate or unguarded direct route is introduced');
  const routes=fs.readFileSync('../api-server/src/routes/admin.ts','utf8');assert.match(routes,/router.use\(requireAdmin\)/);
  const server=fs.readFileSync('../api-server/src/middleware/requireAdmin.ts','utf8');assert.match(server,/\/auth\/v1\/user/);assert.match(server,/admin_memberships/);assert.match(server,/active !== true/);
