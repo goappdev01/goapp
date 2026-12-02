@@ -57,12 +57,17 @@ function publicEnvironment(mobile){
  if(api!=='https://goapp-api-production.up.railway.app/api')throw Error('AUTHORIZED_API_CONFIGURATION_REQUIRED');env.EXPO_PUBLIC_API_URL=api;
  return env;
 }
+function developmentEnvironment(mobile,host){
+ const env={...publicEnvironment(mobile),REACT_NATIVE_PACKAGER_HOSTNAME:host};
+ // Expo CI mode disables file watching: a new Git SHA would keep old transforms.
+ delete env.CI;return env;
+}
 async function start(target,stateDir){
  const busy=await new Promise(resolve=>{const socket=require('node:net').connect({host:'127.0.0.1',port:target.port});const done=value=>{socket.destroy();resolve(value);};socket.setTimeout(800,()=>done(false));socket.once('connect',()=>done(true));socket.once('error',()=>done(false));});
  if(busy)throw Error('METRO_PORT_ALREADY_ACTIVE');
  const mobile=path.join(target.workspace,'artifacts/go-app-mobile'),cli=path.join(mobile,'node_modules/expo/bin/cli');if(!fs.existsSync(cli))throw Error('DEPENDENCIES_REQUIRED');
  const log=fs.openSync(path.join(stateDir,'metro-'+target.port+'.log'),'a');
- const child=cp.spawn(process.execPath,['--use-system-ca',cli,'start','--lan','--port',String(target.port),'--clear'],{cwd:mobile,env:{...publicEnvironment(mobile),REACT_NATIVE_PACKAGER_HOSTNAME:target.host,CI:'1'},windowsHide:true,detached:true,stdio:['ignore',log,log]});
+ const child=cp.spawn(process.execPath,['--use-system-ca',cli,'start','--lan','--port',String(target.port),'--clear'],{cwd:mobile,env:developmentEnvironment(mobile,target.host),windowsHide:true,detached:true,stdio:['ignore',log,log]});
  child.unref();fs.closeSync(log);return child.pid;
 }
 function statusFile(dir,port){return path.join(dir,'metro-'+port+'-status.json');}

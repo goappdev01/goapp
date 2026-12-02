@@ -25,7 +25,18 @@
         "data/centralBusinessStorage.ts",
         "data/businessDemoCatalog.ts",
         "data/businessDemoStore.ts",
-        "components/empresa/EmpresaConfigScreen.tsx"
+        "components/empresa/EmpresaConfigScreen.tsx",
+        "components/ai/GoAiIdentity.tsx",
+        "components/booking-assistant/CentralAssistant.tsx",
+        "components/booking-assistant/BookingAssistantScreen.tsx",
+        "components/booking-assistant/CentralPersonalActions.tsx",
+        "components/empresa/AiUsageScreen.tsx",
+        "components/notes/GoNoteEditor.tsx",
+        "components/notes/GoShoppingNote.tsx",
+        "lib/centralConversationRuntime.ts",
+        "lib/centralConversation.ts",
+        "lib/centralNoteActions.ts",
+        "lib/centralShoppingActions.ts"
       ]
     },
     {
@@ -52,7 +63,18 @@
         "data/centralBusinessStorage.ts",
         "data/businessDemoCatalog.ts",
         "data/businessDemoStore.ts",
-        "components/empresa/EmpresaConfigScreen.tsx"
+        "components/empresa/EmpresaConfigScreen.tsx",
+        "components/ai/GoAiIdentity.tsx",
+        "components/booking-assistant/CentralAssistant.tsx",
+        "components/booking-assistant/BookingAssistantScreen.tsx",
+        "components/booking-assistant/CentralPersonalActions.tsx",
+        "components/empresa/AiUsageScreen.tsx",
+        "components/notes/GoNoteEditor.tsx",
+        "components/notes/GoShoppingNote.tsx",
+        "lib/centralConversationRuntime.ts",
+        "lib/centralConversation.ts",
+        "lib/centralNoteActions.ts",
+        "lib/centralShoppingActions.ts"
       ]
     }
   ]

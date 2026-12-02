@@ -71,3 +71,9 @@ La comprobación real corrigió además el límite de salida Git (el Landing sup
 
 
 El instalador escribe la configuración UTF-8 sin BOM también en Windows PowerShell, para que el mismo JSON sea compatible con Node. Se conserva la configuración previa antes de completar la ruta de Git. La tarea de PC2 usa el usuario interactivo autorizado, sin contraseña ni elevación global; los Metros permanecen independientes de su parada o arranque.
+
+## Seguimiento real de archivos, corrección al integrar PR #62
+
+La comprobación ampliada detectó cuatro módulos nuevos ausentes del bundle aunque el sello Git y las fuentes existentes coincidían. La causa real fue `CI=1` en el lanzador: Expo SDK 58 desactiva el watcher en ese modo. El arranque de desarrollo elimina únicamente esa variable heredada, conservando API, host, puerto y checkouts. Una prueba ejecuta un CLI aislado y comprueba el entorno efectivo del proceso hijo. Se requiere un reinicio controlado de los Metros ya iniciados con CI; no se fuerza el avance de sus checkouts.
+
+Los ejemplos incorporan once fuentes de GO IA adicionales para detectar expresamente módulos nuevos ausentes. No basta el sello generado ni la respuesta HTTP. PC1 debe usar este arranque y validar localmente sus fuentes, sin alterar su desarrollo divergente. La actualización por Git fue automática en PC2; la reparación del proceso se informa por separado.
