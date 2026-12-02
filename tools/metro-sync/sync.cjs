@@ -3,12 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_pro
 const {git,writeBuildInfo}=require('./build-info.cjs');
 const shaPattern=/^[a-f0-9]{40}$/;
 const normalized=text=>text.replace(/\r\n/g,'\n');
-// Landing's source exceeds Node's default 1 MiB pipe buffer. Keep full, bounded
-// Git output for exact comparisons; truncation must never count as verification.
-function run(root,args,{preserveTrailingNewlines=false}={}){
- const output=cp.execFileSync('git',args,{cwd:root,encoding:'utf8',maxBuffer:8*1024*1024,timeout:60000,windowsHide:true,stdio:['ignore','pipe','pipe']});
- return preserveTrailingNewlines?output:output.replace(/[\r\n]+$/,'');
-}
+function run(root,args){const output=cp.execFileSync('git',args,{cwd:root,encoding:'utf8',timeout:60000,maxBuffer:16*1024*1024,windowsHide:true,stdio:['ignore','pipe','pipe']});return args[0]==='show'?output:output.replace(/[\r\n]+$/,'');}
 function ancestor(root,from,to){try{run(root,['merge-base','--is-ancestor',from,to]);return true;}catch{return false;}}
 function clean(root){
  const changes=run(root,['status','--porcelain=v1','-uall']).split(/\r?\n/).filter(Boolean);
@@ -45,8 +40,8 @@ async function verify(target,head){
  const collect=m=>{for(const section of m.sections??[])collect(section.map);for(let n=0;n<(m.sources??[]).length;n++)if(m.sourcesContent?.[n])sources.set(m.sources[n].replaceAll('\\','/'),m.sourcesContent[n]);};collect(map);
  const find=file=>[...sources].find(([name])=>name.endsWith('/'+file)||name===file)?.[1];
  const files=target.verifyPaths??['app/index.tsx','components/espacios/SpaceCapturePanel.tsx','components/empresa/EmpresaConfigScreen.tsx'];
- const checks=files.map(file=>({file,exact:normalized(find(file)??'')===normalized(run(target.workspace,['show',head+':artifacts/go-app-mobile/'+file],{preserveTrailingNewlines:true}))}));
- if(checks.some(check=>!check.exact))throw Error('STALE_BUNDLE_SOURCES');
+ const checks=files.map(file=>({file,exact:normalized(find(file)??'')===normalized(run(target.workspace,['show',head+':artifacts/go-app-mobile/'+file]))}));
+ if(checks.some(check=>!check.exact))throw Object.assign(Error('STALE_BUNDLE_SOURCES'),{mismatches:checks.filter(c=>!c.exact).map(c=>c.file)});
  const stamp=find('lib/__generated__/goBuildInfo.js');
  if(!stamp||!stamp.includes('"sha":"'+head+'"'))throw Error('STALE_JS_VERSION');
  const server=await(await request(origin+'/__go/version')).json();if(server.sha!==head||server.dirty)throw Error('SERVER_VERSION_MISMATCH');
@@ -102,7 +97,7 @@ async function main(){
  const release=acquire(path.join(dir,'sync.lock'));process.once('exit',release);
  const targets=config.targets.filter(t=>!args.includes('--port')||t.port===Number(at('--port')));
  if(args.includes('--start')){for(const target of targets){const pid=await start(target,dir);save(dir,target.port,{state:'starting',pid,head:git(target.workspace,'rev-parse','HEAD')});console.log(JSON.stringify({port:target.port,state:'starting',pid}));}return;}
- const once=async()=>{for(const target of targets){try{const result=await syncTarget(target,dir,{allowDependencies:args.includes('--allow-dependency-update'),verifyOnly:args.includes('--verify-only')});console.log(JSON.stringify({port:target.port,state:result.state,head:result.head,main:result.main}));if(result.state!=='verified'&&!args.includes('--watch'))process.exitCode=1;}catch(error){const code=/^[A-Z_0-9]+$/.test(error.message)?error.message:'SYNC_FAILED';save(dir,target.port,{state:'blocked',reason:code,time:new Date().toISOString()});console.log(JSON.stringify({port:target.port,state:'blocked',reason:code}));if(!args.includes('--watch'))process.exitCode=1;}}};
+ const once=async()=>{for(const target of targets){try{const result=await syncTarget(target,dir,{allowDependencies:args.includes('--allow-dependency-update'),verifyOnly:args.includes('--verify-only')});console.log(JSON.stringify({port:target.port,state:result.state,head:result.head,main:result.main}));if(result.state!=='verified'&&!args.includes('--watch'))process.exitCode=1;}catch(error){const detail=error.code??error.cause?.code;const code=/^[A-Z_0-9]+$/.test(error.message)?error.message:/^[A-Z_0-9]+$/.test(detail??'')?'SYNC_'+detail:'SYNC_FAILED';save(dir,target.port,{state:'blocked',reason:code,files:error.mismatches,time:new Date().toISOString()});console.log(JSON.stringify({port:target.port,state:'blocked',reason:code}));if(!args.includes('--watch'))process.exitCode=1;}}};
  do{await once();if(!args.includes('--watch'))break;await new Promise(r=>setTimeout(r,Math.max(30000,config.intervalMs??60000)));}while(true);
 }
 module.exports={plan,clean,ancestor,dependencyChange,acquire,verify,syncTarget,start};
