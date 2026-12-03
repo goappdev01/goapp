@@ -4,6 +4,7 @@ import { bearerHeader, supabaseRequest, supabaseStorageRequest } from "../lib/su
 import { catalogCapabilities, catalogExtraction } from "../lib/catalogPipeline";
 import { organizeCatalogCategories } from "../lib/catalogAi";
 import { catalogKindForActivity } from "@workspace/api-zod";
+import { catalogEditorAction } from "../lib/catalogEditor";
 
 const documentKey=/^(legacy|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 /** Same private, versioned business document. No catalogue copy, public business, enrollment or role is created. */
@@ -22,6 +23,12 @@ export function registerOwnerCatalog(router: IRouter, owner: RequestHandler) {
     }catch{res.status(503).json({error:"No se pudo comprobar la empresa central."});}
   };
   const path="/business-documents/:document/catalog-import";
+  for(const action of ["read","save","organize"] as const) {
+    const handler:RequestHandler=async(req,res)=>{await catalogEditorAction(req,res,{kind:"owner-document",ownerUserId:String(res.locals.adminUserId),
+      documentKey:String(req.params.document).toLowerCase(),businessId:String(res.locals.catalogDocument.config.businessId)},action);};
+    const route="/business-documents/:document/catalog-editor"+(action==="read"?"":"/"+action);
+    if(action==="read")router.get(route,owner,document,handler);else router.post(route,owner,document,handler);
+  }
   router.get(path+"/capabilities",owner,document,async(req,res)=>{res.json(await catalogCapabilities(req.header("authorization"),req.query.aiOnly==="true"));});
   router.post(path+"/extract",owner,document,async(req,res)=>{await catalogExtraction(req,res,String(res.locals.adminUserId));});
   router.post(path+"/ai/interpret",owner,document,async(req,res)=>{await catalogExtraction(req,res,String(res.locals.adminUserId),true);});

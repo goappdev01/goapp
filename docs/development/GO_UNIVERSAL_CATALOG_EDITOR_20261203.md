@@ -1,4 +1,56 @@
-# Editor universal GO · checkpoint A/B · 03/12/2026
+# Editor universal GO · continuación de d4e01ecd · 03/12/2026
+
+## Continuación actual: código conectado, activación central pendiente
+
+Se continúa **en la misma rama** `codex/pc2-universal-catalog-editor-20261203`. `origin/main` se comprobó mediante fetch y sigue en `41dcc17671026d4e34deec0bb7e9a9cf8486b675`. No se han integrado estos cambios en MAIN ni se ha modificado el código servido de producción.
+
+La lectura de metadatos de Supabase confirmó que `public.go_catalog_editor_read(jsonb)`, `public.go_catalog_editor_save(jsonb,bigint,text,uuid,jsonb,jsonb)` y `go_catalog_private.editor_structures` **no existen todavía**. No se consultaron empresas reales en esa comprobación. El SQL concreto está en `artifacts/api-server/supabase/drafts/catalog_structure_editor_v1.sql`: es una **propuesta no aplicada**, pendiente de autorización independiente y conversión a migración versionada por el procedimiento del repositorio. La CLI de Supabase no está disponible en este entorno; no se ha instalado otra herramienta ni usado esa ausencia para aplicar DDL por otra vía.
+
+| Área | Código y evidencia disponibles | Límite de activación |
+|---|---|---|
+| Controlador | `CatalogEditorController`: borrador, deshacer, guardado sin cambios inmediato, exclusión de doble pulsación, solicitud durable reutilizada tras perder respuesta, invalidación de sesión y conservación de borrador ante conflicto | Repositorio autenticado requiere los RPC nuevos |
+| Pantalla | `CatalogUniversalEditor`: tres niveles, fichas uniformes con foto/nombre/precio, edición de producto o servicio, duración solo en servicios, varias fotos con el componente existente, crear/renombrar/archivar/recuperar contenedores, mover frente a vincular también | No sustituye aún los formularios aprobados; acceso nuevo preparado dentro del paso Servicios |
+| Arrastre | Gesto nativo común, tres niveles por geometría medida, hueco de destino, transición de vecinos, sombra/escala/inclinación, háptica, auto-scroll y despliegue al mantener sobre destino | Pulsación corta y ficha comprobadas en web a 390 px; arrastre táctil iPhone/Android pendiente |
+| Servidor | Las rutas usan la autenticación y titularidad existentes. Esquemas cerrados, alcance derivado de ruta/sesión, fotos del mismo establecimiento, errores de conflicto/dependencia explícitos | No se ha desplegado el código de esta rama |
+| Transacción | PostgreSQL aislado: grafo y cambios canónicos juntos; token del catálogo y revisión esperada; historial mínimo de cambios; idempotencia durable mediante hash y revisión; reintento devuelve el estado actual y el acuse de la operación original | Persistencia oficial pendiente de autorización de la propuesta SQL |
+| Fuentes canónicas | `services` para empresa verificada; documento central existente para propietario. Renombrar fija el ID legacy exacto y actualiza las asignaciones profesionales por nombre. Los servicios también actualizan `business_settings` dentro de la transacción para evitar que el propio asistente reponga campos anteriores | Los clientes antiguos conservan sus contratos; no se afirma que sus escritores sin CAS adquieran garantías nuevas |
+| GO IA | Propuesta de jerarquía por sector desde los nombres/descripciones canónicos seleccionados en servidor, alias por petición, gateway/presupuesto central existentes, consentimiento y vista previa, caché de lotes confirmados, sin reintentos automáticos | Proveedor aislado en pruebas: **cero inferencias de pago** y ninguna prueba real contra OpenAI |
+| Condiciones y precios por oferta | Contrato de la etapa A conservado; `operationalRules:false` y rechazo explícito en cliente, servidor y SQL | **No operativos**. Antes de habilitarlos debe ampliarse la transacción canónica de presupuesto/reserva para consumir oferta y revisión, sin vías alternativas que omitan las reglas. Esta continuación no modifica reservas |
+| Sustitución definitiva | Formularios y motores anteriores conservados | Pendiente de activación de persistencia, permisos en entorno publicado, condiciones comerciales cuando correspondan y aprobación física. No se declara C–G íntegramente cerrada |
+
+### Rutas y guardado
+
+Se reutilizan los routers actuales:
+
+- Empresa verificada: `GET /api/supabase/manage/businesses/:businessId/catalog-editor`; `POST .../save` y `POST .../organize`.
+- Documento privado autorizado: `GET /api/supabase/admin/business-documents/:document/catalog-editor`; `POST .../save` y `POST .../organize`.
+
+Leer no crea grafos ni empresas. La estructura inicial proyecta las categorías y asociaciones existentes sobre los IDs canónicos, manteniendo el origen de los grupos principales; no convierte aristas de complementos en otro motor de reservas. Un movimiento cambia la asociación, no el producto. El archivo de un contenedor o la retirada de una asociación no elimina fichas ni reservas. La eliminación permanente y los tiempos avanzados siguen en sus flujos originales protegidos: no hay un borrado genérico nuevo.
+
+Cada guardado bloquea el ámbito y las filas canónicas pertinentes, revalida identidad/titularidad y compara revisión/token antes de escribir. Una excepción revierte fichas, configuración y estructura conjuntamente. No se guarda el catálogo completo en la tabla de idempotencia: solo hash de orden, referencia y revisión. Un acuse de una petición anterior no vuelve a servir una copia antigua como catálogo vigente. Las fichas nuevas de empresas verificadas son privadas por defecto: el indicador explícito `catalogEditorPrivate` mantiene `active:false` y `visible:false`, incluso si un escritor anterior intenta activarlas. Esto reutiliza las políticas actuales de lectura pública y los guardas de catálogo activo, sin modificarlas. La ficha solo sale de ese estado mediante una publicación expresa revisada y guardada, y sigue sujeta al estado real del establecimiento; no publica el negocio ni activa pagos. Un documento privado de propietario nunca se convierte en empresa pública por esta operación.
+
+El SQL nuevo no cambia tablas ni funciones de reservas existentes, ni crea copias activas de empresas/productos. Añade tres tablas privadas y RPC delimitados, sin permisos directos a clientes sobre esas tablas, y un trigger acotado al indicador nuevo de privacidad en `services`; no reescribe filas previas ni altera políticas o roles. Los wrappers revalidan el usuario real; un administrador no obtiene lectura global. El historial conserva relaciones y solo los campos editados necesarios para trazabilidad, bajo el mismo ámbito. Se propone conservarlo durante la vida de la configuración para recuperación; antes de activación debe validarse esa conservación con la política de datos de GO. El borrado autorizado de la cuenta elimina únicamente sus nuevos registros mediante las relaciones propias, sin añadir un botón de purga. Una reversión del editor debe conservar su guardia de privacidad mientras existan fichas privadas con ese indicador.
+
+Los datos legacy ambiguos o tiempos avanzados incompatibles producen un impedimento visible; no se regeneran IDs ni se asignan duraciones ficticias para superar una validación. Los precios ausentes permanecen desconocidos y deben revisarse antes de guardar una ficha editada.
+
+### Validación y recorrido pendiente
+
+Pruebas dirigidas:
+
+Resultado de esta continuación: **60 pruebas de móvil/contratos y 17 de backend/regresión superadas**, TypeScript de móvil, contratos y servidor; exportación iOS JavaScript más wrappers DOM correcta. La exportación es comprobación de bundle, no compilación nativa ni prueba de permisos/gestos en iPhone.
+
+- Móvil/contratos: contrato de jerarquía, referencias compartidas, permisos de alcance, herencia de restricciones, controlador, precios desconocidos, proyección inicial, geometría, grid, organizador anterior y sus gestos.
+- Backend: SQL ejecutado realmente en **PostgreSQL efímero PGlite**, con fixtures sintéticos; rutas Express reales conectadas a ese SQL mediante un transporte aislado; propietario/terceros/sesión caducada; rollback, CAS, replay, fuentes canónicas y configuración común. No equivale a Supabase de producción ni a concurrencia distribuida bajo carga.
+- GO IA: límite externo sustituido por proveedor aislado, comprobando modelo configurado, `store:false`, ausencia de herramientas/escrituras, rechazo de IDs inventados, cierre de reserva presupuestaria y ausencia de reintento. No se gastaron créditos.
+- Revisión visual: componente real con repositorio inyectado de prueba, a 390 px en Chrome. Detectó que `minDistance(0)` activaba el Pan inmediatamente en web; se retiró para respetar la pulsación larga. Se comprobó después la apertura real de ficha, cuadrícula y controles inferiores. No es validación física de Expo Go.
+
+Para preparar la prueba física oficial: revisar y autorizar exclusivamente la propuesta SQL, generar la migración versionada por el procedimiento autorizado, comprobar dependencias/políticas y protección proporcional, aplicar, integrar esta rama, verificar el despliegue y actualizar los dos Metros de PC2. No servir esta rama como si fuera MAIN mientras falte esa activación.
+
+Recorrido propuesto tras esos pasos: Empresa → negocio propio → Configuración → Servicios → **Grupos, subgrupos y fichas**. Probar crear/renombrar/plegar grupos, tocar una ficha, añadir sus fotografías, moverla y vincularla también, deshacer y guardar. Cerrar y recuperar desde otro dispositivo autorizado. Probar Cancelar sin escritura y un conflicto de dos sesiones. Una propuesta GO IA exige acción informada expresa, revisión y Guardar; no realiza reservas. No modificar empresas de pilotos para estas pruebas.
+
+PC1, PC3, Tailscale, pilotos, otros motores y fábricas permanecen fuera de la intervención. No se han aplicado migraciones ni generado imágenes.
+
+## Checkpoint histórico d4e01ecd (A/B)
 
 ## Punto de partida y estado
 

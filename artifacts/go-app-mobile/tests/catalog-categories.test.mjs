@@ -28,6 +28,7 @@ async function fixture(initial,{ai=async rows=>rows.map(row=>({id:row.id,categor
   '@/contexts/GoBusinessConfigContext':{useBusinessConfig:()=>({})},'@/contexts/LanguageContext':{useLanguage:()=>({lang:'es'})},
   '@/theme/businessActivityTheme':{useBusinessActivityPresentation:()=>({color:v=>v,foreground:()=> '#fff'})},'@/lib/sessionEvents':{onSessionChanged:fn=>{changed=fn;return()=>{};}},
   './CatalogPhotoButton':{CatalogPhotoButton:()=>null},'@/data/catalogMenu':menu,'./CatalogCategoryOrganizer':{CatalogCategoryOrganizer},
+  './CatalogUniversalEditor':{CatalogUniversalEditor:()=>null},
   '@/data/catalogImport':{organizeCatalogCategories:async(_business,rows,consent,_scope,requestId)=>{assert.equal(consent,true);calls.ai.push({rows:plain(rows),requestId});return ai(rows);},confirmCatalogImport:async(_business,rows)=>calls.remote.push(plain(rows))},
  });
  const container=document.createElement('div'),root=createRoot(container),nodes=node=>[node,...node.childNodes.flatMap(nodes)];
