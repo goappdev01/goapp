@@ -1,0 +1,11 @@
+{
+  "name": "@workspace/go-print-documents",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test:real": "node --test tests/real-services.test.mjs"
+  },
+  "devDependencies": { "esbuild": "0.27.3" }
+}

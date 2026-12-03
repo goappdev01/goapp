@@ -1,0 +1,17 @@
+import {test,after} from 'node:test';
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {createRequire} from 'node:module';
+import path from 'node:path';
+import {renderToStaticMarkup} from 'react-dom/server';
+const require=createRequire(import.meta.resolve('react-dom/server')),React=require('react');
+const root=fileURLToPath(new URL('../../../',import.meta.url)),dir=await mkdtemp(path.join(root,'.cache/go-print-web-desktop-'));
+after(()=>rm(dir,{recursive:true,force:true}));
+await build({stdin:{contents:'export * from "./src/desktop-agent";export * from "./src/api";',resolveDir:path.join(root,'artifacts/go-print-web'),loader:'tsx'},outfile:path.join(dir,'desktop.mjs'),bundle:true,platform:'node',format:'esm',jsx:'automatic',alias:{'@workspace/api-zod/go-print':path.join(root,'lib/api-zod/src/go-print/index.ts')},plugins:[{name:'one-react',setup(b){b.onResolve({filter:/^react(?:\/jsx-runtime)?$/},a=>({path:pathToFileURL(require.resolve(a.path)).href,external:true}));}}]});
+const m=await import(pathToFileURL(path.join(dir,'desktop.mjs'))),business='11111111-1111-4111-8111-111111111111',route=`/api/go-print/businesses/${business}/desktop/installer`;
+test('the professional entry offers one installer download and no print action before pairing and selection',()=>{const html=renderToStaticMarkup(React.createElement(m.DesktopAgentPanel,{business,send:()=>assert.fail('SSR must not request or print'),lang:'es'}));assert.match(html,/Descargar agente local/);assert.doesNotMatch(html,/Imprimir prueba en|type="checkbox"|agent-token|password/i);});
+test('installer downloads preserve explicit professional authorisation and return an executable Blob',async()=>{const original=globalThis.fetch;globalThis.fetch=async(p,options)=>{assert.equal(p,route);assert.equal(options.headers.Authorization,'Bearer fictional-professional-test');assert.equal(options.credentials,'omit');assert.equal(options.referrerPolicy,'no-referrer');return new Response('MZ_SYNTHETIC_INSTALLER',{headers:{'Content-Type':'application/octet-stream'}});};try{const blob=await m.request(route,m.json({},{Authorization:'Bearer fictional-professional-test',Accept:'application/octet-stream'}));assert.ok(blob instanceof Blob);assert.equal(await blob.text(),'MZ_SYNTHETIC_INSTALLER');}finally{globalThis.fetch=original;}});
+test('a denied download reports the server error instead of saving a false executable',async()=>{const original=globalThis.fetch;globalThis.fetch=async()=>Response.json({code:'PRINT_ACCESS_DENIED'},{status:403});try{await assert.rejects(m.request(route,m.json({},{Accept:'application/octet-stream'})),e=>e.code==='PRINT_ACCESS_DENIED'&&e.status===403);}finally{globalThis.fetch=original;}});
+test('normal customer JSON requests remain JSON even when the payload resembles an installer',async()=>{const original=globalThis.fetch;globalThis.fetch=async()=>Response.json({state:'quarantined',price:null});try{assert.deepEqual(await m.request('/api/go-print/shops/demo-gregorio'),{state:'quarantined',price:null});}finally{globalThis.fetch=original;}});

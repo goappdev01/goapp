@@ -5,10 +5,12 @@ import supabaseRouter from "./supabase";
 
 import managementRouter from "./management";
 import adminRouter from "./admin";
+import { createPrintRouter } from "../go-print/router";
 
 const router: IRouter = Router();
 
 router.use(healthRouter);
+router.use("/go-print", createPrintRouter());
 router.use("/supabase/admin", adminRouter);
 router.use("/booking-assistant", bookingAssistantRouter);
 router.use("/supabase/manage", managementRouter);

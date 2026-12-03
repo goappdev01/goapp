@@ -1,0 +1,90 @@
+GO IMPRIMIR - GREGORIO - DIAGNOSTICO WINDOWS
+19 de octubre de 2026
+
+PAQUETE PORTATIL. NO IMPRIME. NO RECIBE DOCUMENTOS.
+
+PREPARACION
+1. Copia TODA esta carpeta del pendrive al Escritorio del PC de la imprenta.
+2. No ejecutes como administrador. Usa la cuenta habitual de Windows que tiene
+   instaladas las impresoras. No hace falta instalar Node, npm, Docker ni Tailscale.
+3. Deja las impresoras y sus controladores ya instalados por el establecimiento.
+   Requisito: Windows 10/11 x64 con Windows PowerShell 5.1 y System.Printing/ReachFramework
+   disponibles. Este paquete no instala ni actualiza controladores.
+
+COMPROBACIONES DE HOY
+1-ESTADO.cmd
+  Comprueba los archivos del paquete, el runtime, las bibliotecas de Windows,
+  las politicas de scripts y el estado del servicio de cola, sin modificarlos.
+2-DETECTAR-IMPRESORAS.cmd
+  Reutiliza la deteccion del agente Windows de GO. Lee colas exactas, modelos,
+  conexiones y capacidades comunicadas por el controlador: formatos y dimensiones,
+  color, orientacion, duplex y bandejas cuando esten disponibles.
+  No envia una pagina de prueba ni cambia la impresora predeterminada.
+3-COMPROBAR-CONEXION-GO.cmd
+  Pide una direccion publica del servicio que ya este autorizada y sea accesible
+  desde ese PC. No introduzcas contrasenas, tokens ni enlaces privados de pedidos.
+  Solo hace GET a rutas publicas de estado: /__demo/pilot-health y /api/healthz.
+  Una respuesta correcta acredita conectividad HTTP, NO emparejamiento ni permisos.
+
+Los informes se guardan en resultados. Incluyen nombres de colas, conexiones y
+capacidades del PC de la imprenta; no se envian automaticamente a ningun sitio.
+No confundir cola detectada con impresora online ni con papel fisicamente cargado.
+Un dato ausente queda pendiente: no se inventan bandejas, gramajes ni formatos.
+
+CONEXION CON GO: LIMITE IMPORTANTE
+No se incluye ni presupone Tailscale, una VPN, credenciales o acceso a la red
+privada de desarrollo. La deteccion local funciona sin Internet.
+El acceso privado que funciona en el iPhone no conecta automaticamente este PC.
+No abras puertos, no desactives el firewall ni publiques la demo para resolverlo.
+Para el futuro canal autenticado se necesita una direccion HTTPS accesible y
+aprobada, certificado valido, API compatible y asociacion autorizada por empresa.
+HTTP remoto no sirve como canal autenticado del agente, aunque esta prueba de
+estado publico responda. El emparejamiento NO se ejecuta en este paquete.
+
+DIAGNOSTICO DE ERRORES
+- Windows bloquea scripts o exige firma: consulta resultados/estado.json. No uses
+  Bypass, no desactives antivirus y no cambies politicas globales. La deteccion
+  avanzada requiere que los scripts locales esten permitidos o firma confiable
+  aprobada por el responsable del equipo. El paquete no cambia esas politicas.
+- Sin colas: comprueba Configuracion de Windows > Impresoras y escaneres, bajo
+  el mismo usuario. No instales controladores nuevos sin autorizacion.
+- Capacidades no disponibles: anota modelo, controlador y codigo del informe.
+  Puede ser necesario un controlador compatible o ajuste del fabricante.
+- Servicio de cola detenido: solo se informa; el paquete no lo inicia/reinicia.
+- GO no responde: verifica con el responsable la direccion y la conexion autorizada.
+  Este paquete no instala VPN ni modifica DNS/firewall y rechaza redirecciones.
+- Paquete incompleto o cambiado: vuelve a copiar la carpeta original completa.
+  Los SHA-256 detectan cambios accidentales; no sustituyen una firma del editor.
+
+QUE SIGUE BLOQUEADO
+Impresion automatica y manual desde GO, envio a colas fisicas, descarga/recepcion
+de documentos, consumo de trabajos, cuentas, emparejamiento, tarifas y pedidos.
+El agente incluido solo admite --discover. El puente Windows incluido rechaza
+cualquier operacion distinta de discover, incluso si se llama directamente.
+No hay configuraciones privadas, credenciales, documentos, pedidos ni datos
+de impresoras del ordenador de desarrollo en esta carpeta.
+
+ANTES DE IMPRIMIR EN UNA FASE POSTERIOR
+- Cualificar ClamAV/FreshClam, Docker rootless, aislamiento, cuarentena y derivados.
+- Cualificar renderizado final PDF -> XPS, escalado, margenes, color y controladores.
+- Validar presencialmente capacidades reales, bandejas y materiales de cada cola.
+- Autorizar red/HTTPS, API y credencial empresarial individual fuera del pendrive.
+- Aprobar expresamente una prueba fisica con documento ficticio seguro.
+Nada de lo anterior se habilita ni se simula en este paquete.
+
+DESINSTALACION
+Cierra las ventanas de diagnostico. No hay servicio ni proceso permanente.
+Conserva solo los informes necesarios bajo control del establecimiento; elimina
+despues esta carpeta y las copias del pendrive si ya no son necesarias.
+No se han cambiado PATH, registro, tareas programadas, firewall ni impresoras.
+
+PROCEDENCIA
+Se reutilizan el agente compilado y windows-bridge.ps1 de GO Imprimir; se han
+anadido bloqueos de distribucion exclusivos para diagnostico. No es otro agente.
+Node LTS portatil y Zod llevan sus licencias en licencias.
+MANIFIESTO.json identifica version, origen, hashes y restricciones del paquete.
+Este kit no es un instalador de impresion productiva ni tiene firma GO de editor.
+
+Referencias de requisitos:
+https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_execution_policies?view=powershell-5.1
+https://nodejs.org/en/about/previous-releases

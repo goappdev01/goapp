@@ -1,0 +1,13 @@
+import type { PrintOrder, PrintOption, PrintShop, PrintStatus } from "@workspace/api-zod/go-print";
+export type { PrintOrder, PrintOption, PrintShop, PrintStatus };
+export type Lang = "es" | "en";
+export type Catalog = { shop: PrintShop; options: PrintOption[] };
+export type Document = { id: string; original_name: string; mime_type: string; size_bytes: number;
+  status: "quarantined" | "validated" | "rejected" | "deleted"; uploaded: boolean; expires_at?: string; analysis_reason?: string };
+export type TrackingOrder = Pick<PrintOrder,"id" | "status" | "requested_deadline_at" | "confirmed_deadline_at" | "proposed_deadline_at" | "quote_status" | "price_minor" | "currency" | "payment_method" | "version" | "fulfilment_mode"> & Partial<Pick<PrintOrder, "created_at" | "updated_at">>;
+export type Receipt = { order: TrackingOrder; documents: Document[]; tracking_token: string; upload_token: string; pickup_code: string };
+export type PrivateAccess = { business: string; order: string; token?: string; control?: string; pickup?: string; lang: Lang };
+export type Detail = { order: Omit<PrintOrder,"customer_id">; documents: Document[];
+  actions: { can_quote: boolean; transitions: { status: PrintStatus; blocked_reason: string | null }[] } };
+export type Configuration = { slots: { id: string; enabled: boolean; starts_at: string; ends_at: string; max_orders: number; reserved_orders: number; max_units: number; reserved_units: number; available_orders: number; available_units: number }[];
+  drawers: { id: string; number: number; enabled: boolean; occupied: boolean }[] };

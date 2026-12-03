@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./go-print": "./src/go-print/index.ts"
   },
   "dependencies": {
     "zod": "catalog:"
