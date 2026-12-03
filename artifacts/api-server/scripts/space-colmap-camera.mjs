@@ -1,6 +1,4 @@
-import { createRequire } from 'node:module';
-const requireMobile = createRequire(new URL('../../go-app-mobile/package.json', import.meta.url));
-const THREE = requireMobile('three');
+import * as THREE from '../../go-app-mobile/node_modules/three/build/three.module.js';
 
 /** COLMAP world-to-camera poses; an estimated up direction is not metric calibration. */
 export function colmapCameraAlignment(text, referencePrefix = null) {
