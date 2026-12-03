@@ -127,6 +127,53 @@ export function createDemoBookingRepository(store: BusinessDemoStore, options: {
     const index = data.bookings.findIndex(value => value.id === id); if (index>=0) data.bookings[index]=booking; else data.bookings.push(booking);
     syncReservation(data,booking); return { ok:true, booking:clone(booking) };
   });
+  // Negotiation is metadata on the existing booking, never another booking or occupied slot.
+  const changeBooking = (id:string, businessId:string, actor:"customer"|"business", operation:"propose"|"accept"|"reject", input:{dateISO?:string;date?:string;time?:string;proposalId?:string;acceptFinancialTerms?:boolean} = {}) => store.transactBookings(data => {
+    requireBusiness(businessId);
+    if(actor!=="customer" && actor!=="business")throw new Error("Participante no válido.");
+    const reservation=data.reservations.find(r=>r.id===id || store.reservationBookingId(r)===id);
+    const booking=data.bookings.find(b=>b.id===(reservation?store.reservationBookingId(reservation):id));
+    if(!booking || booking.customerId!==store.ownerUserId || booking.businessId!==businessId || !["CONFIRMED","ACCEPTED"].includes(booking.status))throw new Error("Reserva confirmada no disponible.");
+    const previous=booking.changeProposal;
+    const history=(outcome:"accepted"|"rejected"|"countered")=>{
+      if(previous)booking.changeHistory=[...(booking.changeHistory ?? []),{proposal:clone(previous),outcome,actor,at:now()}];
+    };
+    if(operation!=="propose"){
+      if(!previous || previous.id!==input.proposalId){
+        const completed=booking.changeHistory?.find(e=>e.proposal.id===input.proposalId && e.outcome===(operation==="accept"?"accepted":"rejected") && e.actor===actor);
+        if(!previous && completed)return clone(booking);
+        throw new Error("La propuesta ha cambiado. Actualiza la reserva.");
+      }
+      if(previous.proposedBy===actor)throw new Error("La otra parte debe responder a la propuesta.");
+      if(previous.originalStartDatetime!==booking.startDatetime || previous.originalEndDatetime!==booking.endDatetime)throw new Error("La reserva original ha cambiado.");
+      if(operation==="reject"){
+        history("rejected");delete booking.changeProposal;syncReservation(data,booking);return clone(booking);
+      }
+      if(previous.financialAcceptanceRequired && (!previous.proposerAcceptedFinancialTerms || !input.acceptFinancialTerms))throw new Error("Las condiciones económicas requieren aceptación expresa. No se ha modificado el pago.");
+    }
+    const dateISO=operation==="propose"?input.dateISO:previous!.dateISO,timeHHMM=operation==="propose"?input.time:previous!.time;
+    const duration=(Date.parse(booking.endDatetime)-Date.parse(booking.startDatetime))/60000;
+    if(!dateISO || !dateValid(dateISO) || !timeHHMM || !/^([01]\d|2[0-3]):[0-5]\d$/.test(timeHHMM))throw new Error("Elige una fecha y hora válidas.");
+    const startDatetime=dateISO+"T"+timeHHMM+":00",end=new Date(Date.parse(startDatetime)+duration*60000);
+    const endDatetime=end.getFullYear()+"-"+String(end.getMonth()+1).padStart(2,"0")+"-"+String(end.getDate()).padStart(2,"0")+"T"+String(end.getHours()).padStart(2,"0")+":"+String(end.getMinutes()).padStart(2,"0")+":00";
+    if(!isValidDemoLocalInterval(startDatetime,endDatetime,duration) || Date.parse(startDatetime)<=now() || endDatetime.slice(0,10)!==dateISO)throw new Error("Elige una hora futura válida.");
+    const item=servicesFor(data.config).find(item=>item.id===booking.bookableItemId),member=staffFor(data.config).find(person=>person.id===booking.staffId);
+    if(!item || item.durationMinutes!==duration || booking.staffId && !member || !freeResource(data,item,{startDatetime,endDatetime},member,booking.id,booking.elementId))throw new Error("Esta hora no está disponible para el servicio y profesional originales.");
+    if(operation==="propose"){
+      const financialAcceptanceRequired=booking.paymentStatus!=="none";
+      if(financialAcceptanceRequired && !input.acceptFinancialTerms)throw new Error("Confirma las condiciones económicas. No se ha realizado ningún cobro ni devolución.");
+      if(previous?.proposedBy===actor && previous.dateISO===dateISO && previous.time===timeHHMM)return clone(booking);
+      history("countered");
+      booking.changeProposal={id:"demo_change_"+now()+"_"+Math.random().toString(36).slice(2),proposedBy:actor,dateISO,date:input.date ?? dateISO,time:timeHHMM,duration:String(duration),proposedAt:now(),
+        originalDateISO:booking.startDatetime.slice(0,10),originalDate:reservation?.date ?? booking.startDatetime.slice(0,10),originalTime:booking.startDatetime.slice(11,16),originalDuration:String(duration),
+        originalStartDatetime:booking.startDatetime,originalEndDatetime:booking.endDatetime,financialAcceptanceRequired,proposerAcceptedFinancialTerms:!!input.acceptFinancialTerms};
+    }else{
+      history("accepted");booking.startDatetime=startDatetime;booking.endDatetime=endDatetime;
+      booking.slotKey=store.businessId+"|"+(booking.staffId ?? "any")+"|"+dateISO+"|"+timeHHMM+"|"+endDatetime.slice(11,16);
+      delete booking.changeProposal;
+    }
+    syncReservation(data,booking);return clone(booking);
+  });
   return {
     ownerUserId:store.ownerUserId, businessId:store.businessId, store,
     getActiveBusinesses: async () => { const data=await store.load(), business=businessFor(data); return business ? [business] : []; },
@@ -136,10 +183,11 @@ export function createDemoBookingRepository(store: BusinessDemoStore, options: {
     getBookableItems: async (id:string) => { requireBusiness(id); return servicesFor((await store.load()).config); },
     getStaff: async (id:string) => { requireBusiness(id); return staffFor((await store.load()).config).filter(person => person.active); },
     getAllSlots: async (id:string,item:string,date:string,professional?:string) => { requireBusiness(id); return slotsFor(await store.load(),item,date,professional); },
+    changeBooking,
     createHold: (input:BookingInput) => claim({...input,status:"HOLD"}),
     claimSlot: (input:DemoBooking) => claim(input),
     cancelBooking: (id:string) => store.transactBookings(data=> { const booking=data.bookings.find(value=>value.id===id);
-      if (!booking) return; booking.status="CANCELLED"; syncReservation(data,booking); }),
+      if (!booking) return; if(booking.changeProposal)booking.changeHistory=[...(booking.changeHistory ?? []),{proposal:clone(booking.changeProposal),outcome:"cancelled",actor:"customer",at:now()}]; delete booking.changeProposal; booking.status="CANCELLED"; syncReservation(data,booking); }),
     cancelCustomerEntry: (reservationId:string, businessId = store.businessId) => store.transactBookings(data => {
       requireBusiness(businessId);
       const reservation = data.reservations.find(value => value.id === reservationId);
@@ -147,13 +195,15 @@ export function createDemoBookingRepository(store: BusinessDemoStore, options: {
       const id = store.reservationBookingId(reservation);
       const booking = data.bookings.find(value => value.id === id);
       if (!booking) throw new Error("Reserva DEMO no disponible.");
-      booking.status = "CANCELLED"; syncReservation(data,booking);
+      if(booking.changeProposal)booking.changeHistory=[...(booking.changeHistory ?? []),{proposal:clone(booking.changeProposal),outcome:"cancelled",actor:"customer",at:now()}];
+      delete booking.changeProposal;booking.status = "CANCELLED"; syncReservation(data,booking);
     }),
     getMyBookings: async (customerId=store.ownerUserId) => { if (customerId!==store.ownerUserId) throw new Error("Identidad DEMO diferente.");
       return (await store.load()).bookings.filter(booking=>booking.status!=="EXPIRED" && (booking.status!=="HOLD" || booking.source==="floor")).map(clone); },
     getCustomerEntries: () => store.getSnapshot().entries.filter(entry=>!entry.deleted).map(entry=> ({ ...entry,
       id:`demo_customer_${entry.reservationId}`, type:"GO_BOOKING", kind:"received", contactName:store.getSnapshot().config.businessName,
-      place:store.getSnapshot().config.address, demoLocal:true } as GoEntry)),
+      place:store.getSnapshot().config.address, intentKey:"generico", customerBooking:true, bookingStartsAt:store.getSnapshot().bookings.find(b=>b.id===store.reservationBookingId(store.getSnapshot().reservations.find(r=>r.id===entry.reservationId)!))?.startDatetime, bookingId:store.reservationBookingId(store.getSnapshot().reservations.find(r=>r.id===entry.reservationId)!),
+      estado:entry.changeProposal ? (entry.changeProposal as import("./booking").BookingChangeProposal).proposedBy==="customer"?"propuesta_pendiente":"propuesto" : entry.estado, demoLocal:true } as GoEntry)),
   };
 }
 export type DemoBookingRepository = ReturnType<typeof createDemoBookingRepository>;
@@ -177,6 +227,7 @@ export function createDemoCatalogBookingRepository(catalog: import("./businessDe
     searchBusinesses: async query => (await Promise.all(repositories().map(repo => repo.searchBusinesses(query)))).flat(),
     getBookableItems: id => forBusiness(id).getBookableItems(id), getStaff: id => forBusiness(id).getStaff(id),
     getAllSlots: (id, item, date, professional) => forBusiness(id).getAllSlots(id, item, date, professional),
+    changeBooking: (id,businessId,actor,operation,input) => forBusiness(businessId).changeBooking(id,businessId,actor,operation,input),
     createHold: input => forBusiness(input.businessId).createHold(input), claimSlot: input => forBusiness(input.businessId).claimSlot(input),
     cancelBooking: async id => (await forBooking(id)).cancelBooking(id),
     cancelCustomerEntry: async (id, businessId) => {

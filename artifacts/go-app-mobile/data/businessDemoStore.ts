@@ -292,8 +292,8 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
       intentLabel: booking?.serviceTitle ?? data.plan?.elements.find(element => element.id === reservation.elementId)?.label ?? "Reserva DEMO",
       color: "#3D9A84", place: data.config.address, date: reservation.date, dateISO: reservation.dateISO ?? "", time: reservation.time,
       endTime: (reservation.endDatetime ?? booking?.endDatetime)?.slice(11,16), duration: String(reservation.durationMinutes ?? 30),
-      contactName: reservation.customerName, phone: "", estado: reservation.status === "confirmada" ? "aceptado" : reservation.status === "cancelada" ? "rechazado" : "pendiente",
-      bookingStatus: reservation.status, createdAt: reservation.createdAt, notes: reservation.notes, businessId, ownerUserId,
+      contactName: reservation.customerName, phone: "", estado: booking?.changeProposal ? booking.changeProposal.proposedBy === "customer" ? "propuesto" : "propuesta_pendiente" : reservation.status === "confirmada" ? "aceptado" : reservation.status === "cancelada" ? "rechazado" : "pendiente",
+      bookingStatus: reservation.status, changeProposal: booking?.changeProposal, createdAt: reservation.createdAt, notes: reservation.notes, businessId, ownerUserId,
       serviceId: reservation.serviceId ?? booking?.bookableItemId, staffId: reservation.staffId ?? booking?.staffId,
       professionalName: reservation.professionalName ?? booking?.professionalName, demoLocal: true } as GoEntry;
   };
@@ -396,6 +396,8 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
         const previousBooking = previous && bookingForReservation(previous);
         const selectionChanged = !previousBooking || proposed.startDatetime !== previousBooking.startDatetime || proposed.endDatetime !== previousBooking.endDatetime
           || proposed.bookableItemId !== previousBooking.bookableItemId || proposed.staffId !== previousBooking.staffId || proposed.elementId !== previousBooking.elementId;
+        const canonicalBooking=data.bookings.find(value=>value.id===proposed.id);
+        if(selectionChanged && canonicalBooking?.source==="customer")throw new Error("Reserva de puesto DEMO: utiliza Proponer cambio para modificarla; conserva su horario hasta el acuerdo.");
         if (reservation.status !== "cancelada" && selectionChanged) {
           if (Date.parse(proposed.startDatetime) <= Date.now()) throw new Error("Elige una hora futura para la nueva reserva DEMO.");
           const element = data.plan!.elements.find(value => value.id === reservation.elementId)!;
@@ -441,7 +443,11 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
       data.reservations = [...normalizedReservations, ...concurrent];
       for (const reservation of data.reservations) {
         const proposed = bookingForReservation(reservation), index = data.bookings.findIndex(booking => booking.id === proposed.id);
-        if (index < 0) data.bookings.push(proposed); else data.bookings[index] = { ...data.bookings[index], ...proposed };
+        if (index < 0) data.bookings.push(proposed); else {
+          const previous=data.bookings[index];
+          data.bookings[index]={...previous,...proposed,source:previous.source ?? proposed.source,paymentStatus:previous.paymentStatus};
+          if(proposed.status==="CANCELLED" && previous.changeProposal){data.bookings[index].changeHistory=[...(previous.changeHistory ?? []),{proposal:previous.changeProposal,outcome:"cancelled",actor:"business",at:Date.now()}];delete data.bookings[index].changeProposal;}
+        }
       }
       syncEntries(data); return data;
     }),
@@ -457,9 +463,18 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
       if (entries.some(entry => !existing.has(entry.id))) throw new Error("La agenda DEMO solo admite sus reservas locales.");
       data.reservations = data.reservations.map(reservation => {
         const entry = entries.find(item => item.reservationId === reservation.id);
-        const status = !entry || entry.deleted || entry.estado === "rechazado" ? "cancelada" : entry.estado === "aceptado" ? "confirmada" : "pendiente";
+        const negotiating = entry?.estado === "propuesto" || entry?.estado === "propuesta_pendiente";
+        const status = !entry || entry.deleted || entry.estado === "rechazado" ? "cancelada" : negotiating ? reservation.status : entry.estado === "aceptado" ? "confirmada" : "pendiente";
         const id = reservationBookingId(reservation);
-        data.bookings = data.bookings.map(booking => booking.id === id ? { ...booking, status: status === "cancelada" ? "CANCELLED" : status === "confirmada" ? "CONFIRMED" : "HOLD" } : booking);
+        data.bookings = data.bookings.map(booking => {
+          if (booking.id !== id) return booking;
+          const next = { ...booking, status: status === "cancelada" ? "CANCELLED" as const : negotiating ? booking.status : status === "confirmada" ? "CONFIRMED" as const : "HOLD" as const };
+          if (status === "cancelada" && booking.changeProposal) {
+            next.changeHistory = [...(booking.changeHistory ?? []), { proposal: clone(booking.changeProposal), outcome: "cancelled", actor: "business", at: Date.now() }];
+            delete next.changeProposal;
+          }
+          return next;
+        });
         return { ...reservation, status };
       });
       syncEntries(data); return data;

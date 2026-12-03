@@ -251,6 +251,9 @@ function uiFixture(data, { authorized = true, reactCompiler = false, bookingToda
     vm.runInNewContext(compile(name, reactCompiler && ["contexts/GoBusinessConfigContext.tsx", "components/booking/GoReservasConfigScreen.tsx", "components/empresa/EmpresaConfigScreen.tsx"].includes(name)), { exports, console, Date, Set, Map, setTimeout: () => 1, clearTimeout() {},
       setInterval: () => 1, clearInterval() {}, require(key) {
         if (key in imports) return imports[key];
+        if (key === "./CatalogAssociationManager") return { CatalogAssociationManager: () => null };
+        if (key === "./CatalogComplementSelector") return { CatalogComplementSelector: () => null };
+        if (key === "./booking") return imports["@/data/booking"];
         if (key === "@/data/floorPlan") {
           const module = load("data/floorPlan.ts");
           return { ...module, loadFloorPlan: external, saveFloorPlan: external, loadReservations: external, saveReservations: external };
@@ -844,7 +847,7 @@ test('the first professional in an empty business is created only once and keeps
 
 
 test('configuration navigation survives the actual company-panel remount without removing its isolation key',async()=>{
- const root=source('app/index.tsx');assert.match(root,/const \[empresaDemoRoute, setEmpresaDemoRoute\]/);assert.match(root,/key=\{ownerDemo\.demo\?\.businessId\}[\s\S]*initialModulo=\{empresaDemoRoute === "configuration" \? "empresa_config" : "home"\}/);assert.match(root,/onDemoNavigate=\{setEmpresaDemoRoute\}/);
+ const root=source('app/index.tsx');assert.match(root,/const \[empresaDemoRoute, setEmpresaDemoRoute\]/);assert.match(root,/key=\{ownerDemo\.demo\?\.businessId\}[\s\S]*initialModulo=\{empresaDemoRoute === "configuration" \? "empresa_config" : empresaDemoRoute === "reservations" \? "reservas_config" : "home"\}/);assert.match(root,/onDemoNavigate=\{setEmpresaDemoRoute\}/);
  const f=dataFixture();await configuredSalon(f);const ui=uiFixture(f),Panel=ui.load('components/empresa/EmpresaPanel.tsx').EmpresaPanel;let route='home';
  const props=()=>({visible:true,previewReadOnly:true,initialModulo:route==='configuration'?'empresa_config':'home',initialCompaniesOpen:route==='companies',onDemoNavigate:value=>route=value,onClose(){}});
  ui.render(Panel,props());let tree=ui.render(Panel,props());const opening=nodes(tree).find(n=>n.type==='DemoCompanyManager').props.onOpenConfiguration;
