@@ -1,28 +1,26 @@
 export const SPACE_ORBIT_ACTIONS = [
-  { id: "home", label: "Espacios", icon: "home" },
+  { id: "visit", label: "Visitar espacio", icon: "aperture" },
+  { id: "capture", label: "Capturar espacio", icon: "video" },
+  { id: "videos", label: "Vídeos", icon: "film" },
   { id: "plan", label: "Planos", icon: "map" },
-  { id: "photos", label: "Visitas", icon: "image" },
   { id: "incidents", label: "Incidencias", icon: "alert-circle" },
-  { id: "calendar", label: "Calendario", icon: "calendar" },
+  { id: "photos", label: "Fotografías", icon: "image" },
   { id: "documents", label: "Documentos", icon: "file-text" },
-  { id: "notices", label: "Avisos", icon: "bell" },
-  { id: "admin", label: "Gestión", icon: "settings" },
+  { id: "calendar", label: "Calendario", icon: "calendar" },
 ] as const;
 
 export const SPACE_CAPTURE_ORBIT_ACTIONS = [
   { id: "guided", label: "Captura guiada", icon: "video" },
   { id: "record", label: "Grabar vídeo", icon: "camera" },
-  { id: "upload", label: "Subir vídeos", icon: "upload" },
-  { id: "spaces", label: "Mis espacios", icon: "home" },
-  { id: "videos", label: "Vídeos guardados", icon: "film" },
-  { id: "create", label: "Crear espacio", icon: "plus-circle" },
 ] as const;
+
+/** Labels are deliberate whole-word lines, never an arbitrary wrap inside a word. */
+export const spaceOrbitLabelLines = (label: string) => label.trim().split(/\s+/);
 
 export type SpaceOrbitAction = typeof SPACE_ORBIT_ACTIONS[number]["id"];
 export type SpaceViewMode = "landing" | "spaces" | "plans" | "model" | "plan" | "photos";
 
 export function spaceActionView(action: SpaceOrbitAction): SpaceViewMode | null {
-  if (action === "home") return "spaces";
   if (action === "plan") return "plans";
   if (action === "photos") return "photos";
   return null;
@@ -37,12 +35,16 @@ export const SPACE_CAPTURE_NAV_CLEARANCE = 152;
 
 /** Full-size GO landing orbit. Fit the eight touch circles before choosing their radius. */
 export function spaceOrbitLayout(width: number, height: number) {
-  const diameter = Math.min(94, Math.max(64, width * 0.235));
-  const radius = Math.min(145, Math.max(78, (width - diameter - 24) / 2));
+  // Eight equally spaced circles: neighbour distance = 2r·sin(π/8).
+  // Fit their diameter and a 6px gap within the width, never stretch the orbit.
+  const sine = Math.sin(Math.PI / 8);
+  const diameter = Math.min(112, Math.max(64, (sine * (width - 8) - 6) / (1 + sine)));
+  const radius = Math.min(169, Math.max(78, (width - diameter - 8) / 2));
   // Match GO Compras' prominent centre while retaining eight points of clear orbit access.
-  const goDiameter = Math.min(174, width * 0.43, 2 * (radius - diameter / 2 - 8));
+  const goDiameter = Math.min(196, width * 0.46, 2 * (radius - diameter / 2 - 2));
   const centerX = width / 2;
   // Keep the complete orbit at the bottom of the scrollable area.
+  // Floating controls occupy a lateral patch, never a full-width exclusion band.
   const bottomInset = 16;
   const minHeight = 2 * radius + diameter + bottomInset + 16;
   const centerY = Math.max(minHeight, height) - radius - diameter / 2 - bottomInset;
@@ -58,21 +60,21 @@ export function spaceOrbitPositions(width: number, height = 600) {
   });
 }
 
-/** Six-action capture wheel, sized to keep every touch target clear on narrow phones. */
+/** Two capture actions. Video management has its own main destination. */
 export function spaceCaptureOrbitLayout(width: number) {
-  const diameter = Math.min(78, Math.max(56, width * 0.19));
-  const radius = Math.min(124, Math.max(84, (width - diameter - 28) / 2));
-  const goDiameter = Math.min(138, width * 0.37, 2 * (radius - diameter / 2 - 8));
+  const diameter = Math.min(106, Math.max(64, width * 0.25));
+  const radius = Math.min(145, Math.max(84, (width - diameter - 12) / 2));
+  const goDiameter = Math.min(184, width * 0.44, 2 * (radius - diameter / 2 - 8));
   const centerX = width / 2;
   const centerY = radius + diameter / 2 + 8;
   return { diameter, radius, goDiameter, centerX, centerY,
     minHeight: 2 * radius + diameter + 16 };
 }
 
-export function spaceCaptureOrbitPositions(width: number) {
+export function spaceCaptureOrbitPositions(width: number, count: number = SPACE_CAPTURE_ORBIT_ACTIONS.length) {
   const layout = spaceCaptureOrbitLayout(width);
-  return SPACE_CAPTURE_ORBIT_ACTIONS.map((action, index) => {
-    const angle = -Math.PI / 2 + index * Math.PI / 3;
+  return SPACE_CAPTURE_ORBIT_ACTIONS.slice(0, count).map((action, index) => {
+    const angle = -Math.PI / 2 + index * 2 * Math.PI / count;
     return { ...action, x: layout.centerX + Math.cos(angle) * layout.radius,
       y: layout.centerY + Math.sin(angle) * layout.radius };
   });

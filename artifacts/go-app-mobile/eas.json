@@ -1,0 +1,16 @@
+{
+  "cli": { "version": ">=19.1.0" },
+  "build": {
+    "spaces-development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "environment": "development",
+      "env": {
+        "GO_SPACES_NATIVE_CAPTURE": "1",
+        "EXPO_PUBLIC_API_URL": "https://goapp-api-production.up.railway.app/api"
+      },
+      "ios": { "simulator": false },
+      "android": { "buildType": "apk" }
+    }
+  }
+}

@@ -14,7 +14,7 @@ type Props = {
 
 /** The same floating GO navigation pair used by the other modules. */
 export function SpaceFloatingNavigation({ screenKey, onBack, onExit,
-  backLabel = "Volver al inicio de GO Espacios", disabled = false,
+  backLabel = "Atrás", disabled = false,
   protectedBottom = 0 }: Props) {
   // A new shared key discards positions previously displaced by orbit avoidance.
   // Vertical placement remains movable; the side follows only GO's handedness.

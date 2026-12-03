@@ -388,7 +388,7 @@ export default function SpaceScene({ incidents, provisionalAnchor, focusRequest,
     <div ref={rootRef} style={styles.canvas} aria-label="Vivienda tridimensional interactiva" />
     {error && <div role="alert" style={styles.error}>{error}</div>}
     <div style={styles.top}>
-      <span style={styles.room}>{location === "overview" ? "Casa · 88 m²" : ROOM_LABELS[location]}</span>
+      <span style={styles.room}>{location === "overview" ? "Casa DEMO · 88 m²" : `DEMO · ${ROOM_LABELS[location]}`}</span>
       <select aria-label="Vista general o estancia" value={location}
         onChange={event => jumpToRoom(event.target.value as RoomId | "overview")} style={styles.select}>
         <option value="overview">Vista general · 88 m²</option>
