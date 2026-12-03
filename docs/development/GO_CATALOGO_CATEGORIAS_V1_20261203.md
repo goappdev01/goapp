@@ -28,11 +28,15 @@ La comprobación física de importar, revisar, guardar y recuperar desde iPhone 
 
 ## Estado de publicación de esta fase
 
-Código validado: `347e83ae9a7460a0191cb7538c7716c30ac1e5d3`, publicado en su rama independiente. MAIN estable permanece en `460030f82f5442926d36410c79ffe87a6a7b5125`.
+Código validado: `347e83ae9a7460a0191cb7538c7716c30ac1e5d3`. Base de integración comprobada sin cambios concurrentes: `460030f82f5442926d36410c79ffe87a6a7b5125`.
 
-La revisión automática rechazó aplicar la función en Supabase de producción: exige autorización específica para esa modificación persistente. No ejecutó DDL ni modificó datos. La autorización se ha solicitado al propietario; la aplicación de la migración, la integración MAIN y el despliegue de la nueva funcionalidad quedan pendientes hasta recibirla. No debe publicarse el nuevo backend con su dependencia SQL ausente.
+Tras la autorización expresa del propietario, se aplica exclusivamente `20261203123000_go_catalog_menu_order_atomic_v1.sql` en el proyecto oficial GO. El historial de Supabase la registra con nombre `go_catalog_menu_order_atomic_v1` y versión asignada por el conector `20261203011148`; no son dos migraciones distintas. La función dependiente `go_import_catalog_services` ya estaba presente y no se modifica.
 
-8088 y 8089 de PC2 mantienen el MAIN estable; los manifiestos y bundles iOS responden HTTP 200 por `100.88.150.79`. Se cotejan fuentes y sello SHA, sin intervenir en PC1.
+El respaldo privado de recuperación se conserva en `.local/catalog-categories/recovery-20261203/`, excluido de Git. Incluye la definición SQL anterior y los 10 documentos empresariales centrales, comprimidos y cifrados con DPAPI de la cuenta Windows de PC2. Se comprueba descifrado y SHA-256 sin mostrar datos. El manifest permite comprobar la integridad. La recuperación de datos requiere revisión y autorización; no se ejecuta una restauración sobre versiones posteriores automáticamente.
+
+La aplicación de DDL no cambió datos: las huellas agregadas de documentos, servicios y configuración coinciden antes y después. `anon` no tiene EXECUTE; la función usa `search_path` vacío y comprobación de propietario. No se crean cuentas, empresas ni reservas para pruebas en producción. La persistencia positiva se ha probado en PostgreSQL aislado; el recorrido autenticado en iPhone sigue pendiente.
+
+8088 y 8089 de PC2 utilizan `100.88.150.79`. La comprobación de publicación coteja manifiesto, bundle iOS, mapa de fuentes y SHA incorporado en el JavaScript, sin intervenir en PC1. El informe de entrega identifica el SHA final de GitHub, Railway y los dos Metros.
 
 ## Fase independiente pendiente: fotografías ilustrativas
 
