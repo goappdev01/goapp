@@ -1,0 +1,6 @@
+﻿{
+    "stage":  "failed",
+    "message":  "pg_dump failed with exit code -1",
+    "externalDir":  "E:\\GO-Backups-Privado\\Supabase-goapp-20261125-165055",
+    "internalDir":  "C:\\Users\\Usuario\\Documents\\GO-Backups\\Supabase-goapp-20261125-165055"
+}
