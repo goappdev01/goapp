@@ -5,7 +5,7 @@ import {createRequire} from "node:module";
 import vm from "node:vm";
 const ts=createRequire(import.meta.url)("typescript"), owner="11111111-1111-4111-8111-111111111111", other="22222222-2222-4222-8222-222222222222";
 function load(file,imports={}) { const exports={}; vm.runInNewContext(ts.transpileModule(readFileSync(file,"utf8"),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,{exports,require:key=>{if(key in imports)return imports[key];throw Error("Unexpected dependency "+key);},Date,Intl,Map,Set});return exports; }
-const storeAPI=load("data/businessDemoStore.ts"),catalogAPI=load("data/businessDemoCatalog.ts",{"./businessDemoStore":storeAPI}),repoAPI=load("data/demoBookingRepository.ts",{"./businessDemoStore":storeAPI});
+const storeAPI=load("data/businessDemoStore.ts"),catalogAPI=load("data/businessDemoCatalog.ts",{"./businessDemoStore":storeAPI}),repoAPI=load("data/demoBookingRepository.ts",{"./businessDemoStore":storeAPI,"./bookingServices":load("data/bookingServices.ts")});
 const plain=value=>JSON.parse(JSON.stringify(value));
 const initial={businessName:"",address:"",cartaUrl:"",sectorId:null,subId:null,plantillaItems:[],activeDays:[0,1,2,3,4],openFrom:"09:00",openTo:"20:00",daySchedules:{},services:[],paymentPolicy:0,approvalPolicy:0,cancelPolicy:0,bookingEnabled:false,completedSteps:[],paymentMethod:null,isBusinessActive:false,staffSchedules:{}};
 function fixture(memory=new Map(),user=owner,seed=initial) { let allowed=true,fail=false; const writes=[], storage={getItem:async key=>memory.get(key)??null,setItem:async(key,value)=>{if(fail)throw Error("disk failure");writes.push(key);memory.set(key,value);}};
@@ -88,4 +88,13 @@ test('fresh business seeds never carry data from a configured business and load 
  assert.equal(blank.plan,null);assert.equal(blank.reservations.length,0);assert.equal(blank.bookings.length,0);assert.equal(blank.entries.length,0);assert.equal(storeAPI.getBusinessDemoSetupState(blank.config,blank.plan).completed,0);
  assert.equal(JSON.stringify(seed),seedCopy);assert.equal(JSON.stringify(salon.getSnapshot()),kept);
  const bytes=Array.from(f.memory),reopened=second.make();await reopened.load();await reopened.getSelectedStore().load();assert.deepEqual(Array.from(f.memory),bytes);assert.equal(reopened.getSelectedId(),restaurantId);assert.equal(reopened.getSelectedStore().getSnapshot().config.address,'');
+});
+
+
+test("multi-service selection and reservations remain isolated across two businesses after Reload",async()=>{
+ const f=fixture();await f.catalog.load();const a=await f.catalog.create("GO PELUQUERÍA"),salon=f.catalog.getSelectedStore();await configure(salon,"GO PELUQUERÍA");await salon.updateConfig({services:[{name:"Corte",duration:30,price:12},{name:"Tinte",duration:60,price:20}]});
+ const b=await f.catalog.create("GO RESTAURANTE"),restaurant=f.catalog.getSelectedStore();await configure(restaurant,"GO RESTAURANTE");const repo=repository(f.catalog),items=await repo.getBookableItems(salon.businessId),selection=load("data/bookingServices.ts").summarizeBookingServices(items,items.map(s=>s.id));
+ const hold=await repo.createHold({businessId:salon.businessId,bookableItemId:items[0].id,services:selection.services,customerId:owner,startDatetime:"2030-01-07T10:00:00",endDatetime:"2030-01-07T11:30:00",peopleCount:1,unitsReserved:1});await repo.claimSlot({...hold.booking,status:"CONFIRMED"});
+ assert.equal(restaurant.getSnapshot().bookings.length,0);await assert.rejects(repo.createHold({...hold.booking,id:undefined,businessId:restaurant.businessId}),/Servicio DEMO/);
+ const restored=f.make();await restored.load();await restored.select(a);assert.equal(restored.getSelectedStore().getSnapshot().bookings[0].services.length,2);await restored.select(b);assert.equal(restored.getSelectedStore().getSnapshot().bookings.length,0);assert.equal(restored.getSelectedStore().getSnapshot().config.services.length,1);
 });

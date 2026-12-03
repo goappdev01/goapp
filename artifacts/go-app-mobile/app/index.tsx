@@ -1,3 +1,7 @@
+import { useAssistantZoneScope } from "@/hooks/useAssistantZoneScope";
+import { useActionCompletion } from "@/hooks/useActionCompletion";
+import { LandingActionCompletion, completionFrame } from "@/components/landing/LandingActionCompletion";
+import { completionSchedule, type CompletionEntry } from "@/lib/goActionCompletion";
 import { OwnerContextModal as Modal, useOwnerLandingBackground } from "@/components/debug/OwnerContextIndicator";
 import { useOwnerBusinessDemo } from "@/contexts/OwnerBusinessDemoContext";
 import { getBusinessDemoSetupState } from "@/data/businessDemoStore";
@@ -3264,7 +3268,7 @@ function HomeScreenContent() {
   }, []);
   // ── FIELD SELECTOR — pantalla de campos opcionales antes de crear nota/GO ─
   const [fieldSelectorOpen, setFieldSelectorOpen] = useState(false);
-  const calendarSlotDraftRef = useRef<{ ownerUserId: string; entryId?: string } | null>(null);
+  const calendarSlotDraftRef = useRef<{ ownerUserId: string; actionContext?: string; entryId?: string } | null>(null);
   const calendarSlotOpeningRef = useRef(false);
   const calendarSlotSavingRef = useRef(false);
   const calendarSlotRequestRef = useRef(0);
@@ -3463,7 +3467,9 @@ function HomeScreenContent() {
     readByEmpresa: boolean;
   };
 
-  const [goLog, setGoLog] = useGoLog();
+  const completionIdentity = useAssistantZoneScope();
+  const [goLog, setGoLog] = useGoLog(completionIdentity.ready ? completionIdentity.scope : null);
+  const actionCompletion = useActionCompletion(goLog);
   const [receivedDetailOpen, setReceivedDetailOpen] = useState(false);
   const [receivedDetailGo, setReceivedDetailGo] = useState<typeof goLog[number] | null>(null);
 
@@ -8569,7 +8575,7 @@ function HomeScreenContent() {
       }
       await assertTaskUser(ownerUserId);
       if (request !== calendarSlotRequestRef.current) return;
-      calendarSlotDraftRef.current = { ownerUserId };
+      calendarSlotDraftRef.current = { ownerUserId, actionContext: completionIdentity.scope?.userId===ownerUserId ? completionIdentity.scope.context : undefined };
       openFieldSelector("NOTA_INTERNA", "", "", slotDateISO, slotTime);
     } catch (error) {
       showToast(error instanceof Error ? error.message : String(error), "error");
@@ -8591,7 +8597,8 @@ function HomeScreenContent() {
     await updateGoLog(async entries => {
       await assertTaskUser(ownerUserId);
       if (entries.some(existing => existing.id === entry.id)) return { entries, result: undefined };
-      return { entries: [{ ...entry, ownerUserId }, ...entries].slice(0, 200), result: undefined };
+      const actionContext=calendarSlotDraftRef.current?.actionContext || (completionIdentity.scope?.userId===ownerUserId ? completionIdentity.scope.context : "live:USER");
+      return { entries: [{ ...entry, ownerUserId, actionContext }, ...entries].slice(0, 200), result: undefined };
     });
   };
 
@@ -9725,6 +9732,7 @@ function HomeScreenContent() {
         if (!(g.kind === "sent" || (g.kind === "received" && g.type === "GO_BOOKING"))) return false;
         if (g.deleted) return false;
         if (g.estado === "rechazado" || g.bookingStatus === "cancelada") return false;
+        if (actionCompletion.status(g)) return false;
         // ── DEDUP CLI/PRV — cada reserva genera dos entradas (cli + prv).
         // Solo mostramos la perspectiva que corresponde al modo activo:
         //   · Usuario  → ve la entrada cliente  (go_booking_cli_*)
@@ -9794,7 +9802,7 @@ function HomeScreenContent() {
 
     return candidates;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [goLog, isUserMode, isBusinessMode]);
+  }, [goLog, isUserMode, isBusinessMode, actionCompletion.status]);
 
   // Primera cita (compat con toda la lógica existente que solo necesita saber
   // si hay alguna — condiciones de render, transport strip, compact button, etc.)
@@ -9813,7 +9821,7 @@ function HomeScreenContent() {
   //   propuesto           → la recibimos, podemos aceptar o rechazar.
   // Se muestran en el panel "Cambios pendientes" sobre Próxima visita.
   const pendingChangeProposals = useMemo(() =>
-    goLog.filter(g => {
+    [...goLog,...actionCompletion.candidates.filter(e=>!goLog.some(g=>g.id===e.id))].filter(g => {
       if (g.deleted) return false;
       if (!(g as any).changeProposal) return false;
       if (g.estado !== "propuesta_pendiente" && g.estado !== "propuesto") return false;
@@ -9823,7 +9831,7 @@ function HomeScreenContent() {
       if (isUserMode     && g.id.startsWith("go_booking_prv_")) return false;
       return true;
     }),
-  [goLog, isBusinessMode, isUserMode]);
+  [goLog, isBusinessMode, isUserMode, actionCompletion.candidates]);
 
   // ── PENDIENTES DE ACEPTACIÓN — lista unificada ───────────────────────
   // Agrupa: cambios propuestos (goLog) + reservas HOLD.
@@ -15132,7 +15140,7 @@ function HomeScreenContent() {
           • EMPRESA no configurada → "Configura tu empresa"
           • EMPRESA configurada → "Añade servicios" / "Gestiona reservas"
           • Cualquier panel expandido → workGuideHideAnim→0 (fade total)   */}
-      {!anyOperationalPanelOpen && (
+      {!anyOperationalPanelOpen && !actionCompletion.unresolved.length && !actionCompletion.pending.length && (
       <Animated.View testID="landing-general-help"
         onLayout={(e) => setLandingHelpH(e.nativeEvent.layout.height)}
         pointerEvents={anyOperationalPanelOpen ? "none" : "box-none"}
@@ -16211,6 +16219,43 @@ function HomeScreenContent() {
         </>
       )}
 
+      {!anyOverlayOpen && !rutasMode && !goAuthOpen && authBootstrapComplete && <LandingActionCompletion
+        model={actionCompletion} lang={lang} availableWidth={screen.width-insets.left-insets.right}
+        frame={completionFrame({width:screen.width,left:insets.left,right:insets.right,
+          safeTop:Math.max(insets.top+8,closeQrY+closeQrSize+8,(titleBottomLocalY ?? 0)+8),
+          commandsTop:toLandingRootRect(landingPanels.commands).y+landingOffsetY,
+          header:{x:handedness==="right"?insets.left+closeHeaderHeight+20:closeQrX+closeQrSize+closeQrHit+8,
+            y:closeQrY,width:Math.max(44,screen.width-insets.left-insets.right-closeHeaderHeight-closeQrSize-closeQrHit-52),height:44},
+          open:anyOperationalPanelOpen,
+          openHeight:Math.min(landingPanels.region.height,Math.max(landingNextHeight,landingPendingHeight+landingPendingOffset))})}
+        onPendingList={()=>{setListFilter("pendiente");setListOpen(true);}}
+        onPropose={entry=>{
+          const scope=actionCompletion.scope;if(!scope)return;
+          currentReceivedIdRef.current=entry.id;proposalReturnRef.current="landing";
+          setCalOpen(true);
+          calFlow.open({startAt:"date",initialDateISO:entry.dateISO,initialDateDraft:entry.date,
+            initialTime:entry.time,initialDuration:entry.duration,
+            onCancel:()=>setCalOpen(false),
+            onSave:r=>Alert.alert(lang==="en"?"Confirm change proposal":"Confirmar propuesta de cambio",
+              r.dateISO+" · "+r.time,[
+                {text:lang==="en"?"Cancel":"Cancelar",style:"cancel",onPress:()=>setCalOpen(false)},
+                {text:lang==="en"?"Confirm proposal":"Confirmar propuesta",onPress:async()=>{
+                  try{await assertTaskUser(scope.userId);}catch{setCalOpen(false);return;}
+                  if(!actionCompletion.active(scope)){setCalOpen(false);return;}
+                  if((entry as CompletionEntry).demoLocal && entry.reservationId && entry.businessId && ownerDemo.demo){
+                    const repository=ownerDemo.catalog?createDemoCatalogBookingRepository(ownerDemo.catalog):createDemoBookingRepository(ownerDemo.demo);
+                    void repository.proposeChange(entry.reservationId,entry.businessId,{
+                      dateISO:r.dateISO,date:r.dateDraft,time:r.time,duration:r.duration,proposedAt:Date.now(),
+                      originalDateISO:entry.dateISO,originalDate:entry.date,originalTime:entry.time,originalDuration:entry.duration,
+                    }).then(()=>setCalOpen(false)).catch(error=>Alert.alert("GO",error.message));
+                  }else{
+                    const latest=actionCompletion.candidates.find(e=>e.id===entry.id);
+                    if(!latest || completionSchedule(latest)!==completionSchedule(entry)){Alert.alert("GO","La acción ha cambiado. Revisa sus datos.");setCalOpen(false);return;}
+                    sendSuggestChangeFromCal(r);
+                  }
+                }}
+              ])});
+        }}/>}
       {/* FIXED LOCATION ROW — removed. Map/Search/AQUÍ now live in the MAPA orbital satellite sub-layer. */}
       {false && (
       <Animated.View
@@ -20981,6 +21026,10 @@ function HomeScreenContent() {
 
               const clientEntry: import("../components/AgendaOperativa").GoEntry = {
                 id: clientEntryId,
+                ownerUserId: booking.customerId,
+                actionContext: "live:USER",
+                startDatetime: booking.startDatetime,
+                endDatetime: booking.endDatetime,
                 intentKey: "reserva",
                 intentLabel: t('biz_booking_intent_label'),
                 color: biz.bookingColor,
@@ -21922,8 +21971,9 @@ function HomeScreenContent() {
             // Orden canónico (de pulgar hacia el centro):
             //   Diestro  derecha→izquierda: Todos · Aceptados · Pendientes · Rechazados · Eliminados · Expandir
             //   Zurdo    izquierda→derecha: Expandir · Eliminados · Rechazados · Pendientes · Aceptados · Todos
-            const countPendiente = goLog.filter((g) => !g.deleted && g.estado === "pendiente").length;
-            const countPropuesta = goLog.filter((g) => !g.deleted && (g.estado === "propuesto" || g.estado === "propuesta_pendiente")).length;
+            const resolutionEntries = [...goLog,...actionCompletion.candidates.filter(entry=>!goLog.some(g=>g.id===entry.id) && (actionCompletion.status(entry)==="pending" || !!entry.changeProposal))];
+            const countPendiente = resolutionEntries.filter(g=>!g.deleted && g.estado!=="rechazado" && (actionCompletion.status(g)==="pending" || g.estado==="pendiente" && (!g.dateISO || !g.time))).length;
+            const countPropuesta = resolutionEntries.filter((g) => !g.deleted && (g.estado === "propuesto" || g.estado === "propuesta_pendiente")).length;
             const filterDefs = [
               { k: "todos" as const,     icon: "list" as const,       label: t('filter_todos'),       color: "#ffffff", iconOn: "#0a0a0a", count: 0 },
               { k: "aceptado" as const,  icon: "check" as const,      label: t('status_accepted'),  color: "#16a34a", iconOn: "#ffffff", count: 0 },
@@ -22786,7 +22836,8 @@ function HomeScreenContent() {
           //   • Resto      → excluye papelera y aplica el filtro de estado.
           const isPapelaraView = listFilter === "papelera";
           const inPapelera = (g: typeof goLog[number]) => !!(g.deleted || g.estado === "rechazado");
-          const filtered = goLog.filter((g) => {
+          const listEntries = [...goLog,...actionCompletion.candidates.filter(entry=>!goLog.some(g=>g.id===entry.id) && (actionCompletion.status(entry)==="pending" || !!entry.changeProposal))];
+          const filtered = listEntries.filter((g) => {
             if (isPapelaraView) {
               if (!inPapelera(g)) return false;
             } else {
@@ -22797,6 +22848,8 @@ function HomeScreenContent() {
               if (isUserMode     && g.id.startsWith("go_booking_prv_")) return false;
               if (listFilter === "propuesta") {
                 if (!["propuesto", "propuesta_pendiente"].includes(g.estado)) return false;
+              } else if (listFilter === "pendiente") {
+                if (actionCompletion.status(g) !== "pending" && (g.estado !== "pendiente" || !!g.dateISO && !!g.time)) return false;
               } else if (listFilter !== "todos" && g.estado !== listFilter) return false;
             }
             // Filtro por actividad: independiente del filtro de estado

@@ -10,7 +10,7 @@ const plain=value=>JSON.parse(JSON.stringify(value));
 function load(name,imports={}) { const exports={}; const text=ts.transpileModule(readFileSync(name,"utf8"),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
   vm.runInNewContext(text,{exports,require:key=>{if(key in imports)return imports[key];throw Error("External/runtime dependency forbidden: "+key);},console,Date,Intl,Set,Map});return exports; }
 const storeModule=load("data/businessDemoStore.ts");
-const repoModule=load("data/demoBookingRepository.ts",{"./businessDemoStore":storeModule});
+const repoModule=load("data/demoBookingRepository.ts",{"./businessDemoStore":storeModule,"./bookingServices":load("data/bookingServices.ts")});
 const initial={businessName:"",address:"",cartaUrl:"",sectorId:null,subId:null,plantillaItems:[],activeDays:[],openFrom:"09:00",openTo:"18:00",daySchedules:{},services:[],paymentPolicy:0,approvalPolicy:0,cancelPolicy:0,bookingEnabled:false,completedSteps:[],paymentMethod:null,isBusinessActive:false,staffSchedules:{}};
 function fixture(userId=owner,shared=new Map()) {let allowed=true,now=Date.parse("2030-01-07T08:00:00"); const reads=[],writes=[];
   const storage={async getItem(key){reads.push(key);return shared.get(key)??null;},async setItem(key,value){writes.push(key);shared.set(key,value);}};
@@ -57,3 +57,46 @@ test("legacy unassigned appointments preserve state-only edits but rescheduling 
 
 test("confirmation retry preserves the same booking and both calendar projections",async()=>{const f=fixture();await configured(f);const hold=await f.repo.createHold(await inputFor(f));const input={...hold.booking,status:"CONFIRMED",holdExpiresAt:undefined};const [first,second]=await Promise.all([f.repo.claimSlot(input),f.repo.claimSlot(input)]);assert.equal(first.booking.id,second.booking.id);const data=f.store.getSnapshot();assert.equal(data.bookings.length,1);assert.equal(data.reservations.length,1);assert.equal(data.entries.length,1);assert.equal(f.repo.getCustomerEntries().length,1);const restored=f.make();await restored.load();assert.equal(restored.getSnapshot().bookings[0].id,first.booking.id);});
 test("confirmation cannot replace the professional attached to the held appointment",async()=>{const f=fixture();await configured(f);const hold=await f.repo.createHold(await inputFor(f));const other=(await f.repo.getStaff(f.store.businessId))[1];await assert.rejects(f.repo.claimSlot({...hold.booking,staffId:other.id,status:"CONFIRMED",holdExpiresAt:undefined}),/selección/);assert.equal(f.store.getSnapshot().bookings[0].status,"HOLD");});
+
+async function multiInput(f,staffIndex=0,start="10:00"){
+  const items=await f.repo.getBookableItems(f.store.businessId),selection=load("data/bookingServices.ts").summarizeBookingServices(items,items.map(item=>item.id));
+  const base=await inputFor(f,staffIndex,start),end=new Date(base.startDatetime);end.setMinutes(end.getMinutes()+selection.item.durationMinutes);
+  return {...base,services:selection.services,endDatetime:`2030-01-07T${String(end.getHours()).padStart(2,"0")}:${String(end.getMinutes()).padStart(2,"0")}:00`};
+}
+test("multi-service booking survives Reload, floor saves and cancellation with one appointment per calendar",async()=>{
+  const f=fixture();await configured(f);const before=plain(f.store.getSnapshot().config.services),input=await multiInput(f),result=await confirm(f,input);
+  let data=f.store.getSnapshot();assert.equal(data.bookings.length,1);assert.equal(data.bookings[0].services.length,2);assert.equal(data.bookings[0].services.reduce((n,s)=>n+s.price,0),32);assert.equal(data.bookings[0].endDatetime,"2030-01-07T11:30:00");assert.equal(data.entries.length,1);assert.equal(data.entries[0].duration,"90");assert.equal(data.entries[0].intentLabel,"Corte DEMO + Tinte DEMO");assert.equal(data.entries[0].staffId,input.staffId);assert.equal(f.repo.getCustomerEntries().length,1);
+  const restored=f.make();await restored.load();const repo=repoModule.createDemoBookingRepository(restored,{now:()=>Date.parse("2030-01-07T08:00:00")});assert.deepEqual(plain((await repo.getMyBookings())[0].services),plain(data.bookings[0].services));
+  const reservation=plain(restored.getSnapshot().reservations[0]);delete reservation.services;
+  await restored.saveReservations(restored.planId,[{...reservation,status:"pendiente"}]);assert.equal(restored.getSnapshot().bookings[0].services.length,2);
+  await repo.cancelCustomerEntry(reservation.id);data=restored.getSnapshot();assert.equal(data.bookings.length,1);assert.equal(data.bookings[0].id,result.booking.id);assert.equal(data.bookings[0].status,"CANCELLED");assert.equal(data.reservations[0].services.length,2);assert.deepEqual(plain(data.config.services),before);
+  assert.equal((await repo.getAllSlots(restored.businessId,input.bookableItemId,"2030-01-07",input.staffId,input.services.map(s=>s.id))).find(s=>s.startDatetime.includes("T10:30")).isAvailable,true);
+});
+test("multi-service availability and atomic claims block the entire accumulated interval",async()=>{
+  const f=fixture();await configured(f);const input=await multiInput(f),hold=await f.repo.createHold(input);assert.equal(hold.ok,true);
+  const conflict=await f.repo.createHold(await inputFor(f,0,"11:00"));assert.equal(conflict.ok,false);
+  assert.equal((await f.repo.createHold(await inputFor(f,1,"11:00"))).ok,true);
+  assert.equal((await f.repo.createHold(await inputFor(f,0,"11:30"))).ok,true);
+  const slots=await f.repo.getAllSlots(f.store.businessId,input.bookableItemId,"2030-01-07",input.staffId,input.services.map(s=>s.id));assert.equal(slots.find(s=>s.startDatetime.includes("T10:30")).isAvailable,false);
+});
+test("multi-service no-preference chooses one professional qualified for every selected service",async()=>{
+  const f=fixture();await configured(f);const group=f.store.getSnapshot().config.plantillaItems[0];await f.store.updateConfig({plantillaItems:[{...group,staffServices:[["Corte DEMO"],["Tinte DEMO"],["Corte DEMO","Tinte DEMO"],["Corte DEMO"]]}]});
+  const input=await multiInput(f),ids=input.services.map(s=>s.id),staff=await f.repo.getStaff(f.store.businessId);
+  assert.ok((await f.repo.getAllSlots(f.store.businessId,input.bookableItemId,"2030-01-07",staff[0].id,ids)).every(s=>!s.isAvailable));
+  const result=await f.repo.createHold({...input,staffId:undefined});assert.equal(result.ok,true);assert.equal(result.booking.staffId,staff[2].id);assert.equal(result.booking.elementId,"puesto_2");
+});
+test("multi-service total duration must fit the full company and professional shift",async()=>{
+  const f=fixture();await configured(f);await f.store.updateConfig({openFrom:"09:00",openTo:"10:00"});const input=await multiInput(f,0,"09:00"),ids=input.services.map(s=>s.id);
+  assert.equal((await f.repo.getAllSlots(f.store.businessId,input.bookableItemId,"2030-01-07",input.staffId,ids)).length,0);await assert.rejects(f.repo.createHold(input),/no está disponible/);
+});
+test("multi-service rejects duplicates, foreign IDs, shortened intervals and changing a held selection",async()=>{
+  const f=fixture();await configured(f);const input=await multiInput(f);
+  await assert.rejects(f.repo.createHold({...input,services:[input.services[0],input.services[0]]}),/duplicada/);
+  await assert.rejects(f.repo.createHold({...input,services:[input.services[0],{...input.services[1],id:"foreign"}]}),/Servicio DEMO/);
+  await assert.rejects(f.repo.createHold({...input,endDatetime:"2030-01-07T10:30:00"}),/horario válido/);assert.equal(f.store.getSnapshot().bookings.length,0);
+  const hold=await f.repo.createHold(input);await assert.rejects(f.repo.claimSlot({...hold.booking,services:undefined,status:"CONFIRMED"}),/selección/);assert.equal(f.store.getSnapshot().bookings.length,1);
+});
+test("multi-service concurrent holds and confirmation retries never duplicate records",async()=>{
+  const f=fixture();await configured(f);const input=await multiInput(f),holds=await Promise.all([f.repo.createHold(input),f.repo.createHold(input)]);assert.equal(holds.filter(r=>r.ok).length,1);
+  const hold=holds.find(r=>r.ok),confirmInput={...hold.booking,status:"CONFIRMED",holdExpiresAt:undefined};const replies=await Promise.all([f.repo.claimSlot(confirmInput),f.repo.claimSlot(confirmInput)]);assert.equal(replies[0].booking.id,replies[1].booking.id);assert.equal(f.store.getSnapshot().bookings.length,1);assert.equal(f.store.getSnapshot().reservations.length,1);assert.equal(f.store.getSnapshot().entries.length,1);
+});

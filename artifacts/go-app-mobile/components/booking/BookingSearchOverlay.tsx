@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { LinearGradient } from "expo-linear-gradient";
 import {
@@ -33,6 +33,7 @@ import {
   computeRefundInfo,
   createHold,
   getAllSlots,
+  requireMultiServiceBookingContract,
   getActivebusinesses,
   getBookableItems,
   getStaff,
@@ -49,6 +50,7 @@ import { formatISODate, getToday } from "@/lib/time";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { MyBookingsList } from "@/components/booking/MyBookingsList";
 import type { DemoBookingRepository } from "@/data/demoBookingRepository";
+import { summarizeBookingServices, staffSupportsBookingServices, type BookingService } from "@/data/bookingServices";
 
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get("window");
 
@@ -456,6 +458,11 @@ export function BookingSearchOverlay({
   const [recentBizs, setRecentBizs] = useState<Business[]>([]);
   const [items, setItems] = useState<BookableItem[]>([]);
   const [selectedItem, setSelectedItem] = useState<BookableItem | null>(null);
+  const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([]);
+  const [selectedServices, setSelectedServices] = useState<BookingService[]>([]);
+  const serviceSelection = useMemo(() => {
+    try { return summarizeBookingServices(items, selectedServiceIds); } catch { return null; }
+  }, [items, selectedServiceIds]);
   const [staffList, setStaffList] = useState<Staff[]>([]);
   const [selectedStaff, setSelectedStaff] = useState<Staff | null | "none">(null);
   const [selectedDate, setSelectedDate] = useState(formatISODate(getToday()));
@@ -494,6 +501,7 @@ export function BookingSearchOverlay({
       setResults([]);
       setSelectedBusiness(null);
       setSelectedItem(null);
+      setSelectedServiceIds([]); setSelectedServices([]);
       setStaffList([]);
       setSelectedStaff(null);
       setActiveHold(null);
@@ -614,6 +622,7 @@ export function BookingSearchOverlay({
       selectedItem.id,
       selectedDate,
       staffId,
+      selectedServices.map(service => service.id),
     );
     console.log("[loadSlots] slots totales →", raw.length,
       "| disponibles →", raw.filter(s => s.isAvailable).length,
@@ -643,7 +652,7 @@ export function BookingSearchOverlay({
 
     setSlots(raw);
     setLoadingSlots(false);
-  }, [selectedBusiness, selectedItem, selectedDate, selectedStaff, demoRepository]);
+  }, [selectedBusiness, selectedItem, selectedDate, selectedStaff, selectedServices, demoRepository]);
 
   useEffect(() => {
     if (step === "slots") loadSlots();
@@ -652,6 +661,7 @@ export function BookingSearchOverlay({
   const handleSelectBusiness = (b: Business) => {
     Haptics.selectionAsync().catch(() => {});
     setSelectedBusiness(b);
+    setItems([]); setSelectedItem(null); setSelectedServiceIds([]); setSelectedServices([]); setSelectedStaff(null);
     if (!demoRepository) {
       onProviderSelected?.(b);
       recordBusinessVisit(b.id).catch(() => {});
@@ -661,9 +671,26 @@ export function BookingSearchOverlay({
 
   const handleSelectItem = (item: BookableItem) => {
     Haptics.selectionAsync().catch(() => {});
-    setSelectedItem(item);
+    setSelectedServiceIds(current => current.includes(item.id) ? current.filter(id => id !== item.id) : [...current, item.id]);
+  };
+
+  const savingServices = useRef(false);
+  const serviceSaveScope = useRef("");
+  serviceSaveScope.current = JSON.stringify([visible, selectedBusiness?.id, selectedServiceIds, !!demoRepository]);
+  const handleSaveServices = async () => {
+    if (!serviceSelection || savingServices.current) return;
+    const scope = serviceSaveScope.current;
+    savingServices.current = true;
+    try {
+      if (!demoRepository && serviceSelection.services.length > 1) await requireMultiServiceBookingContract();
+    } catch (error) {
+      Alert.alert("Reserva de varios servicios", error instanceof Error ? error.message : "No se pudo comprobar el servidor. La selección se conserva.");
+      return;
+    } finally { savingServices.current = false; }
+    if (scope !== serviceSaveScope.current) return;
+    setSelectedItem(serviceSelection.item);
+    setSelectedServices(serviceSelection.services);
     setSelectedStaff(null);
-    // Siempre muestra el paso de profesional (incluye "Sin preferencia" aunque no haya staff)
     goToStep("professional", "forward");
   };
 
@@ -693,6 +720,7 @@ export function BookingSearchOverlay({
       const result = await (demoRepository?.createHold ?? createHold)({
         businessId: selectedBusiness.id,
         bookableItemId: selectedItem.id,
+        ...(selectedServices.length > 1 ? { services: selectedServices } : {}),
         customerId: demoRepository?.ownerUserId ?? "me",
         staffId,
         startDatetime: slot.startDatetime,
@@ -787,6 +815,11 @@ export function BookingSearchOverlay({
       }
 
       const confirmed = result.booking;
+      const confirmedItem = confirmed.services?.length ? summarizeBookingServices(
+        confirmed.services.map(service => ({ ...selectedItem, ...service, active: true, visible: true })),
+        confirmed.services.map(service => service.id),
+      ).item : selectedItem;
+      setSelectedItem(confirmedItem);
       setConfirmedBooking(confirmed);
       // Derive professional info BEFORE callback so caller also receives it
       const proNameForLog =
@@ -800,8 +833,8 @@ export function BookingSearchOverlay({
         // The local repository already projected this reservation to both DEMO calendars.
         setActiveHold(null);
       } else {
-        onBookingConfirmed?.(confirmed, selectedBusiness, selectedItem, proNameForLog);
-        syncBookingToGoLog(confirmed, selectedBusiness, selectedItem, proNameForLog, proIdForLog).catch(() => {});
+        onBookingConfirmed?.(confirmed, selectedBusiness, confirmedItem, proNameForLog);
+        syncBookingToGoLog(confirmed, selectedBusiness, confirmedItem, proNameForLog, confirmed.staffId ?? proIdForLog).catch(() => {});
       }
       goToStep("confirmed", "forward");
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -871,6 +904,7 @@ export function BookingSearchOverlay({
     setSearching(false);
     setSelectedBusiness(null);
     setSelectedItem(null);
+    setSelectedServiceIds([]); setSelectedServices([]);
     setStaffList([]);
     setSelectedStaff(null);
     setActiveHold(null);
@@ -904,7 +938,7 @@ export function BookingSearchOverlay({
     if (step === "slots") {
       // Volver al paso de profesional si hubo staff disponible, si no al de servicio
       const eligible = selectedItem
-        ? staffList.filter((s) => !s.serviceIds || s.serviceIds.length === 0 || s.serviceIds.includes(selectedItem.id))
+        ? staffList.filter(s => staffSupportsBookingServices(s, selectedServices.length ? selectedServices.map(service => service.id) : [selectedItem.id]))
         : [];
       goToStep(eligible.length > 0 ? "professional" : "item", "back");
       return;
@@ -928,7 +962,7 @@ export function BookingSearchOverlay({
 
   // Profesionales elegibles para el servicio seleccionado
   const eligibleStaff = selectedItem
-    ? staffList.filter((s) => !s.serviceIds || s.serviceIds.length === 0 || s.serviceIds.includes(selectedItem.id))
+    ? staffList.filter(s => staffSupportsBookingServices(s, selectedServices.length ? selectedServices.map(service => service.id) : [selectedItem.id]))
     : staffList;
 
   // Etiqueta del profesional elegido — siempre definida cuando hay selección
@@ -1228,7 +1262,11 @@ export function BookingSearchOverlay({
                     {items.map((item) => (
                       <TouchableOpacity
                         key={item.id}
-                        style={[s.serviceCard, { borderColor: `${accentColor}30` }]}
+                        testID={`booking-service-${item.id}`}
+                        accessibilityRole="checkbox"
+                        accessibilityLabel={trSector(item.title, lang)}
+                        accessibilityState={{ checked: selectedServiceIds.includes(item.id) }}
+                        style={[s.serviceCard, { borderColor: selectedServiceIds.includes(item.id) ? accentColor : `${accentColor}30`, ...(selectedServiceIds.includes(item.id) ? { backgroundColor: `${accentColor}16` } : {}) }]}
                         onPress={() => handleSelectItem(item)}
                         activeOpacity={0.72}
                       >
@@ -1260,12 +1298,18 @@ export function BookingSearchOverlay({
                           ) : (
                             <Text style={s.servicePriceFree}>{t("biz_free")}</Text>
                           )}
-                          <Feather name="chevron-right" size={18} color="rgba(255,255,255,0.20)" />
+                          <Feather name={selectedServiceIds.includes(item.id) ? "check-circle" : "circle"} size={18} color={selectedServiceIds.includes(item.id) ? accentColor : "rgba(255,255,255,0.20)"} />
                         </View>
                       </TouchableOpacity>
                     ))}
                   </ScrollView>
                 )}
+                <View style={{ paddingHorizontal: 20, paddingBottom: 12, gap: 8 }}>
+                  {serviceSelection && <Text testID="booking-services-total" style={s.summaryRowText}>{serviceSelection.services.length} · {serviceSelection.item.durationMinutes} min · {serviceSelection.item.priceKnown === false ? "—" : new Intl.NumberFormat(lang === "es" ? "es-ES" : "en-GB", { style: "currency", currency: serviceSelection.item.currency ?? "EUR" }).format(serviceSelection.item.price)}</Text>}
+                  <TouchableOpacity testID="booking-save-services" accessibilityRole="button" accessibilityLabel={t("save")} disabled={!serviceSelection} accessibilityState={{ disabled: !serviceSelection }} onPress={handleSaveServices} style={{ minHeight: 48, justifyContent: "center", alignItems: "center", borderRadius: 12, backgroundColor: accentColor, opacity: serviceSelection ? 1 : 0.4 }}>
+                    <Text style={{ fontWeight: "800", color: "#07151d" }}>{t("save")}</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
             )}
 

@@ -21,7 +21,7 @@ const hints = find(ast, node => ts.isJsxElement(node) &&
   node.getText(ast).includes("t('biz_configure_hint')"));
 assert.ok(hints, 'reuse the existing Landing hints block');
 const hintExpression = ts.isParenthesizedExpression(hints.parent) ? hints.parent.parent : hints.parent;
-assert.ok(ts.isBinaryExpression(hintExpression) && hintExpression.left.getText(ast) === '!anyOperationalPanelOpen', 'all general guidance is structurally absent while any operational panel is open');
+assert.ok(ts.isBinaryExpression(hintExpression) && hintExpression.left.getText(ast).startsWith('!anyOperationalPanelOpen &&'), 'all general guidance is structurally absent while any operational panel is open');
 const compile = value => ts.transpileModule(value, { compilerOptions: {
   target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React,
 } }).outputText;
@@ -52,6 +52,7 @@ function render({
   const element = (type, props, ...children) => ({ type, props: { ...props, children: children.flat(Infinity) } });
   const context = {
     exports: {}, module: { exports: {} },
+    actionCompletion: { unresolved: [], pending: [] },
     React: { createElement: element }, Animated: { View: 'Animated.View' }, View: 'View', Text: 'Text',
     goView, adminAccess: { checking }, requestedBusinessMode, businessAccess: { allowed: businessAllowed },
     bCfg: { isBusinessActive: configured, completedSteps },

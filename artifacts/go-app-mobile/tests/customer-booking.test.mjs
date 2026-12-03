@@ -22,7 +22,7 @@ function fixture() {
     ['go_bookable_items_v1', JSON.stringify([{ id: service, businessId: business, title: 'Cache local', active: true }])],
   ]);
   const calls = [];
-  const behavior = { businesses: [], services: [], status: 200 };
+  const behavior = { businesses: [], services: [], bookings: [], staff: [], availability: [], contractReady: false, bookingReply: null, status: 200 };
   // Simulate the phone's +02:00 locale for zone-less slots, independently of CI.
   class PhoneDate extends Date {
     constructor(...args) {
@@ -55,11 +55,14 @@ function fixture() {
     fetch: async (url, init) => {
       calls.push({ url, init });
       if (behavior.status !== 200) return Response.json({ error: 'Backend unavailable' }, { status: behavior.status });
+      if (url.includes('/staff?')) return Response.json(behavior.staff);
+      if (url.includes('/availability?')) return Response.json(behavior.availability);
+      if (url.includes('/booking-capabilities')) return behavior.contractReady ? Response.json({version:2,multiService:true}) : Response.json({code:'MULTI_SERVICE_UNAVAILABLE'}, {status:503});
       if (init.method === 'POST') {
         assert.equal(new Headers(init.headers).get('Authorization'), 'Bearer test-only');
-        return Response.json([{ id: booked, ...JSON.parse(init.body) }], { status: 201 });
+        return Response.json([behavior.bookingReply ?? { id: booked, ...JSON.parse(init.body) }], { status: 201 });
       }
-      return Response.json(url.includes('/services') ? behavior.services : behavior.businesses);
+      return Response.json(url.includes('/services') ? behavior.services : url.includes('/bookings') ? behavior.bookings : behavior.businesses);
     },
   };
   sessionApi = loadAuthSession(context, storageApi);
@@ -172,4 +175,57 @@ test('UTC transport crossing midnight returns the selected local calendar day an
   assert.equal(entry.time, '00:30');
   assert.equal(entry.startTime, '00:30');
   assert.equal(entry.endTime, '01:30');
+});
+
+
+test('multi-service confirmation against an old contract makes no booking write and preserves the HOLD', async () => {
+ const f=fixture(),hold={...candidate,status:'HOLD'},services=[{id:service,title:'Corte',durationMinutes:30,price:12},{id:business,title:'Tinte',durationMinutes:30,price:20}];
+ f.storage.set('go_bookings_v1',JSON.stringify([hold]));
+ await assert.rejects(f.api.checkAndClaimBookingSlot({...candidate,services}),error=>error.code==='MULTI_SERVICE_UNAVAILABLE');
+ assert.equal(f.calls.length,1);assert.ok(f.calls[0].url.endsWith("/booking-capabilities"));assert.deepEqual(JSON.parse(f.storage.get('go_bookings_v1')),[hold]);
+});
+
+test('v2 transport preserves all services, UTC interval, stable retry identity and canonical response',async()=>{
+ const f=fixture(),second=business,services=[{id:service,title:'Corte',durationMinutes:30,price:12},{id:second,title:'Tinte',durationMinutes:60,price:20}];
+ f.behavior.contractReady=true;
+ f.behavior.bookingReply={id:booked,business_id:business,service_id:service,service_ids:[service,second],customer_id:user,
+  starts_at:'2035-10-07T08:00:00Z',ends_at:'2035-10-07T09:30:00Z',status:'CONFIRMED',
+  service_details:services,total_price:32,total_duration_minutes:90,currency:'EUR'};
+ const input={...candidate,services,endDatetime:'2035-10-07T11:30:00'};
+ f.storage.set('go_bookings_v1',JSON.stringify([{...input,status:'HOLD'}]));
+ const first=await f.api.checkAndClaimBookingSlot(input),secondResult=await f.api.checkAndClaimBookingSlot(input);
+ assert.equal(first.ok,true);assert.equal(secondResult.booking.id,first.booking.id);assert.equal(first.booking.services.length,2);
+ const writes=f.calls.filter(call=>call.init.method==='POST');assert.equal(writes.length,2);
+ const body=JSON.parse(writes[0].init.body);assert.deepEqual(body.service_ids,[service,second]);assert.equal(body.request_key,candidate.id);
+ assert.equal(body.ends_at,'2035-10-07T09:30:00.000Z');assert.equal('price' in body,false);assert.equal('services' in body,false);
+ assert.equal(JSON.parse(writes[1].init.body).request_key,body.request_key);assert.deepEqual(JSON.parse(f.storage.get('go_bookings_v1')),[]);
+ f.behavior.bookings=[f.behavior.bookingReply];const reopened=await f.api.getLiveCustomerBookings();
+ assert.deepEqual(plain(reopened[0].services),services.map(service=>({...service,priceKnown:true})));assert.equal(reopened[0].endDatetime,input.endDatetime);
+});
+
+test('malformed multi-service selections and missing stable request keys cannot write',async()=>{
+ for(const patch of [{services:[]},{services:[{id:service},{id:service}]},{services:[{id:service},{id:'demo'}]},
+  {id:undefined,services:[{id:service},{id:business}]}]){
+  const f=fixture();await assert.rejects(f.api.checkAndClaimBookingSlot({...candidate,...patch}));assert.equal(f.calls.length,0);
+ }
+});
+
+test('v2 response cannot silently discard a selected service',async()=>{
+ const f=fixture();f.behavior.contractReady=true;
+ await assert.rejects(f.api.checkAndClaimBookingSlot({...candidate,services:[{id:service},{id:business}]}),error=>error.code==='INVALID_BOOKING_CONTRACT');
+ assert.equal(f.calls.filter(call=>call.init.method==='POST').length,1);
+});
+
+test('live slot preview uses aggregate duration, every specialty and the whole busy interval',async()=>{
+ const f=fixture(),pro=booked;
+ f.behavior.services=[{id:service,business_id:business,name:'Corte',duration_minutes:30,price:12,active:true},
+  {id:user,business_id:business,name:'Tinte',duration_minutes:60,price:20,active:true}];
+ f.behavior.staff=[{id:pro,business_id:business,display_name:'Profesional',active:true,ui_metadata:{serviceIds:[service,user]}}];
+ const day='2035-10-07',weekday=new f.Date(day+'T00:00:00').getDay();
+ f.behavior.availability=[{id:'shift',business_id:business,staff_id:pro,weekday,start_time:'09:00:00',end_time:'12:00:00',active:true}];
+ f.behavior.bookings=[{id:service,business_id:business,service_id:service,staff_id:pro,customer_id:user,
+  starts_at:'2035-10-07T08:00:00Z',ends_at:'2035-10-07T08:15:00Z',status:'CONFIRMED'}];
+ const slots=await f.api.getAllSlots(business,service,day,pro,[service,user]);
+ assert.equal(slots.length,2);assert.equal(slots[0].startDatetime,day+'T09:00:00');assert.equal(slots[0].endDatetime,day+'T10:30:00');assert.equal(slots[0].isAvailable,false);assert.equal(slots[1].isAvailable,true);
+ f.behavior.staff[0].ui_metadata.serviceIds=[service];assert.deepEqual(plain(await f.api.getAllSlots(business,service,day,pro,[service,user])),[]);
 });

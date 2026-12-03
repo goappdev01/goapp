@@ -6,6 +6,7 @@ import type { GoEntry } from "@/components/AgendaOperativa";
 export type DemoReservation = FloorReservation & {
   dateISO?: string; durationMinutes?: number; endDatetime?: string; serviceId?: string; staffId?: string;
   bookingId?: string; customerId?: string; professionalName?: string;
+  changeProposal?: GoEntry["changeProposal"]; services?: Booking["services"];
 };
 export type DemoBooking = Booking & { elementId?: string; professionalName?: string; serviceTitle?: string; createdAt?: number; source?: "floor" | "customer" };
 type Storage = { getItem: (key: string) => Promise<string | null>; setItem: (key: string, value: string) => Promise<void> };
@@ -278,7 +279,7 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
   const bookingForReservation = (reservation: DemoReservation): DemoBooking => {
     const start = stamp(reservation.dateISO ?? "", reservation.time), duration = reservation.durationMinutes ?? 30;
     return { id: reservationBookingId(reservation), businessId,
-      bookableItemId: reservation.serviceId ?? "demo_floor_service", customerId: reservation.customerId ?? ownerUserId,
+      bookableItemId: reservation.serviceId ?? "demo_floor_service", services: reservation.services && clone(reservation.services), customerId: reservation.customerId ?? ownerUserId,
       staffId: reservation.staffId, elementId: reservation.elementId, professionalName: reservation.professionalName,
       startDatetime: start, endDatetime: reservation.endDatetime ?? addMinutes(start, duration), unitsReserved: 1, peopleCount: 1,
       status: reservation.status === "cancelada" ? "CANCELLED" : reservation.status === "confirmada" ? "CONFIRMED" : "HOLD",
@@ -295,7 +296,9 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
       contactName: reservation.customerName, phone: "", estado: reservation.status === "confirmada" ? "aceptado" : reservation.status === "cancelada" ? "rechazado" : "pendiente",
       bookingStatus: reservation.status, createdAt: reservation.createdAt, notes: reservation.notes, businessId, ownerUserId,
       serviceId: reservation.serviceId ?? booking?.bookableItemId, staffId: reservation.staffId ?? booking?.staffId,
-      professionalName: reservation.professionalName ?? booking?.professionalName, demoLocal: true } as GoEntry;
+      professionalName: reservation.professionalName ?? booking?.professionalName, demoLocal: true,
+      startDatetime: booking?.startDatetime, endDatetime: reservation.endDatetime ?? booking?.endDatetime,
+      ...(reservation.changeProposal ? {changeProposal:reservation.changeProposal,estado:"propuesta_pendiente"} : {}) } as GoEntry;
   };
   const refreshPlanStatuses = (data: BusinessDemoData) => {
     if (!data.plan) return;
@@ -383,7 +386,7 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
         const previous = data.reservations.find(value => value.id === reservation.id);
         const element = data.plan?.elements.find(value => value.id === reservation.elementId);
         const professional = professionals.find(person => businessDemoProfessionalElement(data, person)?.id === element?.id);
-        return { ...clone(reservation), customerId: ownerUserId, durationMinutes: reservation.durationMinutes ?? previous?.durationMinutes ?? 30,
+        return { ...clone(reservation), customerId: ownerUserId, serviceId: reservation.serviceId ?? previous?.serviceId, services: clone(reservation.services ?? previous?.services ?? null) ?? undefined, durationMinutes: reservation.durationMinutes ?? previous?.durationMinutes ?? 30,
           staffId: reservation.staffId ?? previous?.staffId ?? (previous ? undefined : professional?.id),
           professionalName: reservation.professionalName ?? previous?.professionalName ?? (previous ? undefined : professional?.name) };
       });
@@ -395,7 +398,7 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
         const previous = data.reservations.find(existing => existing.id === reservation.id);
         const previousBooking = previous && bookingForReservation(previous);
         const selectionChanged = !previousBooking || proposed.startDatetime !== previousBooking.startDatetime || proposed.endDatetime !== previousBooking.endDatetime
-          || proposed.bookableItemId !== previousBooking.bookableItemId || proposed.staffId !== previousBooking.staffId || proposed.elementId !== previousBooking.elementId;
+          || proposed.bookableItemId !== previousBooking.bookableItemId || JSON.stringify(proposed.services ?? null) !== JSON.stringify(previousBooking.services ?? null) || proposed.staffId !== previousBooking.staffId || proposed.elementId !== previousBooking.elementId;
         if (reservation.status !== "cancelada" && selectionChanged) {
           if (Date.parse(proposed.startDatetime) <= Date.now()) throw new Error("Elige una hora futura para la nueva reserva DEMO.");
           const element = data.plan!.elements.find(value => value.id === reservation.elementId)!;
@@ -413,9 +416,12 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
             if (assigned?.id !== element.id) throw new Error("El profesional no corresponde a este puesto DEMO.");
           }
           if (reservation.serviceId && reservation.serviceId !== "demo_floor_service") {
-            const service = data.config.services.find(value => demoNamedId(businessId,"service",value.name) === reservation.serviceId);
-            if (!service || service.duration !== reservation.durationMinutes || service.price < 0
-              || professional && professional.serviceIds?.length && !professional.serviceIds.includes(reservation.serviceId))
+            const ids = reservation.services?.map(value => value.id) ?? [reservation.serviceId];
+            const services = ids.map(id => data.config.services.find(value => demoNamedId(businessId,"service",value.name) === id));
+            if (!ids.length || ids[0] !== reservation.serviceId || new Set(ids).size !== ids.length
+              || services.some(service => !service || service.price < 0)
+              || services.reduce((total, service) => total + (service?.duration ?? 0), 0) !== reservation.durationMinutes
+              || professional && professional.serviceIds?.length && ids.some(id => !professional.serviceIds!.includes(id)))
               throw new Error("Servicio o duración DEMO no disponible para este profesional.");
           }
           const start = Number(reservation.time.slice(0,2))*60 + Number(reservation.time.slice(3,5));
