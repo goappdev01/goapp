@@ -30,6 +30,10 @@ function dataFixture(rows = []) {
   const context = { exports: {}, require(name) {
     if (name === '@react-native-async-storage/async-storage') return { default: { getItem: async key => storage.get(key) ?? null } };
     if (name === '@/lib/authSession') return auth;
+    if (name === './businessEnrollmentDraft') return {
+      getBusinessEnrollmentIntent: async () => id,
+      clearBusinessEnrollmentIntent: async () => {},
+    };
     if (name === './booking') return {
       BookingApiError: class extends Error { constructor(message, status, code) { super(message); this.status = status; this.code = code; } },
       getAuthenticatedUserId: async () => (await auth.readAuthSession())?.user.id ?? null,
@@ -84,6 +88,9 @@ test('approved trial starts on approval and an expired trial never grants busine
   const current = f.api.resolveBusinessAccess([{ id, verified: true, trial: {
     ...trial, trial_ends_at: '2099-01-01T00:00:00.000Z' } }], user);
   assert.equal(current.status, 'verificada');
+  assert.equal(f.api.resolveBusinessAccess([{ id, verified: false, trial: { status: 'suspended' } }], user).status, 'suspendida');
+  assert.equal(f.api.resolveBusinessAccess([{ id, verified: true }, { id: '33333333-3333-4333-8333-333333333333', verified: false }], user,
+    '33333333-3333-4333-8333-333333333333').status, 'pendiente_verificacion');
 });
 
 test('personal mode remains accessible; pending business and loading/error states never mount private content', () => {
@@ -121,9 +128,18 @@ test('enrollment submits fiscal fields under the existing identity and stores no
   assert.equal(f.calls.length, 1);
 });
 
+test('trial acceptance attaches to an old owned pending company without creating another', async () => {
+  const f = dataFixture([{ id, verified: false }]);
+  const accepted = await f.api.acceptBusinessTrial(id);
+  assert.equal(accepted.id, id);
+  assert.equal(f.calls[0][0], '/supabase/manage/trial/accept');
+  assert.deepEqual(JSON.parse(f.calls[0][1].body), { terms_version: 'go-trial-v1', business_id: id });
+});
+
 function providerFixture() {
   let cursor = 0, tree, queue = [];
   const slots = [], requests = [], sessionListeners = new Set();
+  const selections = new Map();
   let appListener;
   const mode = { activeMode: 'USER' };
   const same = (a, b) => a && b && a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
@@ -141,7 +157,17 @@ function providerFixture() {
     if (name === 'react') return { default: React, ...React };
     if (name === 'react-native') return { AppState: { currentState: 'active', addEventListener: (_event, listener) => { appListener = listener; return { remove() {} }; } } };
     if (name === './GoModeContext') return { useGoMode: () => mode };
-    if (name === '@/data/businessAccess') return { getBusinessAccess: () => { const next = deferred(); requests.push(next); return next.promise; } };
+    if (name === '@react-native-async-storage/async-storage') return { default: {
+      getItem: async key => selections.get(key) ?? null, setItem: async (key, value) => { selections.set(key, value); },
+    } };
+    if (name === '@/data/businessAccess') return {
+      getBusinessAccess: () => { const next = deferred(); requests.push(next); return next.promise; },
+      resolveBusinessAccess: (rows, userId, selectedId) => {
+        const business = selectedId === 'new' ? null : selectedId ? rows.find(row => row.id === selectedId) ?? null : rows[0] ?? null;
+        return { userId, businesses: rows, business,
+          status: business?.verified ? 'verificada' : business ? 'pendiente_verificacion' : 'sin_empresa' };
+      },
+    };
     if (name === '@/lib/sessionEvents') return { onSessionChanged: listener => { sessionListeners.add(listener); return () => sessionListeners.delete(listener); } };
     throw new Error(`Unexpected import ${name}`);
   } };
@@ -149,14 +175,14 @@ function providerFixture() {
   const render = (effects = true) => { cursor = 0; queue = []; tree = context.exports.GoBusinessAccessProvider({ children: 'child' });
     if (effects) for (const run of queue) run(); return tree.props.value; };
   render();
-  return { requests, mode, render, commitEffects: () => { for (const run of queue) run(); }, event: () => { for (const listener of sessionListeners) listener(); },
+  return { requests, selections, mode, render, commitEffects: () => { for (const run of queue) run(); }, event: () => { for (const listener of sessionListeners) listener(); },
     backgroundReturn: () => { appListener('background'); appListener('active'); },
     unmount: () => { for (const slot of slots) slot?.cleanup?.(); } };
 }
 
 test('provider checks context before rendering business content and shares simultaneous checks', async () => {
   const f = providerFixture(); assert.equal(f.requests.length, 1);
-  const snapshot = { userId: user, business: { id, verified: true }, status: 'verificada' };
+  const snapshot = { userId: user, business: { id, verified: true }, businesses: [{ id, verified: true }], status: 'verificada' };
   f.requests[0].resolve(snapshot); await flush(); assert.equal(f.render().allowed, true);
   f.mode.activeMode = 'BUSINESS';
   const beforeEffects = f.render(false); assert.equal(beforeEffects.allowed, false); assert.equal(beforeEffects.loading, true);
@@ -165,16 +191,37 @@ test('provider checks context before rendering business content and shares simul
   assert.equal(a, b); assert.equal(f.requests.length, 2);
   f.requests[1].resolve(snapshot); await a; assert.equal(f.render().allowed, true);
   f.backgroundReturn(); assert.equal(f.render().allowed, false); assert.equal(f.requests.length, 3);
-  f.requests[2].resolve({ ...snapshot, business: { id, verified: false }, status: 'pendiente_verificacion' });
+  f.requests[2].resolve({ ...snapshot, business: { id, verified: false }, businesses: [{ id, verified: false }], status: 'pendiente_verificacion' });
   await flush(); assert.equal(f.render().allowed, false);
+  f.unmount();
+});
+
+test('selected company survives refresh and a pending or foreign company never inherits approval', async () => {
+  const f = providerFixture(), pending = '33333333-3333-4333-8333-333333333333';
+  const rows = [{ id, verified: true }, { id: pending, verified: false }];
+  f.requests[0].resolve({ userId: user, businesses: rows, business: rows[0], status: 'verificada' });
+  await flush();
+  await f.render().selectBusiness(pending);
+  assert.equal(f.render().snapshot.business.id, pending);
+  assert.equal(f.render().allowed, false);
+  assert.equal(f.selections.get(`go_selected_business_v1:${user}`), pending);
+  const refresh = f.render().refresh();
+  f.requests[1].resolve({ userId: user, businesses: rows, business: rows[0], status: 'verificada' });
+  await refresh;
+  assert.equal(f.render().snapshot.business.id, pending);
+  await f.render().selectBusiness(id);
+  assert.equal(f.render().allowed, true);
+  await f.render().beginNewBusiness();
+  assert.equal(f.render().snapshot.business, null);
+  assert.equal(f.render().allowed, false);
   f.unmount();
 });
 
 test('logout cancels old permission responses and network errors fail closed without deleting sessions', async () => {
   const f = providerFixture(); f.event(); assert.equal(f.requests.length, 2);
-  f.requests[0].resolve({ userId: user, business: { id, verified: true }, status: 'verificada' });
+  f.requests[0].resolve({ userId: user, business: { id, verified: true }, businesses: [{ id, verified: true }], status: 'verificada' });
   await flush(); assert.equal(f.render().allowed, false);
-  f.requests[1].resolve({ userId: null, business: null, status: 'sin_empresa' });
+  f.requests[1].resolve({ userId: null, business: null, businesses: [], status: 'sin_empresa' });
   await flush(); assert.equal(f.render().snapshot.userId, null);
   const pending = f.render().refresh(); f.requests[2].reject(new Error('offline')); await pending;
   const failed = f.render(); assert.equal(failed.allowed, false); assert.match(failed.error, /conexión/);

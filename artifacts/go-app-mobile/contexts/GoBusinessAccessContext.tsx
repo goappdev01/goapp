@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
-import { getBusinessAccess, type BusinessAccessSnapshot } from "@/data/businessAccess";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { getBusinessAccess, resolveBusinessAccess, type BusinessAccessSnapshot } from "@/data/businessAccess";
 import { onSessionChanged } from "@/lib/sessionEvents";
 import { useGoMode } from "./GoModeContext";
 
@@ -10,8 +11,12 @@ type BusinessAccessValue = {
   allowed: boolean;
   error: string | null;
   refresh: () => Promise<void>;
+  selectBusiness: (id: string) => Promise<void>;
+  beginNewBusiness: () => Promise<void>;
 };
-const Context = createContext<BusinessAccessValue>({ snapshot: null, loading: true, allowed: false, error: null, refresh: async () => {} });
+const Context = createContext<BusinessAccessValue>({ snapshot: null, loading: true, allowed: false, error: null,
+  refresh: async () => {}, selectBusiness: async () => {}, beginNewBusiness: async () => {} });
+const selectionKey = (userId: string) => `go_selected_business_v1:${userId}`;
 
 export function GoBusinessAccessProvider({ children }: { children: React.ReactNode }) {
   const { activeMode } = useGoMode();
@@ -24,12 +29,20 @@ export function GoBusinessAccessProvider({ children }: { children: React.ReactNo
   const revision = useRef(0);
   const inFlight = useRef<{ revision: number; promise: Promise<void> } | null>(null);
   const mounted = useRef(false);
+  const selection = useRef<{ userId: string; id: string } | null>(null);
   const refresh = useCallback((): Promise<void> => {
     const version = revision.current;
     if (inFlight.current?.revision === version) return inFlight.current.promise;
     setLoading(true);
     setError(null);
-    const promise = getBusinessAccess().then(result => {
+    const promise = getBusinessAccess().then(async result => {
+      if (!result.userId) { selection.current = null; return result; }
+      if (selection.current?.userId !== result.userId) {
+        const id = await AsyncStorage.getItem(selectionKey(result.userId));
+        selection.current = { userId: result.userId, id: id ?? "" };
+      }
+      return resolveBusinessAccess(result.businesses, result.userId, selection.current.id || undefined);
+    }).then(result => {
       if (mounted.current && version === revision.current) setSnapshot(result);
     }).catch(() => {
       if (mounted.current && version === revision.current) {
@@ -46,11 +59,25 @@ export function GoBusinessAccessProvider({ children }: { children: React.ReactNo
     inFlight.current = { revision: version, promise };
     return promise;
   }, []);
+  const selectBusiness = useCallback(async (id: string) => {
+    const current = snapshot;
+    if (!current?.userId) throw new Error("Inicia sesión para seleccionar una empresa.");
+    const latest = id === "new" || current.businesses.some(row => row.id === id)
+      ? current : await getBusinessAccess();
+    if (latest.userId !== current.userId) throw new Error("La sesión ha cambiado.");
+    const rows = latest.businesses;
+    if (id !== "new" && !rows.some(row => row.id === id)) throw new Error("Empresa no disponible para esta cuenta.");
+    await AsyncStorage.setItem(selectionKey(current.userId), id);
+    selection.current = { userId: current.userId, id };
+    setSnapshot(resolveBusinessAccess(rows, current.userId, id));
+  }, [snapshot]);
+  const beginNewBusiness = useCallback(() => selectBusiness("new"), [selectBusiness]);
 
   useEffect(() => {
     mounted.current = true;
     const unsubscribe = onSessionChanged(() => {
       revision.current++;
+      selection.current = null;
       setSnapshot(null);
       void refresh();
     });
@@ -69,7 +96,7 @@ export function GoBusinessAccessProvider({ children }: { children: React.ReactNo
   useEffect(() => { void refresh(); }, [activeMode, refresh]);
 
   const checking = loading || checkedMode !== activeMode;
-  return <Context.Provider value={{ snapshot, loading: checking, error, refresh,
+  return <Context.Provider value={{ snapshot, loading: checking, error, refresh, selectBusiness, beginNewBusiness,
     allowed: !checking && !error && snapshot?.status === "verificada" }}>{children}</Context.Provider>;
 }
 

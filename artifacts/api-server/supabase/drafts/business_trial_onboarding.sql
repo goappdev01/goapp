@@ -1,44 +1,7 @@
--- GO Empresa V1: borrador NO APLICADO. Antes de ejecutar: preflight del esquema
--- alojado, respaldo restaurable probado y autorización específica del propietario.
--- No ejecutar sobre DEMO ni modificar negocios de prueba locales.
+-- GO Empresa V1: borrador NO APLICADO. Requiere respaldo actual restaurado en
+-- aislamiento, preflight del esquema alojado y autorización productiva específica.
+-- No cambia perfiles, roles ni el alta de usuarios antiguos.
 begin;
-
-create table public.registration_consents (
-  user_id uuid primary key references public.profiles(id) on delete cascade,
-  privacy_version text not null,
-  privacy_accepted_at timestamptz not null,
-  contact_authorized_at timestamptz not null,
-  marketing_opt_in boolean not null default false
-);
-alter table public.registration_consents enable row level security;
-revoke all on public.registration_consents from public, anon, authenticated;
-grant select on public.registration_consents to authenticated;
-create policy registration_consent_owner on public.registration_consents for select to authenticated
-  using (user_id = (select auth.uid()));
-
--- El teléfono y los consentimientos se reciben solo durante el alta en Auth.
--- La aprobación de una empresa NUNCA procede de metadatos de Auth.
-create or replace function public.handle_new_user()
-returns trigger language plpgsql security definer set search_path = '' as $$
-declare
-  registration_phone text := new.raw_user_meta_data->>'phone';
-begin
-  if new.raw_user_meta_data->>'privacy_accepted' is distinct from 'true'
-     or new.raw_user_meta_data->>'contact_authorized' is distinct from 'true'
-     or new.raw_user_meta_data->>'privacy_version' is distinct from 'go-registration-v1'
-     or registration_phone !~ '^\+[1-9][0-9]{7,14}$' then
-    raise exception 'Registration data incomplete' using errcode = '22023';
-  end if;
-  insert into public.profiles(id,full_name,phone,role)
-  values(new.id, nullif(trim(new.raw_user_meta_data->>'full_name'),''), registration_phone,
-    case when new.raw_user_meta_data->>'role' = 'empresa' then 'empresa'::public.account_role
-         else 'usuario'::public.account_role end);
-  insert into public.registration_consents(user_id,privacy_version,privacy_accepted_at,contact_authorized_at,marketing_opt_in)
-  values(new.id,'go-registration-v1',now(),now(),new.raw_user_meta_data->>'marketing_opt_in' = 'true');
-  return new;
-end;
-$$;
-revoke execute on function public.handle_new_user() from public,anon,authenticated;
 
 create table public.business_trial_requests (
   business_id uuid primary key references public.businesses(id) on delete cascade,
@@ -46,7 +9,7 @@ create table public.business_trial_requests (
   terms_version text not null check (terms_version = 'go-trial-v1'),
   accepted_at timestamptz not null default now(),
   status text not null default 'documents_pending'
-    check (status in ('documents_pending','pending_review','needs_changes','rejected','approved')),
+    check (status in ('documents_pending','pending_review','needs_changes','rejected','approved','suspended')),
   reviewed_at timestamptz,
   reviewed_by uuid references public.profiles(id),
   review_notes text,
@@ -54,7 +17,7 @@ create table public.business_trial_requests (
   trial_ends_at timestamptz,
   updated_at timestamptz not null default now(),
   constraint trial_dates_together check ((trial_starts_at is null) = (trial_ends_at is null)),
-  constraint trial_approval_dates check ((status = 'approved') = (trial_starts_at is not null))
+  constraint trial_approval_dates check ((status in ('approved','suspended')) = (trial_starts_at is not null))
 );
 create index business_trial_review_queue on public.business_trial_requests(status,updated_at);
 alter table public.business_trial_requests enable row level security;
@@ -110,7 +73,7 @@ create policy go_docs_admin_read on storage.objects for select to authenticated
 create table public.go_notification_outbox (
   id uuid primary key default gen_random_uuid(),
   recipient_id uuid not null references public.profiles(id),
-  event_type text not null check(event_type in ('business_approved','business_changes_requested','business_rejected')),
+  event_type text not null check(event_type in ('business_approved','business_changes_requested','business_rejected','business_suspended')),
   business_id uuid not null references public.businesses(id),
   created_at timestamptz not null default now(),
   sent_at timestamptz,
@@ -123,29 +86,60 @@ grant select on public.go_notification_outbox to authenticated;
 create policy notification_owner_read on public.go_notification_outbox for select to authenticated
   using(recipient_id=(select auth.uid()));
 
-create or replace function public.accept_business_trial(p_terms_version text)
+-- Append-only expediente de decisiones; no se copian documentos ni datos fiscales.
+create table public.business_trial_audit (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses(id) on delete restrict,
+  actor_id uuid not null references public.profiles(id) on delete restrict,
+  previous_status text not null,
+  action text not null check(action in ('accept_terms','document_added','submit','approve','changes','reject','suspend','restore')),
+  new_status text not null,
+  reason text,
+  created_at timestamptz not null default now()
+);
+create index business_trial_audit_business_time on public.business_trial_audit(business_id,created_at desc);
+alter table public.business_trial_audit enable row level security;
+revoke all on public.business_trial_audit from public,anon,authenticated;
+grant select on public.business_trial_audit to authenticated;
+create policy business_trial_audit_admin_read on public.business_trial_audit for select to authenticated
+  using(exists(select 1 from public.admin_memberships m where m.user_id=(select auth.uid())
+    and m.active and (m.level='owner' or 'ownership.manage'=any(m.permissions))));
+
+-- El UUID de solicitud lo genera y conserva el cliente antes de enviar. Su
+-- reutilización hace idempotentes los reintentos; otro UUID crea otra empresa.
+-- El identificador no confiere permisos: siempre se verifica el propietario.
+create or replace function public.accept_business_trial(p_terms_version text,p_business_id uuid)
 returns setof public.businesses language plpgsql security definer set search_path='' as $$
 declare caller uuid := auth.uid(); target public.businesses;
 begin
-  if caller is null or p_terms_version <> 'go-trial-v1' or not exists(
-    select 1 from public.profiles p where p.id=caller and p.role='empresa') then
+  if caller is null or p_business_id is null or p_terms_version <> 'go-trial-v1'
+    or not exists(select 1 from public.profiles p where p.id=caller) then
     raise exception 'Not allowed' using errcode='42501';
   end if;
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(caller::text,0));
-  select * into target from public.businesses where owner_id=caller order by created_at desc limit 1 for update;
+  select * into target from public.businesses where id=p_business_id for update;
   if not found then
-    insert into public.businesses(owner_id,name,timezone,verified,booking_enabled)
-    values(caller,coalesce((select nullif(trim(full_name),'') from public.profiles where id=caller),'Empresa en alta'),
+    insert into public.businesses(id,owner_id,name,timezone,verified,booking_enabled)
+    values(p_business_id,caller,'Empresa en alta',
       'Europe/Madrid',false,false) returning * into target;
   end if;
+  if target.owner_id<>caller then raise exception 'Business not found' using errcode='42501'; end if;
   if target.verified then raise exception 'Business already verified' using errcode='42501'; end if;
+  if exists(select 1 from public.business_trial_requests t where t.business_id=target.id
+    and t.status not in ('documents_pending','needs_changes','rejected')) then
+    raise exception 'Application already submitted' using errcode='42501';
+  end if;
   insert into public.business_trial_requests(business_id,owner_id,terms_version)
   values(target.id,caller,p_terms_version) on conflict(business_id) do nothing;
+  if found then
+    insert into public.business_trial_audit(business_id,actor_id,previous_status,action,new_status)
+      values(target.id,caller,'none','accept_terms','documents_pending');
+  end if;
   return next target;
 end;
 $$;
-revoke all on function public.accept_business_trial(text) from public,anon;
-grant execute on function public.accept_business_trial(text) to authenticated;
+revoke all on function public.accept_business_trial(text,uuid) from public,anon;
+grant execute on function public.accept_business_trial(text,uuid) to authenticated;
 
 -- Reemplaza el RPC existente: requiere prueba aceptada y documentación privada.
 create or replace function public.submit_business_verification(
@@ -178,6 +172,8 @@ begin
     trading_name=excluded.trading_name,address=excluded.address,status='pending',rejection_reason=null,updated_at=now();
   update public.business_trial_requests set status='pending_review',review_notes=null,updated_at=now()
     where business_id=target.id;
+  insert into public.business_trial_audit(business_id,actor_id,previous_status,action,new_status)
+    values(target.id,caller,current_status,'submit','pending_review');
   return next target;
 end;
 $$;
@@ -186,7 +182,7 @@ $$;
 create or replace function public.register_business_document(
   p_business_id uuid,p_kind text,p_file_name text,p_mime_type text,p_byte_size integer,p_object_path text
 ) returns setof public.business_trial_documents language plpgsql security definer set search_path='' as $$
-declare caller uuid := auth.uid(); doc public.business_trial_documents;
+declare caller uuid := auth.uid(); doc public.business_trial_documents; current_status text;
 begin
   if caller is null or p_kind not in ('identidad','fiscal','actividad','otro')
     or p_mime_type not in ('application/pdf','image/jpeg','image/png')
@@ -200,6 +196,9 @@ begin
   end if;
   insert into public.business_trial_documents(business_id,owner_id,kind,file_name,mime_type,byte_size,object_path)
   values(p_business_id,caller,p_kind,p_file_name,p_mime_type,p_byte_size,p_object_path) returning * into doc;
+  select status into current_status from public.business_trial_requests where business_id=p_business_id;
+  insert into public.business_trial_audit(business_id,actor_id,previous_status,action,new_status)
+    values(p_business_id,caller,current_status,'document_added',current_status);
   return next doc;
 end;
 $$;
@@ -210,26 +209,37 @@ grant execute on function public.register_business_document(uuid,text,text,text,
 create or replace function public.review_business_trial(p_business_id uuid,p_action text,p_reason text)
 returns setof public.business_trial_requests language plpgsql security definer set search_path='' as $$
 declare reviewer uuid := auth.uid(); target public.business_trial_requests; recipient uuid; event_name text;
+  previous_status text; final_action text;
 begin
   if reviewer is null or not exists(select 1 from public.admin_memberships m
       where m.user_id=reviewer and m.active and (m.level='owner' or 'ownership.manage'=any(m.permissions))) then
     raise exception 'Admin required' using errcode='42501';
   end if;
-  if p_action not in ('approve','changes','reject') or char_length(coalesce(p_reason,''))>1000
-    or (p_action<>'approve' and char_length(trim(coalesce(p_reason,'')))<3) then
+  if p_action not in ('approve','changes','reject','suspend') or char_length(coalesce(p_reason,''))>1000
+    or (p_action not in ('approve') and char_length(trim(coalesce(p_reason,'')))<3) then
     raise exception 'Invalid decision' using errcode='22023';
   end if;
   select * into target from public.business_trial_requests where business_id=p_business_id for update;
-  if not found or target.status<>'pending_review' or not exists(
-    select 1 from public.business_trial_documents where business_id=p_business_id and kind='identidad')
-    or not exists(select 1 from public.business_trial_documents where business_id=p_business_id and kind='fiscal') then
+  if not found or (p_action='suspend' and target.status<>'approved')
+    or (p_action in ('changes','reject') and target.status<>'pending_review')
+    or (p_action='approve' and target.status not in ('pending_review','suspended'))
+    or (p_action<>'suspend' and (not exists(
+      select 1 from public.business_trial_documents where business_id=p_business_id and kind='identidad')
+      or not exists(select 1 from public.business_trial_documents where business_id=p_business_id and kind='fiscal'))) then
     raise exception 'Application not reviewable' using errcode='42501';
   end if;
+  previous_status:=target.status;
   recipient:=target.owner_id;
-  if p_action='approve' then
+  if p_action='suspend' then
+    update public.businesses set verified=false,booking_enabled=false where id=p_business_id;
+    update public.business_trial_requests set status='suspended',reviewed_at=now(),reviewed_by=reviewer,
+      review_notes=trim(p_reason),updated_at=now() where business_id=p_business_id returning * into target;
+    event_name:='business_suspended';
+  elsif p_action='approve' then
     update public.businesses set verified=true,booking_enabled=false where id=p_business_id;
     update public.business_trial_requests set status='approved',reviewed_at=now(),reviewed_by=reviewer,
-      review_notes=null,trial_starts_at=now(),trial_ends_at=now()+interval '30 days',updated_at=now()
+      review_notes=null,trial_starts_at=coalesce(trial_starts_at,now()),
+      trial_ends_at=coalesce(trial_ends_at,now()+interval '30 days'),updated_at=now()
       where business_id=p_business_id returning * into target;
     event_name:='business_approved';
   else
@@ -242,6 +252,10 @@ begin
   end if;
   insert into public.go_notification_outbox(recipient_id,event_type,business_id)
   values(recipient,event_name,p_business_id);
+  final_action:=case when p_action='approve' and previous_status='suspended' then 'restore' else p_action end;
+  insert into public.business_trial_audit(business_id,actor_id,previous_status,action,new_status,reason)
+    values(p_business_id,reviewer,previous_status,final_action,target.status,
+      nullif(trim(coalesce(p_reason,'')),''));
   return next target;
 end;
 $$;

@@ -76,17 +76,7 @@ async function relay(res: Response, response: Awaited<ReturnType<typeof request>
   if (requireRow && (!Array.isArray(body) || !body.length)) { res.status(404).json({ error: "Registro no encontrado." }); return; }
   res.status(response.status).json(body);
 }
-async function ownsBusiness(req: Request, res: Response): Promise<boolean> {
-  const id = String(req.params.businessId);
-  if (!uuid.test(id)) { res.status(400).json({ error: "Identificador inválido." }); return false; }
-  const query = new URLSearchParams({ id: `eq.${id}`, owner_id: `eq.${res.locals.userId}`, select: "id,timezone,verified" });
-  const response = await request(req, `businesses?${query}`);
-  if (!response.ok) { await relay(res, response); return false; }
-  const rows = await response.json();
-  if (!Array.isArray(rows) || !rows.length) { res.status(404).json({ error: "Negocio no encontrado." }); return false; }
-  if (rows[0].verified !== true) {
-    res.status(403).json({ error: "Empresa pendiente de verificación.", code: "BUSINESS_NOT_VERIFIED" }); return false;
-  }
+async function trialActive(req: Request, res: Response, id: string): Promise<boolean> {
   if (trialEnabled()) {
     const trials = await request(req, `business_trial_requests?${new URLSearchParams({ business_id: `eq.${id}`, select: "trial_ends_at,status" })}`);
     if (!trials.ok) { await relay(res, trials); return false; }
@@ -96,6 +86,19 @@ async function ownsBusiness(req: Request, res: Response): Promise<boolean> {
       res.status(403).json({ code: "BUSINESS_TRIAL_INACTIVE", error: "La prueba gratuita ha finalizado." }); return false;
     }
   }
+  return true;
+}
+async function ownsBusiness(req: Request, res: Response, id = String(req.params.businessId)): Promise<boolean> {
+  if (!uuid.test(id)) { res.status(400).json({ error: "Identificador inválido." }); return false; }
+  const query = new URLSearchParams({ id: `eq.${id}`, owner_id: `eq.${res.locals.userId}`, select: "id,timezone,verified" });
+  const response = await request(req, `businesses?${query}`);
+  if (!response.ok) { await relay(res, response); return false; }
+  const rows = await response.json();
+  if (!Array.isArray(rows) || !rows.length) { res.status(404).json({ error: "Negocio no encontrado." }); return false; }
+  if (rows[0].verified !== true) {
+    res.status(403).json({ error: "Empresa pendiente de verificación.", code: "BUSINESS_NOT_VERIFIED" }); return false;
+  }
+  if (!await trialActive(req, res, id)) return false;
   res.locals.businessTimezone = rows[0].timezone;
   return true;
 }
@@ -126,12 +129,19 @@ router.get("/businesses", async (req, res) => {
     documents: docs.filter(item => item.business_id === row.id) })));
 });
 router.get("/trial/capabilities", (_req, res) => res.json({ enabled: trialEnabled(), terms_version: "go-trial-v1", days: 30, messages_provider_configured: false }));
+router.get("/trial/new-id", (_req, res) => {
+  if (!trialEnabled()) { trialUnavailable(res); return; }
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ id: randomUUID() });
+});
 router.post("/trial/accept", async (req, res) => {
   if (!trialEnabled()) { trialUnavailable(res); return; }
-  if (req.body?.terms_version !== "go-trial-v1" || Object.keys(req.body).length !== 1) {
+  if (req.body?.terms_version !== "go-trial-v1" || !uuid.test(req.body?.business_id)
+    || Object.keys(req.body).length !== 2) {
     res.status(400).json({ error: "Debes aceptar expresamente la prueba gratuita de 30 días." }); return;
   }
-  const response = await request(req, "rpc/accept_business_trial", "POST", { p_terms_version: "go-trial-v1" });
+  const response = await request(req, "rpc/accept_business_trial", "POST",
+    { p_terms_version: "go-trial-v1", p_business_id: req.body.business_id });
   await relay(res, response, true);
 });
 router.post("/trial/documents", async (req, res) => {
@@ -250,6 +260,7 @@ for (const resource of ["services", "staff", "availability"]) {
 router.get("/configuration", async (req, res) => {
   const selected = req.query.business_id;
   if (selected !== undefined && (typeof selected !== "string" || !uuid.test(selected))) { res.status(400).json({ error: "Identificador inválido." }); return; }
+  if (trialEnabled() && !selected) { res.status(400).json({ error: "Selecciona una empresa." }); return; }
   res.setHeader("Cache-Control", "no-store");
   const query = new URLSearchParams({ owner_id: `eq.${res.locals.userId}`, verified: "eq.true", select: "id", ...(selected ? { id: `eq.${selected}` } : {}) });
   const response = await request(req, `businesses?${query}`);
@@ -258,6 +269,7 @@ router.get("/configuration", async (req, res) => {
   if (!Array.isArray(rows)) { res.status(502).json({ error: "No se pudo comprobar tu empresa." }); return; }
   if (!rows.length) { res.status(selected ? 404 : 200).json(selected ? { error: "Esta empresa no está disponible para esta cuenta." } : []); return; }
   if (rows.some(row => !uuid.test(row.id))) { res.status(502).json({ error: "Negocio inválido." }); return; }
+  if (typeof selected === "string" && !await trialActive(req, res, selected)) return;
   const settingsQuery = new URLSearchParams({ business_id: `in.(${rows.map(row => row.id).join(",")})`, order: "updated_at.desc", limit: "1" });
   await relay(res, await request(req, `business_settings?${settingsQuery}`));
 });

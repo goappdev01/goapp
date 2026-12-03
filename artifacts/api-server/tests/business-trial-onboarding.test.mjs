@@ -27,7 +27,7 @@ test('trial consent, private documentation and expiry are enforced on server rou
     const path = new URL(url).pathname;
     if (path === '/auth/v1/user') return Response.json({ id: userId });
     if (path.endsWith('/accept_business_trial')) {
-      assert.deepEqual(JSON.parse(init.body), { p_terms_version: 'go-trial-v1' });
+      assert.deepEqual(JSON.parse(init.body), { p_terms_version: 'go-trial-v1', p_business_id: businessId });
       accepted++; return Response.json([{ id: businessId, owner_id: userId, verified: false }]);
     }
     if (path.startsWith('/storage/v1/object/go-business-documents/')) {
@@ -58,10 +58,12 @@ test('trial consent, private documentation and expiry are enforced on server rou
     assert.equal((await call('/trial/accept', { terms_version: 'go-trial-v1' })).status, 503);
     assert.equal(accepted, 0);
     process.env.GO_BUSINESS_TRIAL_ONBOARDING = 'enabled';
+    const issued = await (await call('/trial/new-id')).json();
+    assert.match(issued.id, /^[0-9a-f-]{36}$/i);
     for (const invalid of [{ terms_version: 'old' }, {}, { terms_version: 'go-trial-v1', verified: true }]) {
       assert.equal((await call('/trial/accept', invalid)).status, 400);
     }
-    assert.equal((await call('/trial/accept', { terms_version: 'go-trial-v1' })).status, 200);
+    assert.equal((await call('/trial/accept', { terms_version: 'go-trial-v1', business_id: businessId })).status, 200);
     assert.equal(accepted, 1);
     assert.equal((await call('/enrollment', { legal_name: 'Empresa', tax_id: '123', address: 'Dirección' })).status, 400);
     assert.equal((await call('/trial/documents', { business_id: businessId, kind: 'fiscal', name: 'evil.exe', mime_type: 'application/x-msdownload', content_base64: 'YWJj' })).status, 400);
@@ -75,6 +77,8 @@ test('trial consent, private documentation and expiry are enforced on server rou
     const expired = await call(`/businesses/${businessId}/services`);
     assert.equal(expired.status, 403);
     assert.equal((await expired.json()).code, 'BUSINESS_TRIAL_INACTIVE');
+    assert.equal((await call(`/configuration?business_id=${businessId}`)).status, 403);
+    assert.equal((await call('/configuration')).status, 400);
   } finally {
     globalThis.fetch = saved.fetch;
     for (const [name, value] of [['SUPABASE_URL', saved.url], ['SUPABASE_PUBLISHABLE_KEY', saved.key], ['GO_BUSINESS_TRIAL_ONBOARDING', saved.enabled]]) {
@@ -93,7 +97,10 @@ test('planned schema isolates documents, enforces trial consent and restricts ap
   assert.match(sql, /p_terms_version <> 'go-trial-v1'/);
   assert.match(sql, /p_action='approve'[\s\S]*?verified=true/);
   assert.match(sql, /public\.admin_memberships m[\s\S]*?m\.active/);
-  assert.match(sql, /trial_ends_at=now\(\)\+interval '30 days'/);
+  assert.match(sql, /trial_ends_at=coalesce\(trial_ends_at,now\(\)\+interval '30 days'\)/);
+  assert.match(sql, /create table public\.business_trial_audit/);
+  assert.match(sql, /status='suspended'/);
+  assert.doesNotMatch(sql, /create or replace function public\.handle_new_user/);
   assert.match(sql, /business_trial_active\(b\.id\)/);
   assert.match(sql, /go_notification_outbox/);
   assert.doesNotMatch(sql, /http[_-]request|send_sms|send_email/i);

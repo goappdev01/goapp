@@ -33,8 +33,12 @@ function fixture(shared = new Map()) {
     vm.createContext(context); vm.runInContext(transpile(readFileSync(file, 'utf8')), context);
     return context.exports;
   };
+  let issued = 0;
   const draft = load('data/businessEnrollmentDraft.ts', name => {
     if (name === '@react-native-async-storage/async-storage') return { default: storage };
+    if (name === 'expo-document-picker' || name === 'expo-file-system/legacy') return {};
+    if (name === './booking') return { isCloudId: value => typeof value === 'string' && /^[0-9a-f-]{36}$/i.test(value),
+      supabaseApiRequest: async () => { issued++; return { id: '33333333-3333-4333-8333-333333333333' }; } };
     throw new Error(name);
   });
   let cursor = 0, effects = [], tree;
@@ -53,9 +57,11 @@ function fixture(shared = new Map()) {
     },
   };
   const access = { snapshot: { userId: 'owner-a', business: null, status: 'sin_empresa' },
-    allowed: false, loading: false, error: null, refresh: async () => { events.push('refresh'); } };
+    allowed: false, loading: false, error: null, refresh: async () => { events.push('refresh'); },
+    selectBusiness: async id => { events.push(['select', id]); } };
   const gate = load('components/auth/BusinessAccessGate.tsx', name => {
     if (name === 'react') return { default: React, ...React };
+    if (name === 'expo-document-picker' || name === 'expo-file-system/legacy') return {};
     if (name === '@react-native-async-storage/async-storage') return { default: storage };
     if (name === 'react-native') return { Platform: { OS: 'ios' }, KeyboardAvoidingView: 'keyboard', ScrollView: 'scroll',
       TextInput: 'input', TouchableOpacity: 'button', View: 'view', Text: 'text', ActivityIndicator: 'spinner',
@@ -65,7 +71,10 @@ function fixture(shared = new Map()) {
     if (name === '@/contexts/GoModeContext') return { useGoMode: () => ({ loaded: true, isBusinessMode: true,
       setActiveMode: mode => events.push(mode), syncModeFromRole: role => events.push(role) }) };
     if (name === '@/data/businessEnrollmentDraft') return draft;
-    if (name === '@/data/businessAccess') return { submitBusinessEnrollment: async (...args) => {
+    if (name === '@/data/businessAccess') return { getTrialCapabilities: async () => false,
+      acceptBusinessTrial: async () => ({ id: 'stored-business' }),
+      uploadBusinessDocument: async () => {},
+      submitBusinessEnrollment: async (...args) => {
       calls.push(plain(args)); if (behavior.barrier) await behavior.barrier.promise;
       if (behavior.submitFailure) throw behavior.submitFailure;
       return { id: 'stored-business', verified: false };
@@ -82,12 +91,24 @@ function fixture(shared = new Map()) {
   };
   const render = () => { cursor = 0; effects = []; tree = Screen(); for (const run of effects) run(); return tree; };
   const fields = () => nodes(tree).filter(node => node.type === 'input');
-  const submit = () => nodes(tree).find(node => node.type === 'button' && node.children[0]?.children.some(text => /Enviar para|Enviando/.test(text))).props.onPress();
+  const submit = () => nodes(tree).find(node => node.type === 'button' && node.children[0]?.children.some(text => /Enviar documentos|Enviando/.test(text))).props.onPress();
   const fill = async data => { render(); for (const [index, field] of Object.keys(data).entries()) { fields()[index].props.onChangeText(data[field]); render(); } await flush(); render(); };
-  return { draft, shared, behavior, logs, calls, events, access, render, fields, fill, submit,
+  return { draft, shared, behavior, logs, calls, events, access, render, fields, fill, submit, issued: () => issued,
     text: () => nodes(tree).filter(node => node.type === 'text').flatMap(node => node.children).join(' '),
     unmount: () => { for (const slot of slots) slot?.cleanup?.(); } };
 }
+
+test('new-company intent survives retries, is isolated by account and is cleared only after acknowledgement', async () => {
+  const f = fixture();
+  const [a, b] = await Promise.all([f.draft.getBusinessEnrollmentIntent('owner-a'), f.draft.getBusinessEnrollmentIntent('owner-a')]);
+  assert.equal(a, b); assert.equal(f.issued(), 1);
+  await f.draft.clearBusinessEnrollmentIntent('owner-a', 'wrong-id');
+  assert.equal(await f.draft.getBusinessEnrollmentIntent('owner-a'), a);
+  assert.equal(f.issued(), 1);
+  await f.draft.getBusinessEnrollmentIntent('owner-b'); assert.equal(f.issued(), 2);
+  await f.draft.clearBusinessEnrollmentIntent('owner-a', a);
+  await f.draft.getBusinessEnrollmentIntent('owner-a'); assert.equal(f.issued(), 3);
+});
 
 test('edits persist through background/remount and stay isolated by owner and business', async () => {
   const f = fixture(); f.render(); await flush(); await f.fill(enrollment);
@@ -137,7 +158,7 @@ test('repeated taps submit once, clear only after acknowledgement, and leave ver
   assert.ok(f.shared.has(f.draft.businessEnrollmentDraftKey('owner-a')));
   f.behavior.barrier.resolve(); await Promise.all([first, repeat]); f.render();
   assert.equal(f.shared.has(f.draft.businessEnrollmentDraftKey('owner-a')), false);
-  assert.deepEqual(f.events, ['refresh']); assert.equal(f.access.allowed, false);
+  assert.deepEqual(f.events, [['select', 'stored-business'], 'refresh']); assert.equal(f.access.allowed, false);
 });
 
 test('storage failure prevents submission and never claims the data was preserved', async () => {

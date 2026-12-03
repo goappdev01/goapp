@@ -119,11 +119,12 @@ function BusinessVerificationScreen() {
     try {
       await saveBusinessEnrollmentDraft(draftKey, submitted);
       preserved = true;
-      await submitBusinessEnrollment(submitted, business?.id);
+      const confirmed = await submitBusinessEnrollment(submitted, business?.id);
       // Clear only after the backend confirms a real, unverified record.
       try { await clearBusinessEnrollmentDraft(draftKey, submitted); }
       catch (cause) { logBusinessEnrollmentFailure("clear-submitted-draft", cause); }
       if (mounted.current) setEditing(false);
+      await access.selectBusiness(confirmed.id);
       await access.refresh();
     } catch (cause) {
       logBusinessEnrollmentFailure(preserved ? "submit" : "save-before-submit", cause);
@@ -136,7 +137,7 @@ function BusinessVerificationScreen() {
   const acceptTrial = async () => {
     if (!trialConsent || busy) return;
     setBusy(true); setError(null);
-    try { await acceptBusinessTrial(); setEditing(true); await access.refresh(); }
+    try { const confirmed = await acceptBusinessTrial(business?.id); await access.selectBusiness(confirmed.id); setEditing(true); await access.refresh(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo aceptar la prueba."); }
     finally { setBusy(false); }
   };
@@ -173,12 +174,14 @@ function BusinessVerificationScreen() {
       <Text style={s.title}>{access.error ? "No se pudo comprobar tu empresa"
         : status === "trial_expirada" ? "Prueba gratuita finalizada"
         : status === "rechazada" ? "Empresa no aprobada"
+        : status === "suspendida" ? "Empresa suspendida"
         : status === "sin_empresa" || !trial ? "Alta de empresa" : "Empresa pendiente de verificación"}</Text>
       <Text style={s.description}>{access.error ? "Comprueba la conexión y vuelve a intentarlo." : trialFeature === null
         ? "Comprobando disponibilidad del alta…"
         : trialFeature === false ? "Solicita el alta con tu misma cuenta GO. La verificación será revisada manualmente."
         : status === "trial_expirada"
         ? "Los 30 días han terminado. Tu configuración se conserva. GO comunicará los pasos para continuar cuando esté disponible el servicio comercial."
+        : status === "suspendida" ? "Esta empresa está suspendida. Su configuración se conserva, pero no puede operar hasta una nueva decisión de GO."
         : trial?.status === "pending_review" ? "GO está revisando la documentación. No podrás entrar en los ocho pasos hasta recibir la aprobación."
         : trial?.status === "needs_changes" ? trial.review_notes || "Debes corregir la documentación indicada por GO."
         : status === "rechazada"
@@ -211,7 +214,7 @@ function BusinessVerificationScreen() {
         {business.documents?.map(doc => <Text key={doc.id} style={s.label}>✓ {doc.kind}: {doc.file_name}</Text>)}
       </View>}
       {!access.error && ((trialFeature === true && !!trial && (editing || needsDocuments && !business?.verification_request))
-        || (trialFeature === false && (editing || status === "sin_empresa"))) && <View style={s.form}>
+        || (trialFeature === false && (editing || status === "sin_empresa") && !(status === "sin_empresa" && !!access.snapshot?.businesses?.length))) && <View style={s.form}>
         {!ready && !error && <ActivityIndicator accessibilityLabel="Recuperando datos" />}
         {([['legal_name', 'Nombre o razón social'], ['tax_id', 'NIF/CIF'], ['trading_name', 'Nombre comercial (opcional)'], ['address', 'Dirección']] as const).map(([key, label], index, fields) => <View key={key}>
           <Text style={s.label}>{label}</Text>
@@ -226,6 +229,18 @@ function BusinessVerificationScreen() {
       </View>}
       {!access.error && !editing && (needsDocuments && !!trial || trialFeature === false && status !== "sin_empresa")
         && <TouchableOpacity style={s.secondary} disabled={busy} onPress={() => setEditing(true)}><Text>Completar / corregir datos</Text></TouchableOpacity>}
+      {!access.error && !!access.snapshot?.businesses?.length && <View style={s.form}>
+        <Text style={s.label}>Mis empresas</Text>
+        {access.snapshot.businesses.map(row => <TouchableOpacity key={row.id} style={s.secondary}
+          accessibilityRole="button" disabled={busy || row.id === business?.id}
+          onPress={() => { void access.selectBusiness(row.id).catch(() => setError("No se pudo seleccionar la empresa.")); }}>
+          <Text>{row.name} · {row.verified ? "Aprobada" : row.trial?.status === "suspended" ? "Suspendida" : "En revisión"}</Text>
+        </TouchableOpacity>)}
+        {business && trialFeature === true && <TouchableOpacity style={s.secondary} disabled={busy}
+          onPress={() => { void access.beginNewBusiness().catch(() => setError("No se pudo preparar otra empresa.")); }}>
+          <Text>Solicitar otra empresa</Text>
+        </TouchableOpacity>}
+      </View>}
       {access.error && <TouchableOpacity style={s.secondary} onPress={() => { void access.refresh(); }}><Text>Volver a comprobar</Text></TouchableOpacity>}
       <TouchableOpacity style={s.secondary} disabled={busy} onPress={() => setActiveMode("USER")}><Text>Volver al modo Usuario</Text></TouchableOpacity>
       <TouchableOpacity style={s.secondary} disabled={busy} onPress={logout}><Text style={s.error}>Cerrar sesión</Text></TouchableOpacity>

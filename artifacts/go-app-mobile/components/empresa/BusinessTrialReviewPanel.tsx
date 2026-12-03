@@ -32,7 +32,7 @@ export function BusinessTrialReviewPanel() {
     } finally { setBusy(false); }
   };
   useEffect(() => { void refresh(); }, []);
-  const decide = async (businessId: string, action: "approve" | "changes" | "reject") => {
+  const decide = async (businessId: string, action: "approve" | "changes" | "reject" | "suspend") => {
     if (busy || (action !== "approve" && (reason[businessId]?.trim().length ?? 0) < 3)) {
       setError("Escribe el motivo antes de solicitar cambios o rechazar."); return;
     }
@@ -95,6 +95,17 @@ export function BusinessTrialReviewPanel() {
         {button("Aprobar y comenzar 30 días", () => { void decide(item.business_id, "approve"); })}
         {button("Solicitar cambios", () => { void decide(item.business_id, "changes"); }, "#8D6B24")}
         {button("Rechazar", () => { void decide(item.business_id, "reject"); }, "#9B4141")}
+      </>}
+      {item.status === "approved" && <>
+        <TextInput placeholder="Motivo de suspensión" placeholderTextColor="#9CA3AF"
+          value={reason[item.business_id] ?? ""} maxLength={1000} multiline
+          onChangeText={value => setReason(prev => ({ ...prev, [item.business_id]: value }))}
+          style={{ backgroundColor: "white", borderRadius: 8, minHeight: 56, padding: 10 }} />
+        {button("Suspender empresa", () => { void decide(item.business_id, "suspend"); }, "#9B4141")}
+      </>}
+      {item.status === "suspended" && <>
+        <Text style={{ color: "#CBD5E1" }}>Acceso y publicación suspendidos. La restauración requiere revisión ADMIN.</Text>
+        {button("Restaurar aprobación", () => { void decide(item.business_id, "approve"); })}
       </>}
       {!!item.review_notes && <Text style={{ color: "#CBD5E1" }}>Observaciones: {item.review_notes}</Text>}
     </View>)}

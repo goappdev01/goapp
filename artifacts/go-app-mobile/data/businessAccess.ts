@@ -1,9 +1,10 @@
 import { captureAuthIdentity, isAuthIdentityCurrent } from "@/lib/authSession";
 import { BookingApiError, isCloudId, supabaseApiRequest } from "./booking";
+import { clearBusinessEnrollmentIntent, getBusinessEnrollmentIntent } from "./businessEnrollmentDraft";
 
-export type BusinessVerificationStatus = "sin_empresa" | "pendiente_verificacion" | "rechazada" | "verificada" | "trial_expirada";
+export type BusinessVerificationStatus = "sin_empresa" | "pendiente_verificacion" | "rechazada" | "suspendida" | "verificada" | "trial_expirada";
 export type BusinessTrial = {
-  status: "documents_pending" | "pending_review" | "needs_changes" | "rejected" | "approved";
+  status: "documents_pending" | "pending_review" | "needs_changes" | "rejected" | "approved" | "suspended";
   accepted_at: string;
   trial_starts_at: string | null;
   trial_ends_at: string | null;
@@ -28,17 +29,22 @@ export type OwnedBusinessAccess = {
 export type BusinessAccessSnapshot = {
   userId: string | null;
   business: OwnedBusinessAccess | null;
+  businesses: OwnedBusinessAccess[];
   status: BusinessVerificationStatus;
 };
 
 // Neither roles, demos nor local verification metadata authorize GO Empresa.
-export function resolveBusinessAccess(rows: OwnedBusinessAccess[], userId: string): BusinessAccessSnapshot {
-  const business = rows.find(row => row.verified === true) ?? rows[0] ?? null;
+export function resolveBusinessAccess(rows: OwnedBusinessAccess[], userId: string, selectedId?: string): BusinessAccessSnapshot {
+  const business = selectedId === "new" ? null : selectedId
+    ? rows.find(row => row.id === selectedId) ?? null
+    : rows.find(row => row.verified === true) ?? rows[0] ?? null;
   return {
     userId,
     business,
+    businesses: rows,
     status: !business ? "sin_empresa" : business.verified === true
       ? business.trial && (!business.trial.trial_ends_at || Date.parse(business.trial.trial_ends_at) <= Date.now()) ? "trial_expirada" : "verificada"
+      : business.trial?.status === "suspended" ? "suspendida"
       : business.verification_request?.status === "rejected" ? "rechazada" : "pendiente_verificacion",
   };
 }
@@ -46,7 +52,7 @@ export function resolveBusinessAccess(rows: OwnedBusinessAccess[], userId: strin
 export async function getBusinessAccess(): Promise<BusinessAccessSnapshot> {
   const identity = await captureAuthIdentity();
   const userId = identity?.userId;
-  if (!identity || !userId) return { userId: null, business: null, status: "sin_empresa" };
+  if (!identity || !userId) return { userId: null, business: null, businesses: [], status: "sin_empresa" };
   const rows = await supabaseApiRequest<OwnedBusinessAccess[]>("/supabase/manage/businesses", {}, true, userId);
   if (!await isAuthIdentityCurrent(identity)) {
     throw new Error("La sesión ha cambiado. Vuelve a comprobar tu empresa.");
@@ -77,14 +83,17 @@ export async function submitBusinessEnrollment(data: BusinessEnrollment, busines
   return rows[0];
 }
 
-export async function acceptBusinessTrial(): Promise<OwnedBusinessAccess> {
+export async function acceptBusinessTrial(existingBusinessId?: string): Promise<OwnedBusinessAccess> {
   const identity = await captureAuthIdentity();
   if (!identity?.userId) throw new Error("Inicia sesión.");
+  if (existingBusinessId !== undefined && !isCloudId(existingBusinessId)) throw new Error("Empresa inválida.");
+  const businessId = existingBusinessId ?? await getBusinessEnrollmentIntent(identity.userId);
   const rows = await supabaseApiRequest<OwnedBusinessAccess[]>("/supabase/manage/trial/accept", {
-    method: "POST", body: JSON.stringify({ terms_version: "go-trial-v1" }),
+    method: "POST", body: JSON.stringify({ terms_version: "go-trial-v1", business_id: businessId }),
   }, true, identity.userId);
-  if (!Array.isArray(rows) || rows.length !== 1 || !isCloudId(rows[0]?.id) || rows[0].verified !== false
+  if (!Array.isArray(rows) || rows.length !== 1 || rows[0]?.id !== businessId || rows[0].verified !== false
     || !await isAuthIdentityCurrent(identity)) throw new Error("No pudimos confirmar la prueba gratuita.");
+  if (!existingBusinessId) await clearBusinessEnrollmentIntent(identity.userId, businessId);
   return rows[0];
 }
 

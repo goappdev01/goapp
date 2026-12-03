@@ -35,7 +35,7 @@ router.get("/trial/applications", requireAdminPermission("ownership.manage"), as
 router.post("/trial/applications/:businessId/decision", requireAdminPermission("ownership.manage"), async (req, res) => {
   if (process.env.GO_BUSINESS_TRIAL_ONBOARDING !== "enabled") { res.status(503).json({ error: "Alta empresarial pendiente de activación." }); return; }
   const { action, reason } = req.body ?? {};
-  if (!uuid.test(String(req.params.businessId)) || !["approve", "changes", "reject"].includes(action)
+  if (!uuid.test(String(req.params.businessId)) || !["approve", "changes", "reject", "suspend"].includes(action)
     || typeof reason !== "string" || reason.length > 1000 || (action !== "approve" && reason.trim().length < 3)) {
     res.status(400).json({ error: "Decisión inválida. Indica un motivo para solicitar cambios o rechazar." }); return;
   }
@@ -44,6 +44,17 @@ router.post("/trial/applications/:businessId/decision", requireAdminPermission("
     body: JSON.stringify({ p_business_id: req.params.businessId, p_action: action, p_reason: reason.trim() }),
   });
   if (!response.ok) { res.status(response.status === 403 ? 403 : 502).json({ error: "No se pudo confirmar la decisión." }); return; }
+  res.json(await response.json());
+});
+router.get("/trial/applications/:businessId/audit", requireAdminPermission("ownership.manage"), async (req, res) => {
+  if (process.env.GO_BUSINESS_TRIAL_ONBOARDING !== "enabled") { res.status(503).json({ error: "Alta empresarial pendiente de activación." }); return; }
+  if (!uuid.test(String(req.params.businessId))) { res.status(400).json({ error: "Empresa inválida." }); return; }
+  res.setHeader("Cache-Control", "no-store");
+  const query = new URLSearchParams({ business_id: `eq.${req.params.businessId}`,
+    select: "action,previous_status,new_status,reason,created_at", order: "created_at.desc" });
+  const response = await supabaseRequest(`/rest/v1/business_trial_audit?${query}`,
+    { headers: bearerHeader(req.header("authorization")) });
+  if (!response.ok) { res.status(502).json({ error: "No se pudo consultar la auditoría." }); return; }
   res.json(await response.json());
 });
 router.get("/trial/documents/:documentId", requireAdminPermission("ownership.manage"), async (req, res) => {

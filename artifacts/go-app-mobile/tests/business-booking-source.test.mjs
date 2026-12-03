@@ -57,7 +57,7 @@ const plain=value=>JSON.parse(JSON.stringify(value));
 function serverFixture(file,transport){
  const routes=new Map(),middleware=[],calls=[];
  const router={use:fn=>middleware.push(fn)};for(const method of ['get','post','put','patch','delete'])router[method]=(route,fn)=>routes.set(method+':'+route,fn);
- const exports={};vm.runInNewContext(compile(fs.readFileSync('../api-server/src/routes/'+file+'.ts','utf8')),{exports,Error,Intl,Date,URLSearchParams,console,require:key=>key==='express'?{Router:()=>router}:key==='../lib/supabase'?{
+ const exports={};vm.runInNewContext(compile(fs.readFileSync('../api-server/src/routes/'+file+'.ts','utf8')),{exports,Error,Intl,Date,URLSearchParams,console,process:{env:{}},require:key=>key==='express'?{Router:()=>router}:key==='../lib/supabase'?{
   bearerHeader:value=>value?.startsWith('Bearer ')?{Authorization:value}:{},
   supabaseRequest:async(url,init={})=>{calls.push({url,init});return transport(url,init);},
  }:undefined});

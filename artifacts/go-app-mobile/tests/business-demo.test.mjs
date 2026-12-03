@@ -271,6 +271,11 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
     "@/contexts/OwnerBusinessDemoContext": { useOwnerBusinessDemo: () => ({ catalog: data.catalog, demo: authorized ? data.store : undefined, loaded: authorized, locationReturn: undefined, beginLocationReturn: () => 1, consumeLocationReturn: () => true, finishLocationReturn() {}, clearLocationReturn() {}, saveDeviceCoordinates: async (coordinates, expectedUserId, countryCode) => { if (!authorized || expectedUserId !== owner) throw new Error("Denied owner"); await data.store.updateConfig({coordinates, ...(countryCode ? {countryCode} : {})}); } }) },
     "./GoBusinessAccessContext": { useBusinessAccess: () => ({ allowed: false }) },
     "@/contexts/GoBusinessConfigContext": { useBusinessConfig: configApi },
+    "@/contexts/GoBusinessAccessContext": { useBusinessAccess: () => ({ allowed: liveMode, snapshot: {
+      userId: owner, business: liveMode ? { id: "live-business", verified: true } : null,
+      businesses: liveMode ? [{ id: "live-business", verified: true }] : [],
+    }, selectBusiness: async () => {}, beginNewBusiness: async () => {} }) },
+    "@/data/businessAccess": { getTrialCapabilities: async () => false },
     "@/contexts/LanguageContext": { useLanguage: () => ({ lang, locale: lang === "en" ? "en-US" : "es-ES", t: key => key.startsWith("floor_") ? localized[lang][key] : key }) },
     "@/lib/authSession": { captureAuthIdentity:async()=>({userId:data.store.getSnapshot().ownerUserId}), isAuthIdentityCurrent:async who=>authorized&&who.userId===data.store.getSnapshot().ownerUserId },
     "@/data/calendarExceptions": { setCalendarBusinessTimezone:timezoneAdapter, resolveCalendarExceptionBusiness:timezoneResolver },

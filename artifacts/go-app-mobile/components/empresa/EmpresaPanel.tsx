@@ -29,6 +29,8 @@ import { getGuidanceConfig, swipeGuideMaxOpacity } from "@/utils/guidance";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useAdminAccess } from "@/contexts/GoAdminAccessContext";
 import { useBusinessConfig } from "@/contexts/GoBusinessConfigContext";
+import { useBusinessAccess } from "@/contexts/GoBusinessAccessContext";
+import { getTrialCapabilities } from "@/data/businessAccess";
 import { DemoCompanyManager } from "./DemoCompanyManager";
 import { useOwnerBusinessDemo } from "@/contexts/OwnerBusinessDemoContext";
 import { useGoView } from "@/contexts/GoViewContext";
@@ -245,6 +247,7 @@ export function EmpresaPanel({ visible, onClose, initialModulo, onModuloChange, 
   const { t, lang } = useLanguage();
   const GATE_LABELS = useMemo(() => getGateLabels(t), [t]);
   const adminAccess = useAdminAccess();
+  const liveBusinessAccess = useBusinessAccess();
   const { isBusinessPreview, isAdminView, isOwner } = useGoView();
   const preview = previewReadOnly && isBusinessPreview;
   const panelVisible = visible && (!previewReadOnly || isBusinessPreview);
@@ -274,6 +277,14 @@ export function EmpresaPanel({ visible, onClose, initialModulo, onModuloChange, 
   // Clave que cambia con cada «Nueva empresa» — fuerza remontaje limpio del wizard
   const [newEmpresaKey, setNewEmpresaKey] = useState(0);
   const [demoManagerOpen, setDemoManagerOpen] = useState(initialCompaniesOpen);
+  const [canRequestAnotherBusiness, setCanRequestAnotherBusiness] = useState(false);
+  useEffect(() => {
+    if (!panelVisible || previewReadOnly) return;
+    let active = true;
+    void getTrialCapabilities().then(enabled => { if (active) setCanRequestAnotherBusiness(enabled); })
+      .catch(() => { if (active) setCanRequestAnotherBusiness(false); });
+    return () => { active = false; };
+  }, [panelVisible, previewReadOnly]);
   const [openSelectedConfig, setOpenSelectedConfig] = useState(demo && initialModulo === "empresa_config");
   const [configKeyboardVisible, setConfigKeyboardVisible] = useState(false);
   useEffect(() => {
@@ -545,19 +556,20 @@ export function EmpresaPanel({ visible, onClose, initialModulo, onModuloChange, 
                   style={{ paddingVertical: 12 }}>
                   <Text style={s.headerTitle}>{businessConfig.businessName || t("mod_booking_label")} {demoManagerOpen ? "▴" : "▾"}</Text>
                 </TouchableOpacity>
-                {demoManagerOpen && <TouchableOpacity accessibilityRole="button" onPress={() => {
-                  if (previewReadOnly) { showPreviewUnavailable(); return; }
-                  Alert.alert(t("biz_panel_new"), t("biz_panel_reset_warning"), [
-                    { text: t("cancel"), style: "cancel" },
-                    { text: t("biz_panel_create_new"), style: "destructive", onPress: async () => {
-                      try { await resetConfig(); } catch (error) { Alert.alert(demoTitle, String(error)); return; }
-                      setNewEmpresaKey(key => key + 1); setConfigInitialStep(0); setDemoManagerOpen(false);
-                      goToModulo("empresa_config");
-                    } },
-                  ]);
-                }} style={{ paddingVertical: 12 }}>
-                  <Text style={{ color: "#4A80BD", fontWeight: "700" }}>{t("biz_panel_new")}</Text>
-                </TouchableOpacity>}
+                {demoManagerOpen && !previewReadOnly && <View style={{ gap: 8, paddingBottom: 10 }}>
+                  {liveBusinessAccess.snapshot?.businesses?.map(row => <TouchableOpacity key={row.id}
+                    accessibilityRole="button" accessibilityState={{ selected: row.id === liveBusinessAccess.snapshot?.business?.id }}
+                    onPress={() => { void liveBusinessAccess.selectBusiness(row.id).then(() => { setDemoManagerOpen(false); closePanel(); })
+                      .catch(() => Alert.alert(demoTitle, "No se pudo seleccionar la empresa.")); }}
+                    style={{ paddingVertical: 9 }}>
+                    <Text style={{ color: "#4A80BD", fontWeight: "700" }}>{row.name} · {row.verified ? "Aprobada" : "En revisión"}</Text>
+                  </TouchableOpacity>)}
+                  {canRequestAnotherBusiness && <TouchableOpacity accessibilityRole="button" onPress={() => { void liveBusinessAccess.beginNewBusiness()
+                    .then(() => { setDemoManagerOpen(false); closePanel(); })
+                    .catch(() => Alert.alert(demoTitle, "No se pudo preparar el alta.")); }} style={{ paddingVertical: 9 }}>
+                    <Text style={{ color: "#4A80BD", fontWeight: "700" }}>Solicitar otra empresa</Text>
+                  </TouchableOpacity>}
+                </View>}
               </View>
             )}
             {/* Existing GO Reservas home: configuration and daily operations. */}
