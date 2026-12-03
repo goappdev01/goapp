@@ -1,3 +1,4 @@
+import { GoAiIdentity } from "@/components/ai/GoAiIdentity";
 import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View,
   type ScrollViewInstance, type ViewInstance } from "react-native";
@@ -275,7 +276,7 @@ export function CatalogCategoryOrganizer({ rows, busy, onCancel, onSave, onOrgan
             <GoPressable accessibilityRole="button" testID="catalog-category-undo" accessibilityLabel={label("Deshacer último movimiento", "Undo last move")} disabled={!undo || isLocked || !!drag}
               onPress={() => { if (undo) { latest.current = undo; setGroups(undo); setUndo(null); setError(""); } }} style={[s.square, !undo && { opacity: 0.35 }]}>{icon("rotate-ccw")}</GoPressable>
             <GoPressable accessibilityRole="button" testID="catalog-organize-ai" accessibilityLabel={label("Organizar con GO IA", "Organize with GO IA")} busy={organizing} disabled={isLocked || !!drag || !!editing}
-              onPress={() => setAiPrompt(true)} style={s.go}><Feather name="mic" size={18} color="#172B4D" /><Text style={s.goText}>GO</Text></GoPressable>
+              onPress={() => setAiPrompt(true)} style={s.go}><GoAiIdentity size={54} activity={organizing?"processing":"available"}/></GoPressable>
             <GoPressable accessibilityRole="button" testID="catalog-proposal-apply" busy={saving || busy} disabled={isLocked || !!drag} onPress={save} style={s.save}><Text style={s.saveText}>{label("Guardar", "Save")}</Text></GoPressable>
           </View>
         </KeyboardAvoidingView>

@@ -80,7 +80,7 @@ test('catalog import checks owner, validates review and only confirms via authen
   try {
     assert.equal((await post('/confirm', { services: [item] }, false)).status, 401);
     assert.equal((await post('/ai/interpret', { text: 'Corte 25 €', consent: true, requestId:'44444444-4444-4444-8444-444444444444' }, false)).status, 401);
-    assert.equal((await post('/extract', { source: 'pdf' })).status, 400);
+    for(const source of ['image','pdf','url'])assert.equal((await post('/extract',{source})).status,410);
     assert.equal((await post('/confirm', { services: [{ ...item, duration: null }] })).status, 400);
     assert.equal(rpc.length, 0);
     owns = false;

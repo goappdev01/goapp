@@ -1,8 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Router, type Request, type Response } from "express";
 import { bearerHeader, supabaseRequest, supabaseStorageRequest } from "../lib/supabase";
-import { CatalogImportError, extractCatalogHtml, fetchPublicCatalog } from "../lib/catalogImport";
-import { catalogDocumentCapabilities, extractCatalogDocument } from "../lib/catalogDocument";
 import { catalogCapabilities, catalogExtraction } from "../lib/catalogPipeline";
 import { organizeCatalogCategories } from "../lib/catalogAi";
 import { catalogEditorAction } from "../lib/catalogEditor";
@@ -104,7 +102,6 @@ async function ownsBusiness(req: Request, res: Response): Promise<boolean> {
   res.locals.businessTimezone = rows[0].timezone;
   return true;
 }
-const catalogReads = new Map<string, number>();
 for(const action of ["read","save","organize"] as const) {
   const route="/businesses/:businessId/catalog-editor"+(action==="read"?"":"/"+action);
   const handler=async(req:Request,res:Response)=>{
@@ -112,11 +109,6 @@ for(const action of ["read","save","organize"] as const) {
     await catalogEditorAction(req,res,{kind:"business",businessId:String(req.params.businessId)},action);
   };
   if(action==="read")router.get(route,handler);else router.post(route,handler);
-}
-async function recordCatalogUse(req: Request, method: string, outcome: "success" | "insufficient" | "error"): Promise<void> {
-  try { await request(req, "rpc/go_catalog_import_record", "POST", {
-    p_business_id: req.params.businessId, p_method: method, p_outcome: outcome,
-  }); } catch { /* Analytics cannot change an import result. */ }
 }
 router.get("/businesses/:businessId/catalog-import/capabilities", async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
@@ -141,30 +133,8 @@ router.post("/businesses/:businessId/catalog-import/ai/organize", async (req,res
 });
 router.post("/businesses/:businessId/catalog-import/extract", async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
-  const body = req.body ?? {};
-  const isUrl = body.source === "url" && typeof body.url === "string"
-    && Object.keys(body).every(key => ["source", "url"].includes(key));
-  const isFile = ["image", "pdf"].includes(body.source) && typeof body.mime === "string"
-    && typeof body.content_base64 === "string"
-    && Object.keys(body).every(key => ["source", "mime", "content_base64"].includes(key));
-  if (!isUrl && !isFile) { res.status(400).json({ code: "CATALOG_SOURCE_INVALID", error: "Selecciona un enlace, fotografía o PDF válido." }); return; }
-  if (!await ownsBusiness(req, res)) return;
-  const user = String(res.locals.userId), now = Date.now();
-  if (now - (catalogReads.get(user) ?? 0) < 3000) { res.status(429).json({ code: "CATALOG_RATE_LIMIT", error: "Espera unos segundos antes de analizar otro enlace." }); return; }
-  catalogReads.set(user, now);
-  try {
-    const result = isUrl ? { services: extractCatalogHtml(await fetchPublicCatalog(body.url)), method: "direct" as const }
-      : await extractCatalogDocument(body.source, body.mime, body.content_base64);
-    if (!result.services.length) { await recordCatalogUse(req, result.method, "insufficient"); res.status(422).json({ code: "CATALOG_NO_PRICED_ROWS", error: "No se encontraron entradas con nombre y precio explícitos. Revisa el documento; no se importó nada." }); return; }
-    if (result.services.length > 40) { await recordCatalogUse(req, result.method, "error"); res.status(422).json({ code: "CATALOG_TOO_MANY_ROWS", error: "El documento supera 40 entradas. Divide el catálogo en secciones para revisarlo completo." }); return; }
-    await recordCatalogUse(req, result.method, "success");
-    res.json({ ok: true, services: result.services, method: result.method });
-  } catch (error) {
-    const known = error instanceof CatalogImportError ? error : null;
-    await recordCatalogUse(req, isUrl ? "direct" : body.source === "image" ? "ocr" : "pdf", "error");
-    res.status(known?.code === "CATALOG_URL_INVALID" || known?.code === "CATALOG_URL_PRIVATE" || known?.code === "CATALOG_FILE_INVALID" ? 400 : known?.code === "CATALOG_BUSY" ? 429 : 422)
-      .json({ code: known?.code ?? "CATALOG_SOURCE_UNAVAILABLE", error: known?.message ?? "No se pudo leer esta fuente. No se importó nada." });
-  }
+  if (!await ownsBusiness(req,res)) return;
+  res.status(410).json({code:"CATALOG_READER_RETIRED",error:"Abre GO IA para interpretar el catálogo. No se ha procesado ni guardado nada."});
 });
 router.post("/businesses/:businessId/catalog-import/confirm", async (req, res) => {
   res.setHeader("Cache-Control", "no-store");

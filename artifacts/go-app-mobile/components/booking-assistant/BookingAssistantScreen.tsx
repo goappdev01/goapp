@@ -53,8 +53,10 @@ import {
 } from "./BookingAssistantUI";
 
 export interface BookingAssistantProps {
+  /** Reuse the same chat inside a host modal that owns the camera lifecycle. */
+  embedded?: boolean;
   /** Read-only consultation; no booking/task dispatcher or automatic draft replacement. */
-  consultation?:{scopeKey:string;title:string;sourceText:string;cancelRequest?:number;controls?:React.ReactNode;conversationActions?:React.ReactNode;settings?:React.ReactNode;compactConversation?:boolean;noticeVisible?:boolean;messages?:{id:string|number;role:string;text:string}[];messageAction?:(message:{id:string|number;role:string;text:string})=>React.ReactNode;voiceOptions?:BookingVoiceOptions;voiceEnabled?:boolean;reviewVoiceText?:boolean;errorMessage?:(error:unknown)=>string;onInterrupt?:()=>void;navigationKey?:string;introduction?:string;respond?:(question:string,source:string)=>Promise<{answer:string;draft?:string}>;onAcceptDraft?:(draft:string,baseline:string)=>void;speaking?:boolean;completed?:boolean};
+  consultation?:{scopeKey:string;title:string;sourceText:string;cancelRequest?:number;controls?:React.ReactNode;conversationActions?:React.ReactNode;settings?:React.ReactNode;compactConversation?:boolean;noticeVisible?:boolean;messages?:{id:string|number;role:string;text:string}[];messageAction?:(message:{id:string|number;role:string;text:string})=>React.ReactNode;voiceOptions?:BookingVoiceOptions;voiceEnabled?:boolean;reviewVoiceText?:boolean;errorMessage?:(error:unknown)=>string;onInterrupt?:()=>void;navigationKey?:string;introduction?:string;respond?:(question:string,source:string)=>Promise<{answer:string;draft?:string}>;onAcceptDraft?:(draft:string,baseline:string)=>void;speaking?:boolean;completed?:boolean;pending?:boolean;composerPrefill?:{key:number;text:string};inputMaxLength?:number};
   uiScale?: "compacto" | "estandar" | "grande";
   visible: boolean;
   listenRequest?: number;
@@ -64,9 +66,12 @@ export interface BookingAssistantProps {
   handedness?: "left" | "right";
   onHandednessChange?: (value: "left" | "right") => void;
 }
+function EmbeddedAssistantSurface({visible,children}:{visible:boolean;children:React.ReactNode}) {return visible?<View style={{flex:1}}>{children}</View>:null;}
+
 type Attachment = { name: string; uri: string; image: boolean };
 
 export function BookingAssistantScreen({
+  embedded = false,
   visible,
   listenRequest,
   onClose,
@@ -77,6 +82,7 @@ export function BookingAssistantScreen({
   onHandednessChange,
   consultation,
 }: BookingAssistantProps) {
+  const ScreenSurface=embedded?EmbeddedAssistantSurface:Modal;
   const consumedListenRequest = useRef<number | undefined>(undefined);
   const insets = useSafeAreaInsets();
   const goSize = uiScale === "compacto" ? 48 : uiScale === "grande" ? 72 : 64;
@@ -94,6 +100,7 @@ export function BookingAssistantScreen({
   const [pendingMessage,setPendingMessage]=useState<string|null>(null),pendingRef=useRef<string|null>(null);
   const consultationCurrent=useRef({visible,key:consultation?.scopeKey});consultationCurrent.current={visible,key:consultation?.scopeKey};
   const [input, setInput] = useState("");
+  useEffect(()=>{if(consultation?.composerPrefill)setInput(consultation.composerPrefill.text);},[consultation?.composerPrefill?.key]);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [voiceAttempt,setVoiceAttempt]=useState(0);
   const followEnd = useRef(true);
@@ -169,7 +176,7 @@ export function BookingAssistantScreen({
     a.setPanel(panel);
   }
   function send() {
-    if (!input.trim() || a.busy) return;
+    if (!input.trim() || a.busy || consultation?.pending) return;
     voice.abort();
     Keyboard.dismiss();
     const text = input;
@@ -177,7 +184,7 @@ export function BookingAssistantScreen({
     setInput("");void go.dispatch(text, aiEnabled);
   }
   async function consult(text:string){
-    if(!consultation||consultationFlight.current||!text.trim())return;
+    if(!consultation||consultation.pending||consultationFlight.current||!text.trim())return;
     if(!consultation.respond){a.setNotice("GO no puede procesar esta consulta ahora. Tu borrador sigue intacto.");return;}
     const key=consultation.scopeKey,source=consultation.sourceText,epoch=++consultationEpoch.current;
     consultationFlight.current=true;pendingRef.current=text;setPendingMessage(text);setInput("");followEnd.current=true;setConsultationFailed(false);a.setBusy("Consultando GO…");a.setNotice("");
@@ -259,7 +266,7 @@ export function BookingAssistantScreen({
     });
   }
   const listening = voice.status === "listening";
-  const goActivity = assistantActivity({voice:voice.status,busy:a.busy,speaking:consultation?.speaking,completed:consultation?.completed,error:!!voice.error||consultationFailed});
+  const goActivity = assistantActivity({voice:voice.status,busy:consultation?.pending?"Procesando…":a.busy,speaking:consultation?.speaking,completed:consultation?.completed,error:!!voice.error||consultationFailed});
   const indicatorActive = visible && listening && !voice.error && !a.busy && !a.panel;
   const indicatorPlacement = conversationMeasurement.messages === conversationMessages.length
     ? listeningPlacement(conversationLayout.width, conversationLayout.height, conversationMeasurement.height, keyboardVisible) : null;
@@ -317,7 +324,7 @@ export function BookingAssistantScreen({
   const toolBounds = { width: Math.max(0, conversationLayout.width - 24), height: Math.max(0,conversationLayout.height-navigationHeight) };
   const closeTools = () => { if (!saving) { a.setPanel(null); setToolsOpen(false); } };
   return (
-    <Modal
+    <ScreenSurface
       visible={visible}
       onShow={() => {
         if (!visible || consultation?.voiceEnabled === false || listenRequest === undefined || consumedListenRequest.current === listenRequest) return;
@@ -766,11 +773,11 @@ export function BookingAssistantScreen({
               style={consultation?[s.input,{minHeight:44,maxHeight:Math.max(44,Math.min(144,viewport.height-goSize-40)),borderWidth:0,borderRadius:12,backgroundColor:"#fafbfc"}]:s.input}
               scrollEnabled
               multiline
-              maxLength={2000}
+              maxLength={consultation?.inputMaxLength??2000}
               onFocus={() => {voice.abort();consultation?.onInterrupt?.();}}
-              editable={!a.busy}
+              editable={!a.busy&&!consultation?.pending}
             />
-            {consultation?<GoSendButton testID="support-assistant-send" onPress={send} disabled={!input.trim()||!!a.busy||!consultation.respond}/>:<IconButton
+            {consultation?<GoSendButton testID="support-assistant-send" onPress={send} disabled={!input.trim()||!!a.busy||consultation.pending||!consultation.respond}/>:<IconButton
               icon="send"
               label="Enviar solicitud"
               onPress={send}
@@ -790,6 +797,6 @@ export function BookingAssistantScreen({
           protectedBottom={footerHeight} topInset={insets.top} />}
         <GoScreenCloseGuide testID="assistant-swipe-guide" />
       </GoScreenCloseSurface>
-    </Modal>
+    </ScreenSurface>
   );
 }

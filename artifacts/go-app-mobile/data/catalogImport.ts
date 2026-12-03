@@ -33,7 +33,7 @@ export async function extractPublicCatalog(businessId: string, url: string, scop
   return result.services;
 }
 
-export async function catalogImportCapabilities(businessId: string, scope?: CatalogOwnerScope, aiOnly = false): Promise<{ url: boolean; image: boolean; pdf: boolean; goAi: boolean }> {
+export async function catalogImportCapabilities(businessId: string, scope?: CatalogOwnerScope, aiOnly = false): Promise<{ url: boolean; image: boolean; pdf: boolean; goAi: boolean;goAiReason?:"account"|"budget"|"disabled"|"unavailable" }> {
   const user = await identity(businessId,scope);
   return supabaseApiRequest(`${catalogImportRoute(businessId,scope)}/capabilities${aiOnly?"?aiOnly=true":""}`, {}, true, user);
 }

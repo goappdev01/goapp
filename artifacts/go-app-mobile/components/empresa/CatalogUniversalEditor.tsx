@@ -1,3 +1,4 @@
+import { GoAiIdentity } from "@/components/ai/GoAiIdentity";
 import React, { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -159,7 +160,7 @@ export function CatalogUniversalEditorScreen({scope,account,onCancel,onSaved,rep
         </View>
         {footer(<>{button(label("Cancelar","Cancel"),cancel,locked)}{!container&&!picker&&!proposal&&<>
           <GoPressable accessibilityRole="button" accessibilityLabel={label("Deshacer","Undo")} disabled={locked||!state.canUndo} onPress={()=>controller.undo()} style={action}><Feather name="rotate-ccw" size={24} color="#172B4D"/></GoPressable>
-          <GoPressable accessibilityRole="button" accessibilityLabel={label("Organizar con GO IA","Organize with GO IA")} busy={organizing} disabled={locked||!draft} onPress={()=>setAiConsent(v=>!v)} style={{width:54,height:54,borderRadius:27,alignItems:"center",justifyContent:"center",backgroundColor:"#FFD43B"}}><Feather name="mic" size={14} color="#172B4D"/><Text maxFontSizeMultiplier={1.4} style={{color:"#172B4D",fontWeight:"900",fontSize:18}}>GO</Text></GoPressable>
+          <GoPressable accessibilityRole="button" accessibilityLabel={label("Organizar con GO IA","Organize with GO IA")} busy={organizing} disabled={locked||!draft} onPress={()=>setAiConsent(v=>!v)} style={{width:54,height:54,borderRadius:27,alignItems:"center",justifyContent:"center"}}><GoAiIdentity size={54} activity={organizing?"processing":"available"}/></GoPressable>
           <GoPressable accessibilityRole="button" accessibilityLabel={label("Guardar","Save")} busy={state.busy} disabled={locked||!draft||!!drag.drag} onPress={save} style={[action,{backgroundColor:accent}]}><Text style={{color:"#FFFFFF",fontWeight:"800"}}>{label("Guardar","Save")}</Text></GoPressable>
         </>}</>)}
       </KeyboardAvoidingView>
