@@ -145,6 +145,48 @@ test('DEMO space provisioning is repeatable per ADMIN without publishing or shar
   } finally { await db.close(); }
 });
 
+test('a private reconstructed-space incident preserves photo, date, exact point and resolution with revision checks', async () => {
+  const db = await setup();
+  try {
+    // Explicit database fixtures; this does not assert a real SALÓN reconstruction exists.
+    const space = (await as(db, admin, () => db.query('select public.go_space_create_private_capture($1,$2) as space',
+      ['55555555-5555-4555-8555-555555555555', 'Salón de prueba local']))).rows[0].space;
+    const version = (await as(db, admin, () => db.query(`insert into public.go_space_versions(space_id,version_key)
+      values($1,'kiri-fixture') returning id`, [space.id]))).rows[0].id;
+    await as(db, admin, () => db.query(`insert into public.go_space_media
+      (space_id,id,kind,object_path,mime_type,byte_size) values($1,'photo-1','photo',$2,'image/jpeg',42)`,
+    [space.id, `${space.id}/photo-1.jpg`]));
+    const anchor = { homeId: space.importKey, roomId: 'sin_asignar', surfaceId: 'mesh-0',
+      point: { x: 1.23456789, y: -2.13579, z: 0.0042 }, normal: { x: 0, y: 1, z: 0 },
+      camera: { position: { x: 2, y: 1.6, z: 3 }, yaw: .1, pitch: -.2 }, modelVersion: 'kiri-fixture' };
+    const record = { id: 'real-point-1', number: 1, title: 'Revisión', description: 'Punto sobre malla',
+      status: 'pendiente', priority: 'media', responsibleId: admin, plannedFor: '2026-12-03', anchor,
+      attachments: [{ id: 'photo-1', kind: 'photo', mimeType: 'image/jpeg', bytes: 42 }],
+      spatialAnchor: { spaceId: space.id, versionId: version, roomId: null,
+        location: { mode: 'mesh3d', frameId: version, surfaceId: 'mesh-0', ...anchor, calibratedMeters: false } } };
+    const put = (who, revision, request, value) => as(db, who, () => db.query(
+      'select public.go_space_incident_put($1,$2,$3,$4,$5::jsonb) as saved',
+      [space.id, record.id, revision, request, JSON.stringify(value)]));
+    const request = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    await put(admin, -1, request, record);
+    assert.equal((await put(admin, -1, request, record)).rows[0].saved.revision, 0);
+    const stored = (await as(db, admin, () => db.query('select *,planned_for::text as planned_for from public.go_space_incidents where space_id=$1', [space.id]))).rows[0];
+    assert.deepEqual(stored.record.spatialAnchor.location.point, anchor.point);
+    assert.deepEqual(stored.record.attachments, record.attachments);
+    assert.equal(stored.planned_for, '2026-12-03');
+    await assert.rejects(put(other, 0, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', record), /access denied/i);
+    await assert.rejects(put(admin, 0, 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      { ...record, attachments: [{ ...record.attachments[0], id: 'foreign-photo' }] }), /not stored/i);
+    await put(admin, 0, 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+      { ...record, status: 'resuelta', resolvedAt: '2026-12-02T12:00:00Z', plannedFor: null });
+    const resolved = (await as(db, admin, () => db.query('select * from public.go_space_incidents where space_id=$1', [space.id]))).rows[0];
+    assert.equal(resolved.status, 'resuelta'); assert.equal(resolved.revision, 1);
+    assert.equal(resolved.planned_for, null);
+    assert.deepEqual(resolved.anchor.point, anchor.point);
+    await assert.rejects(put(admin, 0, 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', record), /changed/i);
+  } finally { await db.close(); }
+});
+
 test('commercial prices start empty, overlap and unpriced publication fail, existing terms stay immutable', async () => {
   const db = await setup();
   try {

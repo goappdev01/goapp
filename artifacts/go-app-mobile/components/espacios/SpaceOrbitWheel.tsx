@@ -3,6 +3,7 @@ import { View, Text, useWindowDimensions } from "react-native";
 import { GoPressable as Pressable } from "@/components/ui/GoPressable";
 import { Feather } from "@expo/vector-icons";
 import { GoAiIdentity } from "@/components/ai/GoAiIdentity";
+import { SpaceOrbitLabel, useSpaceOrbitTypography } from './SpaceOrbitLabel';
 import { spaceCaptureOrbitLayout, spaceCaptureOrbitPositions,
   spaceOrbitLayout, spaceOrbitPositions } from "./spaceOrbit";
 
@@ -25,8 +26,9 @@ export function SpaceOrbitWheel({ actions, variant, onAction, onGoAi, badgeCount
   const width = size.width;
   const isCapture = variant === "capture";
   const layout = isCapture ? spaceCaptureOrbitLayout(width) : spaceOrbitLayout(width, size.height);
-  const stations = isCapture ? spaceCaptureOrbitPositions(width) : spaceOrbitPositions(width, size.height);
+  const stations = isCapture ? spaceCaptureOrbitPositions(width, actions.length) : spaceOrbitPositions(width, size.height);
   const diameter = layout.diameter;
+  const typography = useSpaceOrbitTypography(diameter, actions.map(action => action.label));
   const stageStyle = isCapture
     ? { width: "100%" as const, height: layout.minHeight, position: "relative" as const }
     : { flexGrow: 1, minHeight: layout.minHeight, position: "relative" as const };
@@ -54,12 +56,7 @@ export function SpaceOrbitWheel({ actions, variant, onAction, onGoAi, badgeCount
           alignItems: "center", justifyContent: "center", paddingHorizontal: 3, gap: 2 }}>
         <Feather name={action.icon} size={isCapture ? (diameter >= 70 ? 24 : 21)
           : (diameter >= 80 ? 27 : 23)} color="#17365f" />
-        <Text numberOfLines={isCapture ? 2 : 1} adjustsFontSizeToFit minimumFontScale={isCapture ? 0.76 : 0.8}
-          style={{ width: "100%", color: "#17365f", fontSize: isCapture
-            ? diameter >= 70 ? 10.5 : 9.5 : diameter >= 80 ? 11.5 : 10.5,
-            ...(isCapture ? { lineHeight: diameter >= 70 ? 11 : 10 } : {}),
-            fontWeight: "800", textAlign: "center" }}>
-          {action.label}</Text>
+        <SpaceOrbitLabel label={action.label} {...typography} />
         {!!count && <View style={{ position: "absolute", right: -1, top: -1, minWidth: 21, height: 21,
           borderRadius: 11, backgroundColor: "#087deb", paddingHorizontal: 3,
           justifyContent: "center", alignItems: "center" }}><Text style={{ color: "#fff", fontSize: 10,

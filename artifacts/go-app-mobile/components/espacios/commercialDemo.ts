@@ -26,7 +26,7 @@ export const emptyCommercialDemo = (): CommercialDemoState => ({ version: 2, pla
     transferBytes: null, processingMs: null, visits: 0, incidentBytes: 0 },
 });
 export function demoMoney(cents: number | null): string {
-  return cents === null ? "Sin definir" : `${(cents / 100).toFixed(2).replace(".", ",")} € · DEMO`;
+  return cents === null ? "Sin definir" : `${(cents / 100).toFixed(2).replace(".", ",")} €`;
 }
 export function parseDemoMoney(value: string): number | null {
   if (!value.trim()) return null;

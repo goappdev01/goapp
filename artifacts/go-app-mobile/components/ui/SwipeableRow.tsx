@@ -130,7 +130,7 @@ export function SwipeableRow({
 
   const guardedChildren=(nodes:React.ReactNode):React.ReactNode=>React.Children.map(nodes,child=>{
     if(!React.isValidElement<{children?:React.ReactNode;onPress?:(...args:any[])=>void;onLongPress?:(...args:any[])=>void;onDone?:()=>void;onPending?:()=>void;onDiscard?:()=>void}>(child))return child;
-    const guard=(fn:((...args:any[])=>void)|undefined)=>fn?(...args:any[])=>{if(!swipeContact.current.active&&!swipeContact.current.suppress)fn(...args);}:undefined;
+    const guard=(fn:((...args:any[])=>void)|undefined)=>fn?(...args:any[])=>{if(!swipeContact.current.active&&!swipeContact.current.suppress)return fn(...args);}:undefined;
     // Fragments accept only key and children. Passing even an undefined onPress
     // to a fragment produces a React Native warning in proposal cards.
     if(child.type===React.Fragment)return React.cloneElement(child,{children:guardedChildren(child.props.children)});

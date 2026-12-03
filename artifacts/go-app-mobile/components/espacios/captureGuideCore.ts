@@ -2,7 +2,7 @@
  * these checks; it does not certify geometric reconstruction or metric accuracy. */
 export type CaptureFrame = { width: number; height: number; data: Uint8Array };
 export type FrameChecks = { light: number; clipped: number; detail: number; valid: boolean;
-  reason: "dark" | "bright" | "blur" | null; signature: number[] };
+  reason: "dark" | "bright" | "blur" | null; signature: number[]; edgeCoverage?: number };
 export type GuideCell = "pending" | "insufficient" | "validated" | "failed";
 export type MotionGuidance = "stable" | "moving" | "unavailable";
 export type VideoSampleReview = {
@@ -23,7 +23,7 @@ export function assessFrame(frame: CaptureFrame): FrameChecks {
   const { width, height, data } = frame;
   if (width < 32 || height < 32 || data.length < width * height * 4)
     throw Error("No se pudo analizar la imagen de la cámara.");
-  let sum = 0, clipped = 0, detail = 0, count = 0;
+  let sum = 0, clipped = 0, bright = 0, count = 0;
   const signature: number[] = [];
   for (let gy = 0; gy < 12; gy++) for (let gx = 0; gx < 16; gx++) {
     const x = clamp(Math.floor((gx + 0.5) * width / 16), 1, width - 2);
@@ -31,15 +31,24 @@ export function assessFrame(frame: CaptureFrame): FrameChecks {
     const p = (y * width + x) * 4;
     const value = luminance(data, p);
     sum += value; clipped += value < 22 || value > 240 ? 1 : 0;
-    const horizontal = Math.abs(luminance(data, p - 4) - luminance(data, p + 4));
-    const vertical = Math.abs(luminance(data, p - width * 4) - luminance(data, p + width * 4));
-    detail += (horizontal + vertical) / 2;
+    bright += value > 240 ? 1 : 0;
     signature.push(Math.round(value)); count++;
   }
-  const light = sum / count, clippedRatio = clipped / count, edge = detail / count;
-  const reason = light < 55 ? "dark" : light > 220 || clippedRatio > 0.48 ? "bright"
-    : edge < 8 ? "blur" : null;
-  return { light, clipped: clippedRatio, detail: edge, valid: !reason, reason, signature };
+  // Measure edges throughout the image. A sparse 16×12 grid missed door/window edges in
+  // real interior frames; average edge strength also penalised large plain walls.
+  let edgeSum = 0, edgeCount = 0, strongEdges = 0;
+  for (let y = 2; y < height - 2; y += 2) for (let x = 2; x < width - 2; x += 2) {
+    const p = (y * width + x) * 4;
+    const edge = Math.max(Math.abs(luminance(data, p - 4) - luminance(data, p + 4)),
+      Math.abs(luminance(data, p - width * 4) - luminance(data, p + width * 4)));
+    edgeSum += edge; edgeCount++; if (edge >= 20) strongEdges++;
+  }
+  const light = sum / count, clippedRatio = clipped / count, edge = edgeSum / edgeCount;
+  const edgeCoverage = strongEdges / edgeCount;
+  // `blur` is a legacy storage key meaning insufficient visible detail, not a focus diagnosis.
+  const reason = light < 55 ? "dark" : light > 220 || bright / count > 0.48 ? "bright"
+    : edgeCoverage < 0.03 || edge < 3 ? "blur" : null;
+  return { light, clipped: clippedRatio, detail: edge, edgeCoverage, valid: !reason, reason, signature };
 }
 
 /** Image difference is a conservative overlap hint, not feature matching or a depth estimate. */

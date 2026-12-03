@@ -5,23 +5,25 @@ import { Feather } from "@expo/vector-icons";
 
 export type SpaceChoice = { value: string; label: string };
 type Props = { label: string; value: string; options: readonly SpaceChoice[];
-  onChange: (value: string) => void; searchable?: boolean };
+  onChange: (value: string) => void; searchable?: boolean; compact?: boolean; compactMinWidth?: number; fitContent?: boolean };
 
 /** Compact GO selector. The same control stays usable with a large authorized roster. */
-export function SpaceChoicePicker({ label, value, options, onChange, searchable = false }: Props) {
+export function SpaceChoicePicker({ label, value, options, onChange, searchable = false, compact = false, compactMinWidth, fitContent = false }: Props) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(40);
   const filtered = useMemo(() => options.filter(option =>
     option.label.toLocaleLowerCase("es").includes(query.trim().toLocaleLowerCase("es"))), [options, query]);
   const chosen = options.find(option => option.value === value)?.label ?? "Seleccionar";
-  return <View style={{ gap: 6 }}>
+  return <View style={[{ gap: 6 }, compact && { flexGrow: 1, flexBasis: compactMinWidth ?? 138, minWidth: compactMinWidth ?? 128, maxWidth: 240 },
+    fitContent && { flexGrow: 1, flexShrink: 0, flexBasis: 'auto', minWidth: 100, maxWidth: '100%' }]}>
     <Text style={{ color: "#17365f", fontSize: 13, fontWeight: "700" }}>{label}</Text>
     <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${chosen}`}
       accessibilityState={{ expanded: open }} onPress={() => setOpen(current => !current)}
-      style={{ minHeight: 46, borderRadius: 11, borderWidth: 1, borderColor: "#cfdeeb",
-        backgroundColor: "#fff", paddingHorizontal: 12, flexDirection: "row", alignItems: "center", gap: 8 }}>
-      <Text numberOfLines={1} style={{ color: "#29465e", fontSize: 15, flex: 1 }}>{chosen}</Text>
+      style={{ minHeight: fitContent ? 52 : 46, height: fitContent ? 52 : undefined, borderRadius: 11, borderWidth: 1, borderColor: "#cfdeeb",
+        backgroundColor: "#fff", paddingHorizontal: fitContent ? 10 : 12, flexDirection: "row", alignItems: "center", gap: fitContent ? 6 : 8 }}>
+      <Text numberOfLines={fitContent || !compact ? 1 : undefined} style={{ color: "#29465e", fontSize: 15,
+        ...(fitContent ? { flexGrow: 1, flexShrink: 0 } : { flex: 1 }) }}>{chosen}</Text>
       <Feather name={open ? "chevron-up" : "chevron-down"} size={18} color="#316b9a" />
     </Pressable>
     {open && <View style={{ borderRadius: 11, borderWidth: 1, borderColor: "#cfdeeb",

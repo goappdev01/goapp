@@ -67,7 +67,9 @@ async function start(target,stateDir){
  if(busy)throw Error('METRO_PORT_ALREADY_ACTIVE');
  const mobile=path.join(target.workspace,'artifacts/go-app-mobile'),cli=path.join(mobile,'node_modules/expo/bin/cli');if(!fs.existsSync(cli))throw Error('DEPENDENCIES_REQUIRED');
  const log=fs.openSync(path.join(stateDir,'metro-'+target.port+'.log'),'a');
- const child=cp.spawn(process.execPath,['--use-system-ca',cli,'start','--lan','--port',String(target.port),'--clear'],{cwd:mobile,env:developmentEnvironment(mobile,target.host),windowsHide:true,detached:true,stdio:['ignore',log,log]});
+ const nodeFlags=process.allowedNodeEnvironmentFlags.has('--use-system-ca')?['--use-system-ca']:[];
+ const metroEnvironment={...developmentEnvironment(mobile,target.host),RCT_METRO_PORT:String(target.port)};
+ const child=cp.spawn(process.execPath,[...nodeFlags,cli,'start','--lan','--port',String(target.port),'--clear'],{cwd:mobile,env:metroEnvironment,windowsHide:true,detached:true,stdio:['ignore',log,log]});
  child.unref();fs.closeSync(log);return child.pid;
 }
 function statusFile(dir,port){return path.join(dir,'metro-'+port+'-status.json');}
@@ -103,6 +105,17 @@ async function main(){
  const release=acquire(path.join(dir,'sync.lock'));process.once('exit',release);
  const targets=config.targets.filter(t=>!args.includes('--port')||t.port===Number(at('--port')));
  if(args.includes('--start')){for(const target of targets){const pid=await start(target,dir);save(dir,target.port,{state:'starting',pid,head:git(target.workspace,'rev-parse','HEAD')});console.log(JSON.stringify({port:target.port,state:'starting',pid}));}return;}
+ // Explicit local opt-in. Reuse the official start guard: occupied ports are
+ // never killed or replaced. Checkout updates still pass syncTarget's guards.
+ if(args.includes('--watch')&&config.startMissingMetros===true){
+  const starts=await Promise.allSettled(targets.map(async target=>{
+   try{const pid=await start(target,dir);save(dir,target.port,{state:'starting',pid,head:git(target.workspace,'rev-parse','HEAD')});console.log(JSON.stringify({port:target.port,state:'starting',pid}));}
+   catch(error){if(error.message!=='METRO_PORT_ALREADY_ACTIVE')throw error;}
+  }));
+  for(let n=0;n<starts.length;n++)if(starts[n].status==='rejected'){
+   const error=starts[n].reason;save(dir,targets[n].port,{state:'blocked',reason:/^[A-Z_0-9]+$/.test(error.message)?error.message:'METRO_START_FAILED',time:new Date().toISOString()});
+  }
+ }
  const once=async()=>{for(const target of targets){try{const result=await syncTarget(target,dir,{allowDependencies:args.includes('--allow-dependency-update'),verifyOnly:args.includes('--verify-only')});console.log(JSON.stringify({port:target.port,state:result.state,head:result.head,main:result.main}));if(result.state!=='verified'&&!args.includes('--watch'))process.exitCode=1;}catch(error){const detail=error.code??error.cause?.code;const code=/^[A-Z_0-9]+$/.test(error.message)?error.message:/^[A-Z_0-9]+$/.test(detail??'')?'SYNC_'+detail:'SYNC_FAILED';save(dir,target.port,{state:'blocked',reason:code,files:error.mismatches,time:new Date().toISOString()});console.log(JSON.stringify({port:target.port,state:'blocked',reason:code}));if(!args.includes('--watch'))process.exitCode=1;}}};
  do{await once();if(!args.includes('--watch'))break;await new Promise(r=>setTimeout(r,Math.max(30000,config.intervalMs??60000)));}while(true);
 }
