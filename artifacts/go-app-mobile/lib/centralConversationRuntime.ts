@@ -4,6 +4,7 @@ import {CentralConversation,type CentralReply} from "./centralConversation";
 import {centralAssistantApi} from "./centralAssistant";
 import {createDeviceSpeechAudio} from "./deviceSpeechAudio";
 import {centralSpeechOptions,deviceVoices} from "./centralVoicePreferences";
+import {notifyBookingUpdated} from "@/data/booking";
 
 /** One existing conversation model per account, shared by chat and general privacy controls. */
 const conversations=new Map<string,{model:CentralConversation;locale:string;spaceIncidentId:string|null;boardId:string|null}>();
@@ -28,8 +29,10 @@ export function centralConversationFor(userId:string,locale="es-ES"){
   state.model=new CentralConversation(userId,{
     read:key=>AsyncStorage.getItem(key),write:(key,value)=>AsyncStorage.setItem(key,value),remove:key=>AsyncStorage.removeItem(key),
     respond:(messages,signal)=>centralAssistantApi<CentralReply>(userId,"/respond",{messages,requestId:globalThis.crypto?.randomUUID?.(),timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone,consent:true,
-      ...(state.spaceIncidentId?{spaceIncidentId:state.spaceIncidentId}:{}),...(state.boardId?{boardId:state.boardId,boardContextConsent:true}:{})},signal),
-    confirm:id=>centralAssistantApi(userId,"/proposal/confirm",{id,confirmed:true,consent:true}),
+      ...(state.spaceIncidentId?{spaceIncidentId:state.spaceIncidentId}:{}),...(state.boardId?{boardId:state.boardId,boardContextConsent:true}:{}),
+      ...(!state.boardId&&!state.spaceIncidentId&&state.model.bookingContextSupported?{bookingContextVersion:1,...(state.model.bookingContext?{bookingContext:state.model.bookingContext}:{})}:{})},signal),
+    confirm:async id=>{const result=await centralAssistantApi<{bookingId:string;status:string}>(userId,"/proposal/confirm",{id,confirmed:true,consent:true});
+      if(typeof result.bookingId==="string"&&result.bookingId.trim()&&["PENDING","CONFIRMED"].includes(result.status))notifyBookingUpdated();return result;},
     cancelProposal:()=>centralAssistantApi(userId,"/proposal/cancel",{consent:true}),
     confirmBoard:id=>centralAssistantApi(userId,"/boards/proposal/confirm",{id,confirmed:true,consent:true}),
     cancelBoard:()=>centralAssistantApi(userId,"/boards/proposal/cancel",{consent:true}),

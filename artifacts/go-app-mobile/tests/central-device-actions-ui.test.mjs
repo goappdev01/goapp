@@ -19,3 +19,8 @@ for(const cancel of ['interrupt','close','scope'])test('local action signal abor
  assert.equal(signal.aborted,true);release('Resultado tardío');assert.match((await outcome).message,/interrumpida/);assert.equal(f.spoken.length,0);assert.equal(f.provider.length,0);assert.equal(f.model.messages.length,0);
 });
 test('authorized board and space consultation never run device action dispatch',async()=>{for(const context of [{boardId:'board'},{spaceIncidentId:'incident'}]){let actions=0;const f=fixture(async()=>{actions++;return'Saved';});Object.assign(f.props,context);f.render();await tick();await f.render().props.consultation.respond('Guarda una nota');assert.equal(actions,0);assert.deepEqual(f.provider,['Guarda una nota']);}});
+
+test('ordinary booking requests bypass the owner DEMO navigation interceptor and reach the authenticated conversation',async()=>{
+ const f=fixture(async()=>null);let opened=0;f.props.demoBookings={repository:{ownerUserId:'owner'},activityEnabled:()=>true,open:()=>opened++};f.render();await tick();
+ await f.render().props.consultation.respond('Resérvame mañana a las 10 en esa peluquería');assert.equal(f.provider.length,1);assert.equal(opened,0);
+});
