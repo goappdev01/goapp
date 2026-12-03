@@ -32,7 +32,13 @@ function validate(resource: string, body: unknown, creating: boolean): Record<st
   }
   const required: Record<string, string[]> = { businesses: ["name"], services: ["name", "duration_minutes", "price"], staff: ["display_name"], availability: ["weekday", "start_time", "end_time"] };
   if (creating && required[resource].some(k => data[k] === undefined)) return null;
-  if (data.start_time && data.end_time && String(data.end_time) <= String(data.start_time)) return null;
+  if (resource === "availability" && data.ui_metadata && "endNextDay" in (data.ui_metadata as Record<string, unknown>)
+    && typeof (data.ui_metadata as Record<string, unknown>).endNextDay !== "boolean") return null;
+  if (data.start_time && data.end_time) {
+    const overnight = (data.ui_metadata as Record<string, unknown> | undefined)?.endNextDay === true;
+    const order = String(data.end_time).localeCompare(String(data.start_time));
+    if (order === 0 || order < 0 && !overnight || order > 0 && overnight) return null;
+  }
   return { ...data };
 }
 router.use(async (req, res, next) => {

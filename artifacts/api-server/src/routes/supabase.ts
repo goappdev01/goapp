@@ -214,7 +214,7 @@ router.get("/bookings", async (req: Request, res: Response) => {
   }
 
   const query = new URLSearchParams({
-    select: "id,business_id,service_id,staff_id,customer_id,starts_at,ends_at,status,notes",
+    select: "*",
     order: "starts_at.desc",
   });
   const response = await supabaseRequest(`/rest/v1/bookings?${query}`, {
