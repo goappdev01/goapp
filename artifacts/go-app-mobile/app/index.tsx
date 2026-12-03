@@ -116,7 +116,7 @@ import { PerfilPanel } from "@/components/perfil/PerfilPanel";
 import { useLandingVisualVariant } from "@/hooks/useLandingVisualVariant";
 import { resolveUserLandingVariant } from "@/components/landing/landingVariant";
 import { LandingVariantSelector } from "@/components/landing/LandingVariantSelector";
-import { LandingVisualArtwork, LandingVisualBoundary, UserLandingInk } from "@/components/landing/LandingVisualArtwork";
+import { LandingVisualArtwork, LandingVisualBoundary } from "@/components/landing/LandingVisualArtwork";
 import { HerramientasPanel } from "@/components/herramientas/HerramientasPanel";
 import {
   LoginRegisterPanel,
@@ -3379,10 +3379,10 @@ function HomeScreenContent() {
   // se mapean: "small" → "compacto", "normal"/"large" → "estandar".
   const [uiScale, setUiScale] = useState<"compacto" | "estandar" | "grande">("estandar");
   const userLandingVisualEnabled = goView.loaded && goView.view === "USER" && !!adminAccess.userId && authBootstrapComplete && !goAuthOpen;
-  // ADMIN manages the same USER preference; appearance remains restricted to USER.
-  const landingVariantToolsEnabled = userLandingVisualEnabled || (goView.loaded && goView.isAdminView
-    && adminAccess.allowed && !!adminAccess.userId && authBootstrapComplete && !goAuthOpen);
-  const landingVisual = useLandingVisualVariant(adminAccess.userId, landingVariantToolsEnabled);
+  // Only ADMIN manages variants; USER continues to read its assigned appearance.
+  const landingVariantToolsEnabled = goView.loaded && goView.isAdminView
+    && adminAccess.allowed && !!adminAccess.userId && authBootstrapComplete && !goAuthOpen;
+  const landingVisual = useLandingVisualVariant(adminAccess.userId, userLandingVisualEnabled || landingVariantToolsEnabled);
   const [landingPreviewOpening, setLandingPreviewOpening] = useState(false);
   const landingPreviewIdentityRef = useRef(adminAccess.userId);
   landingPreviewIdentityRef.current = adminAccess.userId;
@@ -6170,7 +6170,6 @@ function HomeScreenContent() {
   const userLandingVariant = resolveUserLandingVariant(goView.view, landingVisual.ready,
     !anyOverlayOpen && !goAuthOpen && !empresaOpen && !adminDashOpen && !rutasMode,
     landingVisual.active, landingVisual.preview);
-  const userLandingMinimal = userLandingVariant !== "actual" && orbitSecondLevel === null && activeSatCtx === null;
 
   // ── MODO CREACIÓN vs MODO VISITA ─────────────────────────────────────
   // Se considera que el usuario está CREANDO activamente cuando al menos
@@ -18299,7 +18298,7 @@ function HomeScreenContent() {
                                 paddingHorizontal: 3,
                               }}
                             >
-                              <UserLandingInk minimal={userLandingMinimal}><Text
+                              <Text
                                 numberOfLines={1}
                                 adjustsFontSizeToFit
                                 minimumFontScale={0.6}
@@ -18312,7 +18311,7 @@ function HomeScreenContent() {
                                 }}
                               >
                                 {displayLabel ?? ""}
-                              </Text></UserLandingInk>
+                              </Text>
                             </LinearGradient>
                           ) : isCalendarBtn ? (
                             <LinearGradient
@@ -18329,7 +18328,7 @@ function HomeScreenContent() {
                                 paddingHorizontal: 3,
                               }}
                             >
-                              <UserLandingInk minimal={userLandingMinimal}><Text
+                              <Text
                                 numberOfLines={1}
                                 adjustsFontSizeToFit
                                 minimumFontScale={0.6}
@@ -18342,13 +18341,13 @@ function HomeScreenContent() {
                                 }}
                               >
                                 {(displayLabel ?? "").toUpperCase()}
-                              </Text></UserLandingInk>
-                              <UserLandingInk minimal={userLandingMinimal}><Text style={{ fontSize: _labelFs + 1, lineHeight: _labelFs + 2, textAlign: "center" }}>
+                              </Text>
+                              <Text style={{ fontSize: _labelFs + 1, lineHeight: _labelFs + 2, textAlign: "center" }}>
                                 {"📅"}
-                              </Text></UserLandingInk>
+                              </Text>
                             </LinearGradient>
                           ) : (
-                            <UserLandingInk minimal={userLandingMinimal}><Text
+                            <Text
                               numberOfLines={1}
                               adjustsFontSizeToFit
                               minimumFontScale={0.6}
@@ -18362,7 +18361,7 @@ function HomeScreenContent() {
                               }}
                             >
                               {displayLabel ?? ""}
-                            </Text></UserLandingInk>
+                            </Text>
                           )}
                         </TouchableOpacity>
                       </Animated.View>
