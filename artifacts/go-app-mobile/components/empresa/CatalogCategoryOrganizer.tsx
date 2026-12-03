@@ -41,6 +41,8 @@ function DragPiece({ id, kind, disabled, start, move, end, children }: {
     .onFinalize(() => live.current.end(false)), [id, kind, disabled]);
   return <GestureDetector gesture={gesture}>{children}</GestureDetector>;
 }
+// Reuse the same native activation/release contract for the nested universal view.
+export { DragPiece as CatalogDragPiece };
 
 /** Full-screen review only. No product, photo, price or association is written until Save. */
 export function CatalogCategoryOrganizer({ rows, busy, onCancel, onSave, onOrganize }: Props) {
