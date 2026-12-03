@@ -24,7 +24,7 @@ Pruebas dirigidas en `tests/catalog-category-draft.test.mjs`, `tests/catalog-cat
 
 Revisión visual del componente real mediante su bundle web local con datos sintéticos, en anchuras de escritorio y 390 puntos. Esta vista temporal no llama a la API, no guarda datos reales ni se publica como una segunda interfaz. Se comprobó la representación de grupos, fichas, ajuste de filas y controles inferiores. No equivale a Expo Go ni a una prueba física.
 
-TypeScript móvil, exportación iOS y `git diff --check` se comprueban antes de publicar. Tras la publicación, cotejar el sello y las fuentes de `ServiceComplementManager`, `CatalogCategoryOrganizer` y `catalogCategoryDraft` en los source maps de ambos Metros; no basta HTTP 200.
+Superados: 29/29 tests, TypeScript móvil y `git diff --check`. La exportación iOS de JavaScript y sus tres wrappers DOM finalizó correctamente (`--no-bytecode`, comprobación del bundle, no compilación nativa). Una primera exportación reutilizó una referencia DOM de caché a un checkout antiguo; se repitió con TEMP/TMP aislados en esta misión, sin modificar Espacios ni las cachés de los Metros activos. Tras la publicación, cotejar el sello y las fuentes de `ServiceComplementManager`, `CatalogCategoryOrganizer` y `catalogCategoryDraft` en los source maps de ambos Metros; no basta HTTP 200.
 
 ## Comprobación pendiente del propietario
 
