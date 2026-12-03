@@ -4,7 +4,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { archiveCatalogNode, applyCatalogHierarchyProposal, catalogEditorItemSchema, linkCatalogItem, moveCatalogMembership, moveCatalogSubgroup,
-  renameCatalogContainer, reorderCatalogGroup, type CatalogEditorItem, type CatalogHierarchyProposal, type CatalogStructureScope } from "@workspace/api-zod";
+  renameCatalogContainer, reorderCatalogGroup, catalogRestrictionsSchema, type CatalogRestrictions, type CatalogEditorItem, type CatalogHierarchyProposal, type CatalogMembership, type CatalogStructureScope } from "@workspace/api-zod";
 import { GoPressable } from "@/components/ui/GoPressable";
 import { GoScreenModal } from "@/components/ui/GoScreenModal";
 import { GoNavigationHand } from "@/components/ui/GoNavigationHand";
@@ -168,9 +168,16 @@ export function CatalogUniversalEditorScreen({scope,account,onCancel,onSaved,rep
         elevation:14,shadowColor:"#000",shadowOpacity:.25,shadowRadius:10,shadowOffset:{width:0,height:6}}}><Text style={[text,{fontWeight:"800"}]}>{draft?.items.find(i=>i.id===draft.graph.memberships.find(m=>m.id===drag.drag!.id)?.itemId)?.name
           ??draft?.graph.groups.find(g=>g.id===drag.drag!.id)?.name??draft?.graph.subgroups.find(g=>g.id===drag.drag!.id)?.name}</Text></View>}
     </View></GestureHandlerRootView>
-    {itemEdit&&<CatalogItemEditor value={itemEdit.item} scope={scope} activityType={state.base?.activity.activity||state.base?.activity.sector||itemEdit.item.kind} onCancel={()=>setItemEdit(null)} onSave={item=>{
-      controller.change(current=>({items:current.items.some(row=>row.id===item.id)?current.items.map(row=>row.id===item.id?item:row):[...current.items,item],
-        graph:itemEdit.subgroupId?linkCatalogItem(current.graph,item.id,itemEdit.subgroupId,nextId()):current.graph}));setItemEdit(null);setSaved(false);
+    {itemEdit&&<CatalogItemEditor value={itemEdit.item} scope={scope} activityType={state.base?.activity.activity||state.base?.activity.sector||itemEdit.item.kind}
+      membership={draft?.graph.memberships.find(row=>row.id===itemEdit.membershipId)} subgroupId={itemEdit.subgroupId}
+      operationalRules={state.base?.capabilities.operationalRules===true} ruleReferences={state.base?.ruleReferences}
+      onCancel={()=>setItemEdit(null)} onSave={(item,offer)=>{
+      controller.change(current=>{
+        const graph=itemEdit.subgroupId&&!itemEdit.membershipId?linkCatalogItem(current.graph,item.id,itemEdit.subgroupId,nextId()):current.graph;
+        const membership=graph.memberships.find(row=>row.id===itemEdit.membershipId)??graph.memberships.find(row=>row.itemId===item.id&&row.subgroupId===itemEdit.subgroupId);
+        const nextGraph=membership?{...graph,memberships:graph.memberships.map(row=>row.id===membership.id?{...row,...offer}:row)}:graph;
+        return {items:current.items.some(row=>row.id===item.id)?current.items.map(row=>row.id===item.id?item:row):[...current.items,item],graph:nextGraph};
+      });setItemEdit(null);setSaved(false);
     }} onUnlink={itemEdit.membershipId?()=>{commit(()=>controller.graph(g=>archiveCatalogNode(g,"membership",itemEdit.membershipId!,true)));setItemEdit(null);}:undefined}
       destinations={draft?.graph.subgroups.filter(s=>!s.archived&&draft.graph.groups.some(g=>g.id===s.groupId&&!g.archived)).map(s=>({id:s.id,name:(draft.graph.groups.find(g=>g.id===s.groupId)?.name??"")+" · "+s.name}))??[]}
       onLink={(destination,move,item)=>{controller.change(current=>({items:current.items.some(row=>row.id===item.id)?current.items.map(row=>row.id===item.id?item:row):[...current.items,item],
@@ -178,11 +185,24 @@ export function CatalogUniversalEditorScreen({scope,account,onCancel,onSaved,rep
   </GoScreenModal>;
 }
 
-function CatalogItemEditor({value,scope,activityType,onCancel,onSave,onUnlink,destinations,onLink}:{value:CatalogEditorItem;scope:CatalogStructureScope;activityType:string;
-  onCancel:()=>void;onSave:(item:CatalogEditorItem)=>void;onUnlink?:()=>void;destinations:{id:string;name:string}[];onLink:(id:string,move:boolean,item:CatalogEditorItem)=>void}) {
+function CatalogItemEditor({value,scope,activityType,membership,subgroupId,operationalRules,ruleReferences,onCancel,onSave,onUnlink,destinations,onLink}:{value:CatalogEditorItem;scope:CatalogStructureScope;activityType:string;
+  membership?:CatalogMembership;subgroupId?:string;operationalRules:boolean;ruleReferences?:import("@workspace/api-zod").CatalogEditorSnapshot["ruleReferences"];
+  onCancel:()=>void;onSave:(item:CatalogEditorItem,offer:{restrictions?:CatalogRestrictions;priceOverride?:CatalogMembership["priceOverride"]})=>void;onUnlink?:()=>void;destinations:{id:string;name:string}[];onLink:(id:string,move:boolean,item:CatalogEditorItem)=>void}) {
   const [item,setItem]=useState(value),[price,setPrice]=useState(value.name&&value.price!==null?String(value.price):""),[duration,setDuration]=useState(value.name?String(value.duration):""),[error,setError]=useState("");
+  const [offerOpen,setOfferOpen]=useState(!!membership?.priceOverride||!!membership?.restrictions),[offerPrice,setOfferPrice]=useState(membership?.priceOverride?(membership.priceOverride.amountCents/100).toFixed(2).replace(".00",""):"");
+  const [rules,setRules]=useState<CatalogRestrictions>(membership?.restrictions??{});
+  const [minDate,setMinDate]=useState(membership?.restrictions?.dateRanges?.[0]?.from??""),[maxDate,setMaxDate]=useState(membership?.restrictions?.dateRanges?.[0]?.to??"");
+  const [quantity,setQuantity]=useState(membership?.restrictions?.maxQuantity?.toString()??""),[party,setParty]=useState(membership?.restrictions?.maxPartySize?.toString()??""),[durationMax,setDurationMax]=useState(membership?.restrictions?.maxDurationMinutes?.toString()??"");
   const [link,setLink]=useState<"move"|"link"|null>(null);const insets=useSafeAreaInsets(),{lang}=useLanguage(),hand=useContext(GoNavigationHand);
   const label=(es:string,en:string)=>lang==="en"?en:es;
+  const weekdayNames=lang==="en"?["Mon","Tue","Wed","Thu","Fri","Sat","Sun"]:["L","M","X","J","V","S","D"],weekdayValues=[1,2,3,4,5,6,0];
+  const channels:[NonNullable<CatalogRestrictions["channels"]>[number],string,string][]=[
+    ["booking",label("Reserva","Booking"),"booking"],["service",label("Servicio","Service"),"service"],["onsite",label("Presencial","Onsite"),"onsite"],
+    ["pickup",label("Recogida","Pickup"),"pickup"],["delivery",label("Entrega","Delivery"),"delivery"]];
+  const toggleRuleId=(key:"staffIds"|"availabilityWindowIds",id:string)=>setRules(current=>{
+    const values=new Set(current[key]??[]);if(values.has(id))values.delete(id);else values.add(id);
+    return {...current,[key]:values.size?[...values]:undefined};
+  });
   const checkedItem=()=>{
     if(!/^\d{1,6}([.,]\d{1,2})?$/.test(price.trim()))throw Error(label("Revisa el precio.","Check the price."));
     const checked={...item,name:item.name.trim(),price:Number(price.replace(",",".")),duration:item.kind==="product"?0:Number(duration)};
@@ -190,7 +210,23 @@ function CatalogItemEditor({value,scope,activityType,onCancel,onSave,onUnlink,de
     if(!checked.name||checked.name.length>120||checked.price>100000||!Number.isInteger(checked.duration)||checked.kind==="service"&&(checked.duration<1||checked.duration>1440))throw Error(label("Revisa nombre, precio y duración.","Check name, price and duration."));
     return catalogEditorItemSchema.parse(checked);
   };
-  const save=()=>{try{onSave(checkedItem());}catch(failure){setError(errorOf(failure));}};
+  const save=()=>{try{
+    let restrictions:CatalogRestrictions|undefined;
+    if(operationalRules){
+      const next={...rules};
+      if(minDate||maxDate){if(!/^\d{4}-\d{2}-\d{2}$/.test(minDate)||!/^\d{4}-\d{2}-\d{2}$/.test(maxDate))throw Error(label("Completa ambas fechas como AAAA-MM-DD.","Enter both dates as YYYY-MM-DD."));next.dateRanges=[{from:minDate,to:maxDate},...(rules.dateRanges??[]).slice(1)];}
+      else if(next.dateRanges?.length){next.dateRanges=next.dateRanges.slice(1);if(!next.dateRanges.length)delete next.dateRanges;}
+      for(const [key,value] of [["maxQuantity",quantity],["maxPartySize",party],["maxDurationMinutes",durationMax]] as const){
+        if(value.trim()){if(!/^[1-9]\d{0,3}$/.test(value.trim()))throw Error(label("Los límites deben ser enteros positivos.","Limits must be positive whole numbers."));(next as Record<string,unknown>)[key]=Number(value);}
+        else delete (next as Record<string,unknown>)[key];
+      }
+      restrictions=catalogRestrictionsSchema.parse(next);if(!Object.keys(restrictions).length)restrictions=undefined;
+    }
+    const normalizedOfferPrice=offerPrice.trim().replace(",",".");let priceOverride:CatalogMembership["priceOverride"];
+    if(operationalRules&&normalizedOfferPrice){if(!/^\d{1,8}(?:\.\d{1,2})?$/.test(normalizedOfferPrice))throw Error(label("Precio de oferta inválido.","Offer price is invalid."));const amountCents=Math.round(Number(normalizedOfferPrice)*100);
+      if(!Number.isSafeInteger(amountCents)||amountCents>9999999999)throw Error(label("El precio de oferta supera el límite.","The offer price exceeds the limit."));priceOverride={amountCents,currency:item.currency};}
+    onSave(checkedItem(),{restrictions,priceOverride});
+  }catch(failure){setError(errorOf(failure));}};
   return <GoScreenModal visible presentationStyle="fullScreen" onRequestClose={onCancel}><KeyboardAvoidingView style={{flex:1,paddingTop:insets.top,backgroundColor:"#F4F7FA"}} behavior={Platform.OS==="ios"?"padding":undefined}>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{padding:16,gap:10}}><Text accessibilityRole="header" style={[text,{fontSize:22,fontWeight:"800"}]}>{label("Ficha","Item")}</Text>
       {!!error&&<Text accessibilityRole="alert" style={{color:"#A32323"}}>{error}</Text>}
@@ -204,6 +240,34 @@ function CatalogItemEditor({value,scope,activityType,onCancel,onSave,onUnlink,de
         {scope.kind==="business"&&<GoPressable accessibilityRole="button" onPress={()=>confirm(item.private?label("Publicar ficha","Publish item"):label("Retirar de publicación","Unpublish item"),
           label("Se aplicará al guardar, respetando la publicación del establecimiento. Las reservas existentes se conservan.","Applied on Save, subject to the establishment's publication. Existing bookings are retained."),()=>setItem({...item,private:!item.private,active:item.private}))} style={action}>
           <Text style={text}>{item.private?label("Privada · Publicar ficha","Private · Publish item"):label("Retirar de publicación","Unpublish item")}</Text></GoPressable>}
+        {operationalRules&&<View style={{borderWidth:1,borderColor:"#C7D2DE",borderRadius:12,padding:10,gap:8}}>
+          <GoPressable accessibilityRole="button" accessibilityState={{expanded:offerOpen}} onPress={()=>setOfferOpen(v=>!v)} style={[action,{backgroundColor:"#FFF7D6"}]}>
+            <Text style={[text,{fontWeight:"800"}]}>{offerOpen?"▾ ":"▸ "}{label("Precio y condiciones de esta oferta","Offer price and conditions")}</Text>
+          </GoPressable>
+          {offerOpen&&<>
+            <Text style={text}>{label("Precio específico (vacío = precio de la ficha)","Offer price (blank = catalogue price)")}</Text>
+            <TextInput style={input} value={offerPrice} onChangeText={setOfferPrice} keyboardType="decimal-pad" accessibilityLabel={label("Precio de esta oferta","Offer price")}/>
+            <Text style={[text,{fontWeight:"700"}]}>{label("Días permitidos","Allowed weekdays")}</Text>
+            <View style={{flexDirection:"row",flexWrap:"wrap",gap:4}}>{weekdayValues.map((day,index)=>{const checked=rules.weekdays===undefined||rules.weekdays.includes(day);return <GoPressable key={day} accessibilityRole="checkbox" accessibilityState={{checked}} onPress={()=>setRules(current=>{
+              if(current.weekdays===undefined)return {...current,weekdays:weekdayValues.filter(value=>value!==day)};
+              const next=current.weekdays.includes(day)?current.weekdays.filter(value=>value!==day):[...current.weekdays,day];return {...current,weekdays:next.length===7?undefined:next};
+            })} style={[action,{minHeight:38,minWidth:38,paddingHorizontal:8,backgroundColor:checked?"#F6C445":"#F1F4F7"}]}><Text style={text}>{weekdayNames[index]}</Text></GoPressable>;})}</View>
+            <Text style={[text,{fontWeight:"700"}]}>{label("Fechas permitidas (AAAA-MM-DD)","Allowed dates (YYYY-MM-DD)")}</Text>
+            <View style={{flexDirection:"row",gap:8}}><TextInput style={[input,{flex:1,minWidth:0}]} value={minDate} onChangeText={setMinDate} placeholder="Desde" accessibilityLabel={label("Fecha desde","Start date")}/><TextInput style={[input,{flex:1,minWidth:0}]} value={maxDate} onChangeText={setMaxDate} placeholder="Hasta" accessibilityLabel={label("Fecha hasta","End date")}/></View>
+            <Text style={[text,{fontWeight:"700"}]}>{label("Canales","Channels")}</Text>
+            <View style={{flexDirection:"row",flexWrap:"wrap",gap:4}}>{channels.map(([channel,title])=>{const checked=rules.channels===undefined||rules.channels.includes(channel);return <GoPressable key={channel} accessibilityRole="checkbox" accessibilityState={{checked}} onPress={()=>setRules(current=>{
+              if(current.channels===undefined)return {...current,channels:channels.map(row=>row[0]).filter(value=>value!==channel)};
+              const next=current.channels.includes(channel)?current.channels.filter(value=>value!==channel):[...current.channels,channel];return {...current,channels:next.length===channels.length?undefined:next};
+            })} style={[action,{minHeight:38,paddingHorizontal:8,backgroundColor:checked?"#F6C445":"#F1F4F7"}]}><Text style={text}>{title}</Text></GoPressable>;})}</View>
+            <View style={{flexDirection:"row",gap:8}}>
+              <View style={{flex:1}}><Text style={text}>{label("Cantidad máx.","Max quantity")}</Text><TextInput style={input} value={quantity} onChangeText={setQuantity} keyboardType="number-pad" accessibilityLabel={label("Cantidad máxima","Maximum quantity")}/></View>
+              <View style={{flex:1}}><Text style={text}>{label("Comensales máx.","Max party size")}</Text><TextInput style={input} value={party} onChangeText={setParty} keyboardType="number-pad" accessibilityLabel={label("Comensales máximos","Maximum party size")}/></View>
+              <View style={{flex:1}}><Text style={text}>{label("Minutos máx.","Max minutes")}</Text><TextInput style={input} value={durationMax} onChangeText={setDurationMax} keyboardType="number-pad" accessibilityLabel={label("Duración máxima","Maximum duration")}/></View>
+            </View>
+            {!!ruleReferences?.staff.length&&<><Text style={[text,{fontWeight:"700"}]}>{label("Profesionales permitidos","Allowed professionals")}</Text>{ruleReferences.staff.map(person=>{const checked=rules.staffIds===undefined||rules.staffIds.includes(person.id);return <GoPressable key={person.id} accessibilityRole="checkbox" accessibilityState={{checked}} onPress={()=>toggleRuleId("staffIds",person.id)} style={[action,{backgroundColor:checked?"#F6C445":"#F1F4F7"}]}><Text style={text}>{checked?"✓ ":"□ "}{person.name}</Text></GoPressable>;})}</>}
+            {!!ruleReferences?.availabilityWindows.length&&<><Text style={[text,{fontWeight:"700"}]}>{label("Horarios permitidos","Allowed availability windows")}</Text>{ruleReferences.availabilityWindows.map(window=>{const checked=rules.availabilityWindowIds===undefined||rules.availabilityWindowIds.includes(window.id);return <GoPressable key={window.id} accessibilityRole="checkbox" accessibilityState={{checked}} onPress={()=>toggleRuleId("availabilityWindowIds",window.id)} style={[action,{backgroundColor:checked?"#F6C445":"#F1F4F7"}]}><Text style={text}>{checked?"✓ ":"□ "}{weekdayNames[weekdayValues.indexOf(window.weekday)]} {window.startTime.slice(0,5)}–{window.endTime.slice(0,5)}{window.staffId?" · "+(ruleReferences.staff.find(p=>p.id===window.staffId)?.name??""):""}</Text></GoPressable>;})}</>}
+          </>}
+        </View>}
         {onUnlink&&<GoPressable accessibilityRole="button" onPress={()=>confirm(label("Retirar de este subgrupo","Unlink from this subgroup"),label("El producto y sus otras asociaciones se conservan.","The item and its other links are retained."),onUnlink)} style={action}><Text style={{color:"#A32323"}}>{label("Retirar de este subgrupo","Unlink from this subgroup")}</Text></GoPressable>}
         <View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>{onUnlink&&<GoPressable accessibilityRole="button" onPress={()=>setLink("move")} style={action}><Text style={text}>{label("Mover","Move")}</Text></GoPressable>}<GoPressable accessibilityRole="button" onPress={()=>setLink("link")} style={action}><Text style={text}>{label("Vincular también","Also link")}</Text></GoPressable></View>
         {item.kind==="product"&&scope.kind==="owner-document"&&<GoPressable accessibilityRole="button" onPress={()=>setItem({...item,active:!item.active})} style={action}><Text style={text}>{item.active?label("Desactivar ficha sin borrar datos","Deactivate item without deleting data"):label("Recuperar ficha","Restore item")}</Text></GoPressable>}

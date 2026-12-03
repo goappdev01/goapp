@@ -6,7 +6,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {build} from 'esbuild';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {pathToFileURL} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import express from 'express';
 
 // Entire database is ephemeral WASM PostgreSQL. No environment URL, credentials or production access.
@@ -19,17 +19,24 @@ test('universal editor transaction on canonical sources, isolated PostgreSQL',as
  const read=async s=>(await db.query('select public.go_catalog_editor_read($1::jsonb) result',[JSON.stringify(s)])).rows[0].result;
  const save=async(s,base,graph,changes=[],requestId=randomUUID())=>(await db.query('select public.go_catalog_editor_save($1::jsonb,$2,$3,$4,$5::jsonb,$6::jsonb) result',[JSON.stringify(s),base.graph?.revision??0,base.catalogToken,requestId,JSON.stringify(graph),JSON.stringify(changes)])).rows[0].result;
  try{
-  await db.exec(`create role anon;create role authenticated;create schema auth;
+  await db.exec(`create role anon;create role authenticated;create schema auth;create schema go_catalog_private;create schema go_booking_discounts_private;
     create table auth.users(id uuid primary key);create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
     create table public.admin_memberships(user_id uuid,active boolean,level text);
     create table public.businesses(id uuid primary key,owner_id uuid,verified boolean,ui_metadata jsonb,booking_enabled boolean default true);
     create table public.business_settings(business_id uuid primary key,payload jsonb,updated_at timestamptz default now());
+    create table public.staff(id uuid primary key,business_id uuid,display_name text,active boolean default true);
+    create table public.availability(id uuid primary key,business_id uuid,staff_id uuid,weekday smallint,start_time time,end_time time,active boolean default true);
     create table public.services(id uuid primary key,business_id uuid,name text,description text,price numeric,currency text,duration_minutes integer,active boolean,ui_metadata jsonb,created_at timestamptz default now(),updated_at timestamptz default now());
     grant usage on schema public,auth to authenticated;grant execute on function auth.uid() to authenticated;grant select on public.admin_memberships to authenticated;
     alter table public.services enable row level security;
     create policy services_owner_manage on public.services for all to authenticated using(exists(select 1 from public.businesses b where b.id=business_id and b.owner_id=auth.uid() and b.verified));
     create policy services_public_read on public.services for select using(active and exists(select 1 from public.businesses b where b.id=business_id and b.verified and b.booking_enabled));
     grant select on public.services,public.businesses to authenticated,anon;grant update on public.services to authenticated;
+    create function go_booking_discounts_private.quote(uuid,uuid[],uuid[],timestamptz) returns jsonb language sql stable as $$ select '{}'::jsonb $$;
+    create function go_booking_discounts_private.price(uuid,jsonb,timestamptz) returns jsonb language sql stable as $$ select $2 $$;
+    create function go_booking_discounts_private.rate(uuid,uuid,timestamptz) returns integer language sql stable as $$ select 0 $$;
+    create function go_catalog_private.create_booking(p_business uuid,p_roots uuid[],p_selected uuid[],p_start timestamptz,p_staff uuid,p_request text,p_expected_quote jsonb,p_expected_plan jsonb,p_expected_end timestamptz,p_notes text,p_customer uuid)
+      returns jsonb language plpgsql as $$ declare q jsonb; begin q:=go_booking_discounts_private.quote(p_business,p_roots,p_selected,p_start);return q;end $$;
   `);
   await db.query('insert into auth.users values($1),($2)',[owner,other]);
   await db.query('insert into admin_memberships values($1,true,$2)',[owner,'owner']);
@@ -71,7 +78,8 @@ test('universal editor transaction on canonical sources, isolated PostgreSQL',as
     assert.deepEqual(await read(scope),current(base));
   });
   await t.test('unknown references, unsupported commercial rules and foreign photos fail closed',async()=>{
-    await assert.rejects(save(scope,base,{...graph,groups:graph.groups.map((r,i)=>i===0?{...r,restrictions:{staffIds:['foreign']}}:r)}),/CATALOG_GRAPH_RULES_OR_NODE_INVALID/);
+    await assert.rejects(save(scope,base,{...graph,groups:graph.groups.map((r,i)=>i===0?{...r,restrictions:{staffIds:[other]}}:r)}),/CATALOG_RULE_REFERENCE_INVALID/);
+    await assert.rejects(save(scope,base,{...graph,groups:graph.groups.map((r,i)=>i===0?{...r,restrictions:{maxQuantity:3}}:r)}),/CATALOG_RULE_REFERENCE_UNSUPPORTED/);
     await assert.rejects(save(scope,base,graph,[{...base.items[0],photos:['go-storage:owner/'+other+'/'+document+'/'+randomUUID()+'.jpg']}]),/CATALOG_PHOTO_SCOPE/);
   });
   await t.test('common wizard and canonical service change together; timing and capacity remain coherent',async()=>{
@@ -117,11 +125,12 @@ test('universal editor transaction on canonical sources, isolated PostgreSQL',as
     await assert.rejects(read(ownerScope),/CATALOG_SCOPE_DENIED/);await db.exec('reset role');await db.query('update admin_memberships set active=true where user_id=$1',[owner]);await as(owner);
   });
   await t.test('real Express management routes reach the transaction, reject expired/foreign sessions and report schema absence',async()=>{
-    const dir=await mkdtemp(path.join(tmpdir(),'go-editor-http-')),original=globalThis.fetch,env={SUPABASE_URL:process.env.SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY:process.env.SUPABASE_PUBLISHABLE_KEY};
+    const dir=await mkdtemp(path.join(process.cwd(),'.go-editor-http-')),original=globalThis.fetch,env={SUPABASE_URL:process.env.SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY:process.env.SUPABASE_PUBLISHABLE_KEY};
     let server,missing=false,rpcCalls=0;
     try{
-      await build({entryPoints:['src/routes/management.ts'],outfile:path.join(dir,'management.mjs'),bundle:true,format:'esm',platform:'node',banner:{js:"import {createRequire} from 'node:module';const require=createRequire(import.meta.url);"}});
-      await build({entryPoints:['src/routes/ownerCatalog.ts'],outfile:path.join(dir,'owner.mjs'),bundle:true,format:'esm',platform:'node',banner:{js:"import {createRequire} from 'node:module';const require=createRequire(import.meta.url);"}});
+      const serverRoot=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+      await build({absWorkingDir:serverRoot,entryPoints:[path.join(serverRoot,'src/routes/management.ts')],outfile:path.join(dir,'management.mjs'),bundle:true,format:'esm',platform:'node',tsconfigRaw:{compilerOptions:{}},banner:{js:"import {createRequire} from 'node:module';const require=createRequire(import.meta.url);"}});
+      await build({absWorkingDir:serverRoot,entryPoints:[path.join(serverRoot,'src/routes/ownerCatalog.ts')],outfile:path.join(dir,'owner.mjs'),bundle:true,format:'esm',platform:'node',tsconfigRaw:{compilerOptions:{}},banner:{js:"import {createRequire} from 'node:module';const require=createRequire(import.meta.url);"}});
       process.env.SUPABASE_URL='https://editor-test.invalid';process.env.SUPABASE_PUBLISHABLE_KEY='isolated-key';
       globalThis.fetch=async(url,init={})=>{
         const u=new URL(url);if(u.hostname==='127.0.0.1')return original(url,init);

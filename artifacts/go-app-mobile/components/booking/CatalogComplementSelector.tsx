@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { View, Text, TouchableOpacity, ActivityIndicator } from "react-native";
+import { View, Text, ActivityIndicator } from "react-native";
+import { GoPressable } from "@/components/ui/GoPressable";
 import { quoteCatalog, toggleCatalogOption, type CatalogQuote } from "@/data/catalogAssociations";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { onSessionChanged } from "@/lib/sessionEvents";
@@ -32,7 +33,7 @@ export function CatalogQuoteBreakdown({ quote, showTotal = true, accentColor = "
 
 export function CatalogComplementSelector({ businessId, rootIds, onChange, repository,accentColor="#65b883", showTotal = true, initialSelected, showPhotos = false }: { businessId: string; rootIds: string[]; accentColor?:string; showTotal?: boolean; initialSelected?:string[]; showPhotos?: boolean; onChange: (quote: CatalogQuote | null) => void; repository?: import("@/data/demoBookingRepository").DemoBookingRepository }) {
   const { lang } = useLanguage(); const label = (es: string, en: string) => lang === "en" ? en : es;
-  const [selected, setSelected] = useState<string[]>(initialSelected ?? []), [quote, setQuote] = useState<CatalogQuote | null>(null), [error, setError] = useState("");
+  const [selected, setSelected] = useState<string[]>(initialSelected ?? []), [selectedOffers,setSelectedOffers]=useState<string[]>([]), [quote, setQuote] = useState<CatalogQuote | null>(null), [error, setError] = useState("");
   const [photoItems, setPhotoItems] = useState<BookableItem[]>([]);
   useEffect(() => {
     let current = true; setPhotoItems([]);
@@ -46,27 +47,42 @@ export function CatalogComplementSelector({ businessId, rootIds, onChange, repos
   const [selectionScope, setSelectionScope] = useState(scope);
   const initialSelection = sessionRevision===0 ? initialSelected ?? [] : [];
   const selection = selectionScope === scope ? selected : initialSelection;
+  const offerSelection = selectionScope === scope ? selectedOffers : [];
   const currentQuote = selectionScope === scope && quote?.businessId === businessId && JSON.stringify(quote.rootIds) === JSON.stringify(rootIds) ? quote : null;
-  useEffect(() => { setSelected(initialSelection); setSelectionScope(scope); }, [scope, initialSelected?.join(",")]);
+  useEffect(() => { setSelected(initialSelection); setSelectedOffers([]); setSelectionScope(scope); }, [scope, initialSelected?.join(",")]);
   useEffect(() => {
     let current = true; onChange(null); setQuote(null); setError("");
     if (!rootIds.length) return () => { current = false; };
-    void (repository ? repository.quoteCatalog(businessId, rootIds, selection) : quoteCatalog(businessId, rootIds, selection)).then(value => { if (current) { setQuote(value); onChange(value); } }).catch(error => { if (current) setError(error.message); });
+    void (repository ? repository.quoteCatalog(businessId, rootIds, selection) : quoteCatalog(businessId, rootIds, selection,undefined,offerSelection)).then(value => { if (current) { setQuote(value); onChange(value); } }).catch(error => { if (current) setError(error.message); });
     return () => { current = false; };
-  }, [scope, selection.join(","), onChange, repository]);
+  }, [scope, selection.join(","), offerSelection.join(","), onChange, repository]);
   if (!rootIds.length) return null;
   return <View accessibilityLabel={label("Complementos del catálogo", "Catalogue extras")} style={{ gap: 8, paddingVertical: 8 }}>
     {!currentQuote && !error && <ActivityIndicator color="white" />}
     {!!error && <Text accessibilityRole="alert" style={{ color: "#ff9c80" }}>{error}</Text>}
-    {currentQuote?.options.map(option => <TouchableOpacity key={option.associationId} accessibilityRole="checkbox" accessibilityState={{ checked: option.selected, disabled: option.mode === "included" }}
-      disabled={option.mode === "included"} onPress={() => setSelected(toggleCatalogOption(currentQuote, option.associationId))}
+    {currentQuote?.options.map(option => <GoPressable key={option.associationId} accessibilityRole="checkbox" accessibilityState={{ checked: option.selected, disabled: option.mode === "included" }}
+      disabled={option.mode === "included"} onPress={() => {setSelected(toggleCatalogOption(currentQuote, option.associationId));setSelectedOffers([]);}}
       style={{ minHeight: 44, borderWidth: 1, borderRadius: 10, borderColor:option.mode==="included"?"#666666":option.selected?accentColor:accentColor+"90",backgroundColor:option.selected&&option.mode!=="included"?accentColor+"18":"transparent", padding: 10 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         {photoItems.find(item => item.id === option.itemId) && <CatalogItemPhoto item={photoItems.find(item => item.id === option.itemId)!} enabled={showPhotos} />}
         <Text style={{ color: "white", flex: 1 }}>{option.selected ? "✓ " : "□ "}{option.name}{option.mode !== "included"&&<Text style={{color:accentColor}}>{` · ${option.price.toFixed(2)} ${option.currency}`}</Text>}</Text>
       </View>
       {option.mode !== "optional" && <Text style={{ color: "#ccc" }}>{option.mode === "included" ? label("Incluido · sin cargo adicional", "Included · no extra charge") : label("Recomendado · puedes continuar sin añadirlo", "Recommended · you can continue without it")}</Text>}
-    </TouchableOpacity>)}
+    </GoPressable>)}
+    {currentQuote?.offerChoices&&(()=>{
+      const byItem=new Map<string,NonNullable<CatalogQuote["offerChoices"]>>();
+      for(const choice of currentQuote.offerChoices){const values=byItem.get(choice.itemId)??[];values.push(choice);byItem.set(choice.itemId,values);}
+      return [...byItem.entries()].filter(([,choices])=>choices.length>1).map(([itemId,choices])=><View key={itemId} accessibilityLabel={label("Ofertas para ","Offers for ")+(currentQuote.lines.find(line=>line.itemId===itemId)?.name??"")} style={{gap:5,padding:8,borderWidth:1,borderColor:accentColor,borderRadius:10}}>
+        <Text style={{color:"#FFFFFF",fontWeight:"700"}}>{label("Elige la categoría de ","Choose a category for ")}{currentQuote.lines.find(line=>line.itemId===itemId)?.name}</Text>
+        {choices.map(choice=><GoPressable key={choice.membershipId} accessibilityRole="radio" accessibilityState={{selected:choice.selected}} onPress={()=>{
+          const chosen=new Set(currentQuote.editorOfferMembershipIds??[]);
+          for(const row of choices)chosen.delete(row.membershipId);
+          chosen.add(choice.membershipId);setSelectedOffers([...chosen]);
+        }} style={{minHeight:44,padding:10,borderWidth:1,borderColor:choice.selected?accentColor:accentColor+"90",borderRadius:9,backgroundColor:choice.selected?accentColor+"20":"transparent"}}>
+          <Text style={{color:"#FFFFFF"}}>{choice.selected?"✓ ":"○ "}{choice.groupName} · {choice.subgroupName} · {choice.price.toFixed(2)} {choice.currency}</Text>
+        </GoPressable>)}
+      </View>);
+    })()}
     {currentQuote && <CatalogQuoteBreakdown quote={currentQuote} showTotal={showTotal} accentColor={accentColor} />}
   </View>;
 }

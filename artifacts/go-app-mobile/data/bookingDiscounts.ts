@@ -25,11 +25,12 @@ export function manageBookingDiscount<T>(businessId: string, action: "list" | "c
   }, true, expectedUserId);
 }
 
-export async function quoteBookingDiscount(base: CatalogQuote, startsAt: string): Promise<CatalogQuote> {
+export async function quoteBookingDiscount(base: CatalogQuote, startsAt: string, staffId?:string, partySize?:number): Promise<CatalogQuote> {
   try {
     const quote = await supabaseApiRequest<CatalogQuote>("/supabase/booking-discounts/quote", {
       method: "POST", body: JSON.stringify({
-        businessId: base.businessId, rootIds: base.rootIds, selectedIds: base.selectedAssociationIds, startsAt,
+        businessId: base.businessId, rootIds: base.rootIds, selectedIds: base.selectedAssociationIds,
+        offerMembershipIds:base.editorOfferMembershipIds??[],startsAt,staffId:staffId??null,partySize:partySize??null,
       }),
     }, true);
     return validateCatalogQuote(quote, base.businessId, base.rootIds);
@@ -42,9 +43,10 @@ export async function quoteBookingDiscount(base: CatalogQuote, startsAt: string)
   }
 }
 
-export type BookingDiscountPrices = Record<string, {totalPrice: number; discountTotal: number}>;
-export function getBookingDiscountPrices(base: CatalogQuote, startsAt: string[]): Promise<BookingDiscountPrices> {
+export type BookingDiscountPrices = Record<string, {totalPrice: number | null; discountTotal: number; available?: boolean}>;
+export function getBookingDiscountPrices(base: CatalogQuote, startsAt: string[], staffId?:string, partySize?:number): Promise<BookingDiscountPrices> {
   return supabaseApiRequest<BookingDiscountPrices>("/supabase/booking-discounts/prices", {
-    method: "POST", body: JSON.stringify({businessId:base.businessId,rootIds:base.rootIds,selectedIds:base.selectedAssociationIds,startsAt}),
+    method: "POST", body: JSON.stringify({businessId:base.businessId,rootIds:base.rootIds,selectedIds:base.selectedAssociationIds,
+      offerMembershipIds:base.editorOfferMembershipIds??[],startsAt,staffId:staffId??null,partySize:partySize??null}),
   }, true);
 }

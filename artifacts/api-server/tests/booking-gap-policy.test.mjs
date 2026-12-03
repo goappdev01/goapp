@@ -11,11 +11,12 @@ const compile=source=>transformSync(source,{loader:'ts',format:'cjs',target:'nod
 const plain=value=>JSON.parse(JSON.stringify(value));
 const id='11111111-1111-4111-8111-111111111111';
 function fixture(version=1){
- const calls=[],state={version,outage:false,phaseVersion:1};
+  const calls=[],state={version,outage:false,phaseVersion:1,offerSchemaMissing:false};
  const upstream={bearerHeader:auth=>/^Bearer \S+$/.test(auth??'')?{Authorization:auth}:{},supabaseRequest:async(url,init)=>{
   calls.push({url,init});
   if(url.endsWith('go_booking_gap_policy_version')){if(state.outage)throw new Error('Offline');return Response.json(state.version);}
   if(url.endsWith('go_booking_phase_policy_version'))return Response.json(state.phaseVersion);
+  if(state.offerSchemaMissing&&/go_catalog_editor_discount_(quote|prices)$/.test(url))return Response.json({code:'PGRST202',message:'function not found'},{status:404});
   if(url.endsWith('go_negotiate_booking_selection')&&state.negotiationIssue)return Response.json(state.negotiationIssue,{status:409});
   return Response.json({ok:true});
  }};
@@ -27,7 +28,8 @@ function fixture(version=1){
  const policy=load('src/lib/bookingGapPolicy.ts',{'./supabase':upstream});
  function route(file,method,route){
   const routes=new Map(),router={};for(const m of ['get','post','patch','delete','use'])router[m]=(...args)=>routes.set(m+':'+args[0],args.at(-1));
-  load('src/routes/'+file+'.ts',{'express':{Router:()=>router},'../lib/supabase':upstream,'../lib/bookingGapPolicy':policy});
+  load('src/routes/'+file+'.ts',{'express':{Router:()=>router},'../lib/supabase':upstream,'../lib/bookingGapPolicy':policy,
+    '../lib/bookingDesignSelections':{prepareBookingDesignNotes:async(_req,_res,_business,_services,notes)=>({ok:true,notes})}});
   return routes.get(method+':'+route);
  }
  const request=(body={},auth='Bearer isolated-caller')=>({body,query:{},params:{bookingId:id},header:key=>key==='authorization'?auth:undefined});
@@ -73,6 +75,20 @@ test('restaurant party size reaches only the dedicated capacity RPCs',async()=>{
   const before=f.calls.length;res=f.response();await f.route('catalogAssociations','post','/bookings/catalog')(f.request({...catalog,party_size:bad}),res);
   assert.equal(res.statusCode,400);assert.equal(f.calls.length,before);
  }
+});
+test('offer quote and price routes forward validated conditions to the shared server engine and fail closed when unavailable',async()=>{
+ const business='11111111-1111-4111-8111-111111111111',item='22222222-2222-4222-8222-222222222222',staff='33333333-3333-4333-8333-333333333333';
+ const startsAt='2035-01-08T10:00:00.000Z',offerMembershipIds=['deal-2026'];
+ const f=fixture(),quote={businessId:business,rootIds:[item],selectedIds:[],offerMembershipIds,startsAt:'2035-01-08T10:00:00Z',staffId:staff,partySize:4};
+ let res=f.response();await f.route('catalogAssociations','post','/booking-discounts/quote')(f.request(quote),res);
+ assert.equal(res.statusCode,200);assert.equal(f.calls.at(-1).init.headers.Authorization,'Bearer isolated-caller');
+ assert.deepEqual(JSON.parse(f.calls.at(-1).init.body),{p_business_id:business,p_root_ids:[item],p_selected_ids:[],p_offer_membership_ids:offerMembershipIds,p_starts_at:quote.startsAt,p_staff_id:staff,p_party_size:4});
+ const prices={...quote,startsAt:[startsAt]};res=f.response();await f.route('catalogAssociations','post','/booking-discounts/prices')(f.request(prices),res);
+ assert.equal(res.statusCode,200);assert.deepEqual(JSON.parse(f.calls.at(-1).init.body),{p_business_id:business,p_root_ids:[item],p_selected_ids:[],p_offer_membership_ids:offerMembershipIds,p_starts_at:[startsAt],p_staff_id:staff,p_party_size:4});
+ const before=f.calls.length;res=f.response();await f.route('catalogAssociations','post','/booking-discounts/quote')(f.request({...quote,partySize:41}),res);
+ assert.equal(res.statusCode,400);assert.equal(f.calls.length,before);
+ f.state.offerSchemaMissing=true;res=f.response();await f.route('catalogAssociations','post','/booking-discounts/quote')(f.request(quote),res);
+ assert.equal(res.statusCode,501);assert.equal(res.value.code,'CATALOG_OFFER_PRICING_UNAVAILABLE');assert.match(res.value.error,/precios de oferta/);
 });
 test('negotiation requires gap authority for all time-changing decisions, while cancel/reject remain available',async()=>{
  for(const operation of ['propose','counter','accept','confirm','cancel','reject']){

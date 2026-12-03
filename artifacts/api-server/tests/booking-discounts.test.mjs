@@ -14,17 +14,22 @@ const day='2090-01-10', second='2090-01-11', third='2090-01-12';
 const at=(time,date=day)=>date+'T'+time+':00+01:00';
 const slot=(dateISO,startMinute,endMinute,basisPoints,serviceIds=null)=>({dateISO,startMinute,endMinute,basisPoints,serviceIds,active:true});
 const files=['booking_multi_service_v2.sql','booking_negotiation_v1.sql','booking_verification_v1.sql','booking_timeline_v1.sql','booking_phase_wait_v1.sql',
- 'booking_gap_policy_v1.sql','booking_calendar_exceptions_v1.sql','catalog_associations_v1.sql','catalog_voluntary_v1.sql','booking_discounts_v1.sql'];
+ 'booking_gap_policy_v1.sql','booking_calendar_exceptions_v1.sql','catalog_associations_v1.sql','catalog_voluntary_v1.sql','booking_discounts_v1.sql','catalog_structure_editor_v1.sql'];
+const migrations=['0001_initial_go_schema.sql','20260918142240_booking_owner_security.sql','20260918142416_booking_generated_resource_guard.sql',
+ '20260918142534_isolate_booking_extension.sql','20260918145823_mobile_booking_fields.sql','20261006064253_business_verification_access.sql'];
 
-test('dated discounts exercise the actual catalogue, scheduling, stored receipts and owner permissions in isolated PostgreSQL',async()=>{
+test('dated discounts exercise the actual catalogue, scheduling, stored receipts and owner permissions in isolated PostgreSQL',async(t)=>{
  const db=new PGlite({extensions:{btree_gist,pgcrypto}});
  try {
-  await db.exec("create role anon;create role authenticated;create role service_role;create schema auth;create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb default '{}');create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;grant usage on schema auth to authenticated,anon;");
-  for(const filename of (await readdir('supabase/migrations')).filter(name=>name.endsWith('.sql')).sort()) {
+  await db.exec("create role anon;create role authenticated;create role service_role;create schema auth;create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,raw_user_meta_data jsonb default '{}');create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;grant usage on schema auth to authenticated,anon;create table public.admin_memberships(user_id uuid primary key,level text,active boolean default true,permissions text[] default '{}',created_at timestamptz default now());create schema storage;create table storage.buckets(id text primary key,name text not null,public boolean,file_size_limit bigint,allowed_mime_types text[]);create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text,owner uuid,metadata jsonb default '{}',created_at timestamptz default now(),updated_at timestamptz default now());create function storage.foldername(text) returns text[] language sql immutable as $$select string_to_array($1,'/')$$;");
+  for(const filename of migrations) {
    try { await db.exec(await readFile('supabase/migrations/'+filename,'utf8')); } catch(error) { throw Error(filename+": "+error.message); }
   }
   for(const filename of files) {
    try { await db.exec(await readFile('supabase/drafts/'+filename,'utf8')); } catch(error) { throw Error(filename+": "+error.message); }
+  }
+  for(const filename of ['20261126105540_go_restaurant_bookings_v1.sql','20261201121733_go_owner_business_documents.sql']) {
+   try { await db.exec(await readFile('supabase/migrations/'+filename,'utf8')); } catch(error) { throw Error(filename+": "+error.message); }
   }
   await db.query('insert into auth.users(id) values($1),($2),($3)',[owner,customer,outsider]);
   await db.query("insert into public.businesses(id,owner_id,name,verified,booking_enabled,timezone) values($1,$2,'Company',true,true,'Europe/Madrid'),($3,$4,'Other',true,true,'UTC')",[company,owner,other,outsider]);
@@ -40,6 +45,11 @@ test('dated discounts exercise the actual catalogue, scheduling, stored receipts
   const manage=(actor,action,input={})=>as(actor,()=>single('select public.go_booking_discounts($1,$2,$3) result',[company,action,JSON.stringify(input)]));
   const quote=(time,services=[cut,wash,style],selected=[])=>as(customer,()=>single('select public.go_booking_discount_quote($1,$2::uuid[],$3::uuid[],$4) result',[company,services,selected,time]));
   const book=(time,expected,key)=>as(customer,()=>single("select public.go_create_catalog_booking(p_business_id=>$1,p_root_ids=>$2::uuid[],p_selected_ids=>$3::uuid[],p_starts_at=>$4::timestamptz,p_staff_id=>null::uuid,p_request_key=>$5,p_expected_quote=>$6::jsonb) result",[company,expected.rootIds,expected.selectedAssociationIds,time,key,JSON.stringify(expected)]));
+  const editorRead=async()=>as(owner,()=>single('select public.go_catalog_editor_read($1::jsonb) result',[JSON.stringify({kind:'business',businessId:company})]));
+  const editorSave=async(base,graph)=>as(owner,()=>single('select public.go_catalog_editor_save($1::jsonb,$2,$3,$4,$5::jsonb,$6::jsonb) result',[
+   JSON.stringify({kind:'business',businessId:company}),base.graph?.revision??0,base.catalogToken,crypto.randomUUID(),JSON.stringify(graph),'[]']));
+  const offerQuote=async(offers,time,staffId=null,partySize=null)=>as(customer,()=>single('select public.go_catalog_editor_discount_quote($1,$2::uuid[],$3::uuid[],$4::text[],$5::timestamptz,$6::uuid,$7::integer) result',
+   [company,[cut],[],offers,time,staffId,partySize]));
   await assert.rejects(()=>manage(outsider,'list'),/CATALOG_FORBIDDEN/);
   await assert.rejects(()=>as(outsider,()=>single('select public.go_booking_discounts($1,$2,$3) result',
    [other,'create',JSON.stringify(slot(day,540,780,1000))])),/BOOKING_DISCOUNT_ACTIVITY_FORBIDDEN/);
@@ -92,6 +102,48 @@ test('dated discounts exercise the actual catalogue, scheduling, stored receipts
   await db.query("insert into public.booking_calendar_exceptions(business_id,local_date,timezone,intervals,created_by,updated_by) values($1,$2,'Europe/Madrid',$4::jsonb,$3,$3)",[company,second,owner,JSON.stringify([{kind:'closed',startMinute:0,endMinute:1440}])]);
   const closed=await quote(at('16:00',second),[style]);
   await assert.rejects(()=>book(at('16:00',second),closed,'discount-test-closed'),/BOOKING_CONFLICT|BOOKING_OUTSIDE_AVAILABILITY|BOOKING_STAFF_UNAVAILABLE/);
+  await manage(owner,'create',slot(day,540,780,1000));
+  await t.test('offer conditions/prices use the existing quote and booking transaction',async()=>{
+   const base=await editorRead(),weekday=new Date(day+'T12:00:00Z').getUTCDay();
+   const window=(await db.query('select id from public.availability where business_id=$1 and active and weekday=$2 order by start_time,id limit 1',[company,weekday])).rows[0].id;
+   const graph={version:1,revision:0,scope:{kind:'business',businessId:company},
+    groups:[{id:'offers',name:'Carta',order:0,archived:false,restrictions:{channels:['booking']}}],
+    subgroups:[{id:'offer-subgroup',groupId:'offers',name:'Oferta entre semana',order:0,archived:false,restrictions:{}}],
+    memberships:[{id:'offer-cut',itemId:cut,subgroupId:'offer-subgroup',order:0,archived:false,
+      priceOverride:{amountCents:2500,currency:'EUR'},restrictions:{weekdays:[weekday],dateRanges:[{from:day,to:day}],availabilityWindowIds:[window],maxDurationMinutes:30}}]};
+   const saved=await editorSave(base,graph);assert.equal(saved.graph.revision,1);
+   const unaffected=await as(customer,()=>single('select public.go_catalog_editor_quote($1,$2::uuid[],$3::uuid[],$4::text[]) result',[company,[style],[],[]]));
+   assert.equal(unaffected.editorStructureRevision,undefined,'offers on other items do not change legacy booking quotes');
+   const offer=await offerQuote(['offer-cut'],at('10:00'),null,2);
+   assert.equal(offer.ready,true);assert.equal(offer.totalPrice,22.5);assert.equal(offer.lines[0].unitPrice,25);
+   assert.deepEqual(offer.editorOfferMembershipIds,['offer-cut']);assert.equal(offer.editorOfferConditions[0].membershipId,'offer-cut');
+   await assert.rejects(offerQuote(['offer-cut'],at('10:00',second),null,2),/CATALOG_OFFER_RESTRICTED/);
+   const prices=await as(customer,()=>single('select public.go_catalog_editor_discount_prices($1,$2::uuid[],$3::uuid[],$4::text[],$5::timestamptz[],$6::uuid,$7::integer) result',
+    [company,[cut],[],['offer-cut'],[at('10:00'),at('10:00',second)],null,2]));
+   assert.equal(prices[new Date(at('10:00')).toISOString()].totalPrice,22.5);
+   assert.equal(prices[new Date(at('10:00',second)).toISOString()].available,false);
+   const booking=await book(at('10:00'),offer,'offer-price-override');assert.equal(Number(booking.total_price),22.5);
+   const persisted=(await db.query('select catalog_snapshot from public.bookings where id=$1',[booking.id])).rows[0].catalog_snapshot;
+   assert.deepEqual(persisted.editorOfferMembershipIds,['offer-cut']);assert.equal(persisted.editorOfferConditions[0].priceOverride.amountCents,2500);
+   await assert.rejects(()=>as(customer,()=>single("select public.go_negotiate_booking($1,'propose',$2,0,null,$3,'10:00',$4,true) result",
+    [booking.id,'00000000-0000-4000-8000-000000000099',third,at('10:00',third)])),
+    /CATALOG_OFFER_RESTRICTED|CATALOG_OFFER_RESCHEDULE_REVIEW_REQUIRED/);
+   const unchanged=(await db.query('select starts_at,total_price,catalog_snapshot from public.bookings where id=$1',[booking.id])).rows[0];
+   assert.equal(new Date(unchanged.starts_at).toISOString(),new Date(at('10:00')).toISOString());assert.equal(Number(unchanged.total_price),22.5);
+   const current=await editorRead(),expanded={...current.graph,
+    groups:[...current.graph.groups,{id:'offers-two',name:'Otra carta',order:1,archived:false}],
+    subgroups:[...current.graph.subgroups,{id:'offer-subgroup-two',groupId:'offers-two',name:'Otra oferta',order:0,archived:false}],
+    memberships:[...current.graph.memberships,{id:'offer-cut-two',itemId:cut,subgroupId:'offer-subgroup-two',order:0,archived:false,priceOverride:{amountCents:1800,currency:'EUR'}}]};
+   const next=await editorSave(current,expanded);assert.equal(next.graph.revision,2);
+   const unresolved=await offerQuote([],at('10:00'),null,2);assert.equal(unresolved.ready,false);assert.equal(unresolved.offerChoices.length,2);
+   assert.equal(unresolved.offerChoices.filter(choice=>choice.selected).length,0);
+   const otherOffer=await offerQuote(['offer-cut-two'],at('10:00'),null,2);assert.equal(otherOffer.ready,true);assert.equal(otherOffer.lines[0].unitPrice,18);
+   await assert.rejects(()=>book(at('10:00'),offer,'offer-stale-after-editor-change'),/CATALOG_QUOTE_STALE/);
+   const retained=(await db.query('select total_price,catalog_snapshot from public.bookings where id=$1',[booking.id])).rows[0];
+   assert.equal(Number(retained.total_price),22.5);assert.deepEqual(retained.catalog_snapshot,persisted,'editing current offers never rewrites an existing booking receipt');
+   const acl=await db.query("select has_table_privilege('authenticated','go_catalog_private.editor_structures','select') as raw,has_function_privilege('anon','public.go_catalog_editor_discount_quote(uuid,uuid[],uuid[],text[],timestamptz,uuid,integer)','execute') as anon,has_function_privilege('authenticated','go_catalog_private.editor_rule_pass(uuid,jsonb,timestamptz,uuid,integer,integer,text,integer)','execute') as rule_oracle");
+   assert.deepEqual(acl.rows,[{raw:false,anon:false,rule_oracle:false}]);
+  });
   const permissions=await db.query("select has_table_privilege('authenticated','go_booking_discounts_private.promotions','select') as raw,has_function_privilege('anon','public.go_booking_discounts(uuid,text,jsonb)','execute') as anon");
   assert.deepEqual(permissions.rows,[{raw:false,anon:false}]);
  } finally { await db.close(); }

@@ -67,8 +67,11 @@ export function validateCatalogStructure(value: unknown, expected: CatalogStruct
   for (const entity of [...graph.groups, ...graph.subgroups, ...graph.memberships]) {
     if (identifiers.has(entity.id)) fail("CATALOG_NODE_ID_DUPLICATE");
     identifiers.add(entity.id);
+    // The mobile draft does not own authoritative resource registries. It can
+    // validate reference IDs only when a caller supplies a server-resolved set;
+    // otherwise the transactional API performs that check at save/quote time.
     for (const key of referenceKeys) for (const id of entity.restrictions?.[key] ?? [])
-      if (!references[key]?.has(id)) fail("CATALOG_OPERATIONAL_REFERENCE_UNVERIFIED");
+      if (references[key] && !references[key]!.has(id)) fail("CATALOG_OPERATIONAL_REFERENCE_UNVERIFIED");
   }
   const groups = new Map(graph.groups.map(group => [group.id, group]));
   const subgroups = new Map(graph.subgroups.map(group => [group.id, group]));

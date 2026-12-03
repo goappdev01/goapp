@@ -803,27 +803,29 @@ export function BookingSearchOverlay({
     goToStep("slots", "forward");
   };
 
-  const useDatedDiscounts = !demoRepository && canonicalBookingActivity(selectedBusiness?.category) === "peluqueria";
+  const useCatalogOfferPricing = !demoRepository;
   const [comparison, setComparison] = useState<{ scope: string; prices: BookingDiscountPrices }>();
   useEffect(() => {
     let active = true;
     setComparison(undefined);
-    if (step !== "slots" || !useDatedDiscounts || !catalogQuote || !slots.length) return;
+    if (step !== "slots" || !useCatalogOfferPricing || !catalogQuote || !slots.length) return;
     const scope = currentSlotScope.current;
     const starts = [...new Set(compactTimelineOptions(slots.filter(slot => slot.isAvailable)).flatMap(slot =>
       slot.startInstant ? [new Date(slot.startInstant).toISOString()] : []))];
     if (!starts.length || starts.length > 112) return;
-    void getBookingDiscountPrices(catalogQuote, starts).then(prices => {
-      if (active && currentSlotScope.current === scope && Object.values(prices).some(price => price.discountTotal > 0)) {
+    const staffId=selectedStaff&&selectedStaff!=="none"?selectedStaff.id:undefined;
+    void getBookingDiscountPrices(catalogQuote, starts, staffId, restaurantBooking?partySize:undefined).then(prices => {
+      if (active && currentSlotScope.current === scope && Object.values(prices).some(price => price.available!==false && price.totalPrice!==null
+        && (price.discountTotal > 0 || Math.abs(price.totalPrice-catalogQuote.totalPrice)>0.001))) {
         setComparison({ scope, prices });
       }
     }).catch(() => {}); // Optional comparison; the selected quote still gates confirmation.
     return () => { active = false; };
-  }, [slots, step, useDatedDiscounts, catalogQuote, selectedDate, selectionScope]);
+  }, [slots, step, useCatalogOfferPricing, catalogQuote, selectedDate, selectionScope, selectedStaff, restaurantBooking, partySize]);
   const showSlotPrice = (slot: AvailableSlot) => {
     if (!slot.startInstant || comparison?.scope !== currentSlotScope.current || !catalogQuote) return null;
     const price = comparison.prices[new Date(slot.startInstant).toISOString()];
-    if (!price) return null;
+    if (!price || price.available === false || price.totalPrice === null) return null;
     const money = new Intl.NumberFormat(lang === "en" ? "en-GB" : "es-ES", { style: "currency", currency: catalogQuote.currency });
     return <Text style={[s.slotUnitsAvail, {color:price.discountTotal > 0 ? accentColor : "#fff"}]}>{money.format(price.totalPrice)}</Text>;
   };
@@ -850,7 +852,7 @@ export function BookingSearchOverlay({
           && candidate.staffId===slot.staffId && candidate.endDatetime===slot.endDatetime);
         if(!selected){setSlotError(lang==="en"?"That slot is no longer available. Choose another.":"Esta franja ya no está disponible. Elige otra.");return;}
         if(!catalogQuote?.ready)throw Error("Revisa los servicios y el precio antes de proponer.");
-        const quote=useDatedDiscounts && selected.startInstant?await quoteBookingDiscount(catalogQuote,selected.startInstant):catalogQuote;
+        const quote=!demoRepository&&selected.startInstant?await quoteBookingDiscount(catalogQuote,selected.startInstant,staffId,restaurantBooking?partySize:undefined):catalogQuote;
         if(scope!==currentSlotScope.current)return;
         setProposalReview({slot:selected,selection:{serviceIds:selectedServices.map(service=>service.id),staffId,
           professionalName:staffList.find(person=>person.id===staffId)?.name ?? (selectedStaff && selectedStaff!=="none"?selectedStaff.name:undefined),
@@ -872,8 +874,8 @@ export function BookingSearchOverlay({
       setSlotTakenError(false);
       // createHold llama a claimSlotOrReject internamente — READ→CHECK→WRITE atómico.
       // No hay pre-check por UI: el bloqueo vive en la capa de storage.
-      const timedQuote = useDatedDiscounts && catalogQuote && slot.startInstant
-        ? await quoteBookingDiscount(catalogQuote, slot.startInstant)
+      const timedQuote = !demoRepository && catalogQuote && slot.startInstant
+        ? await quoteBookingDiscount(catalogQuote, slot.startInstant, staffId, restaurantBooking?partySize:undefined)
         : catalogQuote;
       if (scope !== currentSlotScope.current) return;
       const result = await (demoRepository?.createHold ?? createHold)({
@@ -1202,7 +1204,7 @@ export function BookingSearchOverlay({
       {quote.lines.filter(line => line.discountBasisPoints !== undefined).map(line =>
         <Text key={line.itemId} style={detailStyle}>{line.name} · {line.discountBasisPoints! / 100} % · −{money.format(line.discountAmount ?? 0)}</Text>)}
       <Text style={detailStyle}>{lang === "en" ? "Total discount" : "Descuento total"} · −{money.format(quote.discountTotal ?? 0)}</Text>
-      {!simpleHairConfirmation && <Text style={[s.summaryRowText, {color:accentColor}]}>{lang === "en" ? "Final price" : "Precio final"} · {money.format(quote.totalPrice)}</Text>}
+      {(!simpleHairConfirmation || (quote.discountTotal ?? 0) > 0) && <Text style={[s.summaryRowText, {color:accentColor}]}>{lang === "en" ? "Final price" : "Precio final"} · {money.format(quote.totalPrice)}</Text>}
     </View>;
   })();
 

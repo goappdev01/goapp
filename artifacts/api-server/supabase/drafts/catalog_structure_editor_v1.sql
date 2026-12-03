@@ -11,6 +11,224 @@ begin
   end if;
   return new;
 end $$;
+
+-- Evaluate only facts resolved by the canonical booking request and this business.
+-- A missing fact never widens an offer; unsupported resource classes are rejected at save time.
+create function go_catalog_private.editor_rule_pass(p_business uuid,p_rules jsonb,p_start timestamptz,p_staff uuid,
+  p_party integer,p_duration integer,p_channel text,p_quantity integer default 1) returns boolean
+language plpgsql stable security definer set search_path='' as $$
+declare tz text; local_start timestamp; local_date date; local_weekday integer; local_end timestamp; ids jsonb;
+begin
+  if p_rules is null or p_rules='{}'::jsonb then return true;end if;
+  if p_start is null or not pg_catalog.isfinite(p_start) then return false;end if;
+  select timezone into tz from public.businesses where id=p_business;
+  if tz is null then return false;end if;
+  local_start:=p_start at time zone tz;local_date:=local_start::date;local_weekday:=extract(dow from local_start)::integer;
+  if p_rules ? 'weekdays' and not (p_rules->'weekdays' @> to_jsonb(local_weekday)) then return false;end if;
+  if p_rules ? 'dateRanges' and not exists(select 1 from jsonb_array_elements(p_rules->'dateRanges') r
+    where local_date between (r->>'from')::date and (r->>'to')::date) then return false;end if;
+  if p_rules ? 'establishmentIds' and not (p_rules->'establishmentIds' @> to_jsonb(p_business::text)) then return false;end if;
+  if p_rules ? 'channels' and (p_channel is null or not (p_rules->'channels' @> to_jsonb(p_channel))) then return false;end if;
+  if p_rules ? 'staffIds' and (p_staff is null or not (p_rules->'staffIds' @> to_jsonb(p_staff::text))) then return false;end if;
+  if p_rules ? 'maxQuantity' and (p_quantity is null or p_quantity>(p_rules->>'maxQuantity')::integer) then return false;end if;
+  if p_rules ? 'maxPartySize' and (p_party is null or p_party<1 or p_party>(p_rules->>'maxPartySize')::integer) then return false;end if;
+  if p_rules ? 'maxDurationMinutes' and (p_duration is null or p_duration<1 or p_duration>(p_rules->>'maxDurationMinutes')::integer) then return false;end if;
+  if p_rules ? 'availabilityWindowIds' then
+    if p_duration is null or p_duration<1 then return false;end if;
+    local_end:=local_start+(p_duration*interval '1 minute');ids:=p_rules->'availabilityWindowIds';
+    if not exists(select 1 from public.availability a where a.id::text in(select value#>>'{}' from jsonb_array_elements(ids))
+      and a.business_id=p_business and a.active and a.weekday=local_weekday
+      and (a.staff_id is null or a.staff_id=p_staff) and local_start::time>=a.start_time and local_end::time<=a.end_time) then return false;end if;
+  end if;
+  return true;
+end $$;
+
+-- Apply offer selection, inheritance, and per-placement price without creating a second catalogue.
+-- With no editor structure, return the established canonical quote unchanged.
+create function go_catalog_private.editor_quote(p_business uuid,p_roots uuid[],p_selected uuid[],p_offer_ids text[],
+  p_start timestamptz default null,p_staff uuid default null,p_party integer default null,p_channel text default 'service',
+  p_duration integer default null) returns jsonb
+language plpgsql stable security definer set search_path='' as $$
+declare q jsonb:=go_catalog_private.quote(p_business,p_roots,p_selected); graph jsonb; rev bigint; owner uuid;
+  line jsonb; lines jsonb:='[]'; member jsonb; candidate jsonb; subgroup jsonb; grp jsonb; offer jsonb; candidates jsonb;
+  choices jsonb:='[]';conditions jsonb:='[]';selected_ids text[]:='{}';valid_ids text[]:='{}';
+  item_id text;member_id text;chosen_id text;candidate_count integer;selected_count integer;line_price numeric;
+  unresolved boolean:=false;has_offers boolean:=false;missing jsonb;
+begin
+  perform go_catalog_private.readable(p_business);
+  if p_offer_ids is null or cardinality(p_offer_ids)>64 or array_position(p_offer_ids,null) is not null
+    or cardinality(p_offer_ids)<>(select count(distinct value) from unnest(p_offer_ids) value) then
+    raise exception using errcode='PT422',message='CATALOG_OFFER_SELECTION_INVALID';end if;
+  select s.owner_id,s.graph,s.revision into owner,graph,rev from public.businesses b
+    join go_catalog_private.editor_structures s on s.scope_key='business:'||p_business::text and s.owner_id=b.owner_id where b.id=p_business;
+  if not found or graph is null then
+    if cardinality(p_offer_ids)>0 then raise exception using errcode='PT409',message='CATALOG_OFFER_STALE';end if;
+    return q;
+  end if;
+  if p_channel not in ('onsite','pickup','delivery','booking','service') then raise exception using errcode='PT422',message='CATALOG_OFFER_CONTEXT_INVALID';end if;
+  missing:=coalesce(q->'missingRequired','[]'::jsonb);
+  for line in select value from jsonb_array_elements(q->'lines') loop
+    item_id:=line->>'itemId';candidate_count:=0;selected_count:=0;chosen_id:=null;offer:=null;candidates:='[]'::jsonb;line_price:=(line->>'unitPrice')::numeric;
+    for member in select m.value from jsonb_array_elements(graph->'memberships') m(value)
+      join jsonb_array_elements(graph->'subgroups') s(value) on s.value->>'id'=m.value->>'subgroupId'
+      join jsonb_array_elements(graph->'groups') g(value) on g.value->>'id'=s.value->>'groupId'
+      where m.value->>'itemId'=item_id and m.value->>'archived'='false' and s.value->>'archived'='false' and g.value->>'archived'='false'
+      order by (m.value->>'order')::integer,m.value->>'id' loop
+      candidate_count:=candidate_count+1;member_id:=member->>'id';valid_ids:=array_append(valid_ids,member_id);
+      select value into subgroup from jsonb_array_elements(graph->'subgroups') where value->>'id'=member->>'subgroupId';
+      select value into grp from jsonb_array_elements(graph->'groups') where value->>'id'=subgroup->>'groupId';
+      if member_id=any(p_offer_ids) then selected_count:=selected_count+1;chosen_id:=member_id;offer:=member;end if;
+      line_price:=coalesce((member->'priceOverride'->>'amountCents')::numeric/100,(line->>'unitPrice')::numeric);
+      candidates:=candidates||jsonb_build_array(jsonb_build_object('membershipId',member_id,'itemId',item_id,'groupName',grp->>'name',
+        'subgroupName',subgroup->>'name','price',line_price,'currency',coalesce(member->'priceOverride'->>'currency',line->>'currency')));
+    end loop;
+    has_offers:=has_offers or candidate_count>0;
+    for candidate in select value from jsonb_array_elements(candidates) loop
+      choices:=choices||jsonb_build_array(candidate||jsonb_build_object('selected',candidate->>'membershipId'=any(p_offer_ids) or candidate_count=1));
+    end loop;
+    if selected_count>1 then raise exception using errcode='PT422',message='CATALOG_OFFER_SELECTION_INVALID';end if;
+    if candidate_count>1 and selected_count=0 then unresolved:=true;missing:=missing||jsonb_build_array(item_id);
+      line:=line||jsonb_build_object('editorOfferSelectionRequired',true);
+    elsif candidate_count>0 then
+      if candidate_count=1 then
+        select m.value into offer from jsonb_array_elements(graph->'memberships') m(value) where m.value->>'itemId'=item_id and m.value->>'archived'='false'
+          and exists(select 1 from jsonb_array_elements(graph->'subgroups') s(value) join jsonb_array_elements(graph->'groups') g(value) on g.value->>'id'=s.value->>'groupId'
+            where s.value->>'id'=m.value->>'subgroupId' and s.value->>'archived'='false' and g.value->>'archived'='false') limit 1;
+        chosen_id:=offer->>'id';
+      end if;
+      select s.value into subgroup from jsonb_array_elements(graph->'subgroups') s(value) where s.value->>'id'=offer->>'subgroupId';
+      select g.value into grp from jsonb_array_elements(graph->'groups') g(value) where g.value->>'id'=subgroup->>'groupId';
+      if p_start is not null and (not go_catalog_private.editor_rule_pass(p_business,coalesce(grp->'restrictions','{}'::jsonb),p_start,p_staff,p_party,
+          coalesce(p_duration,(select sum((x->>'durationMinutes')::integer)::integer from jsonb_array_elements(q->'lines') x where x->>'kind'='service')),p_channel,1)
+        or not go_catalog_private.editor_rule_pass(p_business,coalesce(subgroup->'restrictions','{}'::jsonb),p_start,p_staff,p_party,
+          coalesce(p_duration,(select sum((x->>'durationMinutes')::integer)::integer from jsonb_array_elements(q->'lines') x where x->>'kind'='service')),p_channel,1)
+        or not go_catalog_private.editor_rule_pass(p_business,coalesce(offer->'restrictions','{}'::jsonb),p_start,p_staff,p_party,
+          coalesce(p_duration,(select sum((x->>'durationMinutes')::integer)::integer from jsonb_array_elements(q->'lines') x where x->>'kind'='service')),p_channel,1)) then
+        raise exception using errcode='PT422',message='CATALOG_OFFER_RESTRICTED';end if;
+      line_price:=coalesce((offer->'priceOverride'->>'amountCents')::numeric/100,(line->>'unitPrice')::numeric);
+      line:=line||jsonb_build_object('unitPrice',line_price,'charge',case when line->>'included'='true' then 0 else line_price end,
+        'editorOfferMembershipId',chosen_id);
+      selected_ids:=array_append(selected_ids,chosen_id);
+      conditions:=conditions||jsonb_build_array(jsonb_build_object('membershipId',chosen_id,'itemId',item_id,'groupId',grp->>'id','subgroupId',subgroup->>'id',
+        'groupRestrictions',coalesce(grp->'restrictions','{}'::jsonb),'subgroupRestrictions',coalesce(subgroup->'restrictions','{}'::jsonb),
+        'membershipRestrictions',coalesce(offer->'restrictions','{}'::jsonb),'priceOverride',offer->'priceOverride'));
+    end if;
+    lines:=lines||jsonb_build_array(line);
+  end loop;
+  if exists(select 1 from unnest(p_offer_ids) requested where not requested=any(valid_ids)) then
+    raise exception using errcode='PT409',message='CATALOG_OFFER_STALE';end if;
+  if rev is null and cardinality(p_offer_ids)>0 then raise exception using errcode='PT409',message='CATALOG_OFFER_STALE';end if;
+  -- Keep legacy booking payloads byte-compatible for items with no active offer membership.
+  if not has_offers then return q;end if;
+  select coalesce(sum(case when l->>'included'='true' then 0 else (l->>'charge')::numeric end),0) into line_price from jsonb_array_elements(lines) l;
+  q:=(q-array['lines','totalPrice','missingRequired','ready'])||jsonb_build_object('lines',lines,'totalPrice',line_price,
+    'missingRequired',missing,'ready',coalesce((q->>'ready')::boolean,true) and not unresolved,'editorOfferMembershipIds',selected_ids,
+    'editorStructureRevision',rev,'offerChoices',choices,'editorOfferConditions',conditions);
+  return q;
+end $$;
+
+create function go_catalog_private.editor_discount_quote(p_business uuid,p_roots uuid[],p_selected uuid[],p_offer_ids text[],
+  p_start timestamptz,p_staff uuid default null,p_party integer default null,p_channel text default 'booking',p_duration integer default null) returns jsonb
+language plpgsql stable security definer set search_path='' as $$
+begin
+  return go_booking_discounts_private.price(p_business,go_catalog_private.editor_quote(p_business,p_roots,p_selected,p_offer_ids,p_start,p_staff,p_party,p_channel,p_duration),p_start);
+end $$;
+
+create function go_catalog_private.editor_discount_prices(p_business uuid,p_roots uuid[],p_selected uuid[],p_offer_ids text[],p_starts timestamptz[],
+  p_staff uuid default null,p_party integer default null) returns jsonb
+language plpgsql stable security definer set search_path='' as $$
+declare result jsonb:='{}'::jsonb; slot timestamptz; q jsonb; reason text; key text;
+begin
+  if p_starts is null or cardinality(p_starts) not between 1 and 112 or exists(select 1 from unnest(p_starts) s where s is null or not pg_catalog.isfinite(s)) then
+    raise exception using errcode='PT422',message='BOOKING_DISCOUNT_INVALID';end if;
+  for slot in select distinct value from unnest(p_starts) value loop
+    key:=to_char(slot at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS".000Z"');
+    begin
+      q:=go_catalog_private.editor_discount_quote(p_business,p_roots,p_selected,p_offer_ids,slot,p_staff,p_party,'booking',null);
+      result:=result||jsonb_build_object(key,jsonb_build_object('totalPrice',q->'totalPrice','discountTotal',coalesce(q->'discountTotal','0'::jsonb),'available',coalesce(q->'ready','true'::jsonb)='true'::jsonb));
+    exception when sqlstate 'PT422' then
+      get stacked diagnostics reason=message_text;
+      if reason not in ('CATALOG_OFFER_RESTRICTED','CATALOG_OFFER_SELECTION_REQUIRED') then raise;end if;
+      result:=result||jsonb_build_object(key,jsonb_build_object('totalPrice',null,'discountTotal',0,'available',false));
+    end;
+  end loop;
+  return result;
+end $$;
+
+create function public.go_catalog_editor_quote(p_business_id uuid,p_root_ids uuid[],p_selected_ids uuid[],p_offer_membership_ids text[] default '{}') returns jsonb
+language sql security invoker set search_path='' as $$
+  select go_catalog_private.editor_quote(p_business_id,p_root_ids,p_selected_ids,p_offer_membership_ids,null,null,null,'service',null)
+$$;
+create function public.go_catalog_editor_discount_quote(p_business_id uuid,p_root_ids uuid[],p_selected_ids uuid[],p_offer_membership_ids text[],
+  p_starts_at timestamptz,p_staff_id uuid default null,p_party_size integer default null) returns jsonb
+language sql security invoker set search_path='' as $$
+  select go_catalog_private.editor_discount_quote(p_business_id,p_root_ids,p_selected_ids,p_offer_membership_ids,p_starts_at,p_staff_id,p_party_size,'booking',null)
+$$;
+create function public.go_catalog_editor_discount_prices(p_business_id uuid,p_root_ids uuid[],p_selected_ids uuid[],p_offer_membership_ids text[],
+  p_starts_at timestamptz[],p_staff_id uuid default null,p_party_size integer default null) returns jsonb
+language sql security invoker set search_path='' as $$
+  select go_catalog_private.editor_discount_prices(p_business_id,p_root_ids,p_selected_ids,p_offer_membership_ids,p_starts_at,p_staff_id,p_party_size)
+$$;
+
+-- The canonical booking transaction must quote the same selected offer under its locks.
+-- A mismatch aborts; neither client input nor an older quote can authorize a different price.
+do $$
+declare definition text; original text:='q:=go_booking_discounts_private.quote(p_business,p_roots,p_selected,p_start);'; replacement text;
+begin
+  definition:=pg_catalog.pg_get_functiondef('go_catalog_private.create_booking(uuid,uuid[],uuid[],timestamptz,uuid,text,jsonb,jsonb,timestamptz,text,uuid)'::regprocedure);
+  if (length(definition)-length(replace(definition,original,'')))<>length(original) then
+    raise exception 'Unexpected catalogue booking implementation; offer integration was not applied';
+  end if;
+  replacement:='q:=go_catalog_private.editor_discount_quote(p_business,p_roots,p_selected,coalesce(array(select jsonb_array_elements_text(coalesce(p_expected_quote->''editorOfferMembershipIds'',''[]''::jsonb))),''{}''::text[]),p_start,p_staff,nullif(current_setting(''go.restaurant_party_size'',true),'''')::integer,''booking'',case when p_expected_end is not null then ceil(extract(epoch from (p_expected_end-p_start))/60)::integer else null end);' ||
+    'if not coalesce((q->>''ready'')::boolean,true) then raise exception using errcode=''PT422'',message=''CATALOG_OFFER_SELECTION_REQUIRED'';end if;';
+  execute replace(definition,original,replacement);
+end $$;
+
+-- Preserve accepted catalogue receipts. A reschedule rechecks the same selected offer
+-- against current canonical rules/prices and requires a reviewed quote if the offer changed.
+create or replace function go_booking_discounts_private.guard() returns trigger
+language plpgsql security definer set search_path='' as $$
+declare expected jsonb; service uuid; rates integer; old_rates integer; target timestamptz:=new.starts_at;
+  offers text[]; duration integer; party integer;
+begin
+ if tg_op='UPDATE' and new.starts_at is not distinct from old.starts_at then
+  if new.change_proposal is null or new.change_proposal is not distinct from old.change_proposal then return new;end if;
+  target:=(new.change_proposal->>'startsAt')::timestamptz;if target is null then return new;end if;
+ end if;
+ perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('go-booking:'||new.business_id::text,0));
+ if new.catalog_snapshot is not null then
+  offers:=coalesce(array(select jsonb_array_elements_text(coalesce(new.catalog_snapshot->'editorOfferMembershipIds','[]'::jsonb))), '{}'::text[]);
+  duration:=greatest(1,ceil(extract(epoch from(coalesce(new.ends_at,new.starts_at)-new.starts_at))/60)::integer);party:=new.party_size;
+  if tg_op='UPDATE' and cardinality(offers)>0 then
+   expected:=go_catalog_private.editor_discount_quote(new.business_id,
+     array(select jsonb_array_elements_text(coalesce(new.catalog_snapshot->'rootIds','[]'::jsonb)))::uuid[],
+     array(select jsonb_array_elements_text(coalesce(new.catalog_snapshot->'selectedAssociationIds','[]'::jsonb)))::uuid[],offers,
+     target,new.staff_id,party,'booking',duration);
+   if expected->'editorOfferConditions' is distinct from old.catalog_snapshot->'editorOfferConditions'
+     or expected->'totalPrice' is distinct from old.catalog_snapshot->'totalPrice'
+     or expected->'editorOfferMembershipIds' is distinct from old.catalog_snapshot->'editorOfferMembershipIds' then
+    raise exception using errcode='PT409',message='CATALOG_OFFER_RESCHEDULE_REVIEW_REQUIRED';end if;
+  else
+   expected:=go_booking_discounts_private.price(new.business_id,new.catalog_snapshot,target);
+  end if;
+  if tg_op='INSERT' and expected is distinct from new.catalog_snapshot then
+   raise exception using errcode='PT409',message='BOOKING_DISCOUNT_QUOTE_REQUIRED';
+  elsif tg_op='UPDATE' and cardinality(offers)=0 and expected->'totalPrice' is distinct from old.catalog_snapshot->'totalPrice' then
+   raise exception using errcode='PT409',message='BOOKING_DISCOUNT_RESCHEDULE_REVIEW_REQUIRED';
+  end if;
+ else
+  for service in select value::uuid from jsonb_array_elements_text(coalesce(new.timing_snapshot->'serviceIds',jsonb_build_array(new.service_id))) loop
+   rates:=go_booking_discounts_private.rate(new.business_id,service,target);
+   if tg_op='INSERT' and rates>0 then raise exception using errcode='PT409',message='BOOKING_DISCOUNT_QUOTE_REQUIRED';end if;
+   if tg_op='UPDATE' then
+    old_rates:=go_booking_discounts_private.rate(old.business_id,service,old.starts_at);
+    if rates>0 or old_rates>0 then raise exception using errcode='PT409',message='BOOKING_DISCOUNT_RESCHEDULE_REVIEW_REQUIRED';end if;
+   end if;
+  end loop;
+ end if;
+ return new;
+end $$;
+
 create trigger go_catalog_editor_private_guard before insert or update on public.services
   for each row execute function go_catalog_private.editor_private_guard();
 revoke all on function go_catalog_private.editor_private_guard() from public,anon,authenticated;
@@ -132,13 +350,20 @@ end $$;
 
 create function public.go_catalog_editor_read(p_scope jsonb) returns jsonb
 language plpgsql security definer set search_path='' as $$
-declare k text:=go_catalog_private.editor_scope(p_scope); items jsonb; graph jsonb; cfg jsonb; layout jsonb:='[]'; i jsonb; raw jsonb; sources jsonb; source jsonb; group_order bigint;
+declare k text:=go_catalog_private.editor_scope(p_scope); items jsonb; graph jsonb; cfg jsonb; layout jsonb:='[]'; i jsonb; raw jsonb; sources jsonb; source jsonb; group_order bigint; refs jsonb:='{"staff":[],"availabilityWindows":[]}'::jsonb;
 begin
   items:=go_catalog_private.editor_items(p_scope);
   select s.graph into graph from go_catalog_private.editor_structures s where s.scope_key=k and owner_id=auth.uid();
   if p_scope->>'kind'='owner-document' then
     select payload->'config' into cfg from public.go_owner_business_documents where owner_id=auth.uid() and document_key=p_scope->>'documentKey';
   else select coalesce(b.ui_metadata,'{}'::jsonb)||coalesce(bs.payload,'{}'::jsonb) into cfg from public.businesses b left join public.business_settings bs on bs.business_id=b.id where b.id=(p_scope->>'businessId')::uuid; end if;
+  if p_scope->>'kind'='business' then
+    select jsonb_build_object(
+      'staff',coalesce((select jsonb_agg(jsonb_build_object('id',s.id,'name',s.display_name) order by s.display_name,s.id)
+        from public.staff s where s.business_id=(p_scope->>'businessId')::uuid and s.active),'[]'::jsonb),
+      'availabilityWindows',coalesce((select jsonb_agg(jsonb_build_object('id',a.id,'weekday',a.weekday,'startTime',a.start_time::text,'endTime',a.end_time::text,'staffId',a.staff_id) order by a.weekday,a.start_time,a.id)
+        from public.availability a where a.business_id=(p_scope->>'businessId')::uuid and a.active),'[]'::jsonb)) into refs;
+  end if;
   for i in select value from jsonb_array_elements(items) loop
     sources:='[]';raw:='{}';
     if p_scope->>'kind'='business' then
@@ -165,9 +390,60 @@ begin
         'itemOrder',case when jsonb_typeof(raw->'menuItemOrder')='number' then raw->'menuItemOrder' else null end)));
     end loop;
   end loop;
-  return jsonb_build_object('scope',p_scope,'graph',graph,'items',items,'catalogToken',md5(items::text),'initialLayout',layout,
+  return jsonb_build_object('scope',p_scope,'graph',graph,'items',items,'catalogToken',md5(items::text),'initialLayout',layout,'ruleReferences',refs,
     'activity',jsonb_build_object('sector',coalesce(cfg->>'sectorId',''),'activity',coalesce(cfg->>'subId','')),
-    'capabilities',jsonb_build_object('edit',true,'operationalRules',false));
+    'capabilities',jsonb_build_object('edit',true,'operationalRules',p_scope->>'kind'='business'));
+end $$;
+
+-- Validate rule references against the same business's existing registries.
+-- Resources without a resolver in the reservation engine remain explicitly unsupported.
+create function go_catalog_private.editor_validate_rules(p_business uuid,p_rules jsonb) returns void
+language plpgsql security definer set search_path='' as $$
+declare k text; v jsonb; x text;
+begin
+  if jsonb_typeof(coalesce(p_rules,'{}'::jsonb)) is distinct from 'object'
+    or exists(select 1 from jsonb_object_keys(coalesce(p_rules,'{}'::jsonb)) key where key not in
+      ('weekdays','dateRanges','availabilityWindowIds','establishmentIds','staffIds','channels','maxQuantity','maxPartySize','maxDurationMinutes')) then
+    raise exception 'CATALOG_RULE_INVALID' using errcode='22023';end if;
+  if coalesce(p_rules,'{}'::jsonb) ?| array['zoneIds','spaceIds','teamIds','deliveryAreaIds'] then
+    raise exception 'CATALOG_RULE_REFERENCE_UNSUPPORTED' using errcode='22023';end if;
+  if p_rules ? 'weekdays' then
+    if jsonb_typeof(p_rules->'weekdays')<>'array' or jsonb_array_length(p_rules->'weekdays')>7
+      or exists(select 1 from jsonb_array_elements(p_rules->'weekdays') a where jsonb_typeof(a)<>'number' or (a#>>'{}')!~'^[0-6]$')
+      or (select count(*) from jsonb_array_elements(p_rules->'weekdays'))<>(select count(distinct value#>>'{}') from jsonb_array_elements(p_rules->'weekdays')) then
+      raise exception 'CATALOG_RULE_INVALID' using errcode='22023';end if;
+  end if;
+  if p_rules ? 'dateRanges' then
+    if jsonb_typeof(p_rules->'dateRanges')<>'array' or jsonb_array_length(p_rules->'dateRanges')>100
+      or exists(select 1 from jsonb_array_elements(p_rules->'dateRanges') r where jsonb_typeof(r)<>'object'
+        or (select count(*) from jsonb_object_keys(r))<>2 or r->>'from' !~ '^\d{4}-\d{2}-\d{2}$' or r->>'to' !~ '^\d{4}-\d{2}-\d{2}$'
+        or (r->>'from')::date>(r->>'to')::date) then raise exception 'CATALOG_RULE_INVALID' using errcode='22023';end if;
+  end if;
+  if p_rules ? 'channels' then
+    if jsonb_typeof(p_rules->'channels')<>'array' or jsonb_array_length(p_rules->'channels')>5
+      or exists(select 1 from jsonb_array_elements_text(p_rules->'channels') c where c not in ('onsite','pickup','delivery','booking','service'))
+      or (select count(*) from jsonb_array_elements(p_rules->'channels'))<>(select count(distinct value#>>'{}') from jsonb_array_elements(p_rules->'channels')) then
+      raise exception 'CATALOG_RULE_INVALID' using errcode='22023';end if;
+  end if;
+  -- The canonical booking quote has no item-quantity input yet. Do not persist a rule the booking engine cannot enforce.
+  if p_rules ? 'maxQuantity' then raise exception 'CATALOG_RULE_REFERENCE_UNSUPPORTED' using errcode='22023';end if;
+  foreach k in array array['maxPartySize'] loop
+    if p_rules ? k and (jsonb_typeof(p_rules->k)<>'number' or p_rules->>k !~ '^[1-9][0-9]{0,5}$' or (p_rules->>k)::numeric>1000000) then
+      raise exception 'CATALOG_RULE_INVALID' using errcode='22023';end if;
+  end loop;
+  if p_rules ? 'maxDurationMinutes' and (jsonb_typeof(p_rules->'maxDurationMinutes')<>'number' or p_rules->>'maxDurationMinutes' !~ '^[1-9][0-9]{0,3}$' or (p_rules->>'maxDurationMinutes')::integer>1440) then
+    raise exception 'CATALOG_RULE_INVALID' using errcode='22023';end if;
+  foreach k in array array['availabilityWindowIds','establishmentIds','staffIds'] loop
+    if not p_rules ? k then continue;end if;v:=p_rules->k;
+    if jsonb_typeof(v)<>'array' or jsonb_array_length(v)>2000
+      or exists(select 1 from jsonb_array_elements(v) a where a#>>'{}' !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')
+      or (select count(*) from jsonb_array_elements(v))<>(select count(distinct value#>>'{}') from jsonb_array_elements(v)) then raise exception 'CATALOG_RULE_INVALID' using errcode='22023';end if;
+    for x in select value#>>'{}' from jsonb_array_elements(v) loop
+      if k='establishmentIds' and x<>p_business::text then raise exception 'CATALOG_RULE_REFERENCE_INVALID' using errcode='22023';
+      elsif k='staffIds' and not exists(select 1 from public.staff s where s.id=x::uuid and s.business_id=p_business and s.active) then raise exception 'CATALOG_RULE_REFERENCE_INVALID' using errcode='22023';
+      elsif k='availabilityWindowIds' and not exists(select 1 from public.availability a where a.id=x::uuid and a.business_id=p_business and a.active) then raise exception 'CATALOG_RULE_REFERENCE_INVALID' using errcode='22023';end if;
+    end loop;
+  end loop;
 end $$;
 
 create function public.go_catalog_editor_save(p_scope jsonb,p_expected bigint,p_token text,p_request uuid,p_graph jsonb,p_changes jsonb)
@@ -181,7 +457,9 @@ begin
   if p_scope->>'kind'='business' then
     perform 1 from public.businesses where id=b::uuid for update;
     perform 1 from public.services where business_id=b::uuid order by id for update;
-    select bs.payload into cfg from public.business_settings bs where business_id=b::uuid for update;
+    perform 1 from public.business_settings where business_id=b::uuid for update;
+    select coalesce(biz.ui_metadata,'{}'::jsonb)||coalesce(bs.payload,'{}'::jsonb) into cfg
+      from public.businesses biz left join public.business_settings bs on bs.business_id=biz.id where biz.id=b::uuid;
   else
     select d.payload,d.revision into payload,doc_rev from public.go_owner_business_documents d where owner_id=u and document_key=p_scope->>'documentKey' for update;
     cfg:=payload->'config';
@@ -281,11 +559,12 @@ begin
   if p_scope->>'kind'='owner-document' and jsonb_array_length(p_changes)>0 then
     perform public.go_owner_business_save(p_scope->>'documentKey',doc_rev,jsonb_set(payload,'{config}',cfg));
   elsif p_scope->>'kind'='business' and exists(select 1 from jsonb_array_elements(p_changes) changed where changed->>'kind'='service') then
+    if not exists(select 1 from public.business_settings where business_id=b::uuid) then raise exception 'CATALOG_CONFIG_REQUIRED' using errcode='22023';end if;
     if octet_length(cfg::text)>64000 then raise exception 'CATALOG_CONFIG_TOO_LARGE' using errcode='22023';end if;
     update public.business_settings set payload=cfg,updated_at=now() where business_id=b::uuid;
   end if;
   items:=go_catalog_private.editor_items(p_scope);
-  -- SQL validation protects direct RPC callers too. Rules/offer pricing remain unavailable, never silently ignored.
+  -- SQL validation also protects direct RPC callers; business offer rules resolve against canonical booking context.
   if jsonb_typeof(p_graph->'groups') is distinct from 'array' or jsonb_typeof(p_graph->'subgroups') is distinct from 'array' or jsonb_typeof(p_graph->'memberships') is distinct from 'array'
     or (select count(*) from jsonb_object_keys(p_graph))<>6 or not (p_graph ?& array['version','revision','scope','groups','subgroups','memberships'])
     or jsonb_array_length(p_graph->'groups')>2000 or jsonb_array_length(p_graph->'subgroups')>10000 or jsonb_array_length(p_graph->'memberships')>20000
@@ -294,29 +573,43 @@ begin
     if jsonb_typeof(g->'id') is distinct from 'string' or trim(g->>'id') is distinct from g->>'id' or g->>'id' ~ '[[:cntrl:]]'
       or coalesce(length(g->>'id'),0) not between 1 and 1024 or jsonb_typeof(g->'archived') is distinct from 'boolean'
       or jsonb_typeof(g->'order') is distinct from 'number' or coalesce(g->>'order','') !~ '^[0-9]+$' or (g->>'order')::integer>100000
-      or coalesce(g->'restrictions','{}'::jsonb)<>'{}'::jsonb or g ? 'priceOverride' then
+      or jsonb_typeof(coalesce(g->'restrictions','{}'::jsonb)) is distinct from 'object' then
       raise exception 'CATALOG_GRAPH_RULES_OR_NODE_INVALID' using errcode='22023';end if;
   end loop;
+  if p_scope->>'kind'='owner-document' and exists(select 1 from jsonb_array_elements((p_graph->'groups')||(p_graph->'subgroups')||(p_graph->'memberships')) node
+    where coalesce(node->'restrictions','{}'::jsonb)<>'{}'::jsonb or node ? 'priceOverride') then
+    raise exception 'CATALOG_RULES_NOT_ACTIVE' using errcode='22023';end if;
+  if p_scope->>'kind'='business' then
+    for g in select value from jsonb_array_elements((p_graph->'groups')||(p_graph->'subgroups')||(p_graph->'memberships')) loop
+      perform go_catalog_private.editor_validate_rules(b::uuid,coalesce(g->'restrictions','{}'::jsonb));
+    end loop;
+  end if;
   if (select count(*) from jsonb_array_elements((p_graph->'groups')||(p_graph->'subgroups')||(p_graph->'memberships'))) <>
     (select count(distinct value->>'id') from jsonb_array_elements((p_graph->'groups')||(p_graph->'subgroups')||(p_graph->'memberships'))) then
     raise exception 'CATALOG_NODE_ID_DUPLICATE' using errcode='22023';end if;
   for g in select value from jsonb_array_elements(p_graph->'groups') loop
     if exists(select 1 from jsonb_object_keys(g) key where key not in ('id','name','order','archived','restrictions','originServiceId'))
-      or jsonb_typeof(g->'name') is distinct from 'string' or coalesce(length(trim(g->>'name')),0) not between 1 and 120 or (g ? 'originServiceId' and not exists(select 1 from jsonb_array_elements(items) as nodes(value) where nodes.value->>'id'=g->>'originServiceId' and nodes.value->>'kind'='service')) then
+      or g ? 'priceOverride' or jsonb_typeof(g->'name') is distinct from 'string' or coalesce(length(trim(g->>'name')),0) not between 1 and 120 or (g ? 'originServiceId' and not exists(select 1 from jsonb_array_elements(items) as nodes(value) where nodes.value->>'id'=g->>'originServiceId' and nodes.value->>'kind'='service')) then
       raise exception 'CATALOG_GROUP_INVALID' using errcode='22023';end if;
   end loop;
   for sg in select value from jsonb_array_elements(p_graph->'subgroups') loop
     if exists(select 1 from jsonb_object_keys(sg) key where key not in ('id','name','order','archived','restrictions','groupId'))
-      or jsonb_typeof(sg->'name') is distinct from 'string' or jsonb_typeof(sg->'groupId') is distinct from 'string'
+      or sg ? 'priceOverride' or jsonb_typeof(sg->'name') is distinct from 'string' or jsonb_typeof(sg->'groupId') is distinct from 'string'
       or coalesce(length(trim(sg->>'name')),0) not between 1 and 120 or not exists(select 1 from jsonb_array_elements(p_graph->'groups') as nodes(value) where nodes.value->>'id'=sg->>'groupId') then
       raise exception 'CATALOG_PARENT_MISSING' using errcode='22023';end if;
   end loop;
   for m in select value from jsonb_array_elements(p_graph->'memberships') loop
-    if exists(select 1 from jsonb_object_keys(m) key where key not in ('id','itemId','subgroupId','order','archived','restrictions'))
+    if exists(select 1 from jsonb_object_keys(m) key where key not in ('id','itemId','subgroupId','order','archived','restrictions','priceOverride'))
       or jsonb_typeof(m->'itemId') is distinct from 'string' or jsonb_typeof(m->'subgroupId') is distinct from 'string'
       or not exists(select 1 from jsonb_array_elements(p_graph->'subgroups') as nodes(value) where nodes.value->>'id'=m->>'subgroupId')
       or not exists(select 1 from jsonb_array_elements(items) as nodes(value) where nodes.value->>'id'=m->>'itemId') then
       raise exception 'CATALOG_ITEM_OR_PARENT_MISSING' using errcode='22023';end if;
+    if m ? 'priceOverride' and (jsonb_typeof(m->'priceOverride') is distinct from 'object'
+      or (select count(*) from jsonb_object_keys(m->'priceOverride'))<>2
+      or jsonb_typeof(m->'priceOverride'->'amountCents') is distinct from 'number' or m->'priceOverride'->>'amountCents' !~ '^[0-9]{1,10}$'
+      or jsonb_typeof(m->'priceOverride'->'currency') is distinct from 'string' or m->'priceOverride'->>'currency' !~ '^[A-Z]{3}$'
+      or not exists(select 1 from jsonb_array_elements(items) as nodes(value) where nodes.value->>'id'=m->>'itemId' and nodes.value->>'currency'=m->'priceOverride'->>'currency')) then
+      raise exception 'CATALOG_OFFER_PRICE_INVALID' using errcode='22023';end if;
   end loop;
   if (select count(*) from jsonb_array_elements(p_graph->'memberships'))<>(select count(distinct (value->>'subgroupId',value->>'itemId')) from jsonb_array_elements(p_graph->'memberships')) then
     raise exception 'CATALOG_MEMBERSHIP_DUPLICATE' using errcode='22023';end if;
@@ -330,8 +623,19 @@ begin
   return result;
 end $$;
 
-revoke all on function go_catalog_private.editor_scope(jsonb),go_catalog_private.editor_items(jsonb),go_catalog_private.editor_legacy_id(text,text) from public,anon,authenticated;
+revoke all on function go_catalog_private.editor_scope(jsonb),go_catalog_private.editor_items(jsonb),go_catalog_private.editor_legacy_id(text,text),
+ go_catalog_private.editor_validate_rules(uuid,jsonb),go_catalog_private.editor_rule_pass(uuid,jsonb,timestamptz,uuid,integer,integer,text,integer),
+ go_catalog_private.editor_quote(uuid,uuid[],uuid[],text[],timestamptz,uuid,integer,text,integer),
+ go_catalog_private.editor_discount_quote(uuid,uuid[],uuid[],text[],timestamptz,uuid,integer,text,integer),
+ go_catalog_private.editor_discount_prices(uuid,uuid[],uuid[],text[],timestamptz[],uuid,integer) from public,anon,authenticated;
 revoke all on function go_catalog_private.editor_service_config(jsonb,text,jsonb,jsonb,integer) from public,anon,authenticated;
-revoke all on function public.go_catalog_editor_read(jsonb), public.go_catalog_editor_save(jsonb,bigint,text,uuid,jsonb,jsonb) from public,anon;
-grant execute on function public.go_catalog_editor_read(jsonb), public.go_catalog_editor_save(jsonb,bigint,text,uuid,jsonb,jsonb) to authenticated;
+revoke all on function public.go_catalog_editor_read(jsonb), public.go_catalog_editor_save(jsonb,bigint,text,uuid,jsonb,jsonb),
+ public.go_catalog_editor_quote(uuid,uuid[],uuid[],text[]),public.go_catalog_editor_discount_quote(uuid,uuid[],uuid[],text[],timestamptz,uuid,integer),
+ public.go_catalog_editor_discount_prices(uuid,uuid[],uuid[],text[],timestamptz[],uuid,integer) from public,anon;
+grant execute on function public.go_catalog_editor_read(jsonb), public.go_catalog_editor_save(jsonb,bigint,text,uuid,jsonb,jsonb),
+ public.go_catalog_editor_quote(uuid,uuid[],uuid[],text[]),public.go_catalog_editor_discount_quote(uuid,uuid[],uuid[],text[],timestamptz,uuid,integer),
+ public.go_catalog_editor_discount_prices(uuid,uuid[],uuid[],text[],timestamptz[],uuid,integer) to authenticated;
+grant execute on function go_catalog_private.editor_quote(uuid,uuid[],uuid[],text[],timestamptz,uuid,integer,text,integer),
+ go_catalog_private.editor_discount_quote(uuid,uuid[],uuid[],text[],timestamptz,uuid,integer,text,integer),
+ go_catalog_private.editor_discount_prices(uuid,uuid[],uuid[],text[],timestamptz[],uuid,integer) to authenticated;
 -- No rollback deletes data. Disable the entry point; retain structures/revisions for recovery.

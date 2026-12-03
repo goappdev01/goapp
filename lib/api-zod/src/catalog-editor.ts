@@ -21,6 +21,8 @@ export const catalogEditorSnapshotSchema = z.object({
   activity: z.object({ sector: z.string(), activity: z.string() }).strict(),
   initialLayout: z.array(z.object({itemId:z.string(),sourceServiceId:z.string().optional(),category:z.string().max(120),
     groupOrder:z.number().int().min(0).optional(),categoryOrder:z.number().int().min(0).optional(),itemOrder:z.number().int().min(0).optional()}).strict()).max(20000).optional(),
+  ruleReferences:z.object({staff:z.array(z.object({id:z.string().uuid(),name:z.string().max(120)}).strict()).max(2000),
+    availabilityWindows:z.array(z.object({id:z.string().uuid(),weekday:z.number().int().min(0).max(6),startTime:z.string(),endTime:z.string(),staffId:z.string().uuid().nullable()}).strict()).max(5000)}).strict().optional(),
   capabilities: z.object({ edit: z.boolean(), operationalRules: z.boolean() }).strict(),
   acknowledgement:z.object({requestId:z.string().uuid(),revision:z.number().int().min(1)}).strict().optional(),
 }).strict();
@@ -59,8 +61,9 @@ export function validateCatalogEditorSave(input: unknown, snapshot: CatalogEdito
   if(enforceFresh)validateCatalogStructure(command.graph, snapshot.scope, [...items.values()].map(item => ({
     id: item.id, businessId: snapshot.scope.businessId, kind: item.kind, currency: item.currency,
   })));
-  // Draft-only until the canonical quote/booking transaction understands the selected offer.
-  // Never publish rules or override a charge through an editor-only route.
+  // Owner documents are planning-only. Real business conditions are accepted
+  // only when the server advertises the booking bridge capability; the SQL RPC
+  // still validates every resource reference and the canonical quote rechecks it.
   if (!snapshot.capabilities.operationalRules && [...command.graph.groups,...command.graph.subgroups,...command.graph.memberships]
     .some(node => node.restrictions && Object.keys(node.restrictions).length || "priceOverride" in node && node.priceOverride))
     throw Error("CATALOG_OPERATIONAL_RULES_NOT_ACTIVE");
