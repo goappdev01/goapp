@@ -1,8 +1,9 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { readGoLog } from "./goLogStore";
+import { effectiveNoteReminderEntry } from "./goNoteTools";
 import { getTaskUser } from "./goTaskAccess";
-import { taskInScope, reminderOffsets, reminderTaskInstant, type TaskScope } from "./goTaskReminders";
-import { createNativeReminderScheduler, type NativeReminderReport } from "./goNativeReminderScheduler";
+import { reminderOffsets, reminderTaskInstant, type TaskScope } from "./goTaskReminders";
+import { createNativeReminderScheduler, nativeReminderTaskInScope, type NativeReminderReport } from "./goNativeReminderScheduler";
 import { createExpoReminderPorts } from "./goNativeNotificationAdapter";
 import { clearTaskNotificationFocus, focusTaskFromNotification } from "./goTaskNotificationFocus";
 import type { AlertMode } from "@/contexts/GoNotificationContext";
@@ -51,7 +52,7 @@ export async function openNativeReminderTask(data: Record<string, unknown>): Pro
   const expected = { userId: data.userId, context: data.context };
   if (!isNativeTaskScopeActive(expected) || await getTaskUser() !== expected.userId) return false;
   const rows = (await readGoLog()).filter(task => task.id === data.taskId);
-  if (rows.length !== 1 || !taskInScope(rows[0], expected) || rows[0].deleted || rows[0].estado === "rechazado"
+  if (rows.length !== 1 || !nativeReminderTaskInScope(rows[0], expected) || rows[0].deleted || rows[0].estado === "rechazado"
     || !isNativeTaskScopeActive(expected) || await getTaskUser() !== expected.userId || !isNativeTaskScopeActive(expected)) return false;
   focusTaskFromNotification({ task: rows[0], scope: expected });
   return true;
@@ -64,8 +65,8 @@ export async function canPresentNativeTaskReminder(data: Record<string, unknown>
   const [owner, rows, preference] = await Promise.all([getTaskUser(), readGoLog(), persistedMode()]);
   if (owner !== expected.userId || preference === "silent" || !isNativeTaskScopeActive(expected)) return false;
   const matches = rows.filter(task => task.id === data.taskId);
-  const task = matches[0];
-  if (matches.length !== 1 || !task || !taskInScope(task, expected) || task.deleted || task.estado === "rechazado"
+  const task = matches[0] && effectiveNoteReminderEntry(matches[0]);
+  if (matches.length !== 1 || !task || !nativeReminderTaskInScope(task, expected) || task.deleted || task.estado === "rechazado"
     || task.notificationsEnabled === false || !reminderOffsets(task).includes(data.minutes)) return false;
   try {
     const signature = JSON.parse(String(data.signature));

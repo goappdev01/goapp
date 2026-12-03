@@ -14,12 +14,12 @@ function fixture(){let rows=[task()],user="A",mode="sound",global="on",permissio
  const storage={async multiGet(){if(preferenceWait)await preferenceWait;return[["go_alert_mode_v1",mode],["go_notif_enabled_v1",global]];}};
  const access=load("lib/goTaskAccess.ts",{"@/data/booking":{async getAuthenticatedUserId(){return user;}}});
  const reminders=load("lib/goTaskReminders.ts",{"@workspace/api-zod":{},"./goLogBridge":{},"./goTaskAccess":access});
- const scheduler=load("lib/goNativeReminderScheduler.ts",{"./goTaskAccess":access,"./goTaskReminders":reminders});
+ const scheduler=load("lib/goNativeReminderScheduler.ts",{"./goTaskAccess":access,"./goTaskReminders":reminders,"./goNoteTools":load("lib/goNoteTools.ts",{})});
  const native={IosAuthorizationStatus:{AUTHORIZED:2,PROVISIONAL:3,EPHEMERAL:4},SchedulableTriggerInputTypes:{DATE:"date"},AndroidImportance:{HIGH:4},async getPermissionsAsync(){return permission;},async requestPermissionsAsync(){request++;return permission;},async getAllScheduledNotificationsAsync(){return[...os.values()];},async getPresentedNotificationsAsync(){return[...shown.values()];},async scheduleNotificationAsync(r){calls.push(["schedule",r]);os.set(r.identifier,{identifier:r.identifier,content:r.content});return r.identifier;},async cancelScheduledNotificationAsync(id){calls.push(["cancel",id]);if(failCancel)throw Error("Native unavailable");os.delete(id);},async dismissNotificationAsync(id){shown.delete(id);}};
  const adapter=load("lib/goNativeNotificationAdapter.ts",{"react-native":{Platform:{OS:"ios"}},"expo-notifications":native});
  const bridge=load("lib/goTaskNotificationFocus.ts",{});bridge.onTaskNotificationFocus(v=>focus.push(v));
  const store={async readGoLog(){return JSON.parse(JSON.stringify(rows));}};
- function newRuntime(){return load("lib/goTaskReminderRuntime.ts",{"@react-native-async-storage/async-storage":{default:storage},"./goLogStore":store,"./goTaskAccess":access,"./goTaskReminders":reminders,"./goNativeReminderScheduler":scheduler,"./goNativeNotificationAdapter":adapter,"./goTaskNotificationFocus":bridge});}
+ function newRuntime(){return load("lib/goTaskReminderRuntime.ts",{"@react-native-async-storage/async-storage":{default:storage},"./goLogStore":store,"./goNoteTools":load("lib/goNoteTools.ts",{}),"./goTaskAccess":access,"./goTaskReminders":reminders,"./goNativeReminderScheduler":scheduler,"./goNativeNotificationAdapter":adapter,"./goTaskNotificationFocus":bridge});}
  const runtime=newRuntime();
  return{runtime,newRuntime,os,calls,native,focus,rows,update(value){rows=value;},user(value){user=value;},silent(){global="off";},permission(value){permission=value;},failCancel(value){failCancel=value;},wait(value){preferenceWait=value;},get requested(){return request;}};
 }
@@ -32,3 +32,18 @@ test("business DEMO scope switches cancel user scope and cannot adopt its task",
 test("tap validates active identity and focuses original task; deleted/missing/duplicate records never open",async()=>{const f=fixture();await f.runtime.setNativeTaskReminderScope(scope,"sound");const data=[...f.os.values()][0].content.data;assert.equal(await f.runtime.openNativeReminderTask(data),true);assert.equal(f.focus[0].task.id,"buy");assert.equal(await f.runtime.openNativeReminderTask({...data,userId:"B"}),false);f.update([{...task(),deleted:true}]);assert.equal(await f.runtime.openNativeReminderTask(data),false);f.update([task(),task()]);assert.equal(await f.runtime.openNativeReminderTask(data),false);});
 test("native cancellation failure blocks logout completion and is not reported as success",async()=>{const f=fixture();await f.runtime.setNativeTaskReminderScope(scope,"sound");f.failCancel(true);await assert.rejects(f.runtime.suspendNativeTaskReminders(),/cancelar/);assert.equal(f.runtime.isNativeTaskScopeActive(scope),false);f.failCancel(false);await f.runtime.suspendNativeTaskReminders();assert.equal(f.os.size,0);});
 test("logout during preference loading fences delayed activation and never resurrects requests",async()=>{const f=fixture();let release;f.wait(new Promise(resolve=>{release=resolve;}));const opening=f.runtime.setNativeTaskReminderScope(scope,"sound");await new Promise(resolve=>setImmediate(resolve));await f.runtime.suspendNativeTaskReminders();release();await opening;assert.equal(f.os.size,0);assert.equal(f.calls.some(x=>x[0]==="schedule"),false);});
+
+test("linked GO alerts share the native queue; unlinking rejects obsolete delivery without blocking valid GO alerts",async()=>{
+ const f=fixture();const linked={...task(),type:"GO",attachedNote:"Nota",reminders:[60,15],goAttachedNoteReminder:{version:1,minutes:15,shared:false}};
+ f.update([linked]);await f.runtime.setNativeTaskReminderScope(scope,"sound");assert.equal(f.os.size,2);
+ const reminders=[...f.os.values()].map(row=>row.content.data),note=reminders.find(row=>row.minutes===15),go=reminders.find(row=>row.minutes===60);
+ assert.equal(await f.runtime.canPresentNativeTaskReminder(note),true);assert.equal(await f.runtime.canPresentNativeTaskReminder(go),true);
+ f.update([{...linked,attachedNote:undefined}]);assert.equal(await f.runtime.canPresentNativeTaskReminder(note),false);assert.equal(await f.runtime.canPresentNativeTaskReminder(go),true);
+ await f.runtime.refreshNativeTaskReminders(scope);assert.equal(f.os.size,1);assert.equal([...f.os.values()][0].content.data.minutes,60);
+});
+test("unlinking a shared GO alert preserves one valid delivery and preserves the original GO focus",async()=>{
+ const f=fixture();const linked={...task(),type:"GO",attachedNote:"Nota",goAttachedNoteReminder:{version:1,minutes:60,shared:true}};
+ f.update([linked]);await f.runtime.setNativeTaskReminderScope(scope,"sound");const data=[...f.os.values()][0].content.data;
+ f.update([{...linked,attachedNote:""}]);await f.runtime.refreshNativeTaskReminders(scope);assert.equal(f.os.size,1);
+ assert.equal(await f.runtime.canPresentNativeTaskReminder(data),true);assert.equal(await f.runtime.openNativeReminderTask(data),true);assert.equal(f.focus[0].task.id,linked.id);
+});

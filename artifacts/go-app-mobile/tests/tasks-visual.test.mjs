@@ -58,6 +58,8 @@ function fixture(lang = 'es', overrides = {}) {
     Haptics: { selectionAsync: () => Promise.resolve(), notificationAsync: () => Promise.resolve(), NotificationFeedbackType: { Warning: 'warning' } },
     date: '', time: '', notesOpen: true, notaDateISO: null, notaTime: '', quickNoteText: '', quickNoteDetail: '', notaAudioRecording: false, notaAudioUri: null,
     notaKbVisible: false, notaSaving: false, notaTextRef: { current: null },
+    noteVoice: { status: 'idle', error: '', notice: '', focus() {} }, noteReminderPickerOpen: false,
+    quickNoteReminderMinutes: null, lang, GoNoteReminderPicker: 'GoNoteReminderPicker',
     ...overrides,
   };
   const setterNames = new Set();
