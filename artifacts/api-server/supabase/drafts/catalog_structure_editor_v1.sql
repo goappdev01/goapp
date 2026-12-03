@@ -1,4 +1,5 @@
--- PROPOSAL ONLY: not applied. Requires the owner's separate migration authorization.
+-- Reviewed source. Central migration 20261203073432_go_catalog_structure_editor_v1 was explicitly authorized on 2026-12-03.
+-- Use the versioned migration/history; do not reapply this source to production.
 -- Canonical items stay in services / owner documents. This schema stores relationships and recovery history.
 create schema if not exists go_catalog_private;
 -- Protect only the new explicit private flag, including writes from older catalogue clients.
@@ -130,8 +131,14 @@ end $$;
 create function go_catalog_private.editor_discount_quote(p_business uuid,p_roots uuid[],p_selected uuid[],p_offer_ids text[],
   p_start timestamptz,p_staff uuid default null,p_party integer default null,p_channel text default 'booking',p_duration integer default null) returns jsonb
 language plpgsql stable security definer set search_path='' as $$
+declare q jsonb;
 begin
-  return go_booking_discounts_private.price(p_business,go_catalog_private.editor_quote(p_business,p_roots,p_selected,p_offer_ids,p_start,p_staff,p_party,p_channel,p_duration),p_start);
+  q:=go_catalog_private.editor_quote(p_business,p_roots,p_selected,p_offer_ids,p_start,p_staff,p_party,p_channel,p_duration);
+  -- Promotions are optional. Never install a second pricing engine as an editor prerequisite.
+  if to_regprocedure('go_booking_discounts_private.price(uuid,jsonb,timestamptz)') is not null then
+    execute 'select go_booking_discounts_private.price($1,$2,$3)' into q using p_business,q,p_start;
+  end if;
+  return q;
 end $$;
 
 create function go_catalog_private.editor_discount_prices(p_business uuid,p_roots uuid[],p_selected uuid[],p_offer_ids text[],p_starts timestamptz[],
@@ -173,10 +180,13 @@ $$;
 -- The canonical booking transaction must quote the same selected offer under its locks.
 -- A mismatch aborts; neither client input nor an older quote can authorize a different price.
 do $$
-declare definition text; original text:='q:=go_booking_discounts_private.quote(p_business,p_roots,p_selected,p_start);'; replacement text;
+declare definition text; original text; candidate text; replacement text; matches integer:=0;
 begin
   definition:=pg_catalog.pg_get_functiondef('go_catalog_private.create_booking(uuid,uuid[],uuid[],timestamptz,uuid,text,jsonb,jsonb,timestamptz,text,uuid)'::regprocedure);
-  if (length(definition)-length(replace(definition,original,'')))<>length(original) then
+  foreach candidate in array array['q:=go_catalog_private.quote(p_business,p_roots,p_selected);','q:=go_booking_discounts_private.quote(p_business,p_roots,p_selected,p_start);'] loop
+    if (length(definition)-length(replace(definition,candidate,'')))=length(candidate) then original:=candidate;matches:=matches+1;end if;
+  end loop;
+  if matches<>1 then
     raise exception 'Unexpected catalogue booking implementation; offer integration was not applied';
   end if;
   replacement:='q:=go_catalog_private.editor_discount_quote(p_business,p_roots,p_selected,coalesce(array(select jsonb_array_elements_text(coalesce(p_expected_quote->''editorOfferMembershipIds'',''[]''::jsonb))),''{}''::text[]),p_start,p_staff,nullif(current_setting(''go.restaurant_party_size'',true),'''')::integer,''booking'',case when p_expected_end is not null then ceil(extract(epoch from (p_expected_end-p_start))/60)::integer else null end);' ||
@@ -186,48 +196,37 @@ end $$;
 
 -- Preserve accepted catalogue receipts. A reschedule rechecks the same selected offer
 -- against current canonical rules/prices and requires a reviewed quote if the offer changed.
-create or replace function go_booking_discounts_private.guard() returns trigger
+create function go_catalog_private.editor_booking_guard() returns trigger
 language plpgsql security definer set search_path='' as $$
-declare expected jsonb; service uuid; rates integer; old_rates integer; target timestamptz:=new.starts_at;
+declare expected jsonb; target timestamptz:=new.starts_at;
   offers text[]; duration integer; party integer;
 begin
+ -- Other bookings and the optional promotions guard retain their installed behavior.
+ offers:=coalesce(array(select jsonb_array_elements_text(coalesce(new.catalog_snapshot->'editorOfferMembershipIds','[]'::jsonb))), '{}'::text[]);
+ if cardinality(offers)=0 then return new;end if;
  if tg_op='UPDATE' and new.starts_at is not distinct from old.starts_at then
-  if new.change_proposal is null or new.change_proposal is not distinct from old.change_proposal then return new;end if;
-  target:=(new.change_proposal->>'startsAt')::timestamptz;if target is null then return new;end if;
+  if new.change_proposal is distinct from old.change_proposal and new.change_proposal is not null then
+   target:=(new.change_proposal->>'startsAt')::timestamptz;if target is null then return new;end if;
+  elsif new.staff_id is not distinct from old.staff_id and new.ends_at is not distinct from old.ends_at and new.party_size is not distinct from old.party_size then return new;
+  end if;
  end if;
  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('go-booking:'||new.business_id::text,0));
- if new.catalog_snapshot is not null then
-  offers:=coalesce(array(select jsonb_array_elements_text(coalesce(new.catalog_snapshot->'editorOfferMembershipIds','[]'::jsonb))), '{}'::text[]);
   duration:=greatest(1,ceil(extract(epoch from(coalesce(new.ends_at,new.starts_at)-new.starts_at))/60)::integer);party:=new.party_size;
-  if tg_op='UPDATE' and cardinality(offers)>0 then
    expected:=go_catalog_private.editor_discount_quote(new.business_id,
      array(select jsonb_array_elements_text(coalesce(new.catalog_snapshot->'rootIds','[]'::jsonb)))::uuid[],
      array(select jsonb_array_elements_text(coalesce(new.catalog_snapshot->'selectedAssociationIds','[]'::jsonb)))::uuid[],offers,
      target,new.staff_id,party,'booking',duration);
-   if expected->'editorOfferConditions' is distinct from old.catalog_snapshot->'editorOfferConditions'
-     or expected->'totalPrice' is distinct from old.catalog_snapshot->'totalPrice'
-     or expected->'editorOfferMembershipIds' is distinct from old.catalog_snapshot->'editorOfferMembershipIds' then
-    raise exception using errcode='PT409',message='CATALOG_OFFER_RESCHEDULE_REVIEW_REQUIRED';end if;
-  else
-   expected:=go_booking_discounts_private.price(new.business_id,new.catalog_snapshot,target);
-  end if;
   if tg_op='INSERT' and expected is distinct from new.catalog_snapshot then
-   raise exception using errcode='PT409',message='BOOKING_DISCOUNT_QUOTE_REQUIRED';
-  elsif tg_op='UPDATE' and cardinality(offers)=0 and expected->'totalPrice' is distinct from old.catalog_snapshot->'totalPrice' then
-   raise exception using errcode='PT409',message='BOOKING_DISCOUNT_RESCHEDULE_REVIEW_REQUIRED';
-  end if;
- else
-  for service in select value::uuid from jsonb_array_elements_text(coalesce(new.timing_snapshot->'serviceIds',jsonb_build_array(new.service_id))) loop
-   rates:=go_booking_discounts_private.rate(new.business_id,service,target);
-   if tg_op='INSERT' and rates>0 then raise exception using errcode='PT409',message='BOOKING_DISCOUNT_QUOTE_REQUIRED';end if;
-   if tg_op='UPDATE' then
-    old_rates:=go_booking_discounts_private.rate(old.business_id,service,old.starts_at);
-    if rates>0 or old_rates>0 then raise exception using errcode='PT409',message='BOOKING_DISCOUNT_RESCHEDULE_REVIEW_REQUIRED';end if;
-   end if;
-  end loop;
- end if;
+   raise exception using errcode='PT409',message='CATALOG_OFFER_QUOTE_REQUIRED';
+  elsif tg_op='UPDATE' and (expected->'editorOfferConditions' is distinct from old.catalog_snapshot->'editorOfferConditions'
+     or expected->'totalPrice' is distinct from old.catalog_snapshot->'totalPrice'
+      or expected->'editorOfferMembershipIds' is distinct from old.catalog_snapshot->'editorOfferMembershipIds') then
+    raise exception using errcode='PT409',message='CATALOG_OFFER_RESCHEDULE_REVIEW_REQUIRED';end if;
  return new;
 end $$;
+create trigger zz_catalog_editor_offer_guard before insert or update on public.bookings
+ for each row execute function go_catalog_private.editor_booking_guard();
+revoke all on function go_catalog_private.editor_booking_guard() from public,anon,authenticated;
 
 create trigger go_catalog_editor_private_guard before insert or update on public.services
   for each row execute function go_catalog_private.editor_private_guard();

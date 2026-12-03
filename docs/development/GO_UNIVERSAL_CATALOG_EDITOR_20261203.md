@@ -1,5 +1,7 @@
 # Editor universal GO · continuación de d4e01ecd · 03/12/2026
 
+> Actualización autorizada posterior: la migración central `20261203073432_go_catalog_structure_editor_v1` ya está aplicada. Ver [prueba integral central](GO_REAL_CENTRAL_ACCEPTANCE_20261203.md) para el estado vigente, la recuperación y los bloqueos reales. Las secciones siguientes conservan la trazabilidad de la revisión previa a la autorización.
+
 ## Continuación actual: código conectado, activación central pendiente
 
 Se continúa **en la misma rama** `codex/pc2-universal-catalog-editor-20261203`. `origin/main` se comprobó mediante fetch y sigue en `41dcc17671026d4e34deec0bb7e9a9cf8486b675`. No se han integrado estos cambios en MAIN ni se ha modificado el código servido de producción.
