@@ -18,6 +18,7 @@ function load(file, imports = {}) {
     if(name==='@/theme/businessActivityTheme')return{useBusinessActivityPresentation:()=>({color:v=>v,foreground:()=> '#fff'})};
     if(name==='@/data/catalogImport')return{};
     if(name==='@/data/catalogMenu')return load('data/catalogMenu.ts');
+    if(name==='./CatalogCategoryOrganizer')return{CatalogCategoryOrganizer:()=>null};
     throw Error('Unexpected dependency ' + name);
   } };
   vm.runInNewContext(compile(file), scope, { filename: file });
