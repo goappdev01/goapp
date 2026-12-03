@@ -2602,6 +2602,13 @@ function GoDeepSpaceUpper() {
   );
 }
 
+// Compact display only: keep the saved slot and proposal data untouched.
+function formatCompactProposalSlot(dateLabel: string, dateISO: string | undefined, time: string | undefined): string {
+  const iso = dateISO?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const date = iso ? iso[3] + "/" + iso[2] + "/" + iso[1].slice(-2) : dateLabel.trim();
+  return [date, time].filter(Boolean).join(" · ");
+}
+
 export default function HomeScreen() {
   const adminAccess = useAdminAccess();
   const goView = useGoView();
@@ -22848,6 +22855,7 @@ function HomeScreenContent() {
                           : t('status_pending_label');
                 const isProposalEstado =
                   g.estado === "propuesto" || g.estado === "propuesta_pendiente";
+                const compactProposal = !isPapelaraView && isProposalEstado && !!(g as any).changeProposal;
                 // Color semántico por estado — fuente única de verdad para
                 // borde lateral, check y glow. No depende de g.color.
                 const stateColor =
@@ -22933,6 +22941,103 @@ function HomeScreenContent() {
                     }
                   }
                 };
+                const rightStatusButton = (handedness === "right" && (
+                        <TouchableOpacity
+                          onPress={(e) => {
+                            if ((e as any)?.stopPropagation) (e as any).stopPropagation();
+                            Haptics.selectionAsync().catch(() => {});
+                            updateGoStatus(g.id);
+                          }}
+                          hitSlop={8}
+                          activeOpacity={0.7}
+                          style={{
+                            width: lv(28),
+                            height: lv(28),
+                            borderRadius: lv(8),
+                            borderWidth: 2,
+                            borderColor: checkBorder,
+                            backgroundColor: checkBg,
+                            alignItems: "center",
+                            justifyContent: "center",
+                            flexShrink: 0,
+                          }}
+                        >
+                          {g.estado === "aceptado" && <Feather name="check" size={lv(15)} color="#ffffff" />}
+                          {isProposalEstado && <Feather name="refresh-cw" size={lv(12)} color="#ffffff" />}
+                          {g.estado === "rechazado" && <Feather name="x" size={lv(14)} color="#ffffff" />}
+                        </TouchableOpacity>
+                      ));
+                const statusControl = (
+                  <TouchableOpacity
+                    activeOpacity={1}
+                    hitSlop={compactProposal ? { top: 6, bottom: 6, left: 0, right: 0 } : 6}
+                    onPress={(e) => {
+                      if ((e as any)?.stopPropagation) (e as any).stopPropagation();
+                      Haptics.selectionAsync().catch(() => {});
+                      setExpandedId((prev) => (prev === g.id ? null : g.id));
+                    }}
+                    style={{
+                      paddingHorizontal: lv(7),
+                      paddingVertical: isProposalEstado ? lv(4) : lv(3),
+                      borderRadius: lv(7),
+                      backgroundColor: "#000000",
+                      borderWidth: 1.5,
+                      borderColor:
+                        g.estado === "aceptado"
+                          ? `${stateColor}99`
+                          : isProposalEstado
+                            ? "rgba(249,115,22,0.80)"
+                            : g.estado === "rechazado"
+                              ? "rgba(220,38,38,0.80)"
+                              : "rgba(234,179,8,0.80)",
+                      alignItems: "center",
+                    }}
+                  >
+                    {isProposalEstado ? (
+                      <>
+                        <Text style={{ color: "#f97316", fontSize: lv(9), fontFamily: "Inter_700Bold", fontWeight: "800", letterSpacing: 0.6, textAlign: "center" }}>
+                          CAMBIO
+                        </Text>
+                        <Text style={{ color: "#f97316", fontSize: lv(9), fontFamily: "Inter_700Bold", fontWeight: "800", letterSpacing: 0.6, textAlign: "center" }}>
+                          {g.estado === "propuesta_pendiente" ? "PROPUESTO" : "RECIBIDO"}
+                        </Text>
+                      </>
+                    ) : (
+                      <Text
+                        style={{
+                          color:
+                            g.estado === "aceptado"
+                              ? stateColor
+                              : g.estado === "rechazado"
+                                ? "#dc2626"
+                                : "#eab308",
+                          fontSize: lv(9),
+                          fontFamily: "Inter_700Bold", fontWeight: "800",
+                          letterSpacing: 0.6,
+                        }}
+                      >
+                        {statusLabel.toUpperCase()}
+                      </Text>
+                    )}
+                  </TouchableOpacity>
+                );
+                const proposalStatusLine = compactProposal ? (
+                  g.estado === "propuesta_pendiente" ? (
+                    <View testID={"go-proposal-substatus-" + g.id} style={{ flexDirection: "row", alignItems: "center", gap: lv(5) }}>
+                      <Feather name="clock" size={lv(11)} color="#f97316" />
+                      <Text style={{ color: "#f97316", fontSize: lv(10), fontWeight: "700", flexShrink: 1 }}>
+                        Esperando respuesta
+                      </Text>
+                    </View>
+                  ) : (
+                    <View testID={"go-proposal-substatus-" + g.id} style={{ flexDirection: "row", alignItems: "center", gap: lv(5) }}>
+                      <Feather name="refresh-cw" size={lv(11)} color="#f97316" />
+                      <Text style={{ color: "#f97316", fontSize: lv(10), fontFamily: "Inter_700Bold", fontWeight: "800", letterSpacing: 0.3, flexShrink: 1 }}>
+                        CAMBIO RECIBIDO
+                      </Text>
+                    </View>
+                  )
+                ) : null;
                 return (
                   <React.Fragment key={g.id}>
                   {showNoDateSeparator && (
@@ -22991,7 +23096,7 @@ function HomeScreenContent() {
                     }}
                   >
                     {/* ── FILA 1: TÍTULO COMPLETO — todo el ancho hasta el checkbox ── */}
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: lv(8), marginBottom: lv(3) }}>
+                    <View testID={compactProposal ? "go-proposal-header-" + g.id : undefined} style={{ flexDirection: "row", alignItems: "center", flexWrap: compactProposal ? "wrap" : undefined, gap: compactProposal ? lv(3) : lv(8), marginBottom: lv(3) }}>
                       {/* CHECKBOX — izquierda si ZURDO */}
                       {handedness === "left" && (
                         <TouchableOpacity
@@ -23085,48 +23190,51 @@ function HomeScreenContent() {
                           }
                         }}
                         delayLongPress={420}
-                        style={{ flex: 1, minWidth: 0 }}
+                        style={{ flex: 1, minWidth: compactProposal ? lv((g.notes?.trim() || g.intentLabel || "").length > 18 ? 115 : 64) : 0 }}
                       >
                         {(() => {
                           const realTitle = g.notes?.trim() || g.intentLabel;
-                          return (
-                            <Text style={{ color: "#ffffff", fontSize: lv(14), fontWeight: "700", lineHeight: lv(18) }} numberOfLines={1}>
+                          const title = (
+                            <Text testID={compactProposal ? "go-proposal-title-" + g.id : undefined} style={{ color: "#ffffff", fontSize: lv(14), fontWeight: "700", lineHeight: lv(18) }} numberOfLines={compactProposal ? undefined : 1}>
                               {realTitle}
                             </Text>
                           );
+                          return compactProposal ? (
+                            <View testID={"go-proposal-title-block-" + g.id}>
+                              {title}
+                              {proposalStatusLine}
+                            </View>
+                          ) : title;
                         })()}
                       </TouchableOpacity>
-                      {/* CHECKBOX — derecha si DIESTRO */}
-                      {handedness === "right" && (
+                      {compactProposal && !!(g.contactName || g.phone || g.recipients?.length) && (
                         <TouchableOpacity
+                          testID={"go-proposal-contact-" + g.id}
+                          accessibilityRole="button"
+                          accessibilityLabel={"Contacto: " + displayContact(g.contactName || g.recipients?.[0]?.name || "", g.phone || g.recipients?.[0]?.phone || "")}
                           onPress={(e) => {
-                            if ((e as any)?.stopPropagation) (e as any).stopPropagation();
+                            (e as any)?.stopPropagation?.();
                             Haptics.selectionAsync().catch(() => {});
-                            updateGoStatus(g.id);
+                            setInitialMessagesContact({ name: g.contactName || g.recipients?.[0]?.name || "", phone: g.phone || g.recipients?.[0]?.phone || "" });
+                            setMessagesOpen(true);
                           }}
-                          hitSlop={8}
-                          activeOpacity={0.7}
-                          style={{
-                            width: lv(28),
-                            height: lv(28),
-                            borderRadius: lv(8),
-                            borderWidth: 2,
-                            borderColor: checkBorder,
-                            backgroundColor: checkBg,
-                            alignItems: "center",
-                            justifyContent: "center",
-                            flexShrink: 0,
-                          }}
+                          activeOpacity={0.75}
+                          style={{ width: Math.max(44, lv(36)), height: Math.max(44, lv(36)), alignItems: "center", justifyContent: "center", flexShrink: 0 }}
                         >
-                          {g.estado === "aceptado" && <Feather name="check" size={lv(15)} color="#ffffff" />}
-                          {isProposalEstado && <Feather name="refresh-cw" size={lv(12)} color="#ffffff" />}
-                          {g.estado === "rechazado" && <Feather name="x" size={lv(14)} color="#ffffff" />}
+                          <Feather name={g.recipients && g.recipients.length > 1 ? "users" : "user"} size={lv(18)} color="rgba(255,255,255,0.70)" />
                         </TouchableOpacity>
                       )}
+                      {/* CHECKBOX — derecha si DIESTRO */}
+                      {compactProposal ? (
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 0, marginLeft: "auto" }}>
+                          {statusControl}
+                          {rightStatusButton}
+                        </View>
+                      ) : rightStatusButton}
                     </View>
 
-                    {/* ── FILA 2: INFO + ESTADO + BADGE ── */}
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: lv(8) }}>
+                    {/* ── FILA 2: INFO + ESTADO + BADGE — retained for ordinary cards ── */}
+                    {!compactProposal && <View style={{ flexDirection: "row", alignItems: "center", gap: lv(8) }}>
                       {/* INFO — fecha/hora + destinatarios */}
                       <TouchableOpacity
                         activeOpacity={0.75}
@@ -23195,59 +23303,7 @@ function HomeScreenContent() {
 
                       {/* DERECHA: estado + badge — separación vertical clara entre ellos */}
                       <View style={{ flexDirection: "column", alignItems: "flex-end", gap: lv(6), flexShrink: 0 }}>
-                        {/* Estado pill */}
-                        <TouchableOpacity
-                          activeOpacity={1}
-                          hitSlop={6}
-                          onPress={(e) => {
-                            if ((e as any)?.stopPropagation) (e as any).stopPropagation();
-                            Haptics.selectionAsync().catch(() => {});
-                            setExpandedId((prev) => (prev === g.id ? null : g.id));
-                          }}
-                          style={{
-                            paddingHorizontal: lv(7),
-                            paddingVertical: isProposalEstado ? lv(4) : lv(3),
-                            borderRadius: lv(7),
-                            backgroundColor: "#000000",
-                            borderWidth: 1.5,
-                            borderColor:
-                              g.estado === "aceptado"
-                                ? `${stateColor}99`
-                                : isProposalEstado
-                                  ? "rgba(249,115,22,0.80)"
-                                  : g.estado === "rechazado"
-                                    ? "rgba(220,38,38,0.80)"
-                                    : "rgba(234,179,8,0.80)",
-                            alignItems: "center",
-                          }}
-                        >
-                          {isProposalEstado ? (
-                            <>
-                              <Text style={{ color: "#f97316", fontSize: lv(9), fontFamily: "Inter_700Bold", fontWeight: "800", letterSpacing: 0.6, textAlign: "center" }}>
-                                CAMBIO
-                              </Text>
-                              <Text style={{ color: "#f97316", fontSize: lv(9), fontFamily: "Inter_700Bold", fontWeight: "800", letterSpacing: 0.6, textAlign: "center" }}>
-                                {g.estado === "propuesta_pendiente" ? "PROPUESTO" : "RECIBIDO"}
-                              </Text>
-                            </>
-                          ) : (
-                            <Text
-                              style={{
-                                color:
-                                  g.estado === "aceptado"
-                                    ? stateColor
-                                    : g.estado === "rechazado"
-                                      ? "#dc2626"
-                                      : "#eab308",
-                                fontSize: lv(9),
-                                fontFamily: "Inter_700Bold", fontWeight: "800",
-                                letterSpacing: 0.6,
-                              }}
-                            >
-                              {statusLabel.toUpperCase()}
-                            </Text>
-                          )}
-                        </TouchableOpacity>
+                        {statusControl}
                         {/* Badge con EXACTO mismo color que filtro inferior correspondiente */}
                         {(() => {
                           const t = (g as any).type || "";
@@ -23311,69 +23367,61 @@ function HomeScreenContent() {
                           );
                         })()}
                       </View>
-                    </View>
+                    </View>}
 
                     {/* ── PROPUESTA DE CAMBIO: siempre visible cuando existe ── */}
                     {!isPapelaraView && isProposalEstado && !!(g as any).changeProposal && (
-                      <View style={{
-                        marginTop: lv(10),
+                      <React.Fragment>
+                        <View testID={"go-proposal-dates-" + g.id} style={{
+                        marginTop: lv(4),
                         borderRadius: lv(10),
                         borderWidth: 1.5,
                         borderColor: "rgba(249,115,22,0.65)",
                         backgroundColor: "rgba(249,115,22,0.13)",
                         overflow: "hidden",
-                        padding: lv(10),
-                        gap: lv(7),
+                        paddingHorizontal: lv(10),
+                        paddingVertical: lv(2),
+                        gap: lv(3),
                       }}>
                         {/* Reserva actual */}
-                        <View style={{ gap: lv(2) }}>
-                          <Text style={{ color: "rgba(255,255,255,0.45)", fontSize: lv(8), fontWeight: "700", letterSpacing: 0.6 }}>
+                        <View testID={"go-proposal-current-" + g.id} style={{ flexDirection: "row", alignItems: "center", gap: lv(8) }}>
+                          <Text numberOfLines={1} style={{ flexShrink: 0, color: "rgba(255,255,255,0.45)", fontSize: Math.min(lv(8), 8), fontWeight: "700", letterSpacing: 0.6 }}>
                             RESERVA ACTUAL
                           </Text>
                           <Text
                             numberOfLines={1}
-                            style={{ color: "#ffffff", fontSize: lv(12), fontWeight: "700", flexShrink: 1 }}
+                            adjustsFontSizeToFit minimumFontScale={0.85}
+                            accessibilityLabel={[localizeLabel(g.date || ""), g.time].filter(Boolean).join(" · ")}
+                            style={{ color: "#ffffff", fontSize: Math.min(lv(12), 12), fontWeight: "700", flex: 1, minWidth: 0, textAlign: "right" }}
                           >
-                            {[localizeLabel(g.date || ""), g.time].filter(Boolean).join("  ·  ")}
+                            {formatCompactProposalSlot(localizeLabel(g.date || ""), g.dateISO, g.time)}
                           </Text>
                         </View>
                         {/* Separador */}
                         <View style={{ height: 1, backgroundColor: "rgba(249,115,22,0.25)" }} />
                         {/* Propuesta cambio */}
-                        <View style={{ gap: lv(2) }}>
-                          <Text style={{ color: "#f97316", fontSize: lv(8), fontWeight: "700", letterSpacing: 0.6 }}>
-                            PROPUESTA CAMBIO
+                        <View testID={"go-proposal-next-" + g.id} style={{ flexDirection: "row", alignItems: "center", gap: lv(8) }}>
+                          <Text numberOfLines={1} style={{ flexShrink: 0, color: "#f97316", fontSize: Math.min(lv(8), 8), fontWeight: "700", letterSpacing: 0.6 }}>
+                            PROPUESTA DE CAMBIO
                           </Text>
                           <Text
                             numberOfLines={1}
-                            style={{ color: "#f97316", fontSize: lv(13), fontFamily: "Inter_700Bold", fontWeight: "800", flexShrink: 1 }}
+                            adjustsFontSizeToFit minimumFontScale={0.85}
+                            accessibilityLabel={[localizeLabel((g as any).changeProposal.date || ""), (g as any).changeProposal.time].filter(Boolean).join(" · ")}
+                            style={{ color: "#f97316", fontSize: Math.min(lv(13), 13), fontFamily: "Inter_700Bold", fontWeight: "800", flex: 1, minWidth: 0, textAlign: "right" }}
                           >
-                            {[localizeLabel((g as any).changeProposal.date || ""), (g as any).changeProposal.time].filter(Boolean).join("  ·  ")}
+                            {formatCompactProposalSlot(localizeLabel((g as any).changeProposal.date || ""), (g as any).changeProposal.dateISO, (g as any).changeProposal.time)}
                           </Text>
                         </View>
-                        {/* Nota opcional */}
+                      </View>
                         {!!(g as any).changeProposal.note && (
-                          <Text numberOfLines={2} style={{ color: "rgba(249,115,22,0.80)", fontSize: lv(9), lineHeight: lv(13) }}>
+                          <Text testID={"go-proposal-note-" + g.id} style={{ marginTop: lv(7), color: "rgba(249,115,22,0.80)", fontSize: lv(9), lineHeight: lv(13) }}>
                             {(g as any).changeProposal.note}
                           </Text>
                         )}
-                        {/* Estado + botones */}
-                        {g.estado === "propuesta_pendiente" ? (
-                          <View style={{ flexDirection: "row", alignItems: "center", gap: lv(5), paddingTop: lv(2) }}>
-                            <Feather name="clock" size={lv(11)} color="#f97316" />
-                            <Text numberOfLines={1} style={{ color: "#f97316", fontSize: lv(10), fontWeight: "700", flexShrink: 1 }}>
-                              Esperando respuesta
-                            </Text>
-                          </View>
-                        ) : (
-                          <View style={{ gap: lv(6), paddingTop: lv(2) }}>
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: lv(5) }}>
-                              <Feather name="refresh-cw" size={lv(11)} color="#f97316" />
-                              <Text numberOfLines={1} style={{ color: "#f97316", fontSize: lv(10), fontFamily: "Inter_700Bold", fontWeight: "800", letterSpacing: 0.3, flexShrink: 1 }}>
-                                CAMBIO RECIBIDO
-                              </Text>
-                            </View>
-                            <View style={{ flexDirection: "row", gap: lv(8) }}>
+                        {g.estado !== "propuesta_pendiente" && (
+                        <View testID={"go-proposal-responses-" + g.id} style={{ marginTop: lv(8), gap: lv(6) }}>
+                          <View style={{ flexDirection: "row", gap: lv(8) }}>
                               <TouchableOpacity
                                 onPress={(e) => { if ((e as any)?.stopPropagation) (e as any).stopPropagation(); Haptics.selectionAsync().catch(() => {}); acceptProposal(g.id); }}
                                 activeOpacity={0.7}
@@ -23398,9 +23446,9 @@ function HomeScreenContent() {
                             >
                               <Text style={{ color: "#f97316", fontSize: lv(10), fontFamily: "Inter_900Black", fontWeight: "900", letterSpacing: 0.3 }}>🟠 Proponer</Text>
                             </TouchableOpacity>
-                          </View>
-                        )}
-                      </View>
+                        </View>
+                      )}
+                      </React.Fragment>
                     )}
                     {/* ── HUECOS ALTERNATIVOS: aparece tras rechazar una propuesta ── */}
                     {(expandedId === g.id || allExpanded) && altSlotsEntry?.entryId === g.id && altSlotsEntry.slots.length > 0 && (
