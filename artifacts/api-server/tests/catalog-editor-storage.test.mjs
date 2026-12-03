@@ -24,6 +24,7 @@ test('universal editor transaction on canonical sources, isolated PostgreSQL',as
     create table public.admin_memberships(user_id uuid,active boolean,level text);
     create table public.businesses(id uuid primary key,owner_id uuid,verified boolean,ui_metadata jsonb,booking_enabled boolean default true);
     create table public.business_settings(business_id uuid primary key,payload jsonb,updated_at timestamptz default now());
+    create table public.bookings(id uuid primary key,business_id uuid,starts_at timestamptz,ends_at timestamptz,staff_id uuid,party_size integer,catalog_snapshot jsonb,change_proposal jsonb);
     create table public.staff(id uuid primary key,business_id uuid,display_name text,active boolean default true);
     create table public.availability(id uuid primary key,business_id uuid,staff_id uuid,weekday smallint,start_time time,end_time time,active boolean default true);
     create table public.services(id uuid primary key,business_id uuid,name text,description text,price numeric,currency text,duration_minutes integer,active boolean,ui_metadata jsonb,created_at timestamptz default now(),updated_at timestamptz default now());

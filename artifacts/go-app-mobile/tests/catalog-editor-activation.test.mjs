@@ -29,7 +29,7 @@ async function fixture(active){
  await settle(()=>root.render(React.createElement(scope.exports.CatalogProductsEditor,{catalog,beforeSave:async()=>{calls.flushes++;}})));
  return{catalog,calls,container,visible,settle,close:()=>settle(()=>root.unmount())};
 }
-for(const active of [undefined,'false','1'])test('unactivated editor stays hidden and the existing product editor saves without the new SQL: '+active,async()=>{
+for(const active of ['false','1',''])test('disabled editor stays hidden and the existing product editor saves without the new SQL: '+active,async()=>{
  const f=await fixture(active);try{
   assert.ok(!f.visible().some(p=>p.testID==='catalog-universal-open'));
   assert.ok(f.visible().some(p=>p.testID==='catalog-product-manual'));
@@ -41,8 +41,8 @@ for(const active of [undefined,'false','1'])test('unactivated editor stays hidde
   assert.equal(f.calls.accountReads,0);assert.equal(f.calls.flushes,1);
  }finally{await f.close();}
 });
-test('explicit mobile activation exposes only the new entry and preserves the existing catalogue controls',async()=>{
- const f=await fixture('true');try{
+for(const active of [undefined,'true'])test('authorized mobile activation exposes the new entry and preserves the existing catalogue controls: '+active,async()=>{
+ const f=await fixture(active);try{
   const button=f.visible().find(p=>p.testID==='catalog-universal-open');assert.ok(button);
   await f.settle(()=>button.onPress());assert.match(f.container.textContent,/Universal editor/);
   assert.equal(f.calls.writes,0);assert.equal(f.calls.accountReads,1);assert.equal(f.calls.flushes,1);
