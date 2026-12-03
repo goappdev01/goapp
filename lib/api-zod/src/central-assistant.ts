@@ -16,10 +16,11 @@ export const centralBookingContextSchema=z.object({
 export type CentralBookingContext=z.infer<typeof centralBookingContextSchema>;
 export const centralConversationSchema=z.object({consent:z.literal(true),requestId:z.string().uuid().optional(),timeZone:z.string().min(1).max(100).optional(),
   spaceIncidentId:z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}$/).optional(),
+  spaceWorkspace:z.literal(true).optional(),
   boardId:z.string().uuid().optional(),boardContextConsent:z.literal(true).optional(),bookingContextVersion:z.literal(1).optional(),bookingContext:centralBookingContextSchema.optional(),messages:z.array(centralMessageSchema).min(1).max(20)})
   .strict().refine(body=>body.messages.at(-1)?.role==="user"&&body.messages.reduce((n,m)=>n+m.text.length,0)<=12000,"Contexto demasiado extenso")
   .refine(body=>!body.boardId||body.boardContextConsent===true&&!body.spaceIncidentId,"Autoriza un único contexto explícito")
-  .refine(body=>!body.bookingContext||!body.boardId&&!body.spaceIncidentId,"No mezcles datos de reservas con otro contexto");
+  .refine(body=>!body.bookingContext||!body.boardId&&!body.spaceIncidentId&&!body.spaceWorkspace,"No mezcles datos de reservas con otro contexto");
 /** A separate, explicit choice is required before storing conversation text across devices. */
 export const centralHistoryWriteSchema=z.object({consent:z.literal(true),revision:z.number().int().min(0),
   messages:z.array(centralMessageSchema).max(20)}).strict()

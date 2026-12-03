@@ -12,11 +12,12 @@ type Props = {
   onToggle: () => void;
   onClose: () => void;
   optional?: boolean;
+  compact?: boolean;
 };
 
 /** The same cross-platform GO calendar used by Notes; dates remain local ISO day strings. */
-export function SpaceDateControl({ label, value, onChange, open, onToggle, onClose, optional = false }: Props) {
-  return <View style={{ gap: 7 }}>
+export function SpaceDateControl({ label, value, onChange, open, onToggle, onClose, optional = false, compact = false }: Props) {
+  return <View style={[{ gap: 7 }, compact && { flexGrow: 1, flexBasis: open ? '100%' : 138, minWidth: open ? 260 : 128, maxWidth: open ? undefined : 280 }]}>
     <Text style={{ color: "#17365f", fontWeight: "700", fontSize: 14 }}>{label}</Text>
     <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
       <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${value ? noteDateLabel(value) : "sin fecha"}`}

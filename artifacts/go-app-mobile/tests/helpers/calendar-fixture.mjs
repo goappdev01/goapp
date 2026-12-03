@@ -129,7 +129,7 @@ export function fixture({ now, viewport = {width:390,height:844,fontScale:1}, pl
         if (name === '@/data/businessClients') return load('data/businessClients.ts');
         if (name === '@/data/businessCalendarWorkHours') return load('data/businessCalendarWorkHours.ts');
         if (name === '@/data/customerBookingProjection') return load('data/customerBookingProjection.ts');
-        if (name.startsWith('@/components/')) return load(name.replace('@/', '') + '.tsx');
+        if (name.startsWith('@/components/')) { const target=name.replace('@/', ''); return load(target+(existsSync(target+'.tsx')?'.tsx':'.ts')); }
         if (name === '@/lib/time') return load('lib/time.ts');
         if (name === '@/lib/unifiedNotes') return load('lib/unifiedNotes.ts');
         if (name === '@/lib/calendarGestureOwnership') return load('lib/calendarGestureOwnership.ts');

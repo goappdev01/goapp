@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Animated, Easing, Image, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet,
+import { Alert, Image, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet,
   Text, TextInput, View } from "react-native";
 import { GoPressable as Pressable } from "@/components/ui/GoPressable";
 import { Feather } from "@expo/vector-icons";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams, useFocusEffect } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import * as DocumentPicker from "expo-document-picker";
 import * as Sharing from "expo-sharing";
@@ -15,11 +15,11 @@ import { useGoView } from "@/contexts/GoViewContext";
 import SpaceScene from "./SpaceScene.dom";
 import { SpacePlan2D } from "./SpacePlan2D";
 import { SpaceDateControl } from "./SpaceDateControl";
-import { SpaceOrbitNavigation } from "./SpaceOrbitNavigation";
 import { SpaceEntryPanel } from "./SpaceEntryPanel";
 import { SpaceFloatingNavigation } from "./SpaceFloatingNavigation";
+import { SpaceLoadingState } from "./SpaceLoadingState";
 import { SpaceChoicePicker } from "./SpaceChoicePicker";
-import { spaceActionView, spaceBackView, type SpaceOrbitAction, type SpaceViewMode } from "./spaceOrbit";
+import { type SpaceViewMode } from "./spaceOrbit";
 import { CommercialDemoPanel } from "./CommercialDemoPanel";
 import { SectorTemplatesPanel } from "./SectorTemplatesPanel";
 import { SpaceCapturePanel } from "./SpaceCapturePanel";
@@ -30,6 +30,7 @@ import { ROOM_LABELS, ROOM_SPAWNS, ROOM_VIEW_YAW } from "./rooms";
 import { localSpaceIncidentRepository, nextIncidentNumber } from "./incidentRepository";
 import { cacheHostedMedia, deleteHostedMedia, ensureHostedDemoSpace, loadHostedIncidents, loadHostedReferences,
   putHostedIncident, uploadHostedMedia, enableHostedSpaceConfig, disableHostedSpaceConfig } from "./goSpaceGateway";
+import { locateModelIncident } from "./goSpaceGateway";
 import { copySpaceMedia, deleteSpaceMedia, spaceMediaExists, spaceMediaUri } from "./localMediaStore";
 import { localSpaceReferenceStore } from "./spaceReferenceStore";
 import type { SpaceReference } from "./spaceReferenceStoreCore";
@@ -57,6 +58,7 @@ export function GoEspaciosScreen() {
   const openedCalendarIncident = useRef<string | null>(null);
   const [verified, setVerified] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [openingFailed, setOpeningFailed] = useState(false);
   const [incidents, setIncidents] = useState<SpaceIncident[]>([]);
   const [hostedSpaceId, setHostedSpaceId] = useState<string | null>(null);
   const [hostedError, setHostedError] = useState("");
@@ -70,9 +72,14 @@ export function GoEspaciosScreen() {
   const [noticesOpen, setNoticesOpen] = useState(false);
   const [commercialOpen, setCommercialOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
-  const [captureOpen, setCaptureOpen] = useState(false);
+  const [captureOpen, setCaptureOpen] = useState(true);
+  const [focused, setFocused] = useState(true);
+  useFocusEffect(useCallback(() => { setFocused(true); return () => setFocused(false); }, []));
   const [capturePurpose, setCapturePurpose] = useState<"manage" | "visit">("manage");
-  const openCapture = (purpose: "manage" | "visit") => { setCapturePurpose(purpose); setCaptureOpen(true); };
+  const [captureLocation, setCaptureLocation] = useState<{ spaceId: string; incidentId: string } | null>(null);
+  const openCapture = (purpose: "manage" | "visit") => {
+    setCaptureLocation(null); setCapturePurpose(purpose); setCaptureOpen(true);
+  };
   const [templateState, setTemplateState] = useState<SectorTemplateState>(emptyTemplateState);
   const [incidentTemplate, setIncidentTemplate] = useState<{
     ref: SpaceIncident["templateRef"]; definition: SpaceIncident["templateDefinition"];
@@ -112,11 +119,14 @@ export function GoEspaciosScreen() {
   const [overviewToken, setOverviewToken] = useState(0);
   const [sceneStatus, setSceneStatus] = useState<"loading" | "ready" | "error">("loading");
   const [viewMode, setViewMode] = useState<SpaceViewMode>("landing");
+  const [illustrationTrail, setIllustrationTrail] = useState<SpaceViewMode[]>([]);
+  const navigateIllustration = (next: SpaceViewMode) => {
+    setIllustrationTrail(current => current.at(-1) === next ? current : [...current, next]); setViewMode(next);
+  };
   const [references, setReferences] = useState<SpaceReference[]>([]);
   const [selectedReferenceId, setSelectedReferenceId] = useState<string | null>(null);
   const [referenceBusy, setReferenceBusy] = useState(false);
   const [sceneError, setSceneError] = useState("");
-  const loadingSpin = useRef(new Animated.Value(0)).current;
   const sceneKeyRef = useRef(sceneKey); sceneKeyRef.current = sceneKey;
   const accountRef = useRef(access.userId); accountRef.current = access.userId;
   const countedVisit = useRef<string | null>(null);
@@ -125,13 +135,6 @@ export function GoEspaciosScreen() {
     const timer = setInterval(() => setToday(todayLocal()), 60_000);
     return () => clearInterval(timer);
   }, []);
-  useEffect(() => {
-    if (viewMode !== "model" || sceneStatus !== "loading") return;
-    const motion = Animated.loop(Animated.timing(loadingSpin,
-      { toValue: 1, duration: 8500, easing: Easing.linear, useNativeDriver: true }));
-    motion.start();
-    return () => { motion.stop(); loadingSpin.setValue(0); };
-  }, [viewMode, sceneStatus, loadingSpin]);
   useEffect(() => {
     if (hostedError) console.info("GO_ESPACIOS_SYNC_ATTENTION", hostedSpaceId ? "hosted" : "offline");
   }, [hostedError, hostedSpaceId]);
@@ -145,11 +148,12 @@ export function GoEspaciosScreen() {
     setAnchor(null); setEditing(null); setAttachments([]); setComments([]); setReferences([]);
     setSelectedReferenceId(null);
     setNewAttachments([]); setRemovedAttachments([]); setMissingMediaIds([]);
-    setListOpen(false); setDocumentsOpen(false); setNoticesOpen(false); setViewMode("landing");
+    setListOpen(false); setDocumentsOpen(false); setNoticesOpen(false);
+    setViewMode('landing'); setCaptureOpen(true); setCaptureLocation(null);
   }, [access.userId]);
 
   useEffect(() => {
-    let current = true; setVerified(false); setLoaded(false); setIncidents([]); setReadNoticeIds([]);
+    let current = true; setVerified(false); setLoaded(false); setOpeningFailed(false); setIncidents([]); setReadNoticeIds([]);
     setTemplateState(emptyTemplateState());
     if (!access.userId || !access.allowed || access.checking || !view.isAdminView) return () => { current = false; };
     const userId = access.userId;
@@ -234,7 +238,7 @@ export function GoEspaciosScreen() {
         setReferences(effectiveReferences);
         setLoaded(true); setVerified(true);
       }
-    })().catch(() => { if (current) setVerified(false); });
+    })().catch(() => { if (current) { setVerified(false); setOpeningFailed(true); } });
     return () => { current = false; };
   }, [access.userId, access.allowed, access.checking, view.isAdminView]);
 
@@ -521,19 +525,32 @@ export function GoEspaciosScreen() {
   };
   const focus = (item: SpaceIncident) => {
     setAnchor(null); setEditing(null); setListOpen(false); setNoticesOpen(false);
-    setViewMode("model");
+    navigateIllustration("model");
     setFocusRequest({ key: Date.now(), camera: item.anchor.camera });
   };
   useEffect(() => {
     if (!allowed || !loaded || !linkedIncidentId || openedCalendarIncident.current === linkedIncidentId) return;
     const item = incidents.find(row => row.id === linkedIncidentId);
-    if (!item) return;
+    if (!item) {
+      const userId = access.userId;
+      if (!userId) return;
+      openedCalendarIncident.current = linkedIncidentId;
+      void locateModelIncident(userId, linkedIncidentId).then(row => {
+        if (accountRef.current !== userId || openedCalendarIncident.current !== linkedIncidentId) return;
+        setCaptureLocation({ spaceId: row.space_id, incidentId: row.id });
+        setCapturePurpose("visit"); setCaptureOpen(true);
+      }).catch(() => {
+        if (accountRef.current === userId)
+          Alert.alert("Abrir incidencia", "No se pudo recuperar esta ubicación. El registro se conserva.");
+      });
+      return;
+    }
     openedCalendarIncident.current = linkedIncidentId;
     focus(item);
     begin(item.anchor, item);
   }, [allowed, loaded, linkedIncidentId, incidents]);
   const enterRoomFromPlan = (room: RoomId) => {
-    setViewMode("model");
+    navigateIllustration("model");
     setFocusRequest({ key: Date.now(), camera: { position: ROOM_SPAWNS[room], yaw: ROOM_VIEW_YAW[room], pitch: 0 } });
   };
   const openNotice = (noticeId: string, incidentId: string) => {
@@ -595,42 +612,28 @@ export function GoEspaciosScreen() {
 
   const openModel = () => {
     setSceneError(""); setSceneStatus("loading");
-    setViewMode("model"); setOverviewToken(value => value + 1);
-  };
-  const openOrbitAction = (action: SpaceOrbitAction) => {
-    const nextView = spaceActionView(action);
-    if (nextView) { setViewMode(nextView); return; }
-    switch (action) {
-      case "incidents": setListOpen(true); break;
-      case "calendar": router.push({ pathname: "/", params: {
-        openGoCalendar: "espacios", calendarToken: String(Date.now()) } }); break;
-      case "documents": setDocumentsOpen(true); break;
-      case "notices": setNoticesOpen(true); break;
-      case "admin": Alert.alert("Opciones de espacio", "Selecciona una gestión.", [
-        { text: "Capturar espacio privado", onPress: () => openCapture("manage") },
-        { text: "Tarifas y contratación", onPress: () => setCommercialOpen(true) },
-        { text: "Plantillas sectoriales", onPress: () => setTemplatesOpen(true) },
-        { text: "Cancelar", style: "cancel" },
-      ]); break;
-    }
+    navigateIllustration("model"); setOverviewToken(value => value + 1);
   };
 
+  if (!allowed && (access.checking || access.allowed && !access.unavailable && view.isAdminView && !loaded && !openingFailed))
+    return <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+      <SpaceLoadingState active={focused} />
+      <SpaceFloatingNavigation screenKey="opening" backLabel="Volver a GO" onBack={goBack} onExit={exitModule} />
+    </View>;
   if (!allowed) return <View style={[styles.denied, { paddingTop: insets.top + 24 }]}>
     <Text style={styles.title}>GO Espacios</Text>
-    <Text style={styles.detail}>{access.checking || !loaded && access.allowed
-      ? "Abriendo GO Espacios…"
+    <Text style={styles.detail}>{openingFailed
+      ? "No se pudo abrir GO Espacios. Vuelve a intentarlo."
       : "No tienes acceso a GO Espacios con esta sesión."}</Text>
     <Pressable accessibilityRole="button" onPress={goBack} style={styles.primary}><Text style={styles.primaryText}>Volver a GO</Text></Pressable>
   </View>;
 
   return <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-    {viewMode === "landing" && <SpaceOrbitNavigation onAction={openOrbitAction}
-      onGoAi={() => router.push({ pathname: "/", params: {
-        openSpaceAi: "espacios", spaceAiToken: String(Date.now()) } })}
-      pending={counters.pending} notices={unread} />}
     {(viewMode === "spaces" || viewMode === "plans") && <SpaceEntryPanel section={viewMode}
       onCapture={() => openCapture("manage")} onHouse={() => setViewMode("plans")}
-      onPlan={() => setViewMode("plan")} onModel={openModel}
+      onPlan={() => navigateIllustration("plan")} onModel={openModel}
+      onDocuments={() => setDocumentsOpen(true)} onPhotos={() => setViewMode('photos')}
+      onIncidents={() => setListOpen(true)} onNotices={() => setNoticesOpen(true)}
       onRealistic={() => openCapture("visit")} />}
     {(viewMode === "model" || viewMode === "plan" || viewMode === "photos") && <View style={styles.scene} onLayout={event => {
       const { width, height } = event.nativeEvent.layout;
@@ -678,32 +681,41 @@ export function GoEspaciosScreen() {
         {hostedSpaceId && <Pressable accessibilityRole="button" onPress={() => openCapture("manage")} style={styles.referenceButton}>
           <Text style={styles.primaryText}>Capturar otro espacio privado</Text></Pressable>}
       </View>}
-      {viewMode === "model" && sceneStatus !== "ready" && <View style={styles.sceneOverlay}>
+      {viewMode === "model" && sceneStatus === "loading" && <View style={StyleSheet.absoluteFill}>
+        <SpaceLoadingState active={focused && !captureOpen} />
+      </View>}
+      {viewMode === "model" && sceneStatus === "error" && <View style={styles.sceneOverlay}>
         <View style={styles.sceneStatusCard}>
-          {sceneStatus === "loading" ? <View style={styles.loadingGlobe}>
-            <Animated.Image source={require("@/assets/images/humanity_globe.png")}
-              style={{ width: 104, height: 104, borderRadius: 52,
-                transform: [{ rotate: loadingSpin.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] }) }] }} />
-            <Text style={styles.loadingGo}>GO</Text>
-          </View> : <Text style={styles.sceneStatusText}>{sceneError}</Text>}
+          <Text style={styles.sceneStatusText}>{sceneError}</Text>
           {sceneStatus === "error" && <Pressable accessibilityRole="button" onPress={() => {
             setSceneError(""); setSceneStatus("loading"); setSceneKey(value => value + 1);
           }} style={styles.secondary}><Text style={styles.primaryText}>Reintentar visor</Text></Pressable>}
         </View>
       </View>}
     </View>}
-    <SpaceFloatingNavigation screenKey={viewMode}
+    {!captureOpen && <SpaceFloatingNavigation screenKey={viewMode}
       backLabel={viewMode === "landing" ? "Volver a GO" : undefined} onBack={() => {
-      if (spaceBackView(viewMode) === "go") goBack(); else setViewMode("landing");
-    }} onExit={exitModule} />
-    {access.userId && <SpaceCapturePanel visible={captureOpen} userId={access.userId} purpose={capturePurpose}
-      onClose={() => { setCaptureOpen(false); setViewMode(capturePurpose === "visit" ? "plans" : "landing"); }}
+      if (illustrationTrail.length > 1) { const trail = illustrationTrail.slice(0, -1); setIllustrationTrail(trail); setViewMode(trail[trail.length - 1]); }
+      else { setViewMode('landing'); setIllustrationTrail([]); setCaptureOpen(true); }
+    }} onExit={exitModule} />}
+    {access.userId && <SpaceCapturePanel visible={captureOpen && focused} userId={access.userId} purpose={capturePurpose} initialLocation={captureLocation}
+      onClose={goBack}
       onExit={() => { setCaptureOpen(false); exitModule(); }}
+      onExternal={(action, spaceId) => {
+        if (action === 'calendar') { router.push({ pathname: '/', params: {
+          openGoCalendar: 'espacios', calendarToken: String(Date.now()), spaceCalendarId: spaceId ?? '' } }); return; }
+        setCaptureOpen(false);
+        if (action === 'commercial') setCommercialOpen(true);
+        if (action === 'templates') setTemplatesOpen(true);
+        if (action === 'illustration') { setViewMode('plans'); setIllustrationTrail(['plans']); }
+        if (action === 'illustration2d') { setViewMode('plan'); setIllustrationTrail(['plan']); }
+        if (action === 'illustration3d') { setSceneError(''); setSceneStatus('loading'); setViewMode('model'); setIllustrationTrail(['model']); setOverviewToken(value => value + 1); }
+      }}
       onGoAi={() => router.push({ pathname: "/", params: {
         openSpaceAi: "espacios", spaceAiToken: String(Date.now()) } })} />}
 
     <Modal visible={!!anchor} transparent animationType="fade"
-      onRequestClose={() => { cancel(); if (!saving && !mediaBusy) setViewMode("landing"); }}>
+      onRequestClose={() => { cancel(); }}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.modalBackdrop}>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.modalScroll}>
           <View style={styles.card}>
@@ -825,13 +837,13 @@ export function GoEspaciosScreen() {
             </View>
           </View>
         </ScrollView>
-        <SpaceFloatingNavigation screenKey="incident" onBack={() => { cancel(); setViewMode("landing"); }} onExit={() => {
+        <SpaceFloatingNavigation screenKey="incident" onBack={() => { cancel(); }} onExit={() => {
           cancel(); exitModule();
         }} disabled={saving || mediaBusy} />
       </KeyboardAvoidingView>
     </Modal>
 
-    <Modal visible={listOpen} animationType="slide" onRequestClose={() => { setListOpen(false); setViewMode("landing"); }}>
+    <Modal visible={listOpen} animationType="slide" onRequestClose={() => { setListOpen(false); }}>
       <View style={[styles.screen, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
         <View style={styles.header}><Text style={styles.title}>Incidencias</Text></View>
         <Text style={styles.summary}>Pendientes {counters.pending} · Urgentes {counters.urgent} · Vencidas {counters.overdue}</Text>
@@ -889,12 +901,12 @@ export function GoEspaciosScreen() {
             </View>
           </View>)}
         </ScrollView>
-        <SpaceFloatingNavigation screenKey="incidents" onBack={() => { setListOpen(false); setViewMode("landing"); }}
+        <SpaceFloatingNavigation screenKey="incidents" onBack={() => { setListOpen(false); }}
           onExit={() => { setListOpen(false); exitModule(); }} />
       </View>
     </Modal>
 
-    <Modal visible={documentsOpen} animationType="slide" onRequestClose={() => { setDocumentsOpen(false); setViewMode("landing"); }}>
+    <Modal visible={documentsOpen} animationType="slide" onRequestClose={() => { setDocumentsOpen(false); }}>
       <View style={[styles.screen, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
         <View style={styles.header}><Text style={styles.title}>Documentación · Casa</Text></View>
         <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 24 }}>
@@ -940,13 +952,13 @@ export function GoEspaciosScreen() {
           <Pressable accessibilityRole="button" disabled={referenceBusy} onPress={offerPlanImport} style={styles.secondary}>
             <Text style={styles.primaryText}>+ Añadir plano</Text></Pressable>
         </View>
-        <SpaceFloatingNavigation screenKey="documents" onBack={() => { setDocumentsOpen(false); setViewMode("landing"); }}
+        <SpaceFloatingNavigation screenKey="documents" onBack={() => { setDocumentsOpen(false); }}
           onExit={() => { setDocumentsOpen(false); exitModule(); }}
           disabled={referenceBusy} />
       </View>
     </Modal>
 
-    <Modal visible={noticesOpen} animationType="slide" onRequestClose={() => { setNoticesOpen(false); setViewMode("landing"); }}>
+    <Modal visible={noticesOpen} animationType="slide" onRequestClose={() => { setNoticesOpen(false); }}>
       <View style={[styles.screen, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
         <View style={styles.header}><Text style={styles.title}>Avisos internos</Text></View>
         <ScrollView contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 170 }}>
@@ -958,15 +970,15 @@ export function GoEspaciosScreen() {
             <Text style={styles.meta}>{new Date(notice.at).toLocaleString("es-ES")} · {upper(notice.kind)}</Text>
           </Pressable>)}
         </ScrollView>
-        <SpaceFloatingNavigation screenKey="notices" onBack={() => { setNoticesOpen(false); setViewMode("landing"); }}
+        <SpaceFloatingNavigation screenKey="notices" onBack={() => { setNoticesOpen(false); }}
           onExit={() => { setNoticesOpen(false); exitModule(); }} />
       </View>
     </Modal>
     <CommercialDemoPanel visible={commercialOpen} userId={access.userId ?? ""}
-      onClose={() => { setCommercialOpen(false); setViewMode("landing"); }}
+      onClose={() => { setCommercialOpen(false); setViewMode("landing"); setCaptureOpen(true); }}
       onExit={() => { setCommercialOpen(false); exitModule(); }} />
     <SectorTemplatesPanel visible={templatesOpen} userId={access.userId ?? ""}
-      onClose={() => { setTemplatesOpen(false); setViewMode("landing"); }}
+      onClose={() => { setTemplatesOpen(false); setViewMode("landing"); setCaptureOpen(true); }}
       onExit={() => { setTemplatesOpen(false); exitModule(); }}
       onActiveChanged={() => { if (access.userId) void loadSectorTemplates(access.userId).then(setTemplateState); }} />
   </View>;
@@ -995,9 +1007,6 @@ const styles = StyleSheet.create({
   sceneStatusCard: { maxWidth: 330, alignItems: "center", gap: 14, padding: 20,
     borderRadius: 16, borderWidth: 1, borderColor: "#547faf", backgroundColor: "#17243a" },
   sceneStatusText: { color: "#FFFFFF", fontSize: 14, lineHeight: 21, textAlign: "center" },
-  loadingGlobe: { width: 104, height: 104, alignItems: "center", justifyContent: "center" },
-  loadingGo: { position: "absolute", color: "#fff", fontSize: 30, fontWeight: "900",
-    textShadowColor: "#07111f", textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 5 },
   footer: { minHeight: 80, justifyContent: "flex-start", paddingHorizontal: 12, paddingTop: 4 },
   footerText: { color: "#b4c7d9", fontSize: 11, textAlign: "center" },
   modalBackdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.68)" },

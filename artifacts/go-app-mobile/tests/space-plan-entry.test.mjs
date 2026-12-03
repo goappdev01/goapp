@@ -18,15 +18,15 @@ function find(node, testID) {
   return null;
 }
 
-test('Planos offers 2D, demo 3D and private real reconstructions through their own actions', () => {
+test('illustrative plans stay separate from the direct real-space visitor', () => {
   const calls = [];
   const panel = SpaceEntryPanel({ section: 'plans', onPlan: () => calls.push('plan'),
     onModel: () => calls.push('model'), onRealistic: () => calls.push('realistic'),
     onCapture: () => calls.push('capture'), onHouse: () => calls.push('house') });
-  for (const id of ['plan-2d', 'model-3d', 'realistic'])
+  for (const id of ['plan-2d', 'model-3d'])
     assert.ok(find(panel, `space-entry-${id}`), `${id} must be reachable`);
   find(panel, 'space-entry-plan-2d').props.onPress();
   find(panel, 'space-entry-model-3d').props.onPress();
-  find(panel, 'space-entry-realistic').props.onPress();
-  assert.deepEqual(calls, ['plan', 'model', 'realistic']);
+  assert.equal(find(panel, 'space-entry-realistic'), null);
+  assert.deepEqual(calls, ['plan', 'model']);
 });

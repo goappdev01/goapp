@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createSpaceWorkspaceStore, applyModelReviewDispositions } from '../components/espacios/spaceWorkspace.ts';
+import { isSpaceTrashed } from '../components/espacios/spaceRemoval.ts';
+const space='11111111-1111-4111-8111-111111111111',version='22222222-2222-4222-8222-222222222222',id='33333333-3333-4333-8333-333333333333';
+const decisionId='44444444-4444-4444-8444-444444444444';
+test('owner review persists once per account; explicit recovery wins over defaults and leaves original anchors intact',async()=>{
+ const data=new Map(),storage={getItem:async k=>data.get(k)||null,setItem:async(k,v)=>data.set(k,v)},store=createSpaceWorkspaceStore(storage);
+ const model={id,spaceId:space,versionId:version,name:'Rejected fixture',reviewDisposition:{decisionId,hidden:true}};
+ const anchor={versionId:version,point:{x:1,y:2,z:3}},previous=JSON.stringify(anchor);
+ const saved={activeSpaceId:space,models:{[space]:version}};
+ const next=applyModelReviewDispositions(saved,[model],'2026-12-03T10:00:00Z');
+ assert.equal(saved.models[space],version);assert.equal(next.models[space],undefined);
+ await store.save('owner',next);const reloaded=await createSpaceWorkspaceStore(storage).load('owner');
+ assert.equal(isSpaceTrashed(reloaded.trash,'model',space,id),true);
+ assert.equal(applyModelReviewDispositions(reloaded,[model],'2026-12-04T10:00:00Z'),reloaded,'does not duplicate tombstones');
+ const recovered={...reloaded,trash:[]};await store.save('owner',recovered);
+ assert.equal(applyModelReviewDispositions(await store.load('owner'),[model],'2026-12-05T10:00:00Z').trash.length,0);
+ assert.equal((await store.load('other')).trash,undefined);assert.equal(JSON.stringify(anchor),previous);
+ data.set('go_spaces_workspace_v1:owner',JSON.stringify({...recovered,modelReviewReceipts:['broken']}));await assert.rejects(store.load('owner'));
+});

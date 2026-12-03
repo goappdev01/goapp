@@ -170,4 +170,6 @@ test('common runtime sends structured context only in booking scope and refreshe
  await a.respond('Corte');assert.equal(calls[0].body.bookingContext.requested.timeFrom,'10:00');assert.equal(updates,0);
  await a.respond('confirmo');assert.equal(calls[1].path,'/proposal/confirm');assert.equal(updates,1);
  runtime.setCentralBoardContext('A','22222222-2222-4222-8222-222222222222');a.bookingContext=contract.centralBookingContextSchema.parse(context);await a.respond('Lee el tablero',{bookingActions:false});assert.equal(calls[2].body.bookingContext,undefined);
+ runtime.setCentralBoardContext('A',null);runtime.setCentralSpaceIncidentContext('A',null,true);await a.respond('Lee el espacio',{bookingActions:false});assert.equal(calls[3].body.bookingContext,undefined);assert.equal(calls[3].body.spaceWorkspace,true);
+ runtime.setCentralSpaceIncidentContext('A',null,false);await a.respond('Volver a mi reserva');assert.equal(calls[4].body.bookingContext.requested.timeFrom,'10:00');
 });

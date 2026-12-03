@@ -20,17 +20,19 @@ const validFor = (userId: string, value: unknown): value is SpaceReference => {
 export function createSpaceReferenceStore(storage: LocalStoragePort) {
   const writes = new Map<string, Promise<void>>();
   return {
-    async load(userId: string): Promise<SpaceReference[]> {
+    async load(userId: string, options?: { strict: boolean }): Promise<SpaceReference[]> {
       if (!userId) return [];
       await writes.get(userId)?.catch(() => {});
       const raw = await storage.getItem(key(userId));
       if (!raw) return [];
       try { const value: unknown = JSON.parse(raw);
+        if (options?.strict && (!Array.isArray(value) || value.some(item => !validFor(userId, item))))
+          throw Error('No se pudieron comprobar los archivos pendientes.');
         return Array.isArray(value) ? value.filter(item => validFor(userId, item)) : [];
-      } catch { return []; }
+      } catch { if (options?.strict) throw Error('No se pudieron comprobar los archivos pendientes.'); return []; }
     },
     async save(userId: string, rows: SpaceReference[]): Promise<void> {
-      if (!userId || rows.some(item => !validFor(userId, item))) throw new Error("Referencia DEMO inválida o de otra cuenta.");
+      if (!userId || rows.some(item => !validFor(userId, item))) throw new Error("Referencia inválida o de otra cuenta.");
       if (new Set(rows.map(item => item.attachment.id)).size !== rows.length) throw new Error("Hay archivos duplicados.");
       const previous = writes.get(userId) ?? Promise.resolve();
       const next = previous.catch(() => {}).then(() => storage.setItem(key(userId), JSON.stringify(rows)));

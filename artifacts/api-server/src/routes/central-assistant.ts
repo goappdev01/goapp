@@ -102,7 +102,7 @@ router.post("/respond",async(req,res)=>{
   const disconnected=()=>{if(!res.writableEnded)controller.abort();};res.on("close",disconnected);
   try{
     const result=await respondCentral(req.header("authorization"),conversation.data.messages,controller.signal,
-      conversation.data.requestId,conversation.data.timeZone,conversation.data.spaceIncidentId,conversation.data.boardId,conversation.data.bookingContext);
+      conversation.data.requestId,conversation.data.timeZone,conversation.data.spaceIncidentId,conversation.data.boardId,conversation.data.bookingContext,conversation.data.spaceWorkspace);
     res.json({...result,...("proposal" in result&&result.proposal?{proposal:clientProposal(result.proposal,conversation.data.bookingContextVersion)}:{}),metrics:{...result.metrics,latencyMs:Date.now()-started}});
   }catch(error){if(!res.destroyed)failure(res,error);}
   finally{clearTimeout(timer);res.off("close",disconnected);}

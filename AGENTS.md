@@ -5,3 +5,15 @@ Toda acción interactiva de GO debe confirmar visualmente la pulsación de inmed
 En React Native, usar el componente común `artifacts/go-app-mobile/components/ui/GoPressable.tsx` para controles nuevos y para los que se adapten. Devolver la promesa desde `onPress` para que el componente pueda bloquear duplicados y mostrar actividad. Si la operación gestiona su propio estado, conectar ese estado a `busy` y conservar sus mensajes de error específicos. Mantener el efecto de pulsación sin cambiar las dimensiones ni la posición del botón.
 
 Extender esta regla a otros módulos al intervenir en ellos, respetando sus flujos y el trabajo concurrente. La aplicación inicial en GO Espacios no autoriza cambios indiscriminados en los demás módulos.
+
+# Ergonomía GO y TESO SYSTEM
+
+Información arriba, acciones abajo y controles cerca del pulgar, respetando la lateralidad configurada. Formularios ajustados a su función: agrupar selectores compactos cuando haya anchura, conservar campos amplios para textos largos y permitir desplazamiento. Mantener la geometría circular del sistema orbital y una tipografía uniforme dentro de cada nivel. Los flotantes comunes mantienen Atrás encima de Cerrar en su lateral; desplazar el contenido si necesita separación, nunca cambiar automáticamente el lateral ni la posición personalizada.
+
+Los flotantes ocupan únicamente una zona lateral semitransparente, nunca una franja horizontal de exclusión. Aprovechar el espacio inferior contiguo en ambos modos de lateralidad; no elevar todo el conjunto orbital para evitar un solapamiento periférico leve autorizado, siempre que el texto continúe legible y quede superficie suficiente para pulsar la órbita. Las fichas se desplazan por encima de los filtros inferiores, que deben seguir accesibles.
+
+Los listados interactivos cortos se agrupan desde abajo, inmediatamente encima de sus controles, y crecen hacia arriba al añadir elementos. Mantener el título arriba y permitir desplazamiento cuando no quepan. No invertir los datos ni el criterio de ordenación para cambiar el origen visual del listado.
+
+# Fidelidad espacial de GO Espacios
+
+Se pueden estimar superficies incompletas, identificándolas como estimadas y sin atribuirles precisión métrica. No alterar la distribución observada, la posición u orientación del mobiliario, puertas ni ventanas. Vincular cualquier elemento modelado a evidencia visual localizada; si la ubicación no está comprobada, conservarla pendiente en vez de inventarla. Las versiones retiradas de la presentación se ocultan de forma recuperable: conservar sus originales, modelos, datos técnicos e incidencias y el acceso a la versión exacta desde una incidencia.

@@ -130,7 +130,7 @@ export function assignTemplate(
   contractId: string, template: SectorTemplate, selectedCategories: string[],
   enabledFields: string[], selectedAddOns: string[], at: string,
 ): CompanyTemplateAssignment {
-  if (!contractId || !template.published) throw new Error("Selecciona una plantilla publicada y un espacio DEMO.");
+  if (!contractId || !template.published) throw new Error("Selecciona una plantilla publicada y un espacio.");
   if (!selectedCategories.length || selectedCategories.some(value => !template.definition.categories.includes(value)))
     throw new Error("Selecciona categorías autorizadas por la plantilla.");
   if (enabledFields.some(value => !template.definition.fields.some(field => field.id === value)))

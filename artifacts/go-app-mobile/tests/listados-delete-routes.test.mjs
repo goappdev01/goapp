@@ -21,6 +21,12 @@ function swipe(){
  const render=extra=>{index=0;const tree=context.exports.Row({...props,...extra});return{tree,pan:nodes(tree).find(n=>n.type==='GestureDetector').props.gesture.pan,press:id=>nodes(tree).find(n=>n.props.testID===id).props.onPress()};};
  return{render,animations,timers,calls,commands,React};
 }
+test('a guarded nested press preserves its async promise for immediate busy feedback',()=>{
+ const f=swipe(),pending=Promise.resolve();
+ const row=f.render({children:f.React.createElement('Pressable',{testID:'async',onPress:()=>pending})});
+ assert.equal(row.press('async'),pending);
+ row.pan.onBegin();row.pan.onStart();assert.equal(row.press('async'),undefined);
+});
 test('a fragment inside a swipable card receives only children while nested presses stay guarded',()=>{
  const f=swipe(),{React}=f;
  const child=React.createElement('Pressable',{testID:'card',onPress:()=>f.calls.push('open')},

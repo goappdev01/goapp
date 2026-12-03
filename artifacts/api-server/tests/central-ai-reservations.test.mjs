@@ -318,3 +318,9 @@ test('required catalogue options stay in the conversation and selected associati
  const prepared=await tool.run('prepare_booking',JSON.stringify({...exactContext().selection,selected_ids:[R],starts_at:'2026-12-02T09:00:00Z'}));
  assert.equal(prepared.proposal.summary.total,15);assert.equal(f.ledger.find(e=>e.p_operation==='prepare').p_payload.command.selected_ids[0],R);
 });
+
+test('GO Espacios workspace never prepares bookings even if the provider calls an unadvertised tool',async()=>{
+ const f=fixture();f.setReply(callReply('prepare_booking',{...exactContext().selection,starts_at:'2026-12-02T09:00:00Z'}));
+ await assert.rejects(()=>f.response.respondCentral(f.authorization,[{role:'user',text:'Lee mi espacio'}],new AbortController().signal,R,'Europe/Madrid',undefined,undefined,undefined,true),/contexto actual/);
+ assert.equal(f.providers[0].tools.some(tool=>tool.name==='prepare_booking'),false);assert.equal(f.ledger.some(entry=>entry.p_operation==='prepare'),false);assert.equal(f.calls.length,0);
+});

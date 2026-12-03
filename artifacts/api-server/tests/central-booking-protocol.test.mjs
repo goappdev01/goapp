@@ -35,5 +35,6 @@ test('real HTTP: rolling client versions, pending proposals without inference bu
   }
   const before=turns;const rejected=await fetch(base+'/respond',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({consent:true,spaceIncidentId:'incident',bookingContext:{intent:'reserve',requested:{date:null,timeFrom:null,timeTo:null}},messages:[{role:'user',text:'Lee'}]})});
   assert.equal(rejected.status,400);assert.equal(turns,before);
+  const mixed=await fetch(base+'/respond',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({consent:true,spaceWorkspace:true,bookingContext:{intent:'reserve',requested:{date:null,timeFrom:null,timeTo:null}},messages:[{role:'user',text:'Lee'}]})});assert.equal(mixed.status,400);assert.equal(turns,before);
  }finally{await new Promise(resolve=>server.close(resolve));}
 });

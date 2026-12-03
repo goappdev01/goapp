@@ -18,6 +18,7 @@ import {formatISODate} from "@/lib/time";
 import {GoPressable} from "@/components/ui/GoPressable";
 import {demoBookingSpeech,isDemoBookingQuestion,suggestDemoBookings,type DemoBookingSuggestion} from "@/lib/centralDemoBookings";
 import type {DemoBookingRepository} from "@/data/demoBookingRepository";
+import { spaceNavigationRequest, executeSpaceNavigation } from '@/components/espacios/spaceNavigationBridge';
 
 export type CentralDemoBookingContext = {
   repository?: DemoBookingRepository;
@@ -30,23 +31,23 @@ export type CentralDeviceActions = { key: string; run: (text: string, signal?:Ab
 export type PersonalGoActions = { key: string; title: string; introduction: string; run: (text: string) => Promise<string> };
 
 /** Reuses the existing chat/composer/voice lifecycle in read-only consultation mode. */
-export function CentralAssistant({userId,spaceIncidentId,boardId,onOpenBoard,demoBookings,personal,deviceActions,...props}:BookingAssistantProps&{userId:string;spaceIncidentId?:string|null;boardId?:string|null;onOpenBoard?:(id:string)=>void;demoBookings?:CentralDemoBookingContext;personal?:PersonalGoActions;deviceActions?:CentralDeviceActions}){
+export function CentralAssistant({userId,spaceIncidentId,spaceWorkspace,boardId,onOpenBoard,demoBookings,personal,deviceActions,...props}:BookingAssistantProps&{userId:string;spaceIncidentId?:string|null;spaceWorkspace?:boolean;boardId?:string|null;onOpenBoard?:(id:string)=>void;demoBookings?:CentralDemoBookingContext;personal?:PersonalGoActions;deviceActions?:CentralDeviceActions}){
   const {locale}=useLanguage();
   const [cancelRequest,setCancelRequest]=useState(0);
   const [,render]=useReducer(n=>n+1,0),[cloudError,setCloudError]=useState("");
   const model=useMemo(()=>centralConversationFor(userId,locale),[userId,locale]);
   useEffect(()=>{
     if(personal)return;
-    setCentralSpaceIncidentContext(userId,props.visible?spaceIncidentId??null:null);
+    setCentralSpaceIncidentContext(userId,props.visible?spaceIncidentId??null:null,props.visible&&!!spaceWorkspace);
     if(boardId||props.visible)setCentralBoardContext(userId,props.visible?boardId??null:null);
     if(props.visible&&model.boardProposal?.contextId!==boardId)model.restoreBoardProposal(null);
     if(props.visible&&boardId&&model.consent){const revision=model.revision;void centralAssistantApi(userId,"/boards/proposal/current",{contextId:boardId,consent:true}).then(p=>model.restoreBoardProposal(p,revision)).catch(()=>setCloudError("No se pudo recuperar la propuesta de Tableros."));}
     return()=>{setCentralSpaceIncidentContext(userId,null);if(boardId)setCentralBoardContext(userId,null);};
-  },[userId,spaceIncidentId,boardId,props.visible,model,model.consent,model.ready,personal?.key]);
+  },[userId,spaceIncidentId,spaceWorkspace,boardId,props.visible,model,model.consent,model.ready,personal?.key]);
   const noticeVisible=useCentralNotice(userId,props.visible);
   const personalReply=useRef("");
   const active=useRef({model,visible:props.visible});active.current={model,visible:props.visible};
-  const demo = boardId || spaceIncidentId ? undefined : demoBookings;
+  const demo = boardId || spaceIncidentId || spaceWorkspace ? undefined : demoBookings;
   const demoRepository = demo?.repository;
   const demoFlight = useRef<AbortController | null>(null);
   const demoScope = useRef(demoRepository);
@@ -58,13 +59,15 @@ export function CentralAssistant({userId,spaceIncidentId,boardId,onOpenBoard,dem
   const recognitionSupport = useMemo(() => getDeviceSpeechRecognitionSupport(), []);
   const voiceEnabled = recognitionSupport.available;
   const [deviceTurn,setDeviceTurn]=useState<{key:string;question:string;answer:string}|null>(null);
-  const localDeviceTurn=!personal&&!boardId&&!spaceIncidentId&&deviceTurn?.key===deviceActions?.key?deviceTurn:null;
+  const localDeviceTurn=!personal&&!boardId&&!spaceIncidentId&&!spaceWorkspace&&deviceTurn?.key===deviceActions?.key?deviceTurn:null;
   const localOnlyTurn=localDeviceTurn||localTurn;
   const deviceEpoch=useRef(0);
   const deviceFlight=useRef<AbortController|null>(null);
-  useEffect(()=>{setDeviceTurn(null);return()=>{deviceFlight.current?.abort();deviceEpoch.current++;model.stopSpeech();};},[deviceActions?.key,props.visible,model,boardId,spaceIncidentId,personal?.key]);
+  useEffect(()=>{setDeviceTurn(null);return()=>{deviceFlight.current?.abort();deviceEpoch.current++;model.stopSpeech();};},[deviceActions?.key,props.visible,model,boardId,spaceIncidentId,spaceWorkspace,personal?.key]);
   const [devicePending,setDevicePending]=useState(false);
   const deviceScope=useRef(deviceActions?.key);deviceScope.current=deviceActions?.key;
+  const [spaceRequest, setSpaceRequest] = useState<ReturnType<typeof spaceNavigationRequest>>(null);
+  useEffect(() => { if (!props.visible || !spaceWorkspace) setSpaceRequest(null); }, [props.visible, spaceWorkspace]);
   const recognitionLocale=model.speech.locale??locale;
   const localRecognition=useMemo(()=>createDeviceSpeechRecognition(recognitionLocale),[model,recognitionLocale]);
   function requestConsent(){return requestCentralConsent(model,()=>active.current.model===model&&active.current.visible);}
@@ -96,7 +99,7 @@ export function CentralAssistant({userId,spaceIncidentId,boardId,onOpenBoard,dem
       if(active.current.visible&&model.voice)model.playLocalResponse(answer);
       return {answer};
     }
-    if(deviceActions&&!boardId&&!spaceIncidentId){
+    if(deviceActions&&!boardId&&!spaceIncidentId&&!spaceWorkspace){
       deviceFlight.current?.abort();const controller=new AbortController();deviceFlight.current=controller;
       const key=deviceActions.key,epoch=++deviceEpoch.current;model.interrupt();setDevicePending(true);
       let answer:string|null;try{answer=await deviceActions.run(text,controller.signal);}finally{if(deviceFlight.current===controller){deviceFlight.current=null;setDevicePending(false);}}
@@ -104,6 +107,11 @@ export function CentralAssistant({userId,spaceIncidentId,boardId,onOpenBoard,dem
       if(answer!==null){setDemoTurn(null);setDeviceTurn({key,question:text,answer});if(model.voice)model.playLocalResponse(answer);return {answer};}
     }
     setDeviceTurn(null);
+    if (spaceWorkspace) {
+      const request = spaceNavigationRequest(userId, text);
+      if (request) { setSpaceRequest(request); return { answer: `Puedes abrir ${request.label} con el botón de GO.` }; }
+    }
+    setSpaceRequest(null);
     if (localTurn && /^(?:s[ií]|vale|de acuerdo|confirmo|confirmar)[.!]?$/i.test(text.trim())) {
       const answer = localTurn.suggestions.length
         ? "Abre una de estas opciones para elegir los datos y confirmar en GO Reservas."
@@ -118,7 +126,7 @@ export function CentralAssistant({userId,spaceIncidentId,boardId,onOpenBoard,dem
     const explicitDemo=/\b(?:demo|demostraci[oó]n)\b/i.test(text)&&isDemoBookingQuestion(text);
     if (!demo || (!followUp && !explicitDemo)) {
       setDemoTurn(null);
-      return model.respond(text,{bookingActions:!boardId&&!spaceIncidentId});
+      return model.respond(text,{bookingActions:!boardId&&!spaceIncidentId&&!spaceWorkspace});
     }
     if (!demoRepository || demoRepository.ownerUserId !== userId) throw new Error("El catálogo DEMO todavía no está disponible. Inténtalo de nuevo.");
     const controller = new AbortController();
@@ -155,6 +163,11 @@ export function CentralAssistant({userId,spaceIncidentId,boardId,onOpenBoard,dem
       <GoPressable accessibilityRole="button" disabled={model.busy||model.submitting} onPress={()=>model.cancelBoardProposal().catch(e=>setCloudError((e as Error).message))} style={{minHeight:44,padding:12}}><Text>Descartar cambio</Text></GoPressable>
     </View>;
   const controls=<View testID="central-ai-conversation-status">
+    {!!spaceWorkspace && !!spaceRequest && <GoPressable testID="central-ai-space-open" onPress={async () => {
+      try { await executeSpaceNavigation(userId, spaceRequest); props.onClose(); }
+      catch (failure) { setCloudError(failure instanceof Error ? failure.message : 'No se pudo abrir esta sección.'); }
+    }} style={{ minHeight: 48, padding: 14, backgroundColor: '#e7f3eb', borderRadius: 12 }}>
+      <Text style={{ color: '#174d3c', fontWeight: '700' }}>{spaceRequest.label}</Text></GoPressable>}
     {!!boardId&&<Text style={{color:"#174D3C",padding:8}}>GO Tableros · contexto autorizado. Solo se consulta lo necesario. Las escrituras requieren revisar y confirmar el cambio exacto.</Text>}
     {!!spaceIncidentId&&<Text accessibilityLiveRegion="polite" style={{color:"#174D3C",paddingHorizontal:12,paddingVertical:6}}>
       GO Espacios · incidencia seleccionada. GO IA puede consultarla; sus sugerencias no modifican el registro.
@@ -163,7 +176,7 @@ export function CentralAssistant({userId,spaceIncidentId,boardId,onOpenBoard,dem
     {!!cloudError&&<Text accessibilityLiveRegion="polite">{cloudError}</Text>}
     {!!boardId&&model.boardOpenId&&onOpenBoard&&<GoPressable accessibilityRole="button" style={{minHeight:44,padding:12}} onPress={()=>onOpenBoard(model.boardOpenId!)}><Text>Abrir tablero</Text></GoPressable>}
     {(!model.messages.length||model.messages.at(-1)?.role!=="assistant")&&boardReview}
-    {!boardId&&!spaceIncidentId&&!localOnlyTurn&&!demoPending&&model.proposal&&<View testID="central-ai-booking-proposal" style={{padding:10,gap:8,borderWidth:1,borderColor:"#90adc0",borderRadius:12}}>
+    {!boardId&&!spaceIncidentId&&!spaceWorkspace&&!localOnlyTurn&&!demoPending&&model.proposal&&<View testID="central-ai-booking-proposal" style={{padding:10,gap:8,borderWidth:1,borderColor:"#90adc0",borderRadius:12}}>
       <Text style={{fontWeight:"700"}}>{model.proposal.state==="submitting"?"Envío pendiente de comprobar · conserva la misma referencia":"Revisar propuesta · aún sin enviar"}</Text>
       <Text>{model.proposal.summary.business} · {model.proposal.summary.services.join(", ")}</Text>
       {model.proposal.summary.professional&&<Text>Profesional · {model.proposal.summary.professional}</Text>}

@@ -10,7 +10,7 @@ const ts = require('typescript');
 const parsed = file => ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const root = parsed('app/index.tsx');
 const screen = parsed('components/espacios/GoEspaciosScreen.tsx');
-const orbit = parsed('components/espacios/SpaceOrbitNavigation.tsx');
+const orbit = parsed('components/espacios/SpaceOrbitWheel.tsx');
 const find = (node, predicate) => {
   if (predicate(node)) return node;
   return ts.forEachChild(node, child => find(child, predicate));
@@ -26,11 +26,11 @@ const jsxProp = (element, name) => (element.openingElement ?? element).attribute
   ts.isJsxAttribute(attribute) && attribute.name.text === name);
 
 test('the central face opens the shared assistant while the Espacios orbit keeps its own destination', () => {
-  const center = find(orbit, node => ts.isJsxElement(node) && jsxProp(node, 'testID')?.initializer?.text === 'space-orbit-go');
+  const center = find(orbit, node => ts.isJsxElement(node) && jsxProp(node, 'accessibilityLabel')?.initializer?.text === 'Hablar o escribir a GO IA');
   assert.ok(center);
   assert.equal(jsxProp(center, 'onPress').initializer.expression.getText(orbit), 'onGoAi');
   assert.ok(find(center, node => ts.isJsxSelfClosingElement(node) && node.tagName.getText(orbit) === 'GoAiIdentity'));
-  const entry = find(screen, node => ts.isJsxSelfClosingElement(node) && node.tagName.getText(screen) === 'SpaceOrbitNavigation');
+  const entry = find(screen, node => ts.isJsxSelfClosingElement(node) && node.tagName.getText(screen) === 'SpaceCapturePanel');
   const pushed = [];
   run(jsxProp(entry, 'onGoAi').initializer.expression, screen, { router: { push: route => pushed.push(route) }, Date: { now: () => 123 } });
   assert.deepEqual(JSON.parse(JSON.stringify(pushed)), [{ pathname: '/', params: { openSpaceAi: 'espacios', spaceAiToken: '123' } }]);

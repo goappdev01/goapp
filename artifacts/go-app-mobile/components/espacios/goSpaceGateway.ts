@@ -8,6 +8,9 @@ import type { CommercialDemoState } from "./commercialDemo";
 import type { SpaceReference } from "./spaceReferenceStoreCore";
 import type { SpaceCalendarEvent } from "./spaceCalendarEvents";
 import { validSpatialAnchor, type SpatialAnchorV2 } from "./spaceAssetContract";
+import { localModelIncidents } from './localModelIncidentRepository';
+import { loadLocalReconstructions } from './localReconstructionClient';
+import { sameModelIncident, projectModelIncidentCalendar } from './modelIncidentHelpers';
 
 const endpoint = "/supabase/admin/spaces";
 let hostedConfigUser: string | null = null;
@@ -17,7 +20,10 @@ export const hasHostedSpaceConfig = (userId: string) => hostedConfigUser === use
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export type HostedIncident = { id: string; space_id: string; record: SpaceIncident; revision: number; updated_at: string };
 export type HostedConfig<T> = { owner_id: string; revision: number; updated_at: string; value: T };
-export type HostedSpaceCalendarEvent = SpaceCalendarEvent & { spaceDbId: string };
+export type HostedSpaceCalendarEvent = Omit<SpaceCalendarEvent, 'anchor' | 'roomId' | 'responsibleId'> & {
+  spaceDbId: string; roomId: string | null; responsibleId: string | null;
+  anchor: SpaceIncident['anchor'] | ModelIncidentRecord['anchor'];
+};
 type ConfigKind = "templates" | "commercial";
 export type PrivateCaptureSpace = { id: string; import_key: string; name: string;
   kind: "demo"; published: false; created_at: string };
@@ -42,18 +48,28 @@ export async function refreshSpaceReconstructionJob(userId: string, spaceId: str
   return result.job;
 }
 export async function startSpaceReconstruction(userId: string, spaceId: string,
-  item: SpaceAttachment, requestId: string) {
+  item: SpaceAttachment, requestId: string, retryOfJobId?: string) {
   if (!uuid.test(spaceId) || !uuid.test(requestId) || item.kind !== "video"
     || !["video/mp4", "video/quicktime"].includes(item.mimeType)
-    || !item.durationSeconds || !item.width || !item.height)
+    || !item.durationSeconds || !item.width || !item.height
+    || retryOfJobId !== undefined && (!uuid.test(retryOfJobId) || retryOfJobId === requestId))
     throw Error("El vídeo necesita duración y dimensiones verificadas.");
   const result = await checked<{ job: SpaceReconstructionJob }>(userId,
     `/${spaceId}/reconstructions`, { method: "POST", body: JSON.stringify({
       requestId, mediaId: item.id, durationSeconds: item.durationSeconds,
-      width: item.width, height: item.height, consentToExternalTransfer: true }) });
+      width: item.width, height: item.height, consentToExternalTransfer: true,
+      ...(retryOfJobId ? { retryOfJobId, authorizedCreditLimit: 1 } : {}) }) });
   if (result.job?.id !== requestId || result.job.space_id !== spaceId
     || result.job.source_media_id !== item.id) throw Error("El envío no se pudo verificar.");
   return result.job;
+}
+
+export async function reconstructionRetryAvailable(userId: string): Promise<boolean> {
+  try {
+    const result = await checked<{ available: boolean; contractVersion: number; creditsPerAttempt: number }>(
+      userId, '/reconstruction/retry-policy');
+    return result.available === true && result.contractVersion === 1 && result.creditsPerAttempt === 1;
+  } catch { return false; } // Old API or missing migration: never display an executable paid retry.
 }
 export async function saveSpaceReconstructionResult(userId: string, spaceId: string, jobId: string) {
   if (!uuid.test(spaceId) || !uuid.test(jobId)) throw Error("Reconstrucción inválida.");
@@ -99,27 +115,65 @@ export type ModelIncidentRecord = { id: string; number: number; title: string; d
     point: { x: number; y: number; z: number }; normal: { x: number; y: number; z: number };
     camera: { position: { x: number; y: number; z: number }; yaw: number; pitch: number };
     modelVersion: string }; spatialAnchor: SpatialAnchorV2;
-  detectedOn?: string; plannedFor?: string; dueOn?: string; responsibleId?: string | null };
+  detectedOn?: string; plannedFor?: string; dueOn?: string; responsibleId?: string | null;
+  resolvedAt?: string | null; attachments?: SpaceAttachment[] };
 export type HostedModelIncident = Omit<HostedIncident, "record"> & { record: ModelIncidentRecord };
 export async function loadModelIncidents(userId: string, spaceId: string): Promise<HostedModelIncident[]> {
   if (!uuid.test(spaceId)) throw Error("Espacio inválido.");
   const result = await checked<{ incidents: HostedModelIncident[] }>(userId, `/${spaceId}/incidents`);
   if (!Array.isArray(result.incidents) || result.incidents.some(row => row.space_id !== spaceId))
     throw Error("Las incidencias del modelo no se pudieron verificar.");
-  return result.incidents;
+  const local = await localModelIncidents.load(userId, spaceId);
+  for (const row of local) {
+    const existing = result.incidents.find(item => item.id === row.id);
+    if (existing && !sameModelIncident(existing.record, row.record)) throw Error('Hay dos cambios distintos. Los registros se conservan para revisión.');
+  }
+  return [...result.incidents, ...local.filter(row => !result.incidents.some(item => item.id === row.id))];
 }
 export async function saveModelIncident(userId: string, spaceId: string,
-  record: ModelIncidentRecord, requestId: string) {
+  record: ModelIncidentRecord, requestId: string, expectedRevision = -1) {
   if (!uuid.test(spaceId) || !uuid.test(requestId) || !validSpatialAnchor(record.spatialAnchor)
     || record.spatialAnchor.spaceId !== spaceId || record.anchor.roomId !== "sin_asignar"
-    || !record.anchor.modelVersion.startsWith("kiri-"))
+    || !/^(kiri-|colmap-|hybrid-)/.test(record.anchor.modelVersion)
+    || !Number.isSafeInteger(expectedRevision) || expectedRevision < -1
+    || record.responsibleId != null && record.responsibleId !== userId)
     throw Error("El punto espacial no se pudo verificar.");
+  if (/^(colmap-|hybrid-)/.test(record.anchor.modelVersion)) {
+    const model = (await loadLocalReconstructions(userId)).find(item => item.spaceId === spaceId
+      && item.versionId === record.spatialAnchor.versionId && item.modelVersion === record.anchor.modelVersion
+      && item.homeId === record.anchor.homeId);
+    if (!model) throw Error('No se pudo verificar el modelo y los permisos del espacio. El borrador se conserva.');
+    return localModelIncidents.put(userId, spaceId, record, expectedRevision, requestId);
+  }
   const result = await checked<{ incident: HostedModelIncident }>(userId,
     `/${spaceId}/incidents/${encodeURIComponent(record.id)}`, { method: "PUT",
-      body: JSON.stringify({ expectedRevision: -1, requestId, record }) });
+      body: JSON.stringify({ expectedRevision, requestId, record }) });
   if (result.incident?.id !== record.id || result.incident.space_id !== spaceId)
     throw Error("No se confirmó la incidencia espacial.");
   return result.incident;
+}
+
+/** Resolve a calendar link through the same authenticated API; never guess its home/version. */
+export async function locateModelIncident(userId: string, id: string) {
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}$/.test(id)) throw Error("Incidencia inválida.");
+  const identity = await captureAuthIdentity();
+  if (!identity || identity.userId !== userId) throw Error('La sesión ha cambiado.');
+  const local = (await localModelIncidents.all(userId)).find(row => row.id === id);
+  if (local) {
+    if (!(await loadLocalReconstructions(userId)).some(model => model.spaceId === local.space_id
+      && model.versionId === local.record.spatialAnchor.versionId)) throw Error('No se pudo verificar el acceso al modelo.');
+    return local;
+  }
+  const context = await checked<{ incident: { id: string; spaceId: string } }>(userId,
+    `/incidents/${encodeURIComponent(id)}/context`);
+  if (context.incident?.id !== id || !uuid.test(context.incident.spaceId))
+    throw Error("No se pudo localizar la incidencia.");
+  const rows = await loadModelIncidents(userId, context.incident.spaceId);
+  const incident = rows.find(row => row.id === id);
+  if (!incident?.record?.spatialAnchor || !validSpatialAnchor(incident.record.spatialAnchor)
+    || incident.record.spatialAnchor.spaceId !== context.incident.spaceId)
+    throw Error("La incidencia no dispone de una ubicación espacial válida.");
+  return incident;
 }
 
 export async function loadHostedConfig<T extends SectorTemplateState | CommercialDemoState>(
@@ -158,7 +212,9 @@ export async function loadHostedSpaceCalendar(userId: string, from: string, to: 
       || !["actuation", "deadline"].includes(event.kind) || !event.id?.startsWith("go-espacios:")
       || typeof event.incidentId !== "string" || event.dateISO < from || event.dateISO > to))
     throw Error("Los eventos alojados no superan la validación del calendario.");
-  return result.events;
+  const local = await localModelIncidents.all(userId);
+  const projected = projectModelIncidentCalendar(local, from, to);
+  return [...result.events, ...projected.filter(event => !result.events.some(existing => existing.id === event.id))];
 }
 
 async function checked<T>(userId: string, path: string, init: RequestInit = {}): Promise<T> {
@@ -173,7 +229,7 @@ export async function ensureHostedDemoSpace(userId: string): Promise<string> {
   const result = await checked<{ space: { id: string; importKey: string; kind: string; published: boolean } }>(
     userId, "/demo", { method: "POST", body: "{}" });
   if (!uuid.test(result.space?.id ?? "") || result.space.importKey !== "go-espacios-demo-home"
-    || result.space.kind !== "demo" || result.space.published !== false) throw Error("La vivienda alojada no coincide con la DEMO autorizada.");
+    || result.space.kind !== "demo" || result.space.published !== false) throw Error("No se pudo verificar el espacio autorizado.");
   return result.space.id;
 }
 
