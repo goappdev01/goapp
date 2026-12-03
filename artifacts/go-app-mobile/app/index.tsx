@@ -1,4 +1,4 @@
-import { OwnerContextModal as Modal } from "@/components/debug/OwnerContextIndicator";
+import { OwnerContextModal as Modal, useOwnerLandingBackground } from "@/components/debug/OwnerContextIndicator";
 import { useOwnerBusinessDemo } from "@/contexts/OwnerBusinessDemoContext";
 import { getBusinessDemoSetupState } from "@/data/businessDemoStore";
 import { createDemoBookingRepository, createDemoCatalogBookingRepository } from "@/data/demoBookingRepository";
@@ -3436,6 +3436,8 @@ function HomeScreenContent() {
     setEmpresaOpenState(open && (goView.isBusinessPreview || businessAccess.allowed));
   };
   const [empresaModulo, setEmpresaModulo] = useState<string>("home");
+  // Keep DEMO navigation across the keyed company panel remount; identity/permissions stay unchanged.
+  const [empresaDemoRoute, setEmpresaDemoRoute] = useState<"home" | "configuration" | "companies">("home");
   const ownerNavigationRevision = useRef(0);
   useEffect(() => () => { ownerNavigationRevision.current++; }, []);
   useEffect(() => { ownerNavigationRevision.current++; }, [adminAccess.userId]);
@@ -13431,6 +13433,10 @@ function HomeScreenContent() {
     obstacles: humanityBlocks.filter((rect): rect is HumanityRect => !!rect),
   }) : null;
 
+  // Paint only the Landing's outer gutter; keep every content inset and modal unchanged.
+  const landingTopInset = useOwnerLandingBackground(authBootstrapComplete && modeLoaded && !goAuthOpen
+    && !anyOverlayOpen && !empresaOpen && !verificacionOpen && !adminDashOpen);
+
   if (!authBootstrapComplete || !modeLoaded) {
     return (
       <View style={{ flex: 1, backgroundColor: "#F7F6F2", alignItems: "center", justifyContent: "center" }}>
@@ -13458,7 +13464,7 @@ function HomeScreenContent() {
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
         <Image
           source={EARTH_BG}
-          style={StyleSheet.absoluteFill}
+          style={[StyleSheet.absoluteFill, { top: -landingTopInset }]}
           resizeMode="cover"
         />
       </View>
@@ -13477,7 +13483,7 @@ function HomeScreenContent() {
         colors={["rgba(2,4,12,0.72)", "transparent"]}
         start={{ x: 0.5, y: 0 }}
         end={{ x: 0.5, y: 0.22 }}
-        style={StyleSheet.absoluteFill}
+        style={[StyleSheet.absoluteFill, { top: -landingTopInset }]}
         pointerEvents="none"
       />
       {/* Bottom-edge fade — anchors the orbit in deep space */}
@@ -26137,8 +26143,10 @@ function HomeScreenContent() {
       />}
 
       {goView.isBusinessPreview && <GoBusinessPreviewProvider>
-        <EmpresaPanel key={ownerDemo.demo?.businessId} visible={empresaOpen} previewReadOnly initialModulo="home"
-          onClose={() => setEmpresaOpenState(false)} onOpenContext={openOwnerContextSelector} />
+        <EmpresaPanel key={ownerDemo.demo?.businessId} visible={empresaOpen} previewReadOnly
+          initialModulo={empresaDemoRoute === "configuration" ? "empresa_config" : "home"}
+          initialCompaniesOpen={empresaDemoRoute === "companies"} onDemoNavigate={setEmpresaDemoRoute}
+          onClose={() => { setEmpresaOpenState(false); setEmpresaDemoRoute("home"); }} onOpenContext={openOwnerContextSelector} />
       </GoBusinessPreviewProvider>}
 
       {/* ── ACTIVACIÓN COBROS — se renderiza aquí (nivel raíz) para evitar
