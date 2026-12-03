@@ -36,3 +36,13 @@ Recuperación privada verificada:
 La prueba adicional `catalog-editor-central-compat.test.mjs` ejecuta la migración contra el motor sin promociones, prueba rollback, cotización, reserva, recibo, idempotencia, denegación ajena y rechazo de reprogramación incompatible en PostgreSQL aislado. Las suites con promociones existentes siguen pasando. Son prerrequisitos técnicos; **no son reservas reales de aceptación**.
 
 La aceptación real requiere registrar los IDs creados mediante la API, leerlos tras nuevo login, probar disponibilidad, doble envío, modificación/cancelación y denegación con la otra cuenta. Se conservará únicamente evidencia mínima, sin contraseñas ni tokens. No se declara cerrado ningún paso que carezca de esa evidencia.
+
+## Continuación con la cuenta empresarial
+
+La cuenta empresarial inició sesión personalmente en 8088. La comprobación central confirma tres empresas de prueba bajo la misma identidad, verificadas para esta prueba administrativa y con reservas desactivadas. No se ha modificado su contraseña ni concedido ADMIN. El cliente independiente también ha confirmado su correo; su login real funciona y las tres rutas privadas de edición de las empresas ajenas devuelven 404.
+
+La prueba física detectó que solo aparecía Uñas: el acceso empresarial descartaba el resto del resultado de `/manage/businesses` al elegir la primera empresa verificada. El selector multinegocio de ADMIN es otro contexto, con documentos privados propios; no se han convertido ni copiado esos documentos a las empresas de prueba.
+
+Se conserva ahora la lista autorizada completa y se conecta al desplegable ya existente del panel empresarial. Cada cambio espera el guardado del establecimiento anterior, revalida el listado real del servidor y recupera la configuración central por el ID seleccionado. La preferencia local por cuenta recuerda únicamente ese ID: nunca acredita propiedad ni verificación. Sesiones nuevas, respuestas tardías, negocios ajenos o permisos revocados no pueden reutilizar la selección anterior como autorización. No hay migración ni escritura de configuración al seleccionar.
+
+Pruebas dirigidas de acceso y velocidad del asistente: selección entre tres negocios, persistencia de preferencia, rechazo de terceros/no verificados/pruebas caducadas, cambio de sesión, concurrencia con refresco, doble pulsación y guardado previo. La comprobación física de los tres negocios y el circuito completo de configuración/publicación/reserva siguen pendientes; un borrador con nombre y sin servicios/horarios no constituye una prueba de reserva.

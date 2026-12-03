@@ -1,4 +1,5 @@
 import { captureAuthIdentity, isAuthIdentityCurrent } from "@/lib/authSession";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { BookingApiError, isCloudId, supabaseApiRequest } from "./booking";
 
 export type BusinessVerificationStatus = "sin_empresa" | "pendiente_verificacion" | "rechazada" | "verificada" | "trial_expirada";
@@ -28,22 +29,26 @@ export type OwnedBusinessAccess = {
 export type BusinessAccessSnapshot = {
   userId: string | null;
   business: OwnedBusinessAccess | null;
+  businesses?: OwnedBusinessAccess[];
   status: BusinessVerificationStatus;
 };
 
 // Neither roles, demos nor local verification metadata authorize GO Empresa.
-export function resolveBusinessAccess(rows: OwnedBusinessAccess[], userId: string): BusinessAccessSnapshot {
-  const business = rows.find(row => row.verified === true) ?? rows[0] ?? null;
+export function resolveBusinessAccess(rows: OwnedBusinessAccess[], userId: string, selectedId?: string | null): BusinessAccessSnapshot {
+  const business = rows.find(row => row.id === selectedId) ?? rows.find(row => row.verified === true) ?? rows[0] ?? null;
   return {
     userId,
     business,
+    businesses: rows,
     status: !business ? "sin_empresa" : business.verified === true
       ? business.trial && (!business.trial.trial_ends_at || Date.parse(business.trial.trial_ends_at) <= Date.now()) ? "trial_expirada" : "verificada"
       : business.verification_request?.status === "rejected" ? "rechazada" : "pendiente_verificacion",
   };
 }
 
-export async function getBusinessAccess(): Promise<BusinessAccessSnapshot> {
+const selectedBusinessKey = (userId: string) => `go_selected_business_v1:${userId}`;
+
+export async function getBusinessAccess(selectedId?: string): Promise<BusinessAccessSnapshot> {
   const identity = await captureAuthIdentity();
   const userId = identity?.userId;
   if (!identity || !userId) return { userId: null, business: null, status: "sin_empresa" };
@@ -54,7 +59,22 @@ export async function getBusinessAccess(): Promise<BusinessAccessSnapshot> {
   if (!Array.isArray(rows) || rows.some(row => !row || !isCloudId(row.id))) {
     throw new Error("No se pudo comprobar la verificación de tu empresa.");
   }
-  return resolveBusinessAccess(rows, userId);
+  const preferred = selectedId ?? await AsyncStorage.getItem(selectedBusinessKey(userId));
+  if (!await isAuthIdentityCurrent(identity)) throw new Error("La sesión ha cambiado. Vuelve a comprobar tu empresa.");
+  return resolveBusinessAccess(rows, userId, preferred);
+}
+
+/** A device preference selects an already-authorized record; it never grants ownership. */
+export async function selectBusinessAccess(businessId: string): Promise<BusinessAccessSnapshot> {
+  if (!isCloudId(businessId)) throw new Error("Selecciona una empresa válida.");
+  const identity = await captureAuthIdentity();
+  if (!identity) throw new Error("Inicia sesión para seleccionar tu empresa.");
+  const next = await getBusinessAccess(businessId); // Revalidate against the real owner's server list.
+  if (next.userId !== identity.userId || next.business?.id !== businessId || next.status !== "verificada"
+    || !await isAuthIdentityCurrent(identity)) throw new Error("Esta empresa no está disponible o necesita verificación.");
+  await AsyncStorage.setItem(selectedBusinessKey(identity.userId), businessId);
+  if (!await isAuthIdentityCurrent(identity)) throw new Error("La sesión ha cambiado. Vuelve a comprobar tu empresa.");
+  return next;
 }
 
 export async function submitBusinessEnrollment(data: BusinessEnrollment, businessId?: string): Promise<OwnedBusinessAccess> {

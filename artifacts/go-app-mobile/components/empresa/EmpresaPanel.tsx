@@ -30,6 +30,7 @@ import { getGuidanceConfig, swipeGuideMaxOpacity } from "@/utils/guidance";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useAdminAccess } from "@/contexts/GoAdminAccessContext";
 import { useBusinessConfig } from "@/contexts/GoBusinessConfigContext";
+import { useBusinessAccess } from "@/contexts/GoBusinessAccessContext";
 import { DemoCompanyManager } from "./DemoCompanyManager";
 import { useOwnerBusinessDemo } from "@/contexts/OwnerBusinessDemoContext";
 import { useGoView } from "@/contexts/GoViewContext";
@@ -252,7 +253,10 @@ export function EmpresaPanel({ visible, onClose, initialModulo, onModuloChange, 
   const panelVisible = visible && (!previewReadOnly || isBusinessPreview);
   const { position: companyAlignment } = useGoDockPreference(handedness ?? "right", panelVisible);
   const canOpenAdmin = !previewReadOnly && isAdminView && adminAccess.allowed;
-  const { config: businessConfig, resetConfig, demo: businessDemo } = useBusinessConfig();
+  const { config: businessConfig, resetConfig, demo: businessDemo, waitForConfigSave } = useBusinessConfig();
+  const businessAccess = useBusinessAccess();
+  const changingBusinessRef = useRef(false);
+  const [changingBusiness, setChangingBusiness] = useState(false);
   const demo = preview && Boolean(businessDemo);
   const { locationReturn, clearLocationReturn, syncProblem, retrySync } = useOwnerBusinessDemo();
   const closePanel = () => { if (demo) clearLocationReturn(); onClose(); };
@@ -508,6 +512,7 @@ export function EmpresaPanel({ visible, onClose, initialModulo, onModuloChange, 
     >
       <StatusBar style="dark" />
       <KeyboardAvoidingView style={[s.root, { paddingTop: operationsPanel ? 0 : insets.top }]} {...rightSwipePan.panHandlers}
+        pointerEvents={changingBusiness ? "none" : "auto"}
         testID="empresa-keyboard-frame" enabled={modulo === "empresa_config" || demo && demoManagerOpen}
         behavior={Platform.OS === "ios" ? "padding" : "height"} keyboardVerticalOffset={0}>
 
@@ -552,12 +557,33 @@ export function EmpresaPanel({ visible, onClose, initialModulo, onModuloChange, 
               <DemoCompanyManager compact open={demoManagerOpen} onOpenChange={setDemoManagerOpen} onOpenConfiguration={openDemoConfiguration} />
             ) : (
               <View style={s.header}>
-                <TouchableOpacity testID="empresa-business-toggle" accessibilityRole="button"
+                <GoPressable testID="empresa-business-toggle" accessibilityRole="button"
                   accessibilityLabel={lang === "en" ? "Manage businesses" : "Gestionar negocios"}
                   accessibilityState={{ expanded: demoManagerOpen }} onPress={() => setDemoManagerOpen(!demoManagerOpen)}
                   style={{ paddingVertical: 12 }}>
                   <Text style={s.headerTitle}>{businessConfig.businessName || t("mod_booking_label")} {demoManagerOpen ? "▴" : "▾"}</Text>
-                </TouchableOpacity>
+                </GoPressable>
+                {demoManagerOpen && businessAccess.snapshot?.businesses?.map(company => (
+                  <GoPressable key={company.id} testID={`empresa-owned-business-${company.id}`} accessibilityRole="button"
+                    accessibilityState={{ selected: company.id === businessAccess.snapshot?.business?.id }}
+                    disabled={company.verified !== true}
+                    onActionError={error => Alert.alert(lang === "en" ? "Could not change business" : "No se pudo cambiar de negocio", error instanceof Error ? error.message : String(error))}
+                    onPress={async () => {
+                      if (changingBusinessRef.current) return;
+                      if (company.id === businessAccess.snapshot?.business?.id) { setDemoManagerOpen(false); return; }
+                      changingBusinessRef.current = true; setChangingBusiness(true);
+                      try {
+                        if (businessConfig.businessId) await waitForConfigSave?.(businessConfig.businessId);
+                        await businessAccess.selectBusiness(company.id);
+                        setDemoManagerOpen(false); setConfigInitialStep(0);
+                      } finally { changingBusinessRef.current = false; setChangingBusiness(false); }
+                    }} style={{ paddingVertical: 12, alignSelf: "stretch" }}>
+                    <Text style={{ color: company.verified === true ? "#24527c" : "#4b5563", fontWeight: "700", textAlign: "center" }}>
+                      {company.id === businessAccess.snapshot?.business?.id ? "✓ " : ""}{company.name}
+                      {company.verified !== true ? (lang === "en" ? " · verification pending" : " · verificación pendiente") : ""}
+                    </Text>
+                  </GoPressable>
+                ))}
                 {demoManagerOpen && <TouchableOpacity accessibilityRole="button" onPress={() => {
                   if (previewReadOnly) { showPreviewUnavailable(); return; }
                   Alert.alert(t("biz_panel_new"), t("biz_panel_reset_warning"), [

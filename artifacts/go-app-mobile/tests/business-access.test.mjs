@@ -28,7 +28,10 @@ function dataFixture(rows = []) {
     multiRemove: async keys => { for (const key of keys) storage.delete(key); },
   });
   const context = { exports: {}, require(name) {
-    if (name === '@react-native-async-storage/async-storage') return { default: { getItem: async key => storage.get(key) ?? null } };
+    if (name === '@react-native-async-storage/async-storage') return { default: {
+      getItem: async key => storage.get(key) ?? null,
+      setItem: async (key,value) => storage.set(key,value),
+    } };
     if (name === '@/lib/authSession') return auth;
     if (name === './booking') return {
       BookingApiError: class extends Error { constructor(message, status, code) { super(message); this.status = status; this.code = code; } },
@@ -96,6 +99,36 @@ test('personal mode remains accessible; pending business and loading/error state
   assert.equal(gate({ snapshot: null, allowed: false, loading: false, error: 'offline' }).type.name, 'BusinessVerificationScreen');
 });
 
+test('all real owned companies remain available and an explicit choice survives a fresh lookup',async()=>{
+ const other='33333333-3333-4333-8333-333333333333',third='44444444-4444-4444-8444-444444444444';
+ const rows=[{id,name:'Uñas',verified:true},{id:other,name:'Peluquería',verified:true},{id:third,name:'Restaurante',verified:true}];
+ const f=dataFixture(rows);
+ assert.deepEqual(plain((await f.api.getBusinessAccess()).businesses),rows);
+ const selected=await f.api.selectBusinessAccess(other);assert.equal(selected.business.id,other);
+ assert.equal(f.storage.get('go_selected_business_v1:'+user),other);
+ assert.equal((await f.api.getBusinessAccess()).business.id,other);
+ assert.equal(f.calls.every(call=>call[0]==='/supabase/manage/businesses'&&call[2]===true&&call[3]===user),true);
+ assert.deepEqual(rows.map(row=>row.id),[id,other,third],'selection never recreates or mutates a business');
+});
+
+test('a saved preference cannot select a foreign, removed, unverified or expired business',async()=>{
+ const foreign='33333333-3333-4333-8333-333333333333';
+ const f=dataFixture([{id,verified:true}]);f.storage.set('go_selected_business_v1:'+user,foreign);
+ assert.equal((await f.api.getBusinessAccess()).business.id,id,'stale preference is never authority');
+ await assert.rejects(f.api.selectBusinessAccess(foreign),/no está disponible/);
+ for(const row of [{id:foreign,verified:false},{id:foreign,verified:true,trial:{trial_ends_at:'2000-01-01'}}]){
+  const g=dataFixture([{id,verified:true},row]);await assert.rejects(g.api.selectBusinessAccess(foreign),/no está disponible/);
+  assert.equal(g.storage.has('go_selected_business_v1:'+user),false);
+ }
+});
+
+test('changing session during selection does not retain access to the prior owner company',async()=>{
+ const pending=deferred(),f=dataFixture(()=>pending.promise);
+ const request=f.api.selectBusinessAccess(id);await flush();await f.auth.clearAuthSession();
+ pending.resolve([{id,verified:true}]);await assert.rejects(request,/sesión ha cambiado/);
+ assert.equal(f.storage.has('go_selected_business_v1:'+user),false);
+});
+
 test('server lookup uses the existing authenticated API; logout/new session invalidates its result', async () => {
   const pending = deferred(); const f = dataFixture(() => pending.promise);
   const request = f.api.getBusinessAccess(); await flush();
@@ -123,7 +156,7 @@ test('enrollment submits fiscal fields under the existing identity and stores no
 
 function providerFixture() {
   let cursor = 0, tree, queue = [];
-  const slots = [], requests = [], sessionListeners = new Set();
+  const slots = [], requests = [], selections = [], sessionListeners = new Set();
   let appListener;
   const mode = { activeMode: 'USER' };
   const same = (a, b) => a && b && a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
@@ -141,7 +174,10 @@ function providerFixture() {
     if (name === 'react') return { default: React, ...React };
     if (name === 'react-native') return { AppState: { currentState: 'active', addEventListener: (_event, listener) => { appListener = listener; return { remove() {} }; } } };
     if (name === './GoModeContext') return { useGoMode: () => mode };
-    if (name === '@/data/businessAccess') return { getBusinessAccess: () => { const next = deferred(); requests.push(next); return next.promise; } };
+    if (name === '@/data/businessAccess') return {
+      getBusinessAccess: () => { const next = deferred(); requests.push(next); return next.promise; },
+      selectBusinessAccess: businessId => { const next = deferred();selections.push({...next,businessId});return next.promise; },
+    };
     if (name === '@/lib/sessionEvents') return { onSessionChanged: listener => { sessionListeners.add(listener); return () => sessionListeners.delete(listener); } };
     throw new Error(`Unexpected import ${name}`);
   } };
@@ -149,7 +185,7 @@ function providerFixture() {
   const render = (effects = true) => { cursor = 0; queue = []; tree = context.exports.GoBusinessAccessProvider({ children: 'child' });
     if (effects) for (const run of queue) run(); return tree.props.value; };
   render();
-  return { requests, mode, render, commitEffects: () => { for (const run of queue) run(); }, event: () => { for (const listener of sessionListeners) listener(); },
+  return { requests, selections, mode, render, commitEffects: () => { for (const run of queue) run(); }, event: () => { for (const listener of sessionListeners) listener(); },
     backgroundReturn: () => { appListener('background'); appListener('active'); },
     unmount: () => { for (const slot of slots) slot?.cleanup?.(); } };
 }
@@ -168,6 +204,61 @@ test('provider checks context before rendering business content and shares simul
   f.requests[2].resolve({ ...snapshot, business: { id, verified: false }, status: 'pendiente_verificacion' });
   await flush(); assert.equal(f.render().allowed, false);
   f.unmount();
+});
+
+test('explicit company selection is duplicate-safe and cannot be overwritten by an older refresh',async()=>{
+ const f=providerFixture(),other='33333333-3333-4333-8333-333333333333';
+ const a=f.render().selectBusiness(other),b=f.render().selectBusiness(other);
+ assert.equal(a,b);assert.equal(f.selections.length,1);assert.equal(f.render().allowed,false);
+ const refreshed=f.render().refresh();assert.equal(f.requests.length,1,'foreground refresh never races the in-flight selection');
+ f.selections[0].resolve({userId:user,business:{id:other,verified:true},status:'verificada'});await a;await refreshed;
+ f.requests[0].resolve({userId:user,business:{id,verified:true},status:'verificada'});await flush();
+ assert.equal(f.render().snapshot.business.id,other);assert.equal(f.render().allowed,true);f.unmount();
+});
+
+test('logout invalidates a pending selection and a failed revalidation fails closed',async()=>{
+ const f=providerFixture();const a=f.render().selectBusiness(id);f.event();
+ f.requests[1].resolve({userId:null,business:null,status:'sin_empresa'});await flush();
+ f.selections[0].resolve({userId:user,business:{id,verified:true},status:'verificada'});
+ await assert.rejects(a,/sesión ha cambiado/);assert.equal(f.render().allowed,false);assert.equal(f.render().snapshot.userId,null);
+ const b=f.render().selectBusiness(id);f.selections[1].reject(Error('permission denied'));await assert.rejects(b);
+ assert.equal(f.render().allowed,false);assert.equal(f.render().snapshot,null);f.unmount();
+});
+
+test('switching a valid company keeps the current panel mounted until its replacement is authorized',async()=>{
+ const f=providerFixture();f.requests[0].resolve({userId:user,business:{id,verified:true},status:'verificada'});await flush();
+ const request=f.render().selectBusiness('33333333-3333-4333-8333-333333333333');
+ assert.equal(f.render().allowed,true);assert.equal(f.render().loading,false);
+ assert.equal(gate(f.render()).children.includes('private-child'),true,'switching must not unmount Landing and lose panel navigation');
+ f.selections[0].reject(Error('revoked'));await assert.rejects(request);
+ assert.equal(f.render().allowed,false);assert.equal(gate(f.render()).type.name,'BusinessVerificationScreen');f.unmount();
+});
+
+test('the existing business dropdown exposes server-owned records and flushes before changing scope',()=>{
+ const source=read('components/empresa/EmpresaPanel.tsx');
+ assert.match(source,/businessAccess\.snapshot\?\.businesses\?\.map/);
+ assert.match(source,/await waitForConfigSave\?\.\(businessConfig\.businessId\);\s*await businessAccess\.selectBusiness\(company\.id\)/);
+ assert.match(source,/testID=\{`empresa-owned-business-\$\{company\.id\}`\}/);
+ assert.match(source,/<GoPressable[^>]*key=\{company\.id\}/);
+ assert.match(source,/pointerEvents=\{changingBusiness \? "none" : "auto"\}/,'prevent edits while the former company is being flushed and target revalidated');
+});
+
+test('the actual dropdown action waits for save and selection acknowledgements and preserves the panel on failure',async()=>{
+ const source=read('components/empresa/EmpresaPanel.tsx'),ast=ts.createSourceFile('panel.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);let action;
+ function visit(node){if(ts.isJsxOpeningElement(node)&&node.attributes.properties.some(p=>p.name?.getText(ast)==='testID'&&p.initializer?.getText(ast).includes('empresa-owned-business-')))
+  action=node.attributes.properties.find(p=>p.name?.getText(ast)==='onPress').initializer.expression;ts.forEachChild(node,visit);}visit(ast);assert.ok(action);
+ const saved=deferred(),selected=deferred(),events=[];
+ const context={result:null,company:{id:'next'},businessConfig:{businessId:'old'},changingBusinessRef:{current:false},
+  setChangingBusiness:value=>events.push(['busy',value]),setDemoManagerOpen:value=>events.push(['open',value]),setConfigInitialStep:value=>events.push(['step',value]),
+  waitForConfigSave:async id=>{events.push(['save',id]);await saved.promise;},
+  businessAccess:{snapshot:{business:{id:'old'}},selectBusiness:async id=>{events.push(['select',id]);await selected.promise;}},
+ };
+ vm.runInNewContext(transpile('result='+action.getText(ast)),context);
+ const first=context.result();await context.result();assert.deepEqual(events,[['busy',true],['save','old']]);
+ saved.resolve();await flush();assert.deepEqual(events.at(-1),['select','next']);
+ selected.resolve();await first;assert.deepEqual(events.slice(-3),[['open',false],['step',0],['busy',false]]);
+ events.length=0;context.waitForConfigSave=async()=>{throw Error('save failed');};
+ await assert.rejects(context.result(),/save failed/);assert.deepEqual(events,[['busy',true],['busy',false]]);assert.equal(context.changingBusinessRef.current,false);
 });
 
 test('logout cancels old permission responses and network errors fail closed without deleting sessions', async () => {
