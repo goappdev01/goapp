@@ -26,6 +26,7 @@ export function defaultGoModulePublication(): GoModulePublication {
   return { version: 1, audience: "pilot", stages: {
     ...Object.fromEntries(GO_RESERVATION_SECTORS.map(id => [`reservas.${id}`, "internal" as const])),
     "reservas.peluqueria": "pilot",
+    "reservas.unas": "pilot",
     "reservas.restaurante": "pilot",
     "go.imprimir": "development",
   } };
@@ -49,7 +50,7 @@ const canonical = (value: string) => value.normalize("NFD").replace(/[\u0300-\u0
 export function canonicalBookingActivity(value: unknown): string {
   if (typeof value !== "string") return "";
   const key = canonical(value);
-  const aliases: Record<string, string> = { "belleza peluqueria": "peluqueria", "belleza/peluqueria": "peluqueria", "peluqueria": "peluqueria", "peluquerias": "peluqueria", "restauracion restaurante": "restaurante", "restauracion/restaurante": "restaurante" };
+  const aliases: Record<string, string> = { "belleza peluqueria": "peluqueria", "belleza/peluqueria": "peluqueria", "peluqueria": "peluqueria", "peluquerias": "peluqueria", "belleza unas": "unas", "belleza/unas": "unas", "restauracion restaurante": "restaurante", "restauracion/restaurante": "restaurante" };
   return aliases[key] ?? key;
 }
 export function goModuleStage(moduleId: string, publication = defaultGoModulePublication(), parentId?: string): GoModuleStage {

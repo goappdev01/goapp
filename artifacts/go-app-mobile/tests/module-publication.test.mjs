@@ -9,9 +9,9 @@ const scope = { exports: {} };
 vm.runInNewContext(ts.transpileModule(readFileSync('../../lib/api-zod/src/module-publication.ts', 'utf8'), { compilerOptions: { esModuleInterop: false, alwaysStrict: false, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, scope);
 const p = scope.exports, plain = value => JSON.parse(JSON.stringify(value));
 const sectors = [{ id: 'belleza', subs: [{ id: 'peluqueria' }, { id: 'barberia' }, { id: 'unas' }] }, { id: 'restauracion', subs: [{ id: 'restaurante' }] }];
-test('pilot exposes hairdressers and restaurants while retaining the full original catalogue', () => {
+test('pilot exposes hairdressers, nails and restaurants while retaining the full original catalogue', () => {
   const before = JSON.stringify(sectors), result = p.visibleBookingSectors(sectors);
-  assert.deepEqual(plain(result), [{ id: 'belleza', subs: [{ id: 'peluqueria' }] }, { id: 'restauracion', subs: [{ id: 'restaurante' }] }]); assert.equal(JSON.stringify(sectors), before);
+  assert.deepEqual(plain(result), [{ id: 'belleza', subs: [{ id: 'peluqueria' }, { id: 'unas' }] }, { id: 'restauracion', subs: [{ id: 'restaurante' }] }]); assert.equal(JSON.stringify(sectors), before);
   assert.equal(p.bookingActivityEnabled('barberia'), false); assert.equal(p.bookingActivityEnabled('restaurante'), true);
 });
 test('internal view and business authorization are different decisions', () => {
@@ -27,6 +27,13 @@ test('new releases are configurable without rewriting sector components', () => 
 test('exact legacy category normalization does not infer a sector from a business name', () => {
   assert.equal(p.canonicalBookingActivity('Belleza Peluquería'), 'peluqueria'); assert.equal(p.bookingActivityEnabled('Belleza Peluquería'), true);
   for (const category of ['belleza', 'restauracion', '', null, 'Mi peluquería favorita', 'GO Restaurante']) assert.equal(p.bookingActivityEnabled(category), false);
+});
+
+test('nails pilot accepts exact activity aliases, respects central disabling and never enables another beauty activity',()=>{
+  for(const name of ['unas','Uñas','Belleza Uñas','Belleza/Uñas'])assert.equal(p.bookingActivityEnabled(name),true);
+  const disabled=p.parseGoModulePublication({version:1,audience:'pilot',stages:{'reservas.unas':'internal'}});
+  assert.equal(p.bookingActivityEnabled('unas',disabled),false);assert.equal(p.bookingActivityEnabled('unas',disabled,true),true);
+  for(const name of ['Belleza','Uñas Paula','estetica','spa'])assert.equal(p.bookingActivityEnabled(name),false);
 });
 test('invalid configuration falls back to the validated pilot, never enables other sectors', () => {
   for (const value of [null, [], 'all', { version: 2, audience: 'all', stages: { 'reservas.restaurante': 'public' } }]) {
@@ -62,7 +69,7 @@ test('USER with an owner demo repository sees only published modules; internal p
     return scoped.exports.useBookingModulePublication(true, true);
   };
   const user = fixture({}); assert.equal(user.internalAccess, false);
-  assert.deepEqual(plain(p.visibleBookingSectors(sectors, user.publication, user.internalAccess)), [{ id: 'belleza', subs: [{ id: 'peluqueria' }] }, { id: 'restauracion', subs: [{ id: 'restaurante' }] }]);
+  assert.deepEqual(plain(p.visibleBookingSectors(sectors, user.publication, user.internalAccess)), [{ id: 'belleza', subs: [{ id: 'peluqueria' }, { id: 'unas' }] }, { id: 'restauracion', subs: [{ id: 'restaurante' }] }]);
   assert.equal(fixture({ isAdminView: true }).internalAccess, true);
   const business = fixture({ isBusinessPreview: true }); assert.equal(business.internalAccess, true); assert.equal(business.remoteInternalAccess, false);
   assert.equal(fixture({ isBusinessPreview: true }, { checking: false, allowed: false, level: null, userId: null, permissions: [] }).internalAccess, false);

@@ -3029,7 +3029,7 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
     },
     onFile: (file, forAi) => {
       setOcrFile(file);
-      if(menuImport && forAi) setMenuSelectionId("xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,c=>{const n=Math.floor(Math.random()*16);return(c==="x"?n:n&3|8).toString(16);}));
+      if(forAi) setMenuSelectionId("xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,c=>{const n=Math.floor(Math.random()*16);return(c==="x"?n:n&3|8).toString(16);}));
       if (!forAi) { setOcrIsAi(false); setOcrIsUrl(false); setOcrVisible(true); }
     },
     onCameraOpen: forAi => { if(!forAi)setOcrFile(null); setOcrIsAi(forAi); setOcrIsUrl(false); setOcrVisible(true); },
@@ -3037,15 +3037,6 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
   });
   const openImage = (camera: boolean, forAi = false) => sources.image(camera, forAi);
   const handlePdfImport = (forAi = false) => sources.pdf(forAi);
-
-  // ── OCR: launch URL import ──────────────────────────────────────────────────
-  const handleUrlImport = () => {
-    Haptics.selectionAsync().catch(() => {});
-    setOcrFile(null);
-    setOcrIsAi(false);
-    setOcrIsUrl(true);
-    setOcrVisible(true);
-  };
 
   const handleGoAiImport = async (keepSelectedFile = false) => {
     const generation = ++aiCapabilityGeneration.current;
@@ -3214,49 +3205,13 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
           <View style={c.importDividerLine} />
         </View>
 
-        {!menuImport && <>
-        <View style={c.importBtnsRow}>
-          <GoPressable testID="service-import-camera" disabled={sources.busy} onPress={()=>openImage(true)} style={c.importBtn}><Feather name="camera" size={20} color={color}/><Text style={c.importBtnLabel}>CÁMARA</Text></GoPressable>
-          <GoPressable testID="service-import-gallery" disabled={sources.busy} onPress={()=>openImage(false)} style={c.importBtn}><Feather name="image" size={20} color={color}/><Text style={c.importBtnLabel}>GALERÍA</Text></GoPressable>
-        </View>
-        {/* Import buttons */}
-        <View style={c.importBtnsRow}>
-          {/* PDF */}
-          <GoPressable
-            testID="service-import-pdf" disabled={sources.busy}
-            onPress={() => handlePdfImport()}
-            style={c.importBtn}
-          >
-            <View style={[c.importBtnIconWrap, { backgroundColor: activityColor(PURPLE) + "12" }]}>
-              <Feather name="file-text" size={20} color={activityColor(PURPLE)} />
-            </View>
-            <Text style={c.importBtnLabel}>{t("biz_import_pdf_label")}</Text>
-          </GoPressable>
-        </View>
-
-        {/* URL import — ancho completo */}
-        <GoPressable
-          testID="service-import-web" disabled={sources.busy}
-          onPress={handleUrlImport}
-          style={c.importUrlBtn}
-        >
-          <View style={[c.importBtnIconWrap, { backgroundColor: activityColor(GREEN) + "12", width: 36, height: 36, borderRadius: 10 }]}>
-            <Feather name="globe" size={17} color={activityColor(GREEN)} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={c.importBtnLabel}>{t("biz_import_link_label")}</Text>
-          </View>
-          <Feather name="chevron-right" size={16} color={activityColor(GREEN)} />
-        </GoPressable>
-
-        </>}
         <GoPressable testID="service-import-go-ai" disabled={sources.busy} accessibilityRole="button"
           onPress={()=>handleGoAiImport()}
           style={[c.importUrlBtn, { marginTop: 10, backgroundColor: GOLD + "08" }]}>
           <View style={[c.importBtnIconWrap, { backgroundColor: activityColor(GOLD) + "16", width: 36, height: 36, borderRadius: 10 }]}>
             <Feather name="message-circle" size={17} color={activityColor(GOLD)} />
           </View>
-          <View style={{ flex: 1 }}><Text style={c.importBtnLabel}>{menuImport ? (lang === "en" ? "Read menu with GO IA" : "Leer carta con GO IA") : (lang === "en" ? "By GO IA" : "Por GO IA")}</Text></View>
+          <View style={{ flex: 1 }}><Text style={c.importBtnLabel}>{menuImport ? (lang === "en" ? "Read menu with GO IA" : "Leer carta con GO IA") : (lang === "en" ? "Import with GO IA" : "Importar con GO IA")}</Text></View>
           <Feather name="chevron-right" size={16} color={activityColor(GOLD)} />
         </GoPressable>
 
@@ -3270,7 +3225,7 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
         sourceFile={ocrFile}
         isUrl={ocrIsUrl}
         isAi={ocrIsAi}
-        automaticMenu={menuImport}
+        automaticMenu
         selectionId={menuSelectionId}
         aiAvailable={goAiAvailable}
         onTryAi={()=>handleGoAiImport(true)}

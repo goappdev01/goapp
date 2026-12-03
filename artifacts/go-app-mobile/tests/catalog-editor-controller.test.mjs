@@ -66,3 +66,18 @@ test('wrapped-card geometry finds exact destination and distinguishes all three 
  assert.deepEqual(JSON.parse(JSON.stringify(catalogStructureDrop(graph,rects,'group',g,200,120))),{parentId:'',beforeId:null});
  assert.equal(catalogStructureDrop(graph,rects,'membership',m,500,700),null);
 });
+
+test('imported heading hierarchy joins an existing edited graph without moving reviewed or archived memberships',async()=>{
+ const kept={...item,id:uuid()},imported={...item,id:uuid(),kind:'service',name:'Manicura',duration:40},archived={...item,id:uuid()};
+ const graph=api.initialCatalogStructure(scope,[kept,archived],uuid);
+ graph.groups[0].name='Elegido por la empresa';graph.memberships[1].archived=true;
+ const before=JSON.stringify(graph),snapshot={...base(),graph,items:[kept,archived,imported],initialLayout:[{itemId:imported.id,category:'Belleza › Manicura'}]};
+ const c=new CatalogEditorController({read:async()=>snapshot,save:async()=>{throw Error('No write during read');}},uuid);
+ await c.load();const next=c.state.draft.graph;
+ assert.equal(JSON.stringify(graph),before);assert.equal(c.state.dirty,true);
+ assert.deepEqual(next.groups[0],graph.groups[0]);assert.deepEqual(next.memberships.slice(0,2),graph.memberships);
+ const member=next.memberships.find(m=>m.itemId===imported.id),sub=next.subgroups.find(s=>s.id===member.subgroupId);
+ assert.equal(sub.name,'Manicura');assert.equal(next.groups.find(g=>g.id===sub.groupId).name,'Belleza');
+ assert.equal(next.memberships.filter(m=>m.itemId===archived.id).length,1);
+ assert.equal(api.reconcileCatalogImports(next,snapshot.items,uuid,snapshot.initialLayout),next,'reopening must not duplicate placements');
+});

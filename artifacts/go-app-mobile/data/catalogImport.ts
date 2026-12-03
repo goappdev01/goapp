@@ -50,17 +50,17 @@ export async function extractCatalogFile(businessId: string, source: "image" | "
 /** Explicit, scoped interpretation through the existing central GO provider and cumulative ledger. */
 export async function interpretCatalogWithGoAi(businessId: string, text: string,
   file: { source: "image" | "pdf"; mime: string; content_base64: string } | null,
-  consent: boolean, scope?: CatalogOwnerScope, requestId?: string): Promise<CatalogImportCandidate[]> {
+  consent: boolean, scope?: CatalogOwnerScope, requestId?: string, url?: string): Promise<CatalogImportCandidate[]> {
   const user = await identity(businessId,scope);
   if (!consent) throw new Error("Autoriza el envío a GO IA para interpretar este catálogo.");
   const message = text.trim();
-  if (!message && !file) throw new Error("Escribe el catálogo o adjunta una fotografía o PDF.");
+  if (!message && !file && !url) throw new Error("Escribe el catálogo o selecciona una fotografía, PDF o enlace público.");
   if (message.length > 4000) throw new Error("El texto supera el límite de 4000 caracteres.");
   const capabilities = await catalogImportCapabilities(businessId,scope,true);
   if (!capabilities.goAi) throw new Error("La interpretación de catálogos con GO IA aún no está disponible. No se ha enviado nada.");
   const result = await supabaseApiRequest<{ ok: boolean; services: CatalogImportCandidate[] }>(
     `${catalogImportRoute(businessId,scope)}/ai/interpret`,
-    { method: "POST", body: JSON.stringify({ text: message, ...(file ? projectAllowedFields(file,["source","mime","content_base64"]) : {}), consent: true, ...(requestId ? {requestId} : {}) }) }, true, user);
+    { method: "POST", body: JSON.stringify({ text: message, ...(file ? projectAllowedFields(file,["source","mime","content_base64"]) : {}), ...(url ? {url} : {}), consent: true, ...(requestId ? {requestId} : {}) }) }, true, user);
   if (result?.ok !== true || !Array.isArray(result.services)) throw new Error("GO IA no ha devuelto un catálogo revisable. No se guardó nada.");
   return result.services;
 }

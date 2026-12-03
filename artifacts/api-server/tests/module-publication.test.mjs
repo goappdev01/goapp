@@ -15,7 +15,7 @@ test('release boundaries: discovery, direct writes, internal authorization and p
     for(const route of ['/bookings/timeline','/bookings/catalog','/catalog/quote','/booking-discounts/quote','/booking-discounts/prices'])router.post(route,(_req,res)=>res.json({routed:true}));
     router.get('/booking-availability',(_req,res)=>res.json({slots:[]}));router.use(business);export default router;`,
     resolveDir: process.cwd(), loader: 'ts' }, outfile, bundle: true, platform: 'node', format: 'esm',
-    alias: { '@workspace/api-zod': path.resolve('../../lib/api-zod/src/module-publication.ts') },
+    alias: { '@workspace/api-zod': path.resolve('../../lib/api-zod/src/index.ts') },
     banner: { js: "import {createRequire} from 'node:module';const require=createRequire(import.meta.url);" } });
   const { default: router } = await import(pathToFileURL(outfile));
   const { default: express } = await import('express');
@@ -78,6 +78,17 @@ test('release boundaries: discovery, direct writes, internal authorization and p
     await t.test('hairdresser enters existing booking handlers without changing its contract', async () => {
       assert.equal((await post('/bookings/timeline', hair)).status, 200); assert.equal((await post('/bookings/catalog', hair)).status, 200);
       assert.equal((await get(`/booking-availability?business_id=${hair}`)).status, 200);
+    });
+    await t.test('nails pilot uses the same server publication gate, preserves booking-enabled restriction and explicit closure',async()=>{
+      const previous=businesses[1].ui_metadata.category;
+      try{
+        businesses[1].ui_metadata.category='Belleza Uñas';
+        for(const route of ['/bookings/timeline','/bookings/catalog','/catalog/quote'])assert.equal((await post(route,restaurant)).status,200);
+        assert.equal((await get(`/booking-availability?business_id=${restaurant}`)).status,200);
+        businesses[1].booking_enabled=false;assert.equal((await post('/bookings/timeline',restaurant)).status,404);businesses[1].booking_enabled=true;
+        process.env.GO_MODULE_PUBLICATION=JSON.stringify({version:1,audience:'pilot',stages:{'reservas.unas':'internal','reservas.restaurante':'internal'}});
+        assert.equal((await post('/bookings/timeline',restaurant)).status,403);
+      }finally{businesses[1].ui_metadata.category=previous;businesses[1].booking_enabled=true;process.env.GO_MODULE_PUBLICATION=JSON.stringify({version:1,audience:'pilot',stages:{'reservas.restaurante':'internal'}});}
     });
     await t.test('forged role/header never authorizes hidden sectors or ADMIN metadata', async () => {
       assert.equal((await post('/bookings/timeline', restaurant, true)).status, 403);

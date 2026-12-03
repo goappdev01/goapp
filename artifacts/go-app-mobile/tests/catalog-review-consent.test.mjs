@@ -19,7 +19,7 @@ test('switching a failed or partial OCR preview to GO AI retains the photograph 
   'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:44,bottom:34})},
   '@/contexts/LanguageContext':{useLanguage:()=>({lang:'es'})},
   '@/theme/businessActivityTheme':{useBusinessActivityPresentation:styles=>({styles,color:v=>v})},
-  '@/data/catalogReview':{catalogServiceId:()=>''},
+  '@/data/catalogReview':{catalogServiceId:()=>''},'@/data/catalogMenu':evaluate('data/catalogMenu.ts'),
   '@/data/catalogImportError':{catalogImportErrorMessage:e=>e.message},
   '@/data/catalogImport':{extractCatalogFile:async()=>[{name:'Entrada reconocida',price:8.5,duration:null,description:'',needsReview:true}],
     interpretCatalogWithGoAi:async()=>{aiCalls++;return [{name:'Propuesta IA',price:9,duration:null,description:''}];}},

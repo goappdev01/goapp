@@ -83,6 +83,16 @@ const entity = (text: string) => text.replace(/&(?:nbsp|amp|quot|apos|lt|gt|#(\d
 });
 const clean = (html: string) => entity(html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim());
 
+/** Preserve explicit headings/rows for GO IA; reuse the HTTPS/DNS-pinned reader, never follow page instructions. */
+export function catalogPageText(html: string): string {
+  const safe = html.replace(/<!--[\s\S]*?-->|<(script|style|svg|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "");
+  const text = entity(safe.replace(/<\/(?:h[1-6]|p|li|tr|div|section|article)>|<br\s*\/?\s*>/gi, "\n")
+    .replace(/<[^>]*>/g, " ")).split("\n").map(line=>line.replace(/[\t ]+/g," ").trim()).filter(Boolean).join("\n");
+  if (!text || Buffer.byteLength(text)>16000)
+    throw new CatalogImportError("CATALOG_PAGE_SIZE", "La página está vacía o es demasiado extensa. Selecciona un PDF, una imagen o una sección del catálogo.");
+  return text;
+}
+
 /** Conservative extraction: only explicit price rows, never inferred values. */
 export function extractCatalogHtml(html: string): ImportedService[] {
   const safe = html.replace(/<!--[\s\S]*?-->|<(script|style|svg|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "");

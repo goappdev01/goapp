@@ -2,7 +2,7 @@
  * GoOcrImportSheet
  * ─────────────────────────────────────────────────────────────────────────────
  * Modal unificado para importar servicios desde imagen, PDF o enlace web.
- * Restauración usa solo GO IA: autorización antes de seleccionar, interpretación
+ * El asistente común usa solo GO IA: autorización antes de seleccionar, interpretación
  * automática del archivo aceptado y confirmación de productos en el mismo revisor.
  * Los lectores compartidos de otras actividades se conservan.
  *
@@ -170,6 +170,7 @@ export function GoOcrImportSheet({
   const [hintIdx,  setHintIdx]  = useState(0);
   const [url,      setUrl]      = useState("");
   const [aiText, setAiText] = useState("");
+  const [aiSource, setAiSource] = useState<"file"|"url"|"text">("file");
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [reviewError, setReviewError] = useState("");
@@ -209,6 +210,7 @@ export function GoOcrImportSheet({
       if (isAi) {
         setPhase("ai_input");
         setAiText("");
+        setUrl("");setAiSource("file");
         setPrivacyOpen(false);
       } else if (isUrl) {
         setPhase("url_input");
@@ -303,13 +305,14 @@ export function GoOcrImportSheet({
   };
 
   const handleAiInterpret = async () => {
-    if (interpretPending.current || !aiAvailable || inputBusy || (!aiText.trim() && !sourceFile)) return;
+    const aiUrl=aiSource==="url"?url.trim():undefined;
+    if (interpretPending.current || !aiAvailable || inputBusy || (!aiText.trim() && !sourceFile && !aiUrl)) return;
     interpretPending.current=true;
     const generation = ++extractionGeneration.current;
     setPhase("processing"); setErrorMsg("");
     try {
       aiRequestId.current??="xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,c=>{const n=Math.floor(Math.random()*16);return(c==="x"?n:n&3|8).toString(16);});
-      const candidates = await interpretCatalogWithGoAi(businessId, aiText, sourceFile ?? null, true,ownerScope,aiRequestId.current);
+      const candidates = await interpretCatalogWithGoAi(businessId, aiText, aiUrl?null:sourceFile ?? null, true,ownerScope,aiRequestId.current,aiUrl);
       if (generation === extractionGeneration.current) showCandidates(candidates, sourceFile ?? undefined);
     } catch (error) {
       if (generation !== extractionGeneration.current) return;
@@ -333,7 +336,7 @@ export function GoOcrImportSheet({
     if(!run || retry && !automaticInFlight.current.has(key)) {
       // Explicit retry reuses the same server idempotency key, including ambiguous connection failures.
       automaticInFlight.current.add(key);
-      run=interpretCatalogWithGoAi(businessId,"",sourceFile,true,ownerScope,selectionId);
+      run=interpretCatalogWithGoAi(businessId,aiText,sourceFile,true,ownerScope,selectionId);
       automaticRuns.current.set(key,run);
       void run.then(()=>automaticInFlight.current.delete(key),()=>automaticInFlight.current.delete(key));
       if(automaticRuns.current.size>2) automaticRuns.current.delete(automaticRuns.current.keys().next().value!);
@@ -544,29 +547,35 @@ export function GoOcrImportSheet({
       </GoPressable>
       {privacyOpen && <View testID="catalog-ai-privacy-content" style={{backgroundColor:CARD,padding:12,borderRadius:12,marginBottom:12}}>
         <Text style={{color:TEXT,fontSize:14,lineHeight:20}}>{lang === "en"
-          ? "To prepare an editable catalogue, GO sends only your instructions and selected image, or the selected PDF pages, through its server to the current processor, OpenAI. Processing starts only after the action authorised on this screen. Choose only catalogue content and exclude unnecessary personal information. Cancel or remove the attachment before interpreting. The request uses store:false; this does not guarantee zero retention by the processor. GO IA can make mistakes: check names, prices, currency and allergens before saving. Interpretation does not save products or make reservations."
-          : "Para preparar un catálogo editable, GO envía únicamente tus instrucciones y la imagen seleccionada, o las páginas seleccionadas del PDF, mediante su servidor al proveedor de procesamiento actual, OpenAI. El procesamiento solo comienza tras la acción autorizada en esta pantalla. Selecciona solo el catálogo y evita datos personales innecesarios. Puedes cancelar o quitar el adjunto antes de interpretar. La solicitud utiliza store:false; esto no garantiza retención cero por el proveedor. GO IA puede cometer errores: revisa nombres, precios, moneda y alérgenos antes de guardar. Interpretar no guarda productos ni realiza reservas."}</Text>
+          ? "To prepare an editable catalogue, GO sends only your instructions and selected image, PDF pages or public web page content through its server to the current processor, OpenAI. Processing starts only after the action authorised on this screen. Choose only catalogue content and exclude unnecessary personal information. Cancel or remove the attachment before interpreting. The request uses store:false; this does not guarantee zero retention by the processor. GO IA can make mistakes: check names, prices, currency and allergens before saving. Interpretation does not save products or make reservations."
+          : "Para preparar un catálogo editable, GO envía únicamente tus instrucciones y la imagen, las páginas del PDF o el contenido de la página web pública seleccionados, mediante su servidor al proveedor de procesamiento actual, OpenAI. El procesamiento solo comienza tras la acción autorizada en esta pantalla. Selecciona solo el catálogo y evita datos personales innecesarios. Puedes cancelar o quitar el adjunto antes de interpretar. La solicitud utiliza store:false; esto no garantiza retención cero por el proveedor. GO IA puede cometer errores: revisa nombres, precios, moneda y alérgenos antes de guardar. Interpretar no guarda productos ni realiza reservas."}</Text>
       </View>}
     </>;
 
   const renderAiInput = () => (
     <ScrollView style={s.urlScroll} contentContainerStyle={s.urlScrollContent}
       keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-      {automaticMenu && <>
+      {(automaticMenu || isAi) && <>
         <Text testID="catalog-menu-consent" style={{color:TEXT,fontSize:14,lineHeight:20,marginBottom:6}}>{lang==="en"
-          ? "By choosing Camera, Gallery or PDF, you authorise GO IA to process the file you accept. Interpretation starts automatically."
-          : "Al elegir Cámara, Galería o PDF, autorizas a GO IA a procesar el archivo que aceptes. La interpretación comenzará automáticamente."}</Text>
+          ? "By choosing Camera, Gallery or PDF, you authorise GO IA to process the file you accept automatically. For a link or instructions, processing starts when you press Interpret."
+          : "Al elegir Cámara, Galería o PDF, autorizas a GO IA a procesar automáticamente el archivo que aceptes. Para un enlace o instrucciones, el procesamiento empieza al pulsar Interpretar."}</Text>
         {renderPrivacy()}
       </>}
       <View style={{gap:8,marginBottom:12}}>
-        <GoPressable testID="catalog-ai-camera" accessibilityRole="button" disabled={inputBusy || (automaticMenu && !aiAvailable)} onPress={onChooseAiCamera} style={s.retryBtn}>
+        <GoPressable testID="catalog-ai-camera" accessibilityRole="button" disabled={inputBusy || !aiAvailable} onPress={()=>{setAiSource("file");return onChooseAiCamera?.();}} style={s.retryBtn}>
           <Feather name="camera" size={18} color={sourceColor}/><Text style={s.retryBtnTxt}>{lang === "en" ? "Take photo" : "Fotografiar"}</Text>
         </GoPressable>
-        <GoPressable testID="catalog-ai-photo" accessibilityRole="button" disabled={inputBusy || (automaticMenu && !aiAvailable)} onPress={onChooseAiImage} style={s.retryBtn}>
+        <GoPressable testID="catalog-ai-photo" accessibilityRole="button" disabled={inputBusy || !aiAvailable} onPress={()=>{setAiSource("file");return onChooseAiImage?.();}} style={s.retryBtn}>
           <Feather name="image" size={18} color={sourceColor}/><Text style={s.retryBtnTxt}>{lang === "en" ? "Choose from gallery" : "Seleccionar imagen de galería"}</Text>
         </GoPressable>
-        <GoPressable testID="catalog-ai-pdf" accessibilityRole="button" disabled={inputBusy || (automaticMenu && !aiAvailable)} onPress={onChooseAiPdf} style={s.retryBtn}>
+        <GoPressable testID="catalog-ai-pdf" accessibilityRole="button" disabled={inputBusy || !aiAvailable} onPress={()=>{setAiSource("file");return onChooseAiPdf?.();}} style={s.retryBtn}>
           <Feather name="file-text" size={18} color={sourceColor}/><Text style={s.retryBtnTxt}>{lang === "en" ? "Attach PDF" : "Adjuntar PDF"}</Text>
+        </GoPressable>
+        <GoPressable testID="catalog-ai-web" accessibilityRole="button" disabled={inputBusy || !aiAvailable} onPress={()=>{onRemoveAiFile?.();setAiSource("url");aiRequestId.current=undefined;}} style={s.retryBtn}>
+          <Feather name="globe" size={18} color={sourceColor}/><Text style={s.retryBtnTxt}>{lang==="en"?"Public web link":"Enlace web público"}</Text>
+        </GoPressable>
+        <GoPressable testID="catalog-ai-instructions" accessibilityRole="button" disabled={inputBusy || !aiAvailable} onPress={()=>{onRemoveAiFile?.();setAiSource("text");aiRequestId.current=undefined;}} style={s.retryBtn}>
+          <Feather name="edit-3" size={18} color={sourceColor}/><Text style={s.retryBtnTxt}>{lang==="en"?"Write or dictate instructions":"Escribir o dictar instrucciones"}</Text>
         </GoPressable>
       </View>
       {!!sourceFile && <View style={{ flexDirection:"row",alignItems:"center",gap:8,marginBottom:12 }}>
@@ -575,7 +584,10 @@ export function GoOcrImportSheet({
           <Feather name="x" size={18} color={GRAY}/>
         </GoPressable>
       </View>}
-      {!automaticMenu && <>
+      {aiSource==="url" && <TextInput testID="catalog-ai-url" value={url} onChangeText={value=>{setUrl(value);aiRequestId.current=undefined;}}
+        style={[s.svcNameInput,{marginBottom:12}]} accessibilityLabel={lang==="en"?"Public HTTPS catalogue link":"Enlace HTTPS público del catálogo"}
+        placeholder="https://" placeholderTextColor={DIM} autoCapitalize="none" autoCorrect={false} keyboardType="url" maxLength={2048}/>}
+      {(aiSource!=="file" || !automaticMenu) && <>
       <Text style={{color:TEXT,fontSize:14,marginBottom:6}}>{lang === "en" ? "Optional instructions · type or dictate" : "Instrucciones opcionales · escribe o dicta"}</Text>
       <TextInput testID="catalog-ai-text" style={[s.svcNameInput,{minHeight:88,textAlignVertical:"top",marginBottom:12}]}
         multiline maxLength={4000} value={aiText} onChangeText={value=>{aiRequestId.current=undefined;setAiText(value);}}
@@ -586,15 +598,13 @@ export function GoOcrImportSheet({
       <Text testID="catalog-ai-consent-notice" style={{color:TEXT,fontSize:13,lineHeight:19,marginBottom:6}}>{lang === "en"
         ? "By pressing Interpret with GO IA, you authorise processing of the selected content."
         : "Al pulsar Interpretar con GO IA, autorizas el procesamiento del contenido seleccionado"}</Text>
-      {renderPrivacy()}
       </>}
       {!aiAvailable && <Text accessibilityRole="alert" style={{ color: GRAY, fontSize: 13, marginBottom: 14 }}>
-        {automaticMenu ? (lang==="en"?"GO IA is unavailable. Try later or add products manually. Nothing was sent or saved.":"GO IA no está disponible. Inténtalo más tarde o añade los productos manualmente. No se ha enviado ni guardado nada.") : (lang === "en" ? "GO IA catalogue interpretation is not active. Nothing has been sent or saved. Use photo, PDF or web import instead."
-          : "La interpretación de catálogos con GO IA no está activa. No se ha enviado ni guardado nada. Puedes usar fotografía, PDF o web.")}
+        {lang==="en"?"GO IA is unavailable. Try later or enter the catalogue manually. Nothing was sent or saved.":"GO IA no está disponible. Inténtalo más tarde o introduce el catálogo manualmente. No se ha enviado ni guardado nada."}
       </Text>}
-      {!automaticMenu && <GoPressable testID="catalog-ai-interpret" accessibilityRole="button" onPress={handleAiInterpret}
-        disabled={!aiAvailable || inputBusy || (!aiText.trim() && !sourceFile)}
-        style={[s.analyzeBtn, (!aiAvailable || inputBusy || (!aiText.trim() && !sourceFile)) && s.analyzeBtnDisabled]}>
+      {(aiSource!=="file" || !automaticMenu) && <GoPressable testID="catalog-ai-interpret" accessibilityRole="button" onPress={handleAiInterpret}
+        disabled={!aiAvailable || inputBusy || (aiSource==="url"?!url.trim():!aiText.trim()&&!sourceFile)}
+        style={s.analyzeBtn}>
         <Feather name="message-circle" size={15} color="#fff" />
         <Text style={s.analyzeBtnTxt}>{lang === "en" ? "Interpret with GO IA" : "Interpretar con GO IA"}</Text>
       </GoPressable>}
@@ -613,7 +623,7 @@ export function GoOcrImportSheet({
     : (isUrl ? "Analizando enlace" : isPdf ? "Leyendo PDF"  : "Analizando imagen");
 
   const renderProcessing = () => automaticMenu ? <View style={s.processingWrap}>
-    <Text accessibilityLiveRegion="polite" testID="catalog-menu-processing" style={s.processingTitle}>{lang==="en"?"GO IA is interpreting your menu…":"GO IA está interpretando tu carta…"}</Text>
+    <Text accessibilityLiveRegion="polite" testID="catalog-menu-processing" style={s.processingTitle}>{defaultKind==="product"?(lang==="en"?"GO IA is interpreting your menu…":"GO IA está interpretando tu carta…"):(lang==="en"?"GO IA is interpreting your catalogue…":"GO IA está interpretando tu catálogo…")}</Text>
   </View> : (
     <View style={s.processingWrap}>
       <View style={s.docOuter}>
