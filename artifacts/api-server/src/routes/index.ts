@@ -2,6 +2,8 @@ import { Router, type IRouter } from "express";
 import healthRouter from "./health";
 import bookingAssistantRouter from "./booking-assistant";
 import supabaseRouter from "./supabase";
+import bookingVerificationRouter from "./bookingVerification";
+import bookingNegotiationRouter from "./bookingNegotiation";
 
 import managementRouter from "./management";
 import adminRouter from "./admin";
@@ -12,6 +14,8 @@ router.use(healthRouter);
 router.use("/supabase/admin", adminRouter);
 router.use("/booking-assistant", bookingAssistantRouter);
 router.use("/supabase/manage", managementRouter);
+router.use("/supabase", bookingVerificationRouter);
+router.use("/supabase", bookingNegotiationRouter);
 router.use("/supabase", supabaseRouter);
 
 export default router;

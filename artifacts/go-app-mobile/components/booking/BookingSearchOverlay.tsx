@@ -47,7 +47,6 @@ import { trSector } from "@/data/goSectorTranslations";
 import { syncBookingToGoLog } from "@/lib/goLogBridge";
 import { formatISODate, getToday } from "@/lib/time";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { MyBookingsList } from "@/components/booking/MyBookingsList";
 import type { DemoBookingRepository } from "@/data/demoBookingRepository";
 
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get("window");
@@ -329,6 +328,8 @@ export type BookingSearchOverlayProps = {
   /** ↓↓ Cierra TODO el flujo y vuelve al Landing directamente (sin pasos intermedios). */
   onDismissAll?: () => void;
   onBookingConfirmed?: (booking: Booking, business: Business, item: BookableItem, professionalName?: string) => void;
+  /** The caller projects its calendar/list/Landing directly from the reservation repository. */
+  canonicalCustomerBookings?: boolean;
   externalBorderColor?: string;
   onProviderSelected?: (business: Business | null) => void;
   /** Llamado inmediatamente cuando se crea un HOLD — permite refrescar contadores sin esperar al polling */
@@ -346,6 +347,7 @@ export function BookingSearchOverlay({
   onClose,
   onDismissAll,
   onBookingConfirmed,
+  canonicalCustomerBookings = false,
   onProviderSelected,
   onHoldCreated,
   onGoToBooking,
@@ -801,7 +803,7 @@ export function BookingSearchOverlay({
         setActiveHold(null);
       } else {
         onBookingConfirmed?.(confirmed, selectedBusiness, selectedItem, proNameForLog);
-        syncBookingToGoLog(confirmed, selectedBusiness, selectedItem, proNameForLog, proIdForLog).catch(() => {});
+        if (!canonicalCustomerBookings) syncBookingToGoLog(confirmed, selectedBusiness, selectedItem, proNameForLog, proIdForLog).catch(() => {});
       }
       goToStep("confirmed", "forward");
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -1004,16 +1006,6 @@ export function BookingSearchOverlay({
 
                 {/* ── Dock de interacción — primero en DOM → fondo visual con column-reverse ── */}
                 <View style={[s.actionDock, { paddingBottom: keyboardVisible ? 8 : Math.max(insets.bottom, 16) }]}>
-
-                  <MyBookingsList
-                    demoRepository={demoRepository}
-                    visible={
-                      !keyboardVisible &&
-                      query.length === 0 &&
-                      !selectedCategory &&
-                      !selectedSubCategory
-                    }
-                  />
 
                   {/* Grid de categorías / subcategorías — prioridad principal */}
                   {!keyboardVisible && query.length === 0 && (
@@ -1710,7 +1702,7 @@ export function BookingSearchOverlay({
                       const dateISO = confirmedBooking.startDatetime.slice(0, 10);
                       const timeHHMM = confirmedBooking.startDatetime.slice(11, 16);
                       if (demoRepository) onDemoGoToBooking?.(dateISO, timeHHMM, demoRepository.getCustomerEntries().find(entry => entry.reservationId === confirmedBooking.id)?.id ?? `demo_customer_${confirmedBooking.id}`);
-                      else onGoToBooking?.(dateISO, timeHHMM, `go_booking_cli_${confirmedBooking.id}`);
+                      else onGoToBooking?.(dateISO, timeHHMM, canonicalCustomerBookings ? `go_booking_${confirmedBooking.id}` : `go_booking_cli_${confirmedBooking.id}`);
                     }
                     handleClose();
                   }}

@@ -59,12 +59,24 @@ export type AvailabilityWindow = {
   active: boolean;
 };
 
+export type BookingChangeProposal = {
+  id: string; proposedBy: "customer" | "business";
+  dateISO: string; date: string; time: string; duration: string; proposedAt: number;
+  originalDateISO: string; originalDate: string; originalTime: string; originalDuration: string;
+  originalStartDatetime: string; originalEndDatetime: string;
+  financialAcceptanceRequired: boolean; proposerAcceptedFinancialTerms: boolean;
+};
+export type BookingChangeEvent = { proposal: BookingChangeProposal; outcome: "accepted" | "rejected" | "countered" | "cancelled"; actor: "customer" | "business"; at: number };
 export type Booking = {
+  changeRevision?:number;
+  serverStatus?:string;
+  receipt?:{customerName?:string;businessName?:string;address?:string;timezone?:string;serviceName?:string;staffName?:string};
   id: string;
   businessId: string;
   bookableItemId: string;
   customerId: string;
   staffId?: string;      // ID del profesional asignado; undefined = sin preferencia / "cualquiera"
+  startInstant?:string;endInstant?:string;
   startDatetime: string; // ISO
   endDatetime: string; // ISO
   unitsReserved: number;
@@ -72,6 +84,8 @@ export type Booking = {
   status: BookingStatus;
   holdExpiresAt?: string; // ISO — only for HOLD status
   paymentStatus: "none" | "pending" | "paid";
+  changeProposal?: BookingChangeProposal;
+  changeHistory?: BookingChangeEvent[];
   goEntryId?: string; // linked GO entry id
   slotKey?: string;   // clave única: businessId|staffId|date|startTime|endTime
   notes?: string;
@@ -290,6 +304,8 @@ type RemoteBooking = {
   ends_at: string;
   status: "PENDING" | "CONFIRMED" | "CANCELLED" | "COMPLETED" | "NO_SHOW";
   notes?: string | null;
+  change_proposal?: BookingChangeProposal;change_history?: BookingChangeEvent[];change_revision?: number;
+  customer_name?:string;business_name?:string;business_address?:string;business_timezone?:string;service_name?:string;staff_name?:string;
 };
 
 function mapRemoteBusiness(row: RemoteBusiness): Business {
@@ -347,6 +363,7 @@ function mapRemoteBooking(row: RemoteBooking): Booking {
     bookableItemId: row.service_id,
     customerId: row.customer_id,
     staffId: row.staff_id ?? undefined,
+    startInstant:row.starts_at,endInstant:row.ends_at,
     startDatetime: startsAt,
     endDatetime: endsAt,
     unitsReserved: 1,
@@ -354,6 +371,9 @@ function mapRemoteBooking(row: RemoteBooking): Booking {
     status,
     paymentStatus: "none",
     notes: row.notes ?? undefined,
+    changeProposal: row.change_proposal ?? undefined,changeHistory: row.change_history,changeRevision:Number(row.change_revision ?? 0),
+    serverStatus:row.status,
+    receipt:{customerName:row.customer_name,businessName:row.business_name,address:row.business_address,timezone:row.business_timezone,serviceName:row.service_name,staffName:row.staff_name},
     slotKey: getBookingSlotKey({
       businessId: row.business_id,
       staffId: row.staff_id ?? undefined,
@@ -398,6 +418,7 @@ async function createRemoteBooking(candidate: Omit<Booking, "id"> & { id?: strin
   );
   const row = Array.isArray(payload) ? payload[0] : payload;
   if (!row?.id) throw new BookingApiError("Supabase devolvió una reserva inválida.", 502);
+  notifyBookingUpdated();
   return mapRemoteBooking(row);
 }
 
@@ -849,6 +870,7 @@ export async function cancelBooking(id: string): Promise<void> {
   }
   const all = await loadAll<Booking>(KEY_BOOKINGS);
   await saveAll(KEY_BOOKINGS, all.map(b => b.id === id ? { ...b, status: "CANCELLED" as BookingStatus } : b));
+  notifyBookingUpdated();
 }
 
 export async function updateBookingStatus(id: string, status: BookingStatus): Promise<void> {
@@ -2659,6 +2681,28 @@ export function computeRefundInfo(
 export async function getLiveCustomerBookings(): Promise<Booking[]> {
   const customerId = await getAuthenticatedUserId();
   if (!customerId) throw new BookingAuthenticationError();
-  const rows = await supabaseApiRequest<RemoteBooking[]>("/supabase/bookings", {}, true);
+  const rows = await supabaseApiRequest<RemoteBooking[]>("/supabase/bookings?negotiation=1", {}, true);
   return rows.filter(row => row.customer_id === customerId).map(mapRemoteBooking);
+}
+
+const bookingUpdateListeners=new Set<()=>void>();
+export function subscribeBookingUpdates(listener:()=>void){bookingUpdateListeners.add(listener);return()=>{bookingUpdateListeners.delete(listener);};}
+export function notifyBookingUpdated(){for(const listener of bookingUpdateListeners)listener();}
+/** No local-success fallback: real negotiation requires an authenticated server transaction. */
+export async function changeBookingRequest(id:string,operation:"propose"|"accept"|"reject"|"cancel"|"confirm",input:{dateISO?:string;date?:string;time?:string;proposalId?:string;expectedRevision?:number;acceptFinancialTerms?:boolean},expectedUserId:string):Promise<Booking>{
+ if(!isRemoteBookingId(id))throw new BookingApiError("Esta reserva necesita su repositorio original.",400);
+ try{
+  const row=await supabaseApiRequest<RemoteBooking>("/supabase/bookings/"+encodeURIComponent(id)+"/change",{method:"POST",body:JSON.stringify({operation,expectedRevision:input.expectedRevision ?? 0,...input})},true,expectedUserId);
+  const booking=mapRemoteBooking(row);notifyBookingUpdated();return booking;
+ }catch(error){
+  if(error instanceof BookingApiError && (error.status===501 || error.status===404 && error.code!=="BOOKING_NOT_FOUND"))throw new BookingApiError("El servidor todavía no permite negociar esta reserva. Su fecha y sus pagos siguen intactos.",error.status);
+  throw error;
+ }
+}
+
+/** Caller-scoped business read of the same rows; ownership remains server-authoritative. */
+export async function getLiveBusinessBookings(businessId:string):Promise<Booking[]>{
+ if(!isRemoteBookingId(businessId))throw new BookingApiError("Empresa real no válida.",400);
+ const rows=await supabaseApiRequest<RemoteBooking[]>("/supabase/bookings?negotiation=1&business_id="+encodeURIComponent(businessId),{},true);
+ return rows.filter(row=>row.business_id===businessId).map(mapRemoteBooking);
 }
