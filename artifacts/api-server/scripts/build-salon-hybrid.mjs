@@ -209,4 +209,6 @@ for(const kind of process.argv.includes('--rapid-only')?['rapid']:['hybrid','rap
  products.push({kind,id,versionId,directory,sha256:digest,bytes:bytes.length});console.log(JSON.stringify(products.at(-1)));
 }
 if(hash(await fs.readFile(path.join(modelDir,'model.glb')))!==original.sha256)throw Error('Original changed');
-await fs.writeFile(path.join(out,'RESULT.json'),JSON.stringify({products,sourceModelUnchanged:true,providerCalls:0,incidentsMigrated:false},null,2),{flag:'wx'});
+try{await fs.writeFile(path.join(out,'RESULT.json'),JSON.stringify({products,sourceModelUnchanged:true,providerCalls:0,incidentsMigrated:false},null,2),{flag:'wx'});}
+catch(error){if(error.code!=='EEXIST')throw error;const prior=await read(path.join(out,'RESULT.json'));
+ if(JSON.stringify(prior.products.map(p=>[p.id,p.sha256]))!==JSON.stringify(products.map(p=>[p.id,p.sha256])))throw Error('Different existing result; preserve both in separate outputs');}
