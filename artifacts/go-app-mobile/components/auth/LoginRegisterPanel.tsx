@@ -1,5 +1,6 @@
-import { notifySessionChanged } from "@/lib/sessionEvents";
-import React, { useRef, useState } from "react";
+import { mobileSession } from "@/lib/mobileSession";
+import { sessionFromPayload } from "@/lib/sessionManager";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
@@ -13,7 +14,6 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { LinearGradient } from "expo-linear-gradient";
 import { StatusBar } from "expo-status-bar";
 import { Feather } from "@expo/vector-icons";
@@ -140,6 +140,13 @@ export function LoginRegisterPanel({
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
+  const [choosingRole, setChoosingRole] = useState(false);
+  const showRoleFlow = userAccountType === null || choosingRole;
+  // Closing the selector discards only its local presentation state, not the account.
+  useEffect(() => {
+    if (!visible) { setChoosingRole(false); setAuthStep("role"); }
+  }, [visible]);
+
   const ROLE_OPTIONS = getRoleOptions(t);
 
   const onCloseRef = useRef(onClose);
@@ -228,17 +235,14 @@ export function LoginRegisterPanel({
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error_description ?? payload.msg ?? payload.error ?? "No se pudo autenticar la cuenta.");
-      if (payload.access_token) {
-        await AsyncStorage.setItem("go_supabase_session_v1", JSON.stringify({
-          access_token: payload.access_token,
-          refresh_token: payload.refresh_token ?? null,
-          user: payload.user ?? null,
-        }));
+      const session = sessionFromPayload(payload);
+      if (session) {
+        if (!await mobileSession.save(session, selectedRole)) return;
       } else if (authMode === "register") {
         setAuthError("Revisa tu correo para confirmar la cuenta y después inicia sesión.");
         return;
       }
-      notifySessionChanged();
+      if (!session) throw new Error("No se recibió una sesión válida.");
       onSetAccountType(selectedRole);
       setAuthStep("role");
     } catch (error) {
@@ -273,9 +277,12 @@ export function LoginRegisterPanel({
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    AsyncStorage.removeItem("go_supabase_session_v1").then(notifySessionChanged).catch(() => {});
+    try { if (!await mobileSession.logout()) return; } catch {
+      setAuthError("No se pudo cerrar la sesión local. Inténtalo de nuevo.");
+      return;
+    }
     onSetAccountType(null);
     setAuthStep("role");
   };
@@ -350,7 +357,7 @@ export function LoginRegisterPanel({
             <Feather name="zap" size={12} color="#4A80BD" />
             <Text style={s.goPillTxt}>GO</Text>
           </View>
-          {userAccountType !== null && (
+          {!showRoleFlow && userAccountType !== null && (
             <View style={[s.rolePill, { backgroundColor: `${accentColor}15`, borderColor: `${accentColor}40` }]}>
               <View style={[s.roleDot, { backgroundColor: accentColor }]} />
               <Text style={[s.rolePillTxt, { color: accentColor }]}>
@@ -361,7 +368,7 @@ export function LoginRegisterPanel({
         </View>
 
         {/* ── AUTH: credentials ── */}
-        {userAccountType === null && authStep === "credentials" && (
+        {showRoleFlow && authStep === "credentials" && (
           <ScrollView style={s.scroll} contentContainerStyle={s.authScroll} keyboardShouldPersistTaps="handled">
             <View style={s.authForm}>
               <View style={s.welcomeIcon}>
@@ -395,7 +402,7 @@ export function LoginRegisterPanel({
         )}
 
         {/* ── SETUP: no account ── */}
-        {userAccountType === null && authStep === "role" && (
+        {showRoleFlow && authStep === "role" && (
           <>
             <ScrollView
               style={s.scroll}
@@ -460,7 +467,7 @@ export function LoginRegisterPanel({
         )}
 
         {/* ── ACTIVE ACCOUNT ── */}
-        {userAccountType !== null && (
+        {!showRoleFlow && userAccountType !== null && (
           <View style={{ flex: 1 }}>
 
             {/* ── TOP: spacer visual — nada interactivo arriba ── */}
@@ -559,7 +566,7 @@ export function LoginRegisterPanel({
               {/* Cambiar tipo · Cerrar sesión */}
               <View style={s.secondaryRow}>
                 <TouchableOpacity
-                  onPress={() => { Haptics.selectionAsync().catch(() => {}); onSetAccountType(null); }}
+                  onPress={() => { Haptics.selectionAsync().catch(() => {}); setChoosingRole(true); setAuthStep("role"); }}
                   activeOpacity={0.8}
                   style={s.secondaryBtn}
                 >
@@ -582,7 +589,7 @@ export function LoginRegisterPanel({
         )}
 
         {/* FAB close — draggable, posición guardada por pantalla */}
-        <DraggableFAB
+        {userAccountType !== null && <DraggableFAB
           screenKey="login-register"
           buttonKey="main"
           initialRight={20}
@@ -595,7 +602,7 @@ export function LoginRegisterPanel({
               <Feather name="chevron-down" size={13} color="rgba(255,255,255,0.90)" style={{ marginTop: -5 }} />
             </View>
           </TouchableOpacity>
-        </DraggableFAB>
+        </DraggableFAB>}
 
         <LinearGradient
           colors={["transparent", "rgba(0,0,0,0.04)"]}

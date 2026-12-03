@@ -1,5 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { expandSearchTerms, normalize } from "./goSearchAliases";
+import { getMobileRequestSession, mobileSession } from "../lib/mobileSession";
+import type { Recovery } from "../lib/sessionManager";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -161,12 +163,6 @@ const KEY_AVAILABILITY_WINDOWS = "go_availability_windows_v1";
 const KEY_BOOKINGS = "go_bookings_v1";
 const KEY_MANUAL_BLOCKS = "go_manual_blocks_v1";
 const KEY_STAFF = "go_staff_v1";
-const KEY_SUPABASE_SESSION = "go_supabase_session_v1";
-
-type StoredSupabaseSession = {
-  access_token?: string;
-  user?: { id?: string };
-};
 
 export class BookingApiError extends Error {
   readonly status: number;
@@ -187,18 +183,9 @@ export class BookingAuthenticationError extends BookingApiError {
   }
 }
 
-async function getStoredSession(): Promise<StoredSupabaseSession | null> {
-  try {
-    const raw = await AsyncStorage.getItem(KEY_SUPABASE_SESSION);
-    return raw ? (JSON.parse(raw) as StoredSupabaseSession) : null;
-  } catch {
-    return null;
-  }
-}
-
 export async function getAuthenticatedUserId(): Promise<string | null> {
-  const session = await getStoredSession();
-  return session?.user?.id ?? null;
+  const recovery = await getMobileRequestSession();
+  return recovery.session?.user?.id ?? null;
 }
 
 function getApiBase(): string {
@@ -210,11 +197,12 @@ function getApiBase(): string {
 
 async function performSupabaseRequest<T>(
   path: string,
-  init: RequestInit = {},
-  requireToken = false,
-  session: StoredSupabaseSession | null = null,
+  init: RequestInit,
+  requireToken: boolean,
+  recovery: Recovery,
 ): Promise<T> {
-  const token = session?.access_token;
+  assertRequestSessionCurrent(recovery);
+  const token = recovery.session?.access_token;
   if (requireToken && !token) throw new BookingAuthenticationError();
 
   const headers = new Headers(init.headers);
@@ -226,6 +214,7 @@ async function performSupabaseRequest<T>(
 
   const response = await fetch(`${getApiBase()}${path}`, { ...init, headers });
   const body = await response.text();
+  assertRequestSessionCurrent(recovery);
   let payload: unknown = null;
   try {
     payload = body ? JSON.parse(body) : null;
@@ -246,11 +235,24 @@ async function performSupabaseRequest<T>(
 }
 
 let managementWrites: Promise<unknown> = Promise.resolve();
-async function supabaseApiRequest<T>(path: string, init: RequestInit = {}, requireToken = false, expectedUserId?: string): Promise<T> {
-  const session = await getStoredSession();
-  if (expectedUserId && session?.user?.id !== expectedUserId) throw new BookingAuthenticationError();
-  const run = () => performSupabaseRequest<T>(path, init, requireToken, session);
-  if (path.startsWith("/supabase/manage") && init.method && init.method !== "GET") {
+function assertRequestSessionCurrent(recovery: Recovery): void {
+  if (!mobileSession.isCurrent(recovery)) {
+    throw new BookingApiError("La sesión ha cambiado. Vuelve a intentarlo.", 409, "SESSION_CHANGED");
+  }
+}
+async function supabaseApiRequest<T>(path: string, init: RequestInit = {}, requireToken = false, expectedUserId?: string, recovered?: Recovery): Promise<T> {
+  const authority = recovered ?? await getMobileRequestSession();
+  const queuedWrite = path.startsWith("/supabase/manage") && !!init.method && init.method !== "GET";
+  const run = async () => {
+    assertRequestSessionCurrent(authority);
+    // A queued write must acquire the current token when it runs, not when it was enqueued.
+    const current = queuedWrite ? await getMobileRequestSession() : authority;
+    assertRequestSessionCurrent(authority);
+    assertRequestSessionCurrent(current);
+    if (expectedUserId && current.session?.user?.id !== expectedUserId) throw new BookingAuthenticationError();
+    return performSupabaseRequest<T>(path, init, requireToken, current);
+  };
+  if (queuedWrite) {
     const result = managementWrites.then(run, run);
     managementWrites = result.catch(() => undefined);
     return result;
@@ -367,7 +369,8 @@ function remoteBookingPayload(candidate: Omit<Booking, "id"> & { id?: string }, 
 }
 
 async function createRemoteBooking(candidate: Omit<Booking, "id"> & { id?: string }): Promise<Booking> {
-  const session = await getStoredSession();
+  const recovery = await getMobileRequestSession();
+  const session = recovery.session;
   const customerId = session?.user?.id;
   if (!session?.access_token || !customerId) throw new BookingAuthenticationError();
   const payload = await supabaseApiRequest<RemoteBooking[] | RemoteBooking>(
@@ -377,6 +380,8 @@ async function createRemoteBooking(candidate: Omit<Booking, "id"> & { id?: strin
       body: JSON.stringify(remoteBookingPayload(candidate, customerId)),
     },
     true,
+    customerId,
+    recovery,
   );
   const row = Array.isArray(payload) ? payload[0] : payload;
   if (!row?.id) throw new BookingApiError("Supabase devolvió una reserva inválida.", 502);
@@ -711,19 +716,19 @@ export async function getBookings(filters?: {
 
   // Las reservas confirmadas viven en Supabase. Los HOLD locales se mantienen
   // aquí porque son exclusivamente temporales y todavía no se han confirmado.
-  const session = await getStoredSession();
-  if (session?.access_token) {
-    try {
-      const remote = await supabaseApiRequest<RemoteBooking[]>("/supabase/bookings", {}, true);
+  try {
+    const recovery = await getMobileRequestSession();
+    if (recovery.session?.access_token) {
+      const remote = await supabaseApiRequest<RemoteBooking[]>("/supabase/bookings", {}, true, undefined, recovery);
       const remoteBookings = remote.map(mapRemoteBooking);
       const remoteIds = new Set(remoteBookings.map((booking) => booking.id));
       all = [
         ...all.filter((booking) => !remoteIds.has(booking.id)),
         ...remoteBookings,
       ];
-    } catch (error) {
-      console.warn("[booking] No se pudieron cargar reservas remotas:", error);
     }
+  } catch (error) {
+    console.warn("[booking] No se pudieron cargar reservas remotas:", error);
   }
 
   if (filters?.businessId) all = all.filter((b) => b.businessId === filters.businessId);

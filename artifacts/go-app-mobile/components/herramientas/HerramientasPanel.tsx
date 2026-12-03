@@ -11,6 +11,8 @@ import {
   Dimensions,
 } from "react-native";
 import { GoDevPanel } from "@/components/dev/GoDevPanel";
+import { LandingVariantSelector } from "@/components/landing/LandingVariantSelector";
+import type { LandingVisualVariant } from "@/components/landing/landingVariant";
 import { DraggableFAB } from "../DraggableFAB";
 import { LinearGradient } from "expo-linear-gradient";
 import { Feather } from "@expo/vector-icons";
@@ -32,8 +34,10 @@ const GOLD_BDR= "rgba(196,136,58,0.35)";
 interface HerramientasPanelProps {
   visible: boolean;
   onClose: () => void;
-  handedness: "left" | "right";
-  toggleHandedness: () => void;
+  landingVariant: LandingVisualVariant;
+  onLandingVariantChange: (value: LandingVisualVariant) => void;
+  goHorizontalPosition: "left" | "center" | "right";
+  setGoHorizontalPosition: (value: "left" | "center" | "right") => void;
   uiScale: "compacto" | "estandar" | "grande";
   setUiScale: (k: "compacto" | "estandar" | "grande") => void;
   userGoPhoneDraft: string;
@@ -67,7 +71,8 @@ interface HerramientasPanelProps {
 
 export function HerramientasPanel({
   visible, onClose,
-  handedness, toggleHandedness,
+  landingVariant, onLandingVariantChange,
+  goHorizontalPosition, setGoHorizontalPosition,
   uiScale, setUiScale,
   userGoPhoneDraft, setUserGoPhoneDraft,
   phoneGoSaved, commitUserPhone,
@@ -159,6 +164,13 @@ export function HerramientasPanel({
           contentContainerStyle={{ paddingBottom: contentPadBottom }}
           keyboardShouldPersistTaps="handled"
         >
+          {__DEV__ && (
+            <LandingVariantSelector
+              value={landingVariant}
+              onChange={onLandingVariantChange}
+              onPreview={onClose}
+            />
+          )}
 
           {/* ══════════════════════════════════════════════════════════
               1 · PERSONALIZACIÓN
@@ -176,16 +188,17 @@ export function HerramientasPanel({
             <View style={[s.segRow, { marginTop: 10 }]}>
               {([
                 { k: "left"  as const, label: t("left_handed"),  icon: "←" },
+                { k: "center" as const, label: lang === "en" ? "Center" : "Centro", icon: "↔" },
                 { k: "right" as const, label: t("right_handed"), icon: "→" },
               ]).map(({ k, label, icon }) => {
-                const active = handedness === k;
+                const active = goHorizontalPosition === k;
                 return (
                   <TouchableOpacity
                     key={k}
                     onPress={() => {
-                      if (handedness !== k) {
+                      if (goHorizontalPosition !== k) {
                         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                        toggleHandedness();
+                        setGoHorizontalPosition(k);
                       }
                     }}
                     activeOpacity={0.7}

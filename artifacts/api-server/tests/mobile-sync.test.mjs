@@ -9,15 +9,16 @@ import { pathToFileURL } from 'node:url';
 test('mobile saves cloud records, preserves form fields, archives and reports failures', async () => {
  const dir=await mkdtemp(path.join(tmpdir(),'go-mobile-sync-'));
  const outfile=path.join(dir,'booking.mjs');
- const storage=new Map();globalThis.__storageMock={getItem:async k=>storage.get(k)??null,setItem:async(k,v)=>storage.set(k,v)};
+ const storage=new Map();globalThis.__storageMock={getItem:async k=>storage.get(k)??null,setItem:async(k,v)=>storage.set(k,v),multiRemove:async keys=>{for(const k of keys)storage.delete(k);}};
  await build({entryPoints:['../go-app-mobile/data/booking.ts'],outfile,bundle:true,platform:'node',format:'esm',plugins:[{name:'storage-mock',setup(b){b.onResolve({filter:/^@react-native-async-storage\/async-storage$/},()=>({path:'storage',namespace:'mock'}));b.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:'export default globalThis.__storageMock;',loader:'js'}));}}]});
  const api=await import(pathToFileURL(outfile));const original=globalThis.fetch;
  const user='11111111-1111-4111-8111-111111111111',business='22222222-2222-4222-8222-222222222222',service='33333333-3333-4333-8333-333333333333';
  storage.set('go_supabase_session_v1',JSON.stringify({access_token:'test',user:{id:user}}));
  let fail=false;let serviceRow;let writes=0,maxWrites=0;const requests=[];
  globalThis.fetch=async(url,init)=>{
+  assert.equal(new Headers(init.headers).get('Authorization'),'Bearer test');
+  if(String(url).endsWith('/supabase/auth/me'))return Response.json({user:{id:user}});
   const route=String(url).replace(/^.*\/supabase\/manage/,'');requests.push({route,init});
-  assert.equal(init.headers.get('Authorization'),'Bearer test');
   if(fail)return Response.json({error:'Sin conexión al servicio'},{status:503});
   const body=init.body?JSON.parse(init.body):null;
   if(init.method==='POST'||init.method==='PATCH'){
