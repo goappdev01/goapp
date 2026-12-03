@@ -73,6 +73,10 @@ export type SavedService = {
   catalogId?: string;
   description?: string;
   category?: string;
+  menuSectionOrder?: number;
+  menuItemOrder?: number;
+  menuSourceOrder?: number;
+  categoryConfirmed?: boolean;
   /** Bundled example reference for any business; private data URI only in DEMO. */
   photoUri?: string;
   photoUris?: string[];

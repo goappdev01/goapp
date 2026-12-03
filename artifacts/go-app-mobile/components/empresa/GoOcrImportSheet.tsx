@@ -47,6 +47,7 @@ import type { CatalogPhotoAsset } from "@/hooks/useCatalogSources";
 import { GoPressable } from "@/components/ui/GoPressable";
 import { catalogImportErrorMessage } from "@/data/catalogImportError";
 import { useBusinessActivityPresentation } from "@/theme/businessActivityTheme";
+import { assignCatalogMenuImportOrder, assignCatalogMenuOrder } from "@/data/catalogMenu";
 
 // ── Tokens ────────────────────────────────────────────────────────────────────
 
@@ -84,6 +85,10 @@ type ExtractedSvc = {
   nameHeight?: number;
   updateId?: string;
   updateName?: string;
+  menuSectionOrder?: number;
+  menuItemOrder?: number;
+  menuSourceOrder?: number;
+  categoryConfirmed?: boolean;
 };
 
 export type GoOcrImportSheetProps = {
@@ -266,14 +271,14 @@ export function GoOcrImportSheet({
   const showCandidates = (candidates: CatalogImportCandidate[], file?: NonNullable<typeof sourceFile>) => {
     setReviewError("");
     setOcrInsufficient(!isAi && !!file && (candidates.length < 2 || candidates.some(v=>v.needsReview || !v.name.trim() || v.price === null)));
-    setSvcs(candidates.map((sv, i) => ({
+    setSvcs(assignCatalogMenuOrder(candidates.map((sv, i) => ({
       id: `ex_${Date.now()}_${i}`, name: sv.name,
       priceInput: sv.price === null ? "" : String(sv.price),
       durationInput: sv.duration === null ? "" : String(sv.duration),
       description: sv.description, category: sv.category ?? "", groupCategory: sv.category ?? "", variant: sv.variant ?? "",
       kind: currentKind.current === "product" ? "product" : sv.kind ?? currentKind.current,
-      needsReview: sv.needsReview === true || !!file || isAi, selected: true,
-    })));
+      needsReview: sv.needsReview === true || !!file || isAi, selected: true, categoryConfirmed: false,
+    }))));
     setPhase("review");
   };
 
@@ -411,9 +416,19 @@ export function GoOcrImportSheet({
     setSaving(true);
     confirmPending.current=true;
     try {
-      await onImport(selected.map(s => ({ name: s.name.trim(), description: s.description,
+      const existingMenu = existingServices.filter(service=>service.duration===0).map((service,index)=>({
+        id:service.catalogId??`legacy_${index}`,title:service.name,catalogMetadata:{
+          category:service.category,menuSectionOrder:service.menuSectionOrder,menuItemOrder:service.menuItemOrder,
+          menuSourceOrder:service.menuSourceOrder,categoryConfirmed:service.categoryConfirmed,
+        },
+      }));
+      const positions=assignCatalogMenuImportOrder(selected.map(row=>({category:row.category.trim()})),existingMenu);
+      await onImport(selected.map((s,index) => ({ name: s.name.trim(), description: s.description,
         duration: s.kind === "product" ? 0 : Number(s.durationInput), price: Number(s.priceInput.replace(",", ".")), capacity: 1,
-        kind: s.kind, category: s.category.trim(), variant: s.variant.trim(), ...(s.updateId?{updateId:s.updateId}:{}), ...(s.updateName?{updateName:s.updateName}:{}) })));
+        kind: s.kind, category: s.category.trim(), variant: s.variant.trim(), categoryConfirmed: !!s.category.trim(),
+        menuSectionOrder: positions[index].menuSectionOrder, menuItemOrder: positions[index].menuItemOrder,
+        menuSourceOrder: positions[index].menuSourceOrder,
+        ...(s.updateId?{updateId:s.updateId}:{}), ...(s.updateName?{updateName:s.updateName}:{}) })));
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     } catch (error) {
       Alert.alert(lang === "en" ? "Import not saved" : "Importación no guardada",
@@ -629,6 +644,17 @@ export function GoOcrImportSheet({
     if(last?.category===category) last.rows.push(row); else groups.push({category,rows:[row]});
     return groups;
   },[]);
+  const moveReviewGroup = (rowId: string, delta: -1 | 1) => {
+    const from = reviewGroups.findIndex(group => group.rows.some(row => row.id === rowId));
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= reviewGroups.length || saving) return;
+    const next = [...reviewGroups];
+    [next[from], next[to]] = [next[to], next[from]];
+    let sourceOrder = 0;
+    setSvcs(next.flatMap((group, menuSectionOrder) => group.rows.map((row, menuItemOrder) => ({
+      ...row, groupCategory: group.category, menuSectionOrder, menuItemOrder, menuSourceOrder: sourceOrder++,
+    }))));
+  };
   const renderReview = () => (
     <Animated.View style={[s.reviewWrap, { opacity: fadeAnim }]}>
       <View style={s.reviewSubHeader}>
@@ -654,8 +680,18 @@ export function GoOcrImportSheet({
       </GoPressable>}
       <ScrollView testID="catalog-review-scroll" style={s.reviewScroll} contentContainerStyle={s.reviewScrollContent}
         keyboardDismissMode="on-drag" showsVerticalScrollIndicator keyboardShouldPersistTaps="handled">
-        {reviewGroups.map(group=><View key={group.rows[0].id}>
-          <Text accessibilityRole="header" style={s.categoryTitle}>{group.category || (lang === "en" ? "Uncategorized" : "Sin categoría")} · {group.rows.length}</Text>
+        {reviewGroups.map((group, groupIndex)=><View key={group.rows[0].id}>
+          <View style={{flexDirection:"row",alignItems:"center",gap:4}}>
+            <Text accessibilityRole="header" style={[s.categoryTitle,{flex:1}]}>{group.category || (lang === "en" ? "Uncategorized" : "Sin categoría")} · {group.rows.length}</Text>
+            <GoPressable testID={`catalog-category-up-${groupIndex}`} accessibilityRole="button" accessibilityLabel={lang === "en" ? "Move category up" : "Subir categoría"}
+              disabled={saving || groupIndex===0} onPress={()=>moveReviewGroup(group.rows[0].id,-1)} style={{minWidth:44,minHeight:44,alignItems:"center",justifyContent:"center"}}>
+              <Feather name="chevron-up" size={19} color={groupIndex===0?DIM:TEXT}/>
+            </GoPressable>
+            <GoPressable testID={`catalog-category-down-${groupIndex}`} accessibilityRole="button" accessibilityLabel={lang === "en" ? "Move category down" : "Bajar categoría"}
+              disabled={saving || groupIndex===reviewGroups.length-1} onPress={()=>moveReviewGroup(group.rows[0].id,1)} style={{minWidth:44,minHeight:44,alignItems:"center",justifyContent:"center"}}>
+              <Feather name="chevron-down" size={19} color={groupIndex===reviewGroups.length-1?DIM:TEXT}/>
+            </GoPressable>
+          </View>
           {group.rows.map(svc => {
             const index=svcs.findIndex(v=>v.id===svc.id);
             const duplicate=existingServices.find(v=>(v.duration===0)===(svc.kind==="product") && v.name.trim().toLocaleLowerCase()===(svc.variant?`${svc.name.trim()} (${svc.variant.trim()})`:svc.name.trim()).toLocaleLowerCase());
@@ -689,7 +725,8 @@ export function GoOcrImportSheet({
                 </GoPressable>}
                 <Text style={s.fieldLabel}>{lang === "en" ? "Category" : "Categoría"}</Text>
                 <TextInput testID={`catalog-category-${index}`} accessibilityLabel={lang === "en" ? "Category" : "Categoría"} style={s.detailInput}
-                  value={svc.category} onChangeText={v=>patchSvc(svc.id,{category:v})} onEndEditing={()=>patchSvc(svc.id,{groupCategory:svc.category})} editable={!saving} maxLength={80}/>
+                  value={svc.category} onChangeText={value=>patchSvc(svc.id,{category:value,groupCategory:value,categoryConfirmed:!!value.trim()})}
+                  editable={!saving} maxLength={80}/>
                 <Text style={s.fieldLabel}>{lang === "en" ? "Description (optional)" : "Descripción (opcional)"}</Text>
                 <TextInput testID={`catalog-description-${index}`} accessibilityLabel={lang === "en" ? "Description" : "Descripción"} style={s.detailInput}
                   value={svc.description} onChangeText={v=>patchSvc(svc.id,{description:v})} multiline editable={!saving} maxLength={1000}/>

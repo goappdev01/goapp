@@ -2,8 +2,12 @@ import { getAuthenticatedUserId, isCloudId, supabaseApiRequest } from "./booking
 import { projectAllowedFields } from "@workspace/api-zod";
 
 export type CatalogImportCandidate = { name: string; price: number | null; duration: number | null; description: string; category?: string; variant?: string; needsReview?: boolean; kind?: "product" | "service" };
-export type CatalogImportService = { name: string; price: number; duration: number; capacity: 1; description: string; kind?: "service" | "product"; category?: string; variant?: string; updateId?:string; updateName?:string };
+export type CatalogImportService = { name: string; price: number; duration: number; capacity: 1; description: string; kind?: "service" | "product"; category?: string; variant?: string; updateId?:string; updateName?:string;
+  menuSectionOrder?:number; menuItemOrder?:number; menuSourceOrder?:number; categoryConfirmed?:boolean; organizeSuggestion?:boolean; expectedCategory?:string;
+  expectedPrice?:number; expectedDescription?:string; expectedVariant?:string };
 export type CatalogOwnerScope = { document: string; ownerUserId: string };
+export type CatalogCategoryInput = { id: string; name: string; description?: string };
+export type CatalogCategorySuggestion = { id: string; category: string };
 export function catalogImportRoute(businessId: string, scope?: CatalogOwnerScope): string {
   if(scope) {
     if(scope.document!=="legacy"&&!isCloudId(scope.document)) throw new Error("Selecciona una empresa central válida.");
@@ -59,6 +63,28 @@ export async function interpretCatalogWithGoAi(businessId: string, text: string,
     { method: "POST", body: JSON.stringify({ text: message, ...(file ? projectAllowedFields(file,["source","mime","content_base64"]) : {}), consent: true, ...(requestId ? {requestId} : {}) }) }, true, user);
   if (result?.ok !== true || !Array.isArray(result.services)) throw new Error("GO IA no ha devuelto un catálogo revisable. No se guardó nada.");
   return result.services;
+}
+
+/** Sends only selected product names/descriptions for an editable, non-writing category proposal. */
+export async function organizeCatalogCategories(businessId:string, items:CatalogCategoryInput[], consent:boolean,
+  scope?:CatalogOwnerScope, requestId?:string):Promise<CatalogCategorySuggestion[]> {
+  const user=await identity(businessId,scope);
+  if(!consent)throw new Error("Autoriza el envío a GO IA antes de proponer categorías.");
+  if(!Array.isArray(items)||items.length<1||items.length>40||new Set(items.map(item=>item.id)).size!==items.length)
+    throw new Error("Selecciona hasta 40 productos distintos para organizarlos.");
+  const id=requestId??"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,c=>{const n=Math.floor(Math.random()*16);return(c==="x"?n:n&3|8).toString(16);});
+  const result=await supabaseApiRequest<{ok:boolean;items:CatalogCategorySuggestion[]}>(
+    `${catalogImportRoute(businessId,scope)}/ai/organize`,
+    {method:"POST",body:JSON.stringify({consent:true,requestId:id,items})},true,user);
+  if(result?.ok!==true||!Array.isArray(result.items)||result.items.length!==items.length)
+    throw new Error("GO IA no devolvió una categoría revisable para cada producto.");
+  const expected=new Set(items.map(item=>item.id)),seen=new Set<string>();
+  for(const row of result.items){
+    if(!row||typeof row.id!=="string"||!expected.has(row.id)||seen.has(row.id)||typeof row.category!=="string"||!row.category.trim()||row.category.length>80)
+      throw new Error("La propuesta de categorías no es válida. No se guardó nada.");
+    seen.add(row.id);
+  }
+  return result.items.map(row=>({id:row.id,category:row.category.trim()}));
 }
 
 export type CatalogImportUsage = { days: { day: string; method: "direct" | "ocr" | "mixed" | "pdf"; outcome: "success" | "insufficient" | "error"; count: number }[];

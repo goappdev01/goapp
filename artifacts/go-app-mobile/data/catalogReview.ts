@@ -34,7 +34,11 @@ export function mergeReviewedBusinessCatalog(config:BusinessConfig,rows:CatalogI
     if(index>=0&&!row.updateId)continue;
     const product:BookableItem={...previous,id:previous?.id??businessId+"_product_"+legacyCatalogId("",title+"|"+(row.category??"")),businessId,title,
       description:row.description,type:"product",catalogKind:"product",durationMinutes:0,price:row.price,priceKnown:true,currency:"EUR",customerCapacity:previous?.customerCapacity??1,unitQuantity:previous?.unitQuantity??1,paymentRequired:previous?.paymentRequired??false,active:previous?.active??true,visible:previous?.visible??true,
-      catalogMetadata:{...previous?.catalogMetadata,category:row.category,variant:row.variant}};
+      catalogMetadata:{...previous?.catalogMetadata,category:row.category,variant:row.variant,
+        ...(row.menuSectionOrder!==undefined?{menuSectionOrder:row.menuSectionOrder}:{}),
+        ...(row.menuItemOrder!==undefined?{menuItemOrder:row.menuItemOrder}:{}),
+        ...(row.menuSourceOrder!==undefined?{menuSourceOrder:row.menuSourceOrder}:{}),
+        categoryConfirmed:row.categoryConfirmed===true&&!!row.category?.trim()}};
     if(previous)products[products.indexOf(previous)]=product;else products.push(product);
   }
   const serviceRows=rows.filter(v=>v.kind!=="product");

@@ -60,16 +60,17 @@ test('catalog import checks owner, validates review and only confirms via authen
   const oldFetch = globalThis.fetch, oldUrl = process.env.SUPABASE_URL, oldKey = process.env.SUPABASE_PUBLISHABLE_KEY;
   const business = '11111111-1111-4111-8111-111111111111';
   const owner = '22222222-2222-4222-8222-222222222222';
-  let owns = true, rpc = [];
+  let owns = true, rpc = [], providerCalls = [];
   process.env.SUPABASE_URL = 'https://supabase.invalid'; process.env.SUPABASE_PUBLISHABLE_KEY = 'public';
   globalThis.fetch = async (url, init) => {
     const u = new URL(url);
     if (u.pathname === '/auth/v1/user') return Response.json({ id: owner });
     if (u.pathname === '/rest/v1/businesses') return Response.json(owns ? [{ id: business, verified: true, timezone: 'Europe/Madrid' }] : []);
-    if (u.pathname === '/rest/v1/rpc/go_import_catalog_services') {
+    if (u.pathname === '/rest/v1/rpc/go_import_catalog_menu_services') {
       rpc.push({ body: JSON.parse(init.body), authorization: init.headers.Authorization });
       return Response.json({ imported: 1, services: [rpc.at(-1).body.p_items[0]] });
     }
+    if (u.pathname === '/v1/responses') { providerCalls.push(JSON.parse(init.body)); return Response.json({}); }
     throw new Error(`Unexpected endpoint ${u.pathname}`);
   };
   const base = `http://127.0.0.1:${server.address().port}/businesses/${business}/catalog-import`;
@@ -91,6 +92,9 @@ test('catalog import checks owner, validates review and only confirms via authen
     assert.equal(ai.status, 503);
     assert.equal((await ai.json()).code, 'CATALOG_AI_UNAVAILABLE');
     assert.equal(rpc.length, 0, 'Unavailable GO AI cannot import or call another service');
+    assert.equal((await post('/ai/organize',{consent:false,requestId:'44444444-4444-4444-8444-444444444445',items:[{id:'p1',name:'Croquetas'}]})).status,400);
+    assert.equal((await post('/ai/organize',{consent:true,requestId:'44444444-4444-4444-8444-444444444446',items:[{id:'p1',name:'Croquetas'}]})).status,503);
+    assert.equal(providerCalls.length,0,'Category proposal uses no provider when the central budget cannot be verified');
     const result = await post('/confirm', { services: [item] });
     assert.equal(result.status, 200);
     assert.equal((await result.json()).imported, 1);
@@ -99,12 +103,128 @@ test('catalog import checks owner, validates review and only confirms via authen
     const product = { name: 'Croquetas', description: '', duration: 0, price: 8.5, capacity: 1, kind: 'product', category: 'Tapas', variant: '' };
     assert.equal((await post('/confirm', { services: [product] })).status, 200);
     assert.equal(rpc[1].body.p_items[0].kind, 'product');
+    const orderedProduct={...product,menuSectionOrder:2,menuItemOrder:4,menuSourceOrder:8,categoryConfirmed:true};
+    assert.equal((await post('/confirm',{services:[orderedProduct]})).status,200);
+    assert.deepEqual(rpc[2].body.p_items[0],orderedProduct);
   } finally {
     globalThis.fetch = oldFetch;
     if (oldUrl === undefined) delete process.env.SUPABASE_URL; else process.env.SUPABASE_URL = oldUrl;
     if (oldKey === undefined) delete process.env.SUPABASE_PUBLISHABLE_KEY; else process.env.SUPABASE_PUBLISHABLE_KEY = oldKey;
     await new Promise(resolve => server.close(resolve)); await dispose();
   }
+});
+
+test('category suggestions use the central ledger once, hide database IDs from the model, and never write products', async () => {
+  const { module: source, dispose } = await compiled('src/lib/catalogAi.ts');
+  const env = ['SUPABASE_URL','SUPABASE_PUBLISHABLE_KEY','GO_CENTRAL_AI_ENABLED','GO_CENTRAL_AI_TEST_MODE','GO_CENTRAL_AI_MODEL',
+    'OPENAI_PROJECT_ID','OPENAI_ORGANIZATION_ID','OPENAI_API_KEY','GO_CENTRAL_AI_LEDGER_SECRET','GO_AI_USAGE_ENABLED','GO_AI_USAGE_SCHEMA_VERSION'];
+  const old = Object.fromEntries(env.map(key=>[key,process.env[key]]));
+  const oldFetch=globalThis.fetch, ledger=[], provider=[];
+  Object.assign(process.env,{SUPABASE_URL:'https://supabase.invalid',SUPABASE_PUBLISHABLE_KEY:'test-public',GO_CENTRAL_AI_ENABLED:'true',
+    GO_CENTRAL_AI_TEST_MODE:'true',GO_CENTRAL_AI_MODEL:'gpt-5.4-mini',OPENAI_PROJECT_ID:'proj_test',OPENAI_ORGANIZATION_ID:'org-test',
+    OPENAI_API_KEY:'test-only-not-a-real-key',GO_CENTRAL_AI_LEDGER_SECRET:'x'.repeat(64)});
+  delete process.env.GO_AI_USAGE_ENABLED; delete process.env.GO_AI_USAGE_SCHEMA_VERSION;
+  globalThis.fetch=async(url,init)=>{
+    const target=new URL(url);
+    if(target.pathname==='/rest/v1/rpc/go_ai_test_control'){
+      const request=JSON.parse(init.body);ledger.push(request);
+      return Response.json(request.p_operation==='status'?{enabled:true,remainingMicroUsd:4_000_000}:{ok:true});
+    }
+    if(target.pathname==='/v1/responses'){
+      const request=JSON.parse(init.body);provider.push(request);
+      const input=JSON.parse(request.input);
+      const items=input.map(row=>({id:row.id,category:row.id==='product_1'?'Entrantes':'Bebidas'}));
+      return Response.json({status:'completed',model:'gpt-5.4-mini',usage:{input_tokens:50,output_tokens:20},
+        output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({items})}]}]});
+    }
+    throw new Error(`Unexpected mocked request ${target.pathname}`);
+  };
+  try{
+    const result=await source.organizeCatalogCategories('Bearer owner',{consent:true,requestId:'44444444-4444-4444-8444-444444444447',items:[
+      {id:'private-db-id-1',name:'Croquetas',description:'Patata y jamón'},
+      {id:'private-db-id-2',name:'Agua',description:''},
+    ]});
+    assert.deepEqual(result,[{id:'private-db-id-1',category:'Entrantes'},{id:'private-db-id-2',category:'Bebidas'}]);
+    assert.equal(provider.length,1);
+    assert.equal(provider[0].model,'gpt-5.4-mini');
+    assert.deepEqual(provider[0].tools,[]);
+    assert.equal(provider[0].store,false);
+    assert.deepEqual(JSON.parse(provider[0].input),[
+      {id:'product_1',name:'Croquetas',description:'Patata y jamón'},
+      {id:'product_2',name:'Agua',description:''},
+    ]);
+    assert.equal(JSON.stringify(provider[0]).includes('private-db-id-1'),false);
+    assert.deepEqual(ledger.map(row=>row.p_operation),['status','reserve','settle']);
+    assert.equal(ledger[1].p_payload.maximum,200000);
+    assert.ok(ledger[2].p_payload.cost>0);
+  }finally{
+    globalThis.fetch=oldFetch;
+    for(const key of env) if(old[key]===undefined) delete process.env[key]; else process.env[key]=old[key];
+    await dispose();
+  }
+});
+
+test('menu metadata migration preserves product identity, photos and manually confirmed category order', async () => {
+  const { PGlite } = await import('@electric-sql/pglite');
+  const db = new PGlite();
+  const business = '11111111-1111-4111-8111-111111111111';
+  const owner = '22222222-2222-4222-8222-222222222222';
+  const stranger = '33333333-3333-4333-8333-333333333333';
+  const catalogMigration = await readFile('supabase/migrations/20261201200435_go_catalog_owner_photos_reviewed_updates.sql','utf8');
+  const canonicalFunction = 'create or replace function'+catalogMigration.split('create or replace function')[1];
+  const menuMigration = await readFile('supabase/migrations/20261203123000_go_catalog_menu_order_atomic_v1.sql','utf8');
+  const save = items => db.query('select public.go_import_catalog_menu_services($1::uuid,$2::jsonb) result',[business,JSON.stringify(items)]);
+  const user = async id => { await db.exec('reset role; set role authenticated'); await db.query("select set_config('request.jwt.claim.sub',$1,false)",[id]); };
+  try {
+    await db.exec(`create role anon; create role authenticated; create schema auth;
+      create function auth.uid() returns uuid language sql stable as $$
+        select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+      grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;
+      create table public.businesses(id uuid primary key,owner_id uuid not null,verified boolean not null);
+      create table public.business_settings(business_id uuid primary key,payload jsonb not null);
+      create table public.services(id uuid primary key default gen_random_uuid(),business_id uuid not null,
+        name text not null,description text,duration_minutes integer not null,price numeric(12,2),
+        currency text not null,active boolean not null,ui_metadata jsonb not null);
+      grant usage on schema public to authenticated; grant select on public.businesses to authenticated;`);
+    await db.query('insert into public.businesses values($1,$2,true)',[business,owner]);
+    await db.query('insert into public.business_settings values($1,$2::jsonb)',[business,JSON.stringify({services:[]})]);
+    await db.exec(canonicalFunction); await db.exec(menuMigration);
+    const products=[
+      {name:'Croquetas',description:'',duration:0,price:8.5,capacity:1,kind:'product',category:'Entrantes',variant:'',menuSectionOrder:0,menuItemOrder:0,menuSourceOrder:0,categoryConfirmed:true},
+      {name:'Tortilla',description:'',duration:0,price:7,capacity:1,kind:'product',category:'Entrantes',variant:'',menuSectionOrder:0,menuItemOrder:1,menuSourceOrder:1,categoryConfirmed:true},
+      {name:'Agua',description:'',duration:0,price:2,capacity:1,kind:'product',category:'Bebidas',variant:'',menuSectionOrder:1,menuItemOrder:0,menuSourceOrder:2,categoryConfirmed:true},
+    ];
+    await user(stranger); await assert.rejects(()=>save(products),/Empresa no autorizada/);
+    await user(owner); assert.equal((await save(products)).rows[0].result.imported,3);
+    await db.exec('reset role');
+    const ordered=(await db.query("select name,ui_metadata->>'menuSectionOrder' section_order,ui_metadata->>'menuItemOrder' item_order from services where business_id=$1 order by name",[business])).rows;
+    assert.deepEqual(ordered.map(row=>[row.name,row.section_order,row.item_order]),[
+      ['Agua','1','0'],['Croquetas','0','0'],['Tortilla','0','1'],
+    ]);
+    const prior=(await db.query("select id from services where name='Croquetas'")).rows[0].id;
+    const photo='go-storage:'+business+'/44444444-4444-4444-8444-444444444444.jpg';
+    await db.query('update public.services set ui_metadata=ui_metadata||$1::jsonb where id=$2',[JSON.stringify({photoUri:photo,photoUris:[photo,'demo-catalog:croquetas'],categoryConfirmed:true}),prior]);
+    await user(owner);
+    const duplicate={...products[0],menuSectionOrder:9,menuItemOrder:0,menuSourceOrder:9};
+    assert.equal((await save([duplicate])).rows[0].result.imported,0);
+    await db.exec('reset role');
+    const preserved=(await db.query('select id,name,price,ui_metadata from services where id=$1',[prior])).rows[0];
+    assert.equal(preserved.id,prior); assert.equal(preserved.ui_metadata.photoUri,photo); assert.deepEqual(preserved.ui_metadata.photoUris,[photo,'demo-catalog:croquetas']);
+    assert.equal(preserved.ui_metadata.menuSectionOrder,0); assert.equal(preserved.ui_metadata.menuItemOrder,0);
+    await user(owner);
+    const suggestion={...products[0],name:'Croquetas de prueba',updateName:'Croquetas',category:'Postres',expectedCategory:'Entrantes',
+      expectedPrice:8.5,expectedDescription:'',expectedVariant:'',organizeSuggestion:true,menuSectionOrder:2,menuItemOrder:0,menuSourceOrder:3};
+    await assert.rejects(()=>save([suggestion]),/El catálogo cambió/);
+    await db.exec('reset role');
+    const final=(await db.query('select id,name,ui_metadata from services where id=$1',[prior])).rows[0];
+    assert.equal(final.id,prior);assert.equal(final.name,'Croquetas');assert.equal(final.ui_metadata.category,'Entrantes');
+    await db.query("update public.services set price=8.75,ui_metadata=ui_metadata||'{\"categoryConfirmed\":false}'::jsonb where id=$1",[prior]);
+    await user(owner);
+    await assert.rejects(()=>save([{...suggestion,category:'Postres',menuSectionOrder:2,expectedPrice:8.5}]),/El catálogo cambió/);
+    await db.exec('reset role');
+    const stale=(await db.query('select id,price,ui_metadata from services where id=$1',[prior])).rows[0];
+    assert.equal(stale.id,prior);assert.equal(Number(stale.price),8.75);assert.equal(stale.ui_metadata.category,'Entrantes');
+  } finally { await db.close(); }
 });
 
 test('atomic import preserves prior services, skips duplicates and rolls back an invalid batch', async () => {

@@ -3076,6 +3076,8 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
     const result = await confirmCatalogImport(config.businessId, newServices.map(service => ({
       name: service.name, description: service.description ?? "", price: service.price,
       duration: service.duration, capacity: 1, kind: service.kind, category: service.category, variant: service.variant, updateName:service.updateName,
+      menuSectionOrder:service.menuSectionOrder, menuItemOrder:service.menuItemOrder, menuSourceOrder:service.menuSourceOrder,
+      categoryConfirmed:service.categoryConfirmed,
     })));
     reloadConfig();
     setOcrIsUrl(false);
@@ -3285,7 +3287,11 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
         defaultKind={catalogKindForActivity(config.sectorId, config.subId)}
         businessId={photoBusinessId ?? ""}
         ownerScope={ownerScope}
-        existingServices={[...config.services,...associatedCatalog.items.filter(item=>item.catalogKind==="product").map(item=>({name:item.title,price:item.price,duration:0,catalogId:item.id}))]}
+        existingServices={[...config.services,...associatedCatalog.items.filter(item=>item.catalogKind==="product").map(item=>({
+          name:item.title,price:item.price,duration:0,catalogId:item.id,category:String(item.catalogMetadata?.category??""),
+          menuSectionOrder:item.catalogMetadata?.menuSectionOrder,menuItemOrder:item.catalogMetadata?.menuItemOrder,
+          menuSourceOrder:item.catalogMetadata?.menuSourceOrder,categoryConfirmed:item.catalogMetadata?.categoryConfirmed===true,
+        }))]}
         onClose={() => { sources.cancel(); setMenuSelectionId(undefined); aiCapabilityGeneration.current++; setOcrVisible(false); setOcrIsUrl(false); setOcrIsAi(false); setOcrFile(null); }}
         onImport={handleOcrImport}
       />}

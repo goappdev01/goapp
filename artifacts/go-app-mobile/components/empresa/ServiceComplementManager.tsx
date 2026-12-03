@@ -1,7 +1,7 @@
 import { useBusinessActivityPresentation } from "@/theme/businessActivityTheme";
 import { GoPressable } from "@/components/ui/GoPressable";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Text, TextInput, TouchableOpacity, View } from "react-native";
+import { Modal, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { createBookableItem, getOwnedBookableItems, isCloudId, saveBookableItem, type BookableItem } from "@/data/booking";
 import { manageAssociations, parseEuroSupplement, type CatalogAssociation } from "@/data/catalogAssociations";
 import { createDemoBookingRepository } from "@/data/demoBookingRepository";
@@ -9,6 +9,8 @@ import { useBusinessConfig } from "@/contexts/GoBusinessConfigContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { onSessionChanged } from "@/lib/sessionEvents";
 import { CatalogPhotoButton } from "./CatalogPhotoButton";
+import { organizeCatalogCategories, confirmCatalogImport, type CatalogCategoryInput } from "@/data/catalogImport";
+import { assignCatalogMenuImportOrder } from "@/data/catalogMenu";
 
 const activityStyleBase = {};
 
@@ -81,28 +83,30 @@ export function useServiceComplementCatalog(businessId: string | undefined, demo
 
 type CatalogController = ReturnType<typeof useServiceComplementCatalog>;
 
-function ProductRow({ id, serviceName, initialName, initialPrice, initialPhotoUri, initialPhotoUris, photoBusinessId, demo, onSave, onDelete }: {
-  id: string; serviceName: string; initialName?: string; initialPrice?: number; initialPhotoUri?: string; initialPhotoUris?:string[]; photoBusinessId?: string; demo: boolean;
-  onSave: (name: string, price: string, photoUri?: string,photoUris?:string[]) => Promise<void>; onDelete: () => Promise<void> | void;
+function ProductRow({ id, serviceName, initialName, initialPrice, initialPhotoUri, initialPhotoUris, initialCategory, initialDescription, showCategory=false, photoBusinessId, demo, onSave, onDelete }: {
+  id: string; serviceName: string; initialName?: string; initialPrice?: number; initialPhotoUri?: string; initialPhotoUris?:string[];
+  initialCategory?:string; initialDescription?:string; showCategory?:boolean; photoBusinessId?: string; demo: boolean;
+  onSave: (name: string, price: string, photoUri?: string,photoUris?:string[],category?:string,description?:string) => Promise<void>; onDelete: () => Promise<void> | void;
 }) {
   const { lang } = useLanguage();
   const label = (es: string, en: string) => lang === "en" ? en : es;
   const [name, setName] = useState(initialName ?? ""), [price, setPrice] = useState(initialPrice === undefined ? "" : initialPrice.toFixed(2));
+  const [category,setCategory]=useState(initialCategory??""),[description,setDescription]=useState(initialDescription??"");
   const {demo:photoStore}=useBusinessConfig();
   const [photoUris,setPhotoUris]=useState(initialPhotoUris);
   const [photoUri, setPhotoUri] = useState(initialPhotoUri);
   const [saving, setSaving] = useState(false), [error, setError] = useState("");
-  const latest = useRef({ name, price, photoUri, photoUris }); latest.current = { name, price, photoUri, photoUris };
-  const saved = useRef(initialName === undefined ? "" : JSON.stringify([initialName, initialPrice?.toFixed(2), initialPhotoUri]));
+  const latest = useRef({ name, price, photoUri, photoUris,category,description }); latest.current = { name, price, photoUri, photoUris,category,description };
+  const saved = useRef(initialName === undefined ? "" : JSON.stringify([initialName, initialPrice?.toFixed(2), initialPhotoUri,initialPhotoUris,initialCategory??"",initialDescription??""]));
   const commit = async () => {
     if (saving) return;
     const draft = latest.current;
     if (!draft.name.trim() && !draft.price.trim()) return;
     if (!draft.name.trim() || !draft.price.trim()) { setError(label("Completa nombre y precio.", "Enter a name and price.")); return; }
-    const signature = JSON.stringify([draft.name.trim(), draft.price, draft.photoUri,draft.photoUris]);
+    const signature = JSON.stringify([draft.name.trim(), draft.price, draft.photoUri,draft.photoUris,draft.category.trim(),draft.description]);
     if (signature === saved.current) return;
     setSaving(true); setError("");
-    try { await onSave(draft.name, draft.price, draft.photoUri,draft.photoUris); saved.current = signature; }
+    try { await onSave(draft.name, draft.price, draft.photoUri,draft.photoUris,draft.category,draft.description); saved.current = signature; }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setSaving(false); }
   };
@@ -119,12 +123,22 @@ function ProductRow({ id, serviceName, initialName, initialPrice, initialPhotoUr
         keyboardType="decimal-pad" placeholder="0,00" placeholderTextColor="#6B7280" returnKeyType="done"
         style={{ width: 70, minHeight: 44, color: "#111827", textAlign: "right", borderWidth: 1, borderColor: "#D1D5DB", borderRadius: 9, paddingHorizontal: 5, backgroundColor: "#FFFFFF" }} />
       <Text style={{ color: "#111827" }}>€</Text>
-      <TouchableOpacity accessibilityRole="button" accessibilityLabel={label("Eliminar ", "Remove ") + (name.trim() || label("fila", "row"))}
-        onPress={() => { void Promise.resolve(onDelete()).catch(e => setError(e instanceof Error ? e.message : String(e))); }} disabled={saving}
+      <GoPressable accessibilityRole="button" accessibilityLabel={label("Eliminar ", "Remove ") + (name.trim() || label("fila", "row"))}
+        onPress={() => Promise.resolve(onDelete()).catch(e => setError(e instanceof Error ? e.message : String(e)))} disabled={saving} busy={saving}
         style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
         <Text style={{ color: "#6B7280", fontSize: 22 }}>×</Text>
-      </TouchableOpacity>
+      </GoPressable>
     </View>
+    {showCategory&&<View style={{gap:5,marginTop:4}}>
+      <TextInput accessibilityLabel={label("Categoría de ","Category for ")+(name.trim()||label("producto","product"))}
+        value={category} editable={!saving} onChangeText={value=>{latest.current={...latest.current,category:value};setCategory(value);}} onBlur={()=>{void commit();}}
+        placeholder={label("Categoría (opcional)","Category (optional)")} placeholderTextColor="#6B7280"
+        style={{minHeight:42,color:"#111827",borderWidth:1,borderColor:"#D1D5DB",borderRadius:9,paddingHorizontal:9,backgroundColor:"#FFFFFF"}} />
+      <TextInput accessibilityLabel={label("Descripción de ","Description for ")+(name.trim()||label("producto","product"))}
+        value={description} editable={!saving} onChangeText={value=>{latest.current={...latest.current,description:value};setDescription(value);}} onBlur={()=>{void commit();}}
+        placeholder={label("Descripción (opcional)","Description (optional)")} placeholderTextColor="#6B7280" multiline maxLength={1000}
+        style={{minHeight:42,color:"#111827",borderWidth:1,borderColor:"#D1D5DB",borderRadius:9,paddingHorizontal:9,paddingVertical:8,backgroundColor:"#FFFFFF"}} />
+    </View>}
     {!!error && <Text accessibilityRole="alert" style={{ color: "#B91C1C", fontSize: 12 }}>{error}</Text>}
   </View>;
 }
@@ -203,19 +217,123 @@ export function ServiceAssociatedProducts({ serviceName, catalog, beforeSave }: 
 /** Products use the same catalogue repository and the same compact row as service complements. */
 export function CatalogProductsEditor({catalog,beforeSave}:{catalog:CatalogController;beforeSave:()=>Promise<void>}){
   const [drafts,setDrafts]=useState<string[]>([]);
+  const {demo:photoStore}=useBusinessConfig();
+  const ownerScope=photoStore?{document:photoStore.documentKey,ownerUserId:photoStore.ownerUserId}:undefined;
+  type ProposalRow={id:string;name:string;description:string;price:number;variant:string;expectedCategory:string;category:string};
+  const [proposal,setProposal]=useState<ProposalRow[]>([]),[proposalOpen,setProposalOpen]=useState(false),[organizing,setOrganizing]=useState(false),[organizationError,setOrganizationError]=useState("");
+  const organizationRequestId=useRef<string|undefined>(undefined);
   const products=catalog.items.filter(item=>item.catalogKind==="product"&&item.active!==false);
-  const save=(item:BookableItem|undefined,id:string)=>(name:string,price:string,photoUri?:string,photoUris?:string[])=>catalog.mutate(async fresh=>{
+  const save=(item:BookableItem|undefined,id:string)=>(name:string,price:string,photoUri?:string,photoUris?:string[],category="",description="")=>catalog.mutate(async fresh=>{
     await beforeSave();const value=parseEuroSupplement(price),title=name.trim();
     const existing=item?fresh.items.find(v=>v.id===item.id):undefined;
     if(item&&!existing)throw Error("El catálogo cambió; vuelve a abrirlo.");
     if(fresh.items.some(v=>v.id!==item?.id&&sameName(v.title,title)&&v.catalogKind==="product"))throw Error("Ya existe un producto con ese nombre.");
-    const next={businessId:catalog.businessId!,title,price:value,description:existing?.description,type:"product",catalogKind:"product" as const,durationMinutes:0,customerCapacity:1,unitQuantity:1,currency:"EUR",priceKnown:true,paymentRequired:false,active:true,visible:true,...(photoUri?{photoUri,photoUris}:{})};
+    const categoryName=category.trim();
+    const existingCategory=String(existing?.catalogMetadata?.category??"");
+    const sameCategory=categoryName.normalize("NFKC").trim().toLocaleLowerCase("es")===existingCategory.normalize("NFKC").trim().toLocaleLowerCase("es");
+    const sameCategoryOrder=Number.isInteger(existing?.catalogMetadata?.menuSectionOrder)&&Number.isInteger(existing?.catalogMetadata?.menuItemOrder);
+    const existingMenu=fresh.items.filter(row=>row.catalogKind==="product"&&row.id!==existing?.id);
+    const assigned=assignCatalogMenuImportOrder([{category:categoryName}],existingMenu.map(row=>({id:row.id,title:row.title,catalogMetadata:row.catalogMetadata})))[0];
+    const sectionOrder=sameCategory&&sameCategoryOrder?Number(existing?.catalogMetadata?.menuSectionOrder):assigned.menuSectionOrder;
+    const itemOrder=sameCategory&&sameCategoryOrder?Number(existing?.catalogMetadata?.menuItemOrder):assigned.menuItemOrder;
+    const sourceOrder=sameCategory&&Number.isInteger(existing?.catalogMetadata?.menuSourceOrder)?Number(existing?.catalogMetadata?.menuSourceOrder):assigned.menuSourceOrder;
+    const next={businessId:catalog.businessId!,title,price:value,description:description.trim(),type:"product",catalogKind:"product" as const,durationMinutes:0,customerCapacity:1,unitQuantity:1,currency:"EUR",priceKnown:true,paymentRequired:false,active:true,visible:true,
+      catalogMetadata:{...existing?.catalogMetadata,category:categoryName,categoryConfirmed:!!categoryName,menuSectionOrder:sectionOrder,menuItemOrder:itemOrder,menuSourceOrder:sourceOrder},
+      ...(photoUri!==undefined?{photoUri,photoUris}:{})};
     if(existing)await catalog.saveProduct({...existing,...next});else{await catalog.createProduct(next);setDrafts(current=>current.filter(v=>v!==id));}
   });
+  const organize=async()=>{
+    if(organizing||!catalog.businessId)return;
+    const candidates=products.filter(item=>item.catalogMetadata?.categoryConfirmed!==true).slice(0,40);
+    if(!candidates.length){setOrganizationError("Todos los productos ya tienen una categoría confirmada.");return;}
+    setOrganizing(true);setOrganizationError("");
+    try{
+      const inputs:CatalogCategoryInput[]=candidates.map(item=>({id:item.id,name:item.title,description:(item.description??"").slice(0,300)}));
+      organizationRequestId.current??="xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,c=>{const n=Math.floor(Math.random()*16);return(c==="x"?n:n&3|8).toString(16);});
+      const suggestions=await organizeCatalogCategories(catalog.businessId,inputs,true,ownerScope,organizationRequestId.current);
+      organizationRequestId.current=undefined;
+      setProposal(suggestions.map(row=>{const item=candidates.find(value=>value.id===row.id)!;return{id:item.id,name:item.title,description:item.description??"",price:item.price,variant:String(item.catalogMetadata?.variant??""),expectedCategory:String(item.catalogMetadata?.category??""),category:row.category};}));
+      setProposalOpen(true);
+    }catch(error){setOrganizationError(error instanceof Error?error.message:"GO IA no pudo proponer categorías. No se guardó nada.");}
+    finally{setOrganizing(false);}
+  };
+  const proposalGroups=proposal.reduce<{category:string;rows:ProposalRow[]}[]>((groups,row)=>{const category=row.category.trim(),last=groups.at(-1);if(last?.category===category)last.rows.push(row);else groups.push({category,rows:[row]});return groups;},[]);
+  const moveProposalGroup=(rowId:string,delta:-1|1)=>{
+    const from=proposalGroups.findIndex(group=>group.rows.some(row=>row.id===rowId)),to=from+delta;
+    if(from<0||to<0||to>=proposalGroups.length)return;
+    const groups=[...proposalGroups];[groups[from],groups[to]]=[groups[to],groups[from]];setProposal(groups.flatMap(group=>group.rows));
+  };
+  const applyProposal=async()=>{
+    if(!catalog.businessId||!proposal.length)return;
+    const confirmedProducts=products.filter(item=>item.catalogMetadata?.categoryConfirmed===true);
+    const positions=assignCatalogMenuImportOrder(proposal.map(row=>({id:row.id,category:row.category.trim()})),confirmedProducts.map(item=>({
+      id:item.id,title:item.title,catalogMetadata:item.catalogMetadata,
+    })));
+    if(positions.some(row=>!row.category.trim())){setOrganizationError("Completa todas las categorías antes de aplicar.");return;}
+    const currentById=new Map(products.map(item=>[item.id,item]));
+    const rows=positions.map((position,index)=>{
+      const draft=proposal[index],item=currentById.get(draft.id);
+      if(!item||item.title!==draft.name||item.price!==draft.price||(item.description??"")!==draft.description
+        ||String(item.catalogMetadata?.variant??"")!==draft.variant||item.active===false||item.catalogKind!=="product"
+        ||item.catalogMetadata?.categoryConfirmed===true||String(item.catalogMetadata?.category??"")!==draft.expectedCategory)
+        throw Error("El catálogo cambió mientras revisabas la propuesta. No se aplicaron categorías.");
+      return{name:item.title,description:item.description??"",price:item.price,duration:0,capacity:1 as const,kind:"product" as const,
+        category:position.category.trim(),variant:String(item.catalogMetadata?.variant??""),updateName:item.title,
+        menuSectionOrder:position.menuSectionOrder,menuItemOrder:position.menuItemOrder,menuSourceOrder:position.menuSourceOrder,
+        categoryConfirmed:position.category.trim().normalize("NFKC").toLocaleLowerCase("es")!=="pendiente de revisar",
+        organizeSuggestion:true,expectedCategory:draft.expectedCategory,expectedPrice:draft.price,expectedDescription:draft.description,expectedVariant:draft.variant};
+    });
+    await catalog.mutate(async fresh=>{
+      for(const row of proposal){const item=fresh.items.find(value=>value.id===row.id);if(!item||item.title!==row.name||item.price!==row.price
+        ||(item.description??"")!==row.description||String(item.catalogMetadata?.variant??"")!==row.variant||item.active===false||item.catalogKind!=="product"
+        ||item.catalogMetadata?.categoryConfirmed===true||String(item.catalogMetadata?.category??"")!==row.expectedCategory)
+        throw Error("El catálogo cambió mientras revisabas la propuesta. No se aplicaron categorías.");}
+      await beforeSave();
+      if(catalog.demo){
+        for(let index=0;index<rows.length;index++){
+          const row=rows[index],existing=fresh.items.find(value=>value.id===proposal[index].id)!;
+          await catalog.saveProduct({...existing,catalogMetadata:{...existing.catalogMetadata,category:row.category,variant:row.variant,
+            menuSectionOrder:row.menuSectionOrder,menuItemOrder:row.menuItemOrder,menuSourceOrder:row.menuSourceOrder,categoryConfirmed:row.categoryConfirmed}});
+        }
+      }else await confirmCatalogImport(catalog.businessId!,rows);
+    });
+    setProposalOpen(false);setProposal([]);setOrganizationError("");
+  };
   return <View style={{gap:6,paddingTop:10}}><Text style={{fontWeight:"700",color:"#111827"}}>Productos y carta</Text>
-    {products.map(item=><ProductRow key={item.id} id={item.id} serviceName="catálogo" initialName={item.title} initialPrice={item.price} initialPhotoUri={item.photoUri} initialPhotoUris={item.photoUris} photoBusinessId={catalog.businessId} demo={catalog.demo} onSave={save(item,item.id)} onDelete={()=>catalog.mutate(()=>catalog.saveProduct({...item,active:false,visible:false}))}/>)}
-    {drafts.map(id=><ProductRow key={id} id={id} serviceName="catálogo" photoBusinessId={catalog.businessId} demo={catalog.demo} onSave={save(undefined,id)} onDelete={()=>setDrafts(v=>v.filter(x=>x!==id))}/>)}
+    {products.map(item=><ProductRow key={item.id} id={item.id} serviceName="catálogo" initialName={item.title} initialPrice={item.price} initialPhotoUri={item.photoUri} initialPhotoUris={item.photoUris}
+      initialCategory={String(item.catalogMetadata?.category??"")} initialDescription={item.description} showCategory photoBusinessId={catalog.businessId} demo={catalog.demo} onSave={save(item,item.id)}
+      onDelete={()=>catalog.mutate(()=>catalog.saveProduct({...item,active:false,visible:false}))}/>)}
+    {drafts.map(id=><ProductRow key={id} id={id} serviceName="catálogo" showCategory photoBusinessId={catalog.businessId} demo={catalog.demo} onSave={save(undefined,id)} onDelete={()=>setDrafts(v=>v.filter(x=>x!==id))}/>)}
     <GoPressable testID="catalog-product-manual" onPress={()=>setDrafts(v=>[...v,Date.now().toString()+Math.random()])} style={{minHeight:44,justifyContent:"center"}}><Text style={{fontWeight:"700",color:"#111827"}}>+ Añadir producto manualmente</Text></GoPressable>
+    {products.some(item=>item.catalogMetadata?.categoryConfirmed!==true)&&<View style={{gap:4}}>
+      <Text style={{fontSize:12,color:"#4B5563"}}>Al pulsar «Organizar con GO IA», autorizas enviar los nombres y descripciones de hasta 40 productos para proponer categorías. Los demás quedan intactos; no se guarda nada hasta que revises y apliques.</Text>
+      <GoPressable testID="catalog-organize-ai" disabled={organizing||catalog.busy} busy={organizing} onPress={organize} style={{minHeight:46,justifyContent:"center",alignItems:"center",borderRadius:10,backgroundColor:"#FFF7D6",borderWidth:1,borderColor:"#D7AE36"}}><Text style={{fontWeight:"800",color:"#654E0B"}}>Organizar con GO IA</Text></GoPressable>
+    </View>}
+    {!!organizationError&&<Text accessibilityRole="alert" testID="catalog-organize-error" style={{color:"#B91C1C"}}>{organizationError}</Text>}
     {catalog.loading&&<Text>Recuperando catálogo…</Text>}{!!catalog.error&&<Text accessibilityRole="alert" style={{color:"#B91C1C"}}>{catalog.error}</Text>}
+    <Modal visible={proposalOpen} transparent animationType="fade" onRequestClose={()=>setProposalOpen(false)} accessibilityViewIsModal>
+      <View style={{flex:1,justifyContent:"center",backgroundColor:"#0009",padding:14}}><View style={{maxHeight:"92%",backgroundColor:"#FFFFFF",borderRadius:16,padding:14,gap:8}}>
+        <Text accessibilityRole="header" style={{fontSize:18,fontWeight:"800",color:"#111827"}}>Revisar categorías propuestas</Text>
+        <Text style={{fontSize:12,color:"#4B5563"}}>GO IA no ha cambiado nombres, precios, fotos ni productos. Puedes editar categorías y ordenar los grupos antes de aplicar.</Text>
+        <ScrollView keyboardShouldPersistTaps="handled" style={{flexGrow:0}} contentContainerStyle={{gap:6}}>
+          {proposalGroups.map((group,index)=><View key={group.rows[0].id} testID={`catalog-proposal-group-${index}`} style={{borderTopWidth:index?1:0,borderColor:"#E5E7EB",paddingTop:6}}>
+            <View style={{flexDirection:"row",alignItems:"center",gap:4}}><Text style={{flex:1,fontSize:14,fontWeight:"800",color:"#172B4D"}}>{group.category} · {group.rows.length}</Text>
+              <GoPressable testID={`catalog-proposal-up-${index}`} accessibilityLabel="Subir categoría" disabled={index===0} onPress={()=>moveProposalGroup(group.rows[0].id,-1)} style={{minWidth:44,minHeight:44,alignItems:"center",justifyContent:"center"}}><Text style={{fontSize:20,color:index===0?"#9CA3AF":"#172B4D"}}>↑</Text></GoPressable>
+              <GoPressable testID={`catalog-proposal-down-${index}`} accessibilityLabel="Bajar categoría" disabled={index===proposalGroups.length-1} onPress={()=>moveProposalGroup(group.rows[0].id,1)} style={{minWidth:44,minHeight:44,alignItems:"center",justifyContent:"center"}}><Text style={{fontSize:20,color:index===proposalGroups.length-1?"#9CA3AF":"#172B4D"}}>↓</Text></GoPressable>
+            </View>
+            {group.rows.map(row=><View key={row.id} style={{paddingVertical:4,gap:3}}><Text style={{fontWeight:"600",color:"#111827"}}>{row.name}</Text>
+              {!!row.description&&<Text numberOfLines={2} style={{fontSize:12,color:"#6B7280"}}>{row.description}</Text>}
+              <TextInput testID={`catalog-proposal-category-${row.id}`} accessibilityLabel={`Categoría propuesta para ${row.name}`} value={row.category}
+                onChangeText=value=>setProposal(current=>current.map(candidate=>candidate.id===row.id?{...candidate,category:value}:candidate)) maxLength={80}
+                style={{minHeight:40,borderWidth:1,borderColor:"#D1D5DB",borderRadius:8,paddingHorizontal:9,color:"#111827"}} />
+            </View>)}
+          </View>)}
+        </ScrollView>
+        <View style={{flexDirection:"row",gap:8}}>
+          <GoPressable testID="catalog-proposal-cancel" onPress={()=>setProposalOpen(false)} style={{flex:1,minHeight:46,justifyContent:"center",alignItems:"center",borderRadius:9,borderWidth:1,borderColor:"#D1D5DB"}}><Text style={{fontWeight:"700",color:"#172B4D"}}>Cancelar</Text></GoPressable>
+          <GoPressable testID="catalog-proposal-apply" busy={catalog.busy} disabled={catalog.busy} onPress={applyProposal} style={{flex:1,minHeight:46,justifyContent:"center",alignItems:"center",borderRadius:9,backgroundColor:"#D8792B"}}><Text style={{fontWeight:"800",color:"#FFFFFF"}}>Aplicar categorías</Text></GoPressable>
+        </View>
+      </View></View>
+    </Modal>
   </View>;
 }

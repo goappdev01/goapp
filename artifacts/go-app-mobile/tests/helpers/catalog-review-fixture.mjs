@@ -4,7 +4,7 @@ import path from 'node:path';
 const require=createRequire(path.join(process.cwd(),'package.json'));
 const {React,createRoot,document,rn,evaluate}=require('./tests/helpers/react-lifecycle.cjs');
 
-export async function reviewFixture({rows,kind='product',isAi=false,automaticMenu=false,selectionId,sourceFile,strict=false,width=390,fontScale=1,save=async()=>{},ai=async()=>rows}={}){
+export async function reviewFixture({rows,kind='product',isAi=false,automaticMenu=false,selectionId,sourceFile,existingServices=[],strict=false,width=390,fontScale=1,save=async()=>{},ai=async()=>rows}={}){
  const props=new Map(),calls={saved:[],ai:0,close:0,tryAi:0,ocr:0,requests:[]};
  const native=name=>p=>{const id=React.useId();props.set(id,{...p,native:name});return React.createElement('div',{'data-prop-id':id},p.children);};
  const components=Object.fromEntries(['View','Text','Pressable','TouchableOpacity','Modal','KeyboardAvoidingView','ScrollView','TextInput'].map(n=>[n,native(n)]));
@@ -15,11 +15,11 @@ export async function reviewFixture({rows,kind='product',isAi=false,automaticMen
   '@expo/vector-icons':{Feather:()=>null},'expo-haptics':{selectionAsync:async()=>{},notificationAsync:async()=>{},NotificationFeedbackType:{Success:'success'}},
   './CatalogCameraCapture':{CatalogCameraCapture:()=>null},'@/components/ui/GoPressable':{GoPressable:components.Pressable},'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:44,bottom:34})},
   '@/contexts/LanguageContext':{useLanguage:()=>({lang:'es'})},'@/theme/businessActivityTheme':{useBusinessActivityPresentation:styles=>({styles,color:v=>v})},
-  '@/data/catalogReview':{catalogServiceId:()=>''},'@/data/catalogImportError':{catalogImportErrorMessage:e=>e.message},
+  '@/data/catalogReview':{catalogServiceId:()=>''},'@/data/catalogMenu':evaluate('data/catalogMenu.ts'),'@/data/catalogImportError':{catalogImportErrorMessage:e=>e.message},
   '@/data/catalogImport':{extractCatalogFile:async()=>{calls.ocr++;return rows;},interpretCatalogWithGoAi:async(...args)=>{calls.ai++;calls.requests.push(args);return ai(...args);}},
  });
  const container=document.createElement('div'),root=createRoot(container),file={source:'image',mime:'image/jpeg',content_base64:'isolated-fixture'};
- let current={visible:true,sourceFile:sourceFile===undefined?file:sourceFile,automaticMenu,selectionId,businessId:'11111111-1111-4111-8111-111111111111',defaultKind:kind,isAi,aiAvailable:true,
+ let current={visible:true,sourceFile:sourceFile===undefined?file:sourceFile,automaticMenu,selectionId,existingServices,businessId:'11111111-1111-4111-8111-111111111111',defaultKind:kind,isAi,aiAvailable:true,
   onClose(){calls.close++;},onImport:async data=>{calls.saved.push(data);await save(data);},onTryAi:async()=>{calls.tryAi++;}};
  const settle=fn=>React.act(async()=>{await fn?.();for(let i=0;i<15;i++)await Promise.resolve();});
  const nodes=n=>[n,...n.childNodes.flatMap(nodes)];

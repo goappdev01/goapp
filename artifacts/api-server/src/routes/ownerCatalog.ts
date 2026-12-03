@@ -2,6 +2,7 @@ import type { IRouter, RequestHandler, Request, Response } from "express";
 import { randomUUID } from "node:crypto";
 import { bearerHeader, supabaseRequest, supabaseStorageRequest } from "../lib/supabase";
 import { catalogCapabilities, catalogExtraction } from "../lib/catalogPipeline";
+import { organizeCatalogCategories } from "../lib/catalogAi";
 import { catalogKindForActivity } from "@workspace/api-zod";
 
 const documentKey=/^(legacy|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
@@ -24,6 +25,15 @@ export function registerOwnerCatalog(router: IRouter, owner: RequestHandler) {
   router.get(path+"/capabilities",owner,document,async(req,res)=>{res.json(await catalogCapabilities(req.header("authorization"),req.query.aiOnly==="true"));});
   router.post(path+"/extract",owner,document,async(req,res)=>{await catalogExtraction(req,res,String(res.locals.adminUserId));});
   router.post(path+"/ai/interpret",owner,document,async(req,res)=>{await catalogExtraction(req,res,String(res.locals.adminUserId),true);});
+  router.post(path+"/ai/organize",owner,document,async(req,res)=>{
+    res.setHeader("Cache-Control","no-store");
+    try { res.json({ok:true,items:await organizeCatalogCategories(req.header("authorization"),req.body??{})}); }
+    catch(error) {
+      const known=error instanceof Error&&"status" in error?error as Error&{code?:unknown;status?:unknown}:null;
+      const status=Number.isInteger(known?.status)?Number(known!.status):503;
+      res.status(status).json({code:typeof known?.code==="string"?known.code:"CATALOG_AI_UNAVAILABLE",error:known?.message??"GO IA no pudo proponer categorías. No se guardó nada."});
+    }
+  });
   const photos="/business-documents/:document/catalog-photos";
   router.post(photos,owner,document,async(req,res)=>{
     const {mime_type,content_base64}=req.body??{};

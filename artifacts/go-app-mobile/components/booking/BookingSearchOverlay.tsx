@@ -24,6 +24,7 @@ import {
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { CatalogComplementSelector, CatalogQuoteBreakdown } from "./CatalogComplementSelector";
+import { groupCatalogMenuProducts, illustrativeCatalogPhoto } from "@/data/catalogMenu";
 import {BookingDesignPhotos} from "./BookingDesignPhotos";
 import {chooseCatalogDesign,reviewCatalogDesigns} from "@/data/bookingDesignChoice";
 import type {BookingDesignSelection} from "@/data/booking";
@@ -1621,18 +1622,20 @@ export function BookingSearchOverlay({
                     ))}
                     {items.some(item => item.catalogKind === "product") && <View testID="booking-public-catalog-products" style={{ gap: 8, marginTop: 12 }}>
                       <Text style={[s.serviceTitle, { color: accentColor }]}>{lang === "en" ? "Catalogue products" : "Productos del catálogo"}</Text>
-                      {items.filter(item => item.catalogKind === "product").map(item => <View key={item.id}
-                        style={[s.serviceCard, { borderColor: `${accentColor}70`, backgroundColor: "rgba(255,255,255,0.04)", minHeight: showPhotos && hasCatalogPhoto(item) ? 124 : 58, paddingLeft: showPhotos && hasCatalogPhoto(item) ? 128 : undefined }]}>
-                        <CatalogItemPhoto item={item} enabled={showPhotos} absolute size={108} />
-                        <View style={{ flex: 1 }}>
-                          <Text style={s.serviceTitle}>{item.title}</Text>
-                          {typeof item.catalogMetadata?.category === "string" && !!item.catalogMetadata.category &&
-                            <Text style={s.metaBadgeText}>{item.catalogMetadata.category}</Text>}
-                          {typeof item.catalogMetadata?.variant === "string" && !!item.catalogMetadata.variant &&
-                            <Text style={s.metaBadgeText}>{item.catalogMetadata.variant}</Text>}
-                          {!!item.description && <Text style={s.metaBadgeText}>{item.description}</Text>}
-                        </View>
-                        <Text style={[s.servicePrice, { color: accentColor }]}>{new Intl.NumberFormat(lang === "en" ? "en-GB" : "es-ES", { style: "currency", currency: "EUR" }).format(item.price)}</Text>
+                      {groupCatalogMenuProducts(items.filter(item=>item.catalogKind==="product")).map(section=><View key={`${section.order}:${section.category}`} testID={`booking-public-menu-section-${section.order}`} style={{gap:7}}>
+                        <Text accessibilityRole="header" style={[s.serviceTitle,{color:accentColor,marginTop:5}]}>{section.category}</Text>
+                        {section.items.map(item=><View key={item.id}
+                          style={[s.serviceCard, { borderColor: `${accentColor}70`, backgroundColor: "rgba(255,255,255,0.04)", minHeight: showPhotos && hasCatalogPhoto(item) ? 124 : 58, paddingLeft: showPhotos && hasCatalogPhoto(item) ? 128 : undefined }]}>
+                          <CatalogItemPhoto item={item} enabled={showPhotos} absolute size={108} />
+                          <View style={{ flex: 1 }}>
+                            <Text style={s.serviceTitle}>{item.title}</Text>
+                            {typeof item.catalogMetadata?.variant === "string" && !!item.catalogMetadata.variant &&
+                              <Text style={s.metaBadgeText}>{item.catalogMetadata.variant}</Text>}
+                            {!!item.description && <Text style={s.metaBadgeText}>{item.description}</Text>}
+                            {illustrativeCatalogPhoto(item)&&<Text testID={`booking-illustrative-photo-${item.id}`} style={s.metaBadgeText}>{lang==="en"?"Illustrative image":"Imagen ilustrativa"}</Text>}
+                          </View>
+                          <Text style={[s.servicePrice, { color: accentColor }]}>{new Intl.NumberFormat(lang === "en" ? "en-GB" : "es-ES", { style: "currency", currency: "EUR" }).format(item.price)}</Text>
+                        </View>)}
                       </View>)}
                     </View>}
                     {!!designError&&<Text accessibilityRole="alert" style={s.emptyText}>{designError}</Text>}

@@ -4,6 +4,7 @@ import { bearerHeader, supabaseRequest, supabaseStorageRequest } from "../lib/su
 import { CatalogImportError, extractCatalogHtml, fetchPublicCatalog } from "../lib/catalogImport";
 import { catalogDocumentCapabilities, extractCatalogDocument } from "../lib/catalogDocument";
 import { catalogCapabilities, catalogExtraction } from "../lib/catalogPipeline";
+import { organizeCatalogCategories } from "../lib/catalogAi";
 
 const router = Router();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -119,6 +120,16 @@ router.post("/businesses/:businessId/catalog-import/ai/interpret", async (req, r
   if (!await ownsBusiness(req, res)) return;
   await catalogExtraction(req,res,String(res.locals.userId),true);
 });
+router.post("/businesses/:businessId/catalog-import/ai/organize", async (req,res)=>{
+  res.setHeader("Cache-Control","no-store");
+  if(!await ownsBusiness(req,res))return;
+  try { res.json({ok:true,items:await organizeCatalogCategories(req.header("authorization"),req.body??{})}); }
+  catch(error) {
+    const known=error instanceof Error && "status" in error ? error as Error & {code?:unknown;status?:unknown} : null;
+    const status=Number.isInteger(known?.status)?Number(known!.status):503;
+    res.status(status).json({code:typeof known?.code==="string"?known.code:"CATALOG_AI_UNAVAILABLE",error:known?.message??"GO IA no pudo proponer categorías. No se guardó nada."});
+  }
+});
 router.post("/businesses/:businessId/catalog-import/extract", async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   const body = req.body ?? {};
@@ -151,19 +162,28 @@ router.post("/businesses/:businessId/catalog-import/confirm", async (req, res) =
   const rows = req.body?.services;
   if (!Array.isArray(rows) || !rows.length || rows.length > 40 || Object.keys(req.body ?? {}).some(key => key !== "services")
     || rows.some(row => !row || typeof row !== "object" || Array.isArray(row)
-      || Object.keys(row).some(key => !["name", "description", "price", "duration", "capacity", "kind", "category", "variant", "updateName"].includes(key))
+      || Object.keys(row).some(key => !["name", "description", "price", "duration", "capacity", "kind", "category", "variant", "updateName", "menuSectionOrder", "menuItemOrder", "menuSourceOrder", "categoryConfirmed", "organizeSuggestion", "expectedCategory", "expectedPrice", "expectedDescription", "expectedVariant"].includes(key))
       || typeof row.name !== "string" || row.name.trim().length < 2 || row.name.length > 120
       || typeof row.description !== "string" || row.description.length > 1000
       || ![undefined, "service", "product"].includes(row.kind)
       || row.category !== undefined && (typeof row.category !== "string" || row.category.length > 80)
       || row.variant !== undefined && (typeof row.variant !== "string" || row.variant.length > 80)
       || row.updateName !== undefined && (typeof row.updateName !== "string" || row.updateName.trim().length<2 || row.updateName.length>120)
+      || [row.menuSectionOrder,row.menuItemOrder,row.menuSourceOrder].some(value=>value!==undefined&&(!Number.isInteger(value)||value<0||value>10000))
+      || row.categoryConfirmed!==undefined&&typeof row.categoryConfirmed!=="boolean"
+      || row.organizeSuggestion!==undefined&&typeof row.organizeSuggestion!=="boolean"
+      || row.expectedCategory!==undefined&&(typeof row.expectedCategory!=="string"||row.expectedCategory.length>80)
+      || row.expectedPrice!==undefined&&(typeof row.expectedPrice!=="number"||!Number.isFinite(row.expectedPrice)||row.expectedPrice<0||row.expectedPrice>100000||Math.abs(row.expectedPrice*100-Math.round(row.expectedPrice*100))>0.0001)
+      || row.expectedDescription!==undefined&&(typeof row.expectedDescription!=="string"||row.expectedDescription.length>1000)
+      || row.expectedVariant!==undefined&&(typeof row.expectedVariant!=="string"||row.expectedVariant.length>80)
+      || row.organizeSuggestion===true&&(row.kind!=="product"||typeof row.updateName!=="string"||typeof row.expectedCategory!=="string"
+        ||typeof row.expectedPrice!=="number"||typeof row.expectedDescription!=="string"||typeof row.expectedVariant!=="string")
       || !Number.isInteger(row.duration) || (row.kind === "product" ? row.duration !== 0 : row.duration < 1 || row.duration > 1440)
       || typeof row.price !== "number" || !Number.isFinite(row.price) || row.price < 0 || row.price > 100000
       || Math.abs(row.price * 100 - Math.round(row.price * 100)) > 0.0001
       || row.capacity !== 1)) { res.status(400).json({ code: "CATALOG_IMPORT_INVALID", error: "Revisa nombres, precios y duraciones antes de confirmar." }); return; }
   if (!await ownsBusiness(req, res)) return;
-  const response = await request(req, "rpc/go_import_catalog_services", "POST", { p_business_id: req.params.businessId, p_items: rows });
+  const response = await request(req, "rpc/go_import_catalog_menu_services", "POST", { p_business_id: req.params.businessId, p_items: rows });
   if (!response.ok) {
     const result = await response.json().catch(() => ({})) as { code?: string; message?: string };
     res.status(result.code === "PGRST202" ? 501 : result.code === "42501" ? 403 : result.code === "23505" ? 409 : 422)
