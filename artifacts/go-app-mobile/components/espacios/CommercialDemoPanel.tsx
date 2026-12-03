@@ -100,9 +100,10 @@ export function CommercialDemoPanel({ visible, userId, onClose, onExit }: {
   const input = (label: string, value: string, onChangeText: (value: string) => void, numeric = false) =>
     <View style={{ flex: 1, minWidth: 120 }}><Text style={s.label}>{label}</Text><TextInput accessibilityLabel={label}
       value={value} onChangeText={onChangeText} keyboardType={numeric ? "decimal-pad" : "default"} style={s.input} /></View>;
-  const chip = (label: string, selected: boolean, onPress: () => void | Promise<unknown>) => <Pressable accessibilityRole="button"
-    accessibilityLabel={label} disabled={saving} accessibilityState={{ selected }} onPress={onPress} style={[s.chip, selected && s.chipSelected]}>
-    <Text style={s.chipText}>{label}</Text></Pressable>;
+  const chip = (label: string, selected: boolean, onPress: () => void | Promise<unknown>, lowerControl = false, busy = false) =>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={saving && !busy} busy={busy}
+      accessibilityState={{ selected }} onPress={onPress} style={[s.chip, lowerControl && s.controlButton, selected && s.chipSelected]}>
+      <Text style={[s.chipText, lowerControl && s.controlText]}>{label}</Text></Pressable>;
 
   const back = onClose;
   return <Modal visible={visible} animationType="slide" onRequestClose={back}>
@@ -132,8 +133,6 @@ export function CommercialDemoPanel({ visible, userId, onClose, onExit }: {
             {input("Condiciones", form.conditions, value => setForm({ ...form, conditions: value }))}
             {chip(form.published ? "Disponible en planificación ✓" : "Sin publicar", form.published,
               () => setForm({ ...form, published: !form.published }))}
-            <View style={s.row}>{chip("Cancelar", false, () => setForm(null))}
-              {chip(saving ? "Guardando…" : "Guardar modalidad", false, () => savePlan())}</View>
           </View>}
         </>}
         {tab === "espacios" && <>
@@ -178,13 +177,22 @@ export function CommercialDemoPanel({ visible, userId, onClose, onExit }: {
           <Text style={s.detail}>Transferencia y coste de alojamiento: sin medir.</Text>
         </View>}
       </ScrollView>}
-      <View testID="space-commercial-controls" style={[s.row, { marginTop: 'auto', paddingTop: 8, paddingBottom: 8,
-        ...(hand === 'left' ? { paddingLeft: 92, justifyContent: 'flex-end' } : { paddingRight: 92, justifyContent: 'flex-start' }) }]}>
-        {chip("Modalidades", tab === "planes", () => setTab("planes"))}
-        {chip("Espacios", tab === "espacios", () => setTab("espacios"))}
-        {chip("Consumo", tab === "consumo", () => setTab("consumo"))}
-        {data && tab === 'planes' && !form && chip("+ Crear modalidad", false, () => openPlan())}
-      </View>
+      <ScrollView testID="space-commercial-controls" style={s.controlsScroll} keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[s.controls, hand === 'left'
+          ? { paddingLeft: 92, alignItems: 'flex-start' } : { paddingRight: 92, alignItems: 'flex-end' }]}>
+        <View style={s.controlGroup}>
+          <View style={s.controlRow}>
+            {chip("Modalidades", tab === "planes", () => setTab("planes"), true)}
+            {chip("Espacios", tab === "espacios", () => setTab("espacios"), true)}
+            {chip("Consumo", tab === "consumo", () => setTab("consumo"), true)}
+            {data && tab === 'planes' && !form && chip("+ Crear modalidad", false, () => openPlan(), true)}
+          </View>
+          {tab === 'planes' && form && <View style={s.controlRow}>
+            {chip("Cancelar", false, () => setForm(null), true)}
+            {chip("Guardar modalidad", false, savePlan, true, saving)}
+          </View>}
+        </View>
+      </ScrollView>
       <SpaceFloatingNavigation screenKey="commercial" onBack={back} onExit={onExit} disabled={saving} />
     </KeyboardAvoidingView>
   </Modal>;
@@ -196,6 +204,13 @@ const s = StyleSheet.create({
   title: { flex: 1, color: "#172d51", fontSize: 18, fontWeight: "800" },
   warning: { color: "#6b5871", fontSize: 11, paddingHorizontal: 16, paddingVertical: 8 },
   content: { padding: 16, gap: 12, paddingBottom: 12 },
+  controlsScroll: { flexGrow: 0, flexShrink: 1, maxHeight: "45%", marginTop: "auto" },
+  controls: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8 },
+  controlGroup: { width: "100%", maxWidth: 360, gap: 10 },
+  controlRow: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  controlButton: { flexGrow: 1, flexShrink: 0, flexBasis: 120, minHeight: 64, maxWidth: "100%",
+    alignItems: "center", paddingHorizontal: 12, paddingVertical: 10 },
+  controlText: { fontSize: 16, lineHeight: 21, textAlign: "center" },
   row: { flexDirection: "row", flexWrap: "wrap", gap: 7, paddingHorizontal: 12 },
   card: { borderRadius: 14, backgroundColor: "#fff", borderWidth: 1, borderColor: "#dce7f2", padding: 14, gap: 8 },
   cardTitle: { color: "#17365f", fontSize: 15, fontWeight: "800" },
