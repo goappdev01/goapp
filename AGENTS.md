@@ -17,3 +17,13 @@ Los listados interactivos cortos se agrupan desde abajo, inmediatamente encima d
 # Fidelidad espacial de GO Espacios
 
 Se pueden estimar superficies incompletas, identificándolas como estimadas y sin atribuirles precisión métrica. No alterar la distribución observada, la posición u orientación del mobiliario, puertas ni ventanas. Vincular cualquier elemento modelado a evidencia visual localizada; si la ubicación no está comprobada, conservarla pendiente en vez de inventarla. Las versiones retiradas de la presentación se ocultan de forma recuperable: conservar sus originales, modelos, datos técnicos e incidencias y el acceso a la versión exacta desde una incidencia.
+
+# Organización permanente de la fábrica — 03/12/2026
+
+PC1 desarrolla los motores universales y las tarjetas transversales pendientes de V2-PROMPT PC1 y V2-PROMPT PC2 del tablero TESO SYSTEM. PC2 desarrolla restaurantes, supermercados y uñas; PC3 trabaja exclusivamente en GO Imprimir. Los sectores reutilizan los motores comunes: no crear otro catálogo, reservas, calendario, IA o estructura equivalente cuando ya exista uno compatible.
+
+Antes de ejecutar una tarjeta, comprobar su estado real en Trello y GitHub, las dependencias, los componentes existentes y los trabajos concurrentes. Usar ramas independientes, pruebas dirigidas, publicación y PR; coordinar archivos compartidos y la integración sobre el MAIN vigente sin sobrescribir avances ajenos. Informar al cerrar cada tarjeta de su resultado funcional, pruebas, commit, PR, integración y bloqueos reales. Esta distribución no activa ejecutores automáticos ni autoriza gastos, cobros o despliegues adicionales.
+
+GO Espacios queda cerrado temporalmente. Conservar su demo aprobada para Miguel, tag `go-espacios-demo-miguel-20261203` (commit `6465aa04`), sin nuevas mejoras visuales, reconstrucciones o consumos hasta autorización expresa. No iniciar todavía la modalidad técnica para constructoras. Mantener los accesos existentes de PC1 8088 y 8089 y proteger pilotos, reservas, datos privados y presupuestos de IA.
+
+Conservar las 54 ramas de recuperación, los 743 archivos recuperados y todos los originales. El respaldo remoto privado pendiente no bloquea nuevas tarjetas: no publicar recursos privados en GitHub ni borrar copias locales antes de verificar íntegramente la copia privada remota. Véase [el procedimiento de organización y continuidad](docs/development/GO_FACTORY_RESPONSIBILITIES_20261203.md).
