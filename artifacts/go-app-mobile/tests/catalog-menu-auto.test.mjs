@@ -56,11 +56,11 @@ test('legacy catalog rows remain visible after ordered rows without being alphab
  assert.deepEqual(plain(sections.map(section=>section.items.map(item=>item.title))),[['Tosta','Croquetas','Pimientos']]);
 });
 
-test('menu source screen authorises before capture/selection, has only three readers and never sends content when opened',async()=>{
+test('menu opens the shared GO conversation and authorises sources without sending content when opened',async()=>{
  const f=await reviewFixture({rows,isAi:true,automaticMenu:true,sourceFile:null});try{
-  assert.match(f.container.textContent,/Al elegir Cámara, Galería o PDF/);assert.match(f.container.textContent,/automáticamente/);
+  assert.match(f.container.textContent,/adjuntos aceptados/);assert.match(f.container.textContent,/automáticamente/);
   for(const key of ['catalog-ai-camera','catalog-ai-photo','catalog-ai-pdf','catalog-ai-privacy'])assert.ok(f.get(key));
-  assert.equal(f.visible().some(p=>['catalog-ai-interpret','catalog-ai-text','catalog-ai-consent'].includes(p.testID)),false);
+  assert.equal(f.get('catalog-ai-interpret').disabled,true);assert.ok(f.get('catalog-ai-text'));
   assert.equal(f.calls.ai,0);assert.equal(f.calls.ocr,0);await f.settle(()=>f.get('catalog-ai-privacy').onPress());assert.match(f.container.textContent,/OpenAI/);assert.equal(f.calls.ai,0);
  }finally{await f.close();}
 });
@@ -69,7 +69,7 @@ for(const source of ['camera','gallery','pdf'])test(source+': accepted source au
  const f=await reviewFixture({rows,isAi:true,automaticMenu:true,sourceFile:null,ai:()=>pending});try{
   const selected=source==='pdf'?{source:'pdf',mime:'application/pdf',content_base64:'accepted-pdf'}:file;
   await f.render({sourceFile:selected,selectionId:id,inputBusy:true});assert.equal(f.calls.ai,0);
-  await f.render({inputBusy:false});assert.equal(f.calls.ai,1);assert.match(f.container.textContent,/GO IA está interpretando tu carta…/);
+  await f.render({inputBusy:false});assert.equal(f.calls.ai,1);assert.match(f.container.textContent,/GO IA está interpretando tu catálogo…/);
   await f.render({aiAvailable:false});await f.render({aiAvailable:true});assert.equal(f.calls.ai,1);assert.equal(f.calls.ocr,0);assert.equal(f.calls.requests[0][3],true);assert.equal(f.calls.requests[0][5],id);
   finish(rows);await f.settle();assert.match(f.container.textContent,/28 entradas para revisar/);assert.equal(f.calls.saved.length,0);
   for(const n of [2,19]){const field=f.get('catalog-price-'+n);assert.equal(field.value,'');assert.equal(field.placeholder,'Falta');await f.settle(()=>field.onChangeText('9,50'));}

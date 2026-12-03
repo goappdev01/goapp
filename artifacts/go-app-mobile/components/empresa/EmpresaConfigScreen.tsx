@@ -59,6 +59,7 @@ import * as Haptics from "expo-haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import QRCode from "react-native-qrcode-svg";
 import { GoOcrImportSheet } from "@/components/empresa/GoOcrImportSheet";
+import { GoAiIdentity } from "@/components/ai/GoAiIdentity";
 import { useCatalogSources } from "@/hooks/useCatalogSources";
 import { catalogKindForActivity } from "@workspace/api-zod";
 import { mergeReviewedBusinessCatalog, catalogServiceId } from "@/data/catalogReview";
@@ -375,11 +376,11 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
   const resumeLocation = useRef(demo && locationReturn?.userId === demo.getSnapshot().ownerUserId ? locationReturn : undefined).current;
 
   // ── Fase previa de selección de actividad ────────────────────────────────────
-  // El acceso normal arranca en "activity" para que el usuario elija (o confirme) su
-  // sector y actividad antes de acceder a los 8 pasos.  Si sectorId/subId ya
-  // existen de una sesión anterior aparecen pre-seleccionados, pero el flujo
-  // solo recupera una ruta previa tras el permiso GPS del mismo propietario.
+  // Creating explicitly selects an activity. Editing resumes the selected company's saved identity.
   const [phase, setPhase] = useState<"activity" | "steps">(() => resumeLocation?.phase ?? (startAtSteps && config.sectorId && config.subId ? "steps" : "activity"));
+  useEffect(()=>{
+    if(startAtSteps && loaded!==false && config.sectorId && config.subId) setPhase("steps");
+  },[startAtSteps,loaded,config.businessId]);
   const [localSector, setLocalSector] = useState<Sector | null>(null);
   const [localSubId, setLocalSubId] = useState(config.subId ?? null);
   const activityCreation = useRef(false);
@@ -651,7 +652,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
       navigationBusy.current = true; setNavigating(true);
       try {
         await commitBeforeNavigation();
-        if (currentStep === 0) setPhase("activity");
+        if (currentStep === 0) { if(startAtSteps) onBack(); else setPhase("activity"); }
         else animateToStep(currentStep - 1);
       } catch (error) {
         Alert.alert(lang === "en" ? "Could not save changes" : "No se pudieron guardar los cambios",
@@ -3004,6 +3005,8 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
   const [ocrIsUrl,     setOcrIsUrl]     = useState(false);
   const [ocrIsAi, setOcrIsAi] = useState(false);
   const [goAiAvailable, setGoAiAvailable] = useState(false);
+  const [goAiReason,setGoAiReason]=useState<string>();
+  const [goAiChecking,setGoAiChecking]=useState(false);
   const aiCapabilityGeneration = useRef(0);
   const [ocrFile, setOcrFile] = useState<{ source: "image" | "pdf"; mime: string; content_base64: string } | null>(null);
 
@@ -3042,13 +3045,15 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
     const generation = ++aiCapabilityGeneration.current;
     if(!keepSelectedFile) {setOcrFile(null);setMenuSelectionId(undefined);}
     setGoAiAvailable(false);
+    setGoAiChecking(true);setGoAiReason(undefined);
     setOcrIsUrl(false);
     setOcrIsAi(true);
     setOcrVisible(true);
     try {
       const capability = await catalogImportCapabilities(photoBusinessId ?? "",ownerScope,true);
-      if (generation === aiCapabilityGeneration.current) setGoAiAvailable(capability.goAi === true);
-    } catch { /* The draft stays local and interpretation remains disabled. */ }
+      if (generation === aiCapabilityGeneration.current) {setGoAiAvailable(capability.goAi === true);setGoAiReason(capability.goAiReason);}
+    } catch { if(generation===aiCapabilityGeneration.current)setGoAiReason("unavailable"); }
+    finally {if(generation===aiCapabilityGeneration.current)setGoAiChecking(false);}
   };
 
   // ── OCR: import confirmed services ──────────────────────────────────────────
@@ -3207,12 +3212,9 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
 
         <GoPressable testID="service-import-go-ai" disabled={sources.busy} accessibilityRole="button"
           onPress={()=>handleGoAiImport()}
-          style={[c.importUrlBtn, { marginTop: 10, backgroundColor: GOLD + "08" }]}>
-          <View style={[c.importBtnIconWrap, { backgroundColor: activityColor(GOLD) + "16", width: 36, height: 36, borderRadius: 10 }]}>
-            <Feather name="message-circle" size={17} color={activityColor(GOLD)} />
-          </View>
-          <View style={{ flex: 1 }}><Text style={c.importBtnLabel}>{menuImport ? (lang === "en" ? "Read menu with GO IA" : "Leer carta con GO IA") : (lang === "en" ? "Import with GO IA" : "Importar con GO IA")}</Text></View>
-          <Feather name="chevron-right" size={16} color={activityColor(GOLD)} />
+          accessibilityLabel={lang==="en"?"GO IA · import catalogue":"GO IA · incorporar catálogo"}
+          style={{alignSelf:"center",width:76,height:76,borderRadius:38,marginTop:8,alignItems:"center",justifyContent:"center"}}>
+          <GoAiIdentity size={76}/>
         </GoPressable>
 
       </View>
@@ -3228,6 +3230,10 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
         automaticMenu
         selectionId={menuSelectionId}
         aiAvailable={goAiAvailable}
+        availabilityReason={goAiReason}
+        availabilityBusy={goAiChecking}
+        catalogContext={config.businessName}
+        onRefreshAvailability={()=>handleGoAiImport(true)}
         onTryAi={()=>handleGoAiImport(true)}
         cameraMode={sources.camera}
         sourceBusy={sources.preparing}

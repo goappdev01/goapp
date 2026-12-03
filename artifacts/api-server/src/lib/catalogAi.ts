@@ -6,8 +6,15 @@ import type { ImportedService } from "./catalogImport";
 import { catalogPageText, fetchPublicCatalog } from "./catalogImport";
 
 export async function catalogAiAvailable(authorization?: string) {
-  if (!centralSettings().enabled) return false;
-  try { const state=await centralControl(authorization,"status");return state.enabled===true&&state.remainingMicroUsd>=200000; } catch { return false; }
+  return (await catalogAiStatus(authorization)).available;
+}
+/** Public reason categories only; no provider config, account list or budget amounts. */
+export async function catalogAiStatus(authorization?:string):Promise<{available:boolean;reason?:"account"|"budget"|"disabled"|"unavailable"}> {
+  if(!centralSettings().enabled)return {available:false,reason:"disabled"};
+  try{
+    const state=await centralControl(authorization,"status");
+    return state.enabled!==true?{available:false,reason:"disabled"}:state.remainingMicroUsd<200000?{available:false,reason:"budget"}:{available:true};
+  }catch(error){return {available:false,reason:error instanceof CentralAiError&&error.code==="AI_ACCESS_DENIED"?"account":"unavailable"};}
 }
 /** One explicit interpretation, same model/project/atomic cumulative ledger as central GO. No tools, writes, retries or fallback. */
 export async function interpretCatalog(authorization: string | undefined, body: Record<string,unknown>): Promise<ImportedService[]> {

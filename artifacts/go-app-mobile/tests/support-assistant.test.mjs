@@ -30,6 +30,15 @@ function fixture(respond){
 }
 const input=tree=>nodes(tree).find(n=>n.type==='TextInput');
 const send=tree=>nodes(tree).find(n=>n.type==='GoSendButton');
+
+test('embedded catalogue reuses the same chat and composer, applies a link prefill and blocks processing without dispatching bookings',async()=>{
+ let calls=0;const f=fixture(async()=>{calls++;return {answer:'Para revisar'};});
+ f.props.embedded=true;f.props.consultation={...f.props.consultation,compactConversation:true,pending:true,composerPrefill:{key:1,text:'https://catalogue.example'},voiceOptions:{directRecognition:{locale:'es-ES'}},inputMaxLength:4000};
+ f.render();let tree=f.render();assert.equal(tree.type.name,'EmbeddedAssistantSurface');
+ assert.equal(input(tree).props.value,'https://catalogue.example');assert.equal(input(tree).props.maxLength,4000);assert.equal(send(tree).props.disabled,true);
+ send(tree).props.onPress();await tick();assert.equal(calls,0);assert.equal(f.dispatched.length,0);
+ f.props.consultation={...f.props.consultation,pending:false};tree=f.render();send(tree).props.onPress();await tick();assert.equal(calls,1);assert.equal(f.dispatched.length,0);
+});
 test('the existing assistant opens a read-only support context and unavailable AI preserves typed and dictated queries',async()=>{
  const f=fixture();f.render();let tree=f.render();assert.ok(f.scopes.every(v=>'actionScope'in v?v.actionScope===null:v.scope===null&&!v.scopeReady));assert.equal(f.voiceOptions.requireTranscriptionReady,true);
  input(tree).props.onChangeText('Consulta escrita');tree=f.render();send(tree).props.onPress();await tick();tree=f.render();assert.equal(input(tree).props.value,'Consulta escrita');assert.match(f.a.notice,/borrador sigue intacto/);assert.equal(f.dispatched.length,0);

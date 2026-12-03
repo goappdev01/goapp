@@ -1,17 +1,17 @@
 import type { Request, Response } from "express";
-import { CatalogImportError, extractCatalogHtml, fetchPublicCatalog } from "./catalogImport";
-import { catalogDocumentCapabilities, extractCatalogDocument } from "./catalogDocument";
-import { catalogAiAvailable, interpretCatalog } from "./catalogAi";
+import { CatalogImportError } from "./catalogImport";
+import { catalogAiStatus, interpretCatalog } from "./catalogAi";
 import { randomUUID } from "node:crypto";
 
 const reads = new Map<string, number>();
 /** Shared transport for verified businesses and private owner documents. Caller authorization is checked before entry. */
 export async function catalogCapabilities(authorization?: string, aiOnly=false) {
-  if(aiOnly) return {url:false,image:false,pdf:false,goAi:await catalogAiAvailable(authorization)};
-  return { url: true, ...await catalogDocumentCapabilities(), goAi: await catalogAiAvailable(authorization) };
+  const ai=await catalogAiStatus(authorization);
+  return {url:false,image:false,pdf:false,goAi:ai.available,...(ai.reason?{goAiReason:ai.reason}:{})};
 }
 export async function catalogExtraction(req: Request, res: Response, userId: string, ai = false) {
   res.setHeader("Cache-Control", "no-store");
+  if(!ai){res.status(410).json({code:"CATALOG_READER_RETIRED",error:"Abre GO IA para interpretar el catálogo. No se ha procesado ni guardado nada."});return;}
   const requestId = randomUUID();
   res.setHeader("X-Go-Catalog-Request", requestId);
   const now = Date.now();
@@ -21,16 +21,7 @@ export async function catalogExtraction(req: Request, res: Response, userId: str
   try {
     const body = req.body ?? {};
     let services, method;
-    if (ai) { services = await interpretCatalog(req.header("authorization"), body); method = "ai"; }
-    else {
-      const url = body.source === "url" && typeof body.url === "string" && Object.keys(body).every(k=>["source","url"].includes(k));
-      const file = ["image","pdf"].includes(body.source) && typeof body.mime === "string" && typeof body.content_base64 === "string"
-        && Object.keys(body).every(k=>["source","mime","content_base64"].includes(k));
-      if (!url && !file) throw new CatalogImportError("CATALOG_SOURCE_INVALID", "Selecciona una fotografía, PDF o enlace válido.");
-      const result = url ? {services:extractCatalogHtml(await fetchPublicCatalog(body.url)),method:"direct"}
-        : await extractCatalogDocument(body.source,body.mime,body.content_base64);
-      services=result.services;method=result.method;
-    }
+    services = await interpretCatalog(req.header("authorization"), body); method = "ai";
     if (!services.length) throw new CatalogImportError("CATALOG_NO_PRICED_ROWS", "No se encontraron entradas fiables. Revisa la fuente o utiliza la introducción manual; no se guardó nada.");
     if (services.length>40) throw new CatalogImportError("CATALOG_TOO_MANY_ROWS", "Divide el catálogo en secciones de hasta 40 entradas para revisarlo completo.");
     res.json({ok:true,services:services.map(row=>({...row,...(res.locals.catalogKind ? {kind:res.locals.catalogKind} : {})})),method});

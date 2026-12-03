@@ -20,7 +20,7 @@ for(const mode of ['web','instructions'])test(`${mode} stays local until explici
  let finish;const gate=new Promise(r=>finish=r);
  const f=await reviewFixture({rows:[],kind:'service',isAi:true,automaticMenu:true,sourceFile:null,ai:()=>gate});try{
   await f.settle(()=>f.get('catalog-ai-'+mode).onPress());
-  if(mode==='web')await f.settle(()=>f.get('catalog-ai-url').onChangeText('https://catalogue.example/prices'));
+  if(mode==='web')await f.settle(()=>f.get('catalog-ai-text').onChangeText('https://catalogue.example/prices'));
   else await f.settle(()=>f.get('catalog-ai-text').onChangeText('Manicura 25 EUR, 45 minutos'));
   assert.equal(f.calls.ai,0);assert.equal(f.calls.ocr,0);assert.equal(f.calls.saved.length,0);
   await f.settle(()=>{void f.get('catalog-ai-interpret').onPress();void f.get('catalog-ai-interpret').onPress();});

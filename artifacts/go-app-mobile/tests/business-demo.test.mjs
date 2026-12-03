@@ -2544,9 +2544,22 @@ for(const [sectorId,subId] of [['restauracion','restaurante'],['belleza','peluqu
  let probes=0,classic=0;const ui=configurationUI(f,3,{catalogAdapter:{catalogImportCapabilities:async(_id,_scope,aiOnly)=>{assert.equal(aiOnly,true);probes++;return{goAi:true};}},imagePickerAdapter:{launchCameraAsync:()=>{classic++;throw Error('Legacy camera forbidden');}}}),{page}=ui.enterStep('StepServicios');
  const control=id=>nodes(page()).find(n=>n.props?.testID===id),sheet=()=>component(page(),'GoOcrImportSheet');
  for(const name of ['camera','gallery','pdf','web'])assert.equal(control('service-import-'+name),undefined);
+ const entry=control('service-import-go-ai'),entryStyle=Object.assign({},...(Array.isArray(entry.props.style)?entry.props.style:[entry.props.style]));
+ assert.equal(entryStyle.width,entryStyle.height);assert.ok(component(entry,'GoAiIdentity'));
  await control('service-import-go-ai').props.onPress();assert.equal(sheet().props.automaticMenu,true);assert.equal(sheet().props.isAi,true);assert.equal(sheet().props.aiAvailable,true);assert.equal(sheet().props.selectionId,undefined);
  await sheet().props.onChooseAiCamera();assert.equal(sheet().props.cameraMode,true);await sheet().props.onCameraCaptured({uri:'file://accepted',width:2000,height:3000});assert.match(sheet().props.selectionId,/^[0-9a-f-]{36}$/);assert.equal(sheet().props.sourceFile.mime,'image/jpeg');assert.equal(classic,0);assert.equal(probes,1);
  sheet().props.onClose();assert.equal(sheet().props.sourceFile,null);assert.deepEqual(JSON.parse(JSON.stringify(f.store.getSnapshot().config)),prior);assert.equal(ui.calls.external,0);
+});
+
+for(const [sectorId,subId]of [['restauracion','restaurante'],['belleza','peluqueria'],['belleza','unas'],['salud','clinica'],['hoteles','hotel']])test(subId+' registered company edits its saved activity directly and first Back leaves configuration',async()=>{
+ const f=dataFixture();await configuredSalon(f);await f.store.updateConfig({sectorId,subId});
+ const prior=JSON.stringify(f.store.getSnapshot()),ui=configurationUI(f,0,{liveMode:true});let closed=0;
+ ui.props.startAtSteps=true;ui.props.onBack=()=>closed++;
+ let tree=ui.render();tree=ui.render();assert.equal(component(tree,'Step0Actividad'),undefined);assert.ok(component(tree,'StepNombre'));
+ await ui.props.goPrevRef.current();assert.equal(closed,1);assert.equal(JSON.stringify(f.store.getSnapshot()),prior);
+ const panel=ui.load('components/empresa/EmpresaPanel.tsx').EmpresaPanel;
+ const props={visible:true,initialModulo:'empresa_config',onClose(){}};ui.renderComponent(panel,props);const page=ui.renderComponent(panel,props);
+ assert.equal(component(page,'EmpresaConfigScreen').props.startAtSteps,true);
 });
 
 

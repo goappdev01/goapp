@@ -17,7 +17,7 @@ test('28 restaurant products: full-screen grouped review, compact rows, editable
   assert.equal(f.calls.saved.length,0);await f.settle(()=>f.get('catalog-confirm').onPress());
   assert.equal(f.calls.saved.length,1);const saved=f.calls.saved[0];assert.equal(saved.length,26);assert.ok(saved.every(r=>r.kind==='product'&&r.duration===0));
   assert.deepEqual(JSON.parse(JSON.stringify(saved[0])),{name:'Plato revisado',price:12.5,duration:0,capacity:1,kind:'product',category:'Especialidades',description:'Descripción comprobada',variant:'Grande',categoryConfirmed:true,menuSectionOrder:0,menuItemOrder:0,menuSourceOrder:0});
-  assert.equal(f.calls.ai,0);
+  assert.equal(f.calls.ai,1);assert.equal(f.calls.ocr,0);
  }finally{await f.close();}
 });
 test('salon services still require an explicit valid duration; invalid field is identified without inventing minutes',async()=>{
@@ -33,18 +33,19 @@ test('a late restaurant context cannot leave pending review rows classified as r
   assert.equal(f.calls.saved.length,1);assert.ok(f.calls.saved[0].every(r=>r.kind==='product'&&r.duration===0));
  }finally{await f.close();}
 });
-test('single-row OCR is explicitly uncertain, all-selection and remove are independent and cancelled review never writes',async()=>{
+test('a single GO IA row stays reviewable; selection and cancellation never save or invoke a classic reader',async()=>{
  const f=await reviewFixture({rows:rows.slice(0,1)});try{
-  assert.ok(f.get('catalog-ocr-insufficient'));assert.match(f.container.textContent,/no es una importación completa/);assert.ok(f.get('catalog-review-try-ai'));
+  assert.equal(f.visible().some(p=>p.testID==='catalog-ocr-insufficient'||p.testID==='catalog-review-try-ai'),false);assert.equal(f.calls.ocr,0);
   await f.settle(()=>f.get('catalog-select-all').onPress());assert.equal(f.get('catalog-confirm').disabled,true);
-  await f.settle(()=>f.get('catalog-cancel').onPress());assert.equal(f.calls.close,1);assert.equal(f.calls.saved.length,0);assert.equal(f.calls.ai,0);
+  await f.settle(()=>f.get('catalog-cancel').onPress());assert.equal(f.calls.close,1);assert.equal(f.calls.saved.length,0);assert.equal(f.calls.ai,1);
  }finally{await f.close();}
 });
 test('confirmation and paid interpretation reject concurrent double presses; interpretation requires consent',async()=>{
  let release;const gate=new Promise(r=>release=r);const f=await reviewFixture({rows:rows.slice(0,2),save:()=>gate});try{
   await f.settle(()=>{void f.get('catalog-confirm').onPress();void f.get('catalog-confirm').onPress();});assert.equal(f.calls.saved.length,1);release();await f.settle();
  }finally{release();await f.close();}
- let answer;const aiGate=new Promise(r=>answer=r);const a=await reviewFixture({rows,isAi:true,ai:()=>aiGate});try{
+ let answer;const aiGate=new Promise(r=>answer=r);const a=await reviewFixture({rows,isAi:true,sourceFile:null,ai:()=>aiGate});try{
+  await a.settle(()=>a.get('catalog-ai-text').onChangeText('Interpreta el catálogo aportado'));
   assert.equal(a.get('catalog-ai-interpret').disabled,false);assert.equal(a.calls.ai,0);
   await a.settle(()=>{void a.get('catalog-ai-interpret').onPress();void a.get('catalog-ai-interpret').onPress();});assert.equal(a.calls.ai,1);answer(rows);await a.settle();assert.match(a.container.textContent,/28 entradas para revisar/);
  }finally{answer(rows);await a.close();}
@@ -62,5 +63,5 @@ test('review and save retain original noncontiguous category order, never alphab
  const f=await reviewFixture({rows:ordered});try{assert.ok(f.container.textContent.indexOf('Especiales')<f.container.textContent.lastIndexOf('Entrantes'));await f.settle(()=>f.get('catalog-confirm').onPress());assert.deepEqual(f.calls.saved[0].map(r=>r.name),['Zeta','Alfa','Beta']);}finally{await f.close();}
 });
 test('preparing a source disables interpretation and all picker actions without requiring a second consent control',async()=>{
- const f=await reviewFixture({rows,isAi:true});try{await f.render({inputBusy:true});for(const id of ['catalog-ai-interpret','catalog-ai-camera','catalog-ai-photo','catalog-ai-pdf'])assert.equal(f.get(id).disabled,true);await f.settle(()=>f.get('catalog-ai-interpret').onPress());assert.equal(f.calls.ai,0);}finally{await f.close();}
+ const f=await reviewFixture({rows,isAi:true,sourceFile:null});try{await f.render({inputBusy:true});for(const id of ['catalog-ai-interpret','catalog-ai-camera','catalog-ai-photo','catalog-ai-pdf'])assert.equal(f.get(id).disabled,true);await f.settle(()=>f.get('catalog-ai-interpret').onPress());assert.equal(f.calls.ai,0);}finally{await f.close();}
 });
