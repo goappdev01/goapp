@@ -38,12 +38,12 @@ export function CentralAssistant({userId,spaceIncidentId,spaceWorkspace,boardId,
   const model=useMemo(()=>centralConversationFor(userId,locale),[userId,locale]);
   useEffect(()=>{
     if(personal)return;
-    setCentralSpaceIncidentContext(userId,props.visible?spaceIncidentId??null:null);
+    setCentralSpaceIncidentContext(userId,props.visible?spaceIncidentId??null:null,props.visible&&!!spaceWorkspace);
     if(boardId||props.visible)setCentralBoardContext(userId,props.visible?boardId??null:null);
     if(props.visible&&model.boardProposal?.contextId!==boardId)model.restoreBoardProposal(null);
     if(props.visible&&boardId&&model.consent){const revision=model.revision;void centralAssistantApi(userId,"/boards/proposal/current",{contextId:boardId,consent:true}).then(p=>model.restoreBoardProposal(p,revision)).catch(()=>setCloudError("No se pudo recuperar la propuesta de Tableros."));}
     return()=>{setCentralSpaceIncidentContext(userId,null);if(boardId)setCentralBoardContext(userId,null);};
-  },[userId,spaceIncidentId,boardId,props.visible,model,model.consent,model.ready,personal?.key]);
+  },[userId,spaceIncidentId,spaceWorkspace,boardId,props.visible,model,model.consent,model.ready,personal?.key]);
   const noticeVisible=useCentralNotice(userId,props.visible);
   const personalReply=useRef("");
   const active=useRef({model,visible:props.visible});active.current={model,visible:props.visible};
@@ -74,9 +74,11 @@ export function CentralAssistant({userId,spaceIncidentId,spaceWorkspace,boardId,
   useEffect(()=>model.subscribe(render),[model]);
   useEffect(()=>{if(!props.visible){model.interrupt();return;}let current=true;
     if(personal){void model.restore();return()=>{model.interrupt();localRecognition.abort();};}
-    void (model.ready?Promise.resolve():model.restore()).then(()=>{if(current&&!model.consentReviewed)void requestConsent().catch(()=>{});return centralAssistantApi<{conversation:boolean;history:string;actions:boolean}>(userId,"/capabilities");}).then(c=>{
+    model.bookingContextSupported=false;
+    void (model.ready?Promise.resolve():model.restore()).then(()=>{if(current&&!model.consentReviewed)void requestConsent().catch(()=>{});return centralAssistantApi<{conversation:boolean;history:string;actions:boolean;bookingContextVersion?:number}>(userId,"/capabilities");}).then(c=>{
       if(!current)return;
-      if(c.actions){const revision=model.revision;void centralAssistantApi<{proposal:unknown}>(userId,"/proposal/current").then(result=>{if(current)model.restoreProposal(result.proposal,revision);}).catch(()=>{if(current)setCloudError("No se pudo recuperar la propuesta pendiente. No se confirma ninguna reserva.");});}
+      model.bookingContextSupported=c.bookingContextVersion===1;
+      if(c.actions){const revision=model.revision;void centralAssistantApi<{proposal:unknown}>(userId,model.bookingContextSupported?"/proposal/current?bookingContextVersion=1":"/proposal/current").then(result=>{if(current)model.restoreProposal(result.proposal,revision);}).catch(()=>{if(current)setCloudError("No se pudo recuperar la propuesta pendiente. No se confirma ninguna reserva.");});}
       if(c.history==="account-opt-in")void model.restoreCloudPreference();
     }).catch(error=>{if(current)setCloudError("No se pudo comprobar la disponibilidad de GO IA. Inténtalo de nuevo.");});
     return()=>{current=false;if(active.current.model===model)active.current.visible=false;model.interrupt();localRecognition.abort();};
@@ -119,9 +121,12 @@ export function CentralAssistant({userId,spaceIncidentId,spaceWorkspace,boardId,
     const dateFollowUp = localTurn?.needsDate && parseBookingRequest(text, emptyBookingRequest(), formatISODate(new Date())).date;
     const partyFollowUp = localTurn?.needsPartySize && /^\s*(?:para\s+)?\d{1,2}(?:\s+comensales?)?[.! ]*$/i.test(text);
     const followUp = dateFollowUp || partyFollowUp;
-    if (!demo || (!followUp && !isDemoBookingQuestion(text))) {
+    // The owner DEMO reader is an explicit consultation, not a reservation dispatcher.
+    // Ordinary booking requests must reach the shared authenticated proposal engine.
+    const explicitDemo=/\b(?:demo|demostraci[oó]n)\b/i.test(text)&&isDemoBookingQuestion(text);
+    if (!demo || (!followUp && !explicitDemo)) {
       setDemoTurn(null);
-      return model.respond(text);
+      return model.respond(text,{bookingActions:!boardId&&!spaceIncidentId&&!spaceWorkspace});
     }
     if (!demoRepository || demoRepository.ownerUserId !== userId) throw new Error("El catálogo DEMO todavía no está disponible. Inténtalo de nuevo.");
     const controller = new AbortController();
@@ -171,13 +176,14 @@ export function CentralAssistant({userId,spaceIncidentId,spaceWorkspace,boardId,
     {!!cloudError&&<Text accessibilityLiveRegion="polite">{cloudError}</Text>}
     {!!boardId&&model.boardOpenId&&onOpenBoard&&<GoPressable accessibilityRole="button" style={{minHeight:44,padding:12}} onPress={()=>onOpenBoard(model.boardOpenId!)}><Text>Abrir tablero</Text></GoPressable>}
     {(!model.messages.length||model.messages.at(-1)?.role!=="assistant")&&boardReview}
-    {!localOnlyTurn&&!demoPending&&model.proposal&&<View testID="central-ai-booking-proposal" style={{padding:10,gap:8,borderWidth:1,borderColor:"#90adc0",borderRadius:12}}>
+    {!boardId&&!spaceIncidentId&&!spaceWorkspace&&!localOnlyTurn&&!demoPending&&model.proposal&&<View testID="central-ai-booking-proposal" style={{padding:10,gap:8,borderWidth:1,borderColor:"#90adc0",borderRadius:12}}>
       <Text style={{fontWeight:"700"}}>{model.proposal.state==="submitting"?"Envío pendiente de comprobar · conserva la misma referencia":"Revisar propuesta · aún sin enviar"}</Text>
       <Text>{model.proposal.summary.business} · {model.proposal.summary.services.join(", ")}</Text>
       {model.proposal.summary.professional&&<Text>Profesional · {model.proposal.summary.professional}</Text>}
       {model.proposal.summary.partySize&&<Text>Comensales · {model.proposal.summary.partySize}</Text>}
       <Text>{new Date(model.proposal.summary.startsAt).toLocaleString("es-ES",{timeZone:model.proposal.summary.timezone})} · {model.proposal.summary.timezone}</Text>
       <Text>Hasta {new Date(model.proposal.summary.endsAt).toLocaleTimeString("es-ES",{timeZone:model.proposal.summary.timezone,hour:"2-digit",minute:"2-digit"})} · {model.proposal.summary.total.toFixed(2)} {model.proposal.summary.currency}</Text>
+      {model.proposal.summary.conditions?.map((condition,index)=><Text key={index}>{condition}</Text>)}
       <Text>Puedes corregir los datos escribiendo. La corrección invalida esta propuesta.</Text>
       <View style={{flexDirection:"row",flexWrap:"wrap",gap:10}}>
         <GoPressable testID="central-ai-booking-confirm" accessibilityRole="button" disabled={!model.consent||model.busy} busy={model.submitting}

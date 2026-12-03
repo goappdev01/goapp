@@ -144,3 +144,38 @@ test('provider usage is counted only after a completed response and contains no 
  f.setResponse(async()=>{throw Error('network');});await assert.rejects(()=>a.respond('Otra'),/network/);
  assert.equal(a.usage.measuredCalls,1);
 });
+
+const exactProposal=()=>({id:'11111111-1111-4111-8111-111111111111',summary:{business:'Local de prueba',services:['Corte'],startsAt:'2026-12-02T09:00:00Z',endsAt:'2026-12-02T09:30:00Z',total:12,currency:'EUR',timezone:'Europe/Madrid'}});
+const bookingContext=()=>({intent:'reserve',requested:{date:'2026-12-02',timeFrom:'10:00',timeTo:'10:00'},services:[]});
+
+test('one explicit text or voice-transcribed confirmation executes the reviewed proposal without another inference or confirmation',async()=>{
+ for(const text of ['Sí, confirmo','Confirmo la reserva','adelante']){
+  const f=fixture(),a=f.model('A');await a.restore();a.setConsent(true);let writes=0;f.deps.confirm=async id=>{writes++;assert.equal(id,exactProposal().id);return {bookingId:'persisted-reference',status:'PENDING'};};
+  a.restoreProposal(exactProposal());const reply=await a.respond(text);assert.equal(writes,1);assert.equal(f.sent.length,0);assert.match(reply.answer,/Pendiente de aceptación/);assert.match(reply.answer,/persisted-reference/);
+  await a.respond(text);assert.equal(writes,1);assert.equal(f.sent.length,0);assert.equal(a.proposal,null);
+ }
+});
+
+test('ambiguous acceptance or corrected terms cannot confirm a proposal',async()=>{
+ const f=fixture(),a=f.model('A');await a.restore();a.setConsent(true);let writes=0;f.deps.confirm=async()=>{writes++;throw Error('Must not execute');};
+ for(const text of ['sí, pero a las 11','creo que sí','adelante mañana a otra hora']){a.restoreProposal(exactProposal());await a.respond(text);assert.equal(writes,0);assert.equal(a.proposal,null);}
+});
+
+test('an uncertain submission keeps its exact reference and cannot be replaced or discarded before reconciliation',async()=>{
+ const f=fixture(),a=f.model('A');await a.restore();a.setConsent(true);let count=0;const keys=[];f.deps.confirm=async id=>{keys.push(id);if(++count===1)throw Error('Conexión interrumpida');return {bookingId:'same-booking',status:'CONFIRMED'};};
+ a.bookingContext=bookingContext();a.restoreProposal(exactProposal());await assert.rejects(()=>a.respond('confirmo'),/Conexión/);assert.equal(a.proposal.state,'submitting');
+ await assert.rejects(()=>a.respond('Mejor a las 12'),/misma propuesta/);await assert.rejects(()=>a.cancelProposal(),/envío pendiente/);a.clear();assert.equal(a.proposal.id,exactProposal().id);
+ const result=await a.respond('confirmo');assert.match(result.answer,/confirmada/);assert.deepEqual(keys,[exactProposal().id,exactProposal().id]);assert.equal(f.sent.length,0);
+});
+
+test('cancel before sending only invalidates a proposal and preserves existing reservations',async()=>{
+ const f=fixture(),a=f.model('A');await a.restore();a.setConsent(true);let invalidations=0;f.deps.cancelProposal=async()=>{invalidations++;};f.deps.confirm=async()=>{throw Error('No write');};
+ a.restoreProposal(exactProposal());a.bookingContext=bookingContext();const result=await a.respond('cancelar');assert.equal(invalidations,1);assert.equal(a.proposal,null);assert.equal(a.bookingContext,undefined);assert.equal(f.sent.length,0);assert.match(result.answer,/No se ha creado/);
+});
+
+test('structured selection is opt-in remembered, account-scoped and survives provider failures without a stale confirmation',async()=>{
+ const f=fixture(),a=f.model('A');await a.restore();a.setConsent(true);a.setRemember(true);f.setResponse(async()=>({answer:'¿Qué servicio necesitas?',bookingContext:bookingContext()}));
+ await a.respond('Reserva mañana a las 10');await idle();const reopened=f.model('A');await reopened.restore();assert.equal(reopened.bookingContext.requested.timeFrom,'10:00');
+ const other=f.model('B');await other.restore();assert.equal(other.bookingContext,undefined);f.setResponse(async()=>{throw Error('Sin red');});await assert.rejects(()=>reopened.respond('Corte'),/Sin red/);assert.equal(reopened.bookingContext.requested.date,'2026-12-02');assert.equal(reopened.proposal,null);
+ const privateSession=f.model('C');await privateSession.restore();privateSession.setConsent(true);f.setResponse(async()=>({answer:'Propuesta',bookingContext:bookingContext()}));await privateSession.respond('Reserva');await idle();assert.equal(f.disk.has(privateSession.key),false);
+});

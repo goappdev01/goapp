@@ -29,14 +29,15 @@ for(const http of [false,true])test('central route '+(http?'real Express HTTP':'
  }};
  const supabase=h.load(path.join(root,'artifacts/api-server/src/lib/supabase.ts'),{},globals),permissions=h.load(path.join(root,'artifacts/api-server/src/lib/adminPermissions.ts'));
  const auth=h.load(path.join(root,'artifacts/api-server/src/middleware/requireAdmin.ts'),{'../lib/supabase':supabase,'../lib/adminPermissions':permissions},globals);
- const contract=h.load(path.join(root,'lib/api-zod/src/central-assistant.ts'),{zod:require('zod')});
+ const parser=h.load(path.join(root,'lib/api-zod/src/booking-assistant.ts'),{zod:require('zod')});
+ const contract={...h.load(path.join(root,'lib/api-zod/src/central-assistant.ts'),{zod:require('zod')}),...parser,...h.load(path.join(root,'lib/api-zod/src/task-creation.ts'),{'./booking-assistant':parser})};
  const budget=h.load(path.join(root,'artifacts/api-server/src/lib/centralAiBudget.ts'),{'node:crypto':require('node:crypto'),'./supabase':supabase},globals);
  const publication=h.load(path.join(root,'lib/api-zod/src/module-publication.ts'));
  const bookingTools=h.load(path.join(root,'artifacts/api-server/src/lib/centralAiBookingTools.ts'),{'node:crypto':require('node:crypto'),'./supabase':supabase,'./centralAiBudget':budget,'@workspace/api-zod':{...contract,...publication}},globals);
  const temporal=h.load(path.join(root,'artifacts/api-server/src/lib/centralAiTemporal.ts'),{},globals);
  const spaceTools=h.load(path.join(root,'artifacts/api-server/src/lib/centralAiSpaceTools.ts'),{'./centralAiBookingTools':bookingTools,'@workspace/api-zod':contract},globals);
  const boardTools=h.load(path.join(root,'artifacts/api-server/src/lib/centralAiBoardTools.ts'),{'zod':require('zod'),'./centralAiBookingTools':bookingTools,'@workspace/api-zod':contract},globals);
- const responses=h.load(path.join(root,'artifacts/api-server/src/lib/centralAiResponse.ts'),{'./aiUsage':{fetchMeasuredAi:(url,init,options)=>{options.onProviderStart?.();return globals.fetch(url,init);}},'./centralAiBudget':budget,'./centralAiBookingTools':bookingTools,'./centralAiTemporal':temporal,'./centralAiSpaceTools':spaceTools,'./centralAiBoardTools':boardTools},globals);
+ const responses=h.load(path.join(root,'artifacts/api-server/src/lib/centralAiResponse.ts'),{'@workspace/api-zod':contract,'./aiUsage':{fetchMeasuredAi:(url,init,options)=>{options.onProviderStart?.();return globals.fetch(url,init);}},'./centralAiBudget':budget,'./centralAiBookingTools':bookingTools,'./centralAiTemporal':temporal,'./centralAiSpaceTools':spaceTools,'./centralAiBoardTools':boardTools},globals);
  const routes=new Map(),middleware=[];const adapter={use:fn=>middleware.push(fn),get:(url,fn)=>routes.set('GET '+url,fn),put:(url,fn)=>routes.set('PUT '+url,fn),post:(urls,fn)=>{for(const url of Array.isArray(urls)?urls:[urls])routes.set('POST '+url,fn);}};
  const express=http?require(path.join(process.env.GO_CENTRAL_TEST_DEPS,"node_modules/express")):null;const router=http?express.Router():adapter;
  h.load(path.join(root,'artifacts/api-server/src/routes/central-assistant.ts'),{express:{Router:()=>router},'@workspace/api-zod':contract,'../middleware/requireAdmin':auth,'../lib/supabase':supabase,'../lib/centralAiBudget':budget,'../lib/aiUsage':{AiUsageBlocked:class extends Error{},aiUsageRecording:()=>false},'../lib/centralAiResponse':responses,'../lib/centralAiBookingTools':bookingTools,'../lib/centralAiTemporal':temporal},globals);

@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {createRequire} from 'node:module';import vm from 'node:vm';
 const require=createRequire(import.meta.url),ts=require('typescript'),tick=()=>new Promise(setImmediate);
-function load(file,imports={}){imports={"./deviceSpeechAudio":{createDeviceSpeechAudio:()=>null},"@/components/ui/GoPressable":{GoPressable:"Button"},...imports};const context={exports:{},AbortController,Date,Intl,setTimeout,clearTimeout,console,require:name=>{if(name in imports)return imports[name];throw Error('Unexpected '+name+' in '+file);}};
+function load(file,imports={}){imports={"@/data/booking":{notifyBookingUpdated(){}},"./deviceSpeechAudio":{createDeviceSpeechAudio:()=>null},"@/components/ui/GoPressable":{GoPressable:"Button"},...imports};const context={exports:{},AbortController,Date,Intl,setTimeout,clearTimeout,console,require:name=>{if(name in imports)return imports[name];throw Error('Unexpected '+name+' in '+file);}};
  vm.runInNewContext(ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React,esModuleInterop:true}}).outputText,context);return context.exports;}
 const voice=load('lib/centralVoicePreferences.ts'),contract=load('../../lib/api-zod/src/central-assistant.ts',{zod:require('zod')});
 const modelModule=load('lib/centralConversation.ts',{'@workspace/api-zod':contract,'./centralVoicePreferences':voice});
@@ -159,4 +159,17 @@ test('native runtime retains the timed source at completion and changes rate/pos
 test('a rejected native system pause becomes a truthful stopped replay instead of a pretend Android resume',async()=>{
  const spoken=[];const runtime=load('lib/centralConversationRuntime.ts',{'@react-native-async-storage/async-storage':{getItem:async()=>null,setItem:async()=>{},removeItem:async()=>{}},'expo-speech':{getAvailableVoicesAsync:async()=>rows,speak:(text,options)=>spoken.push({text,options}),stop:async()=>{},pause:async()=>{throw Error('Android pause unavailable');}},'./centralConversation':modelModule,'./centralVoicePreferences':voice,'./centralAssistant':{}});
  const model=runtime.centralConversationFor('android');await model.restore();model.playLocalResponse('Respuesta íntegra');await tick();spoken[0].options.onStart();await model.pauseSpeech();assert.equal(model.speechRestartRequired,true);assert.equal(model.speaking,false);spoken[0].options.onStopped();assert.equal(model.speechMessageIndex,'demo-result');await model.resumeSpeech();await tick();assert.equal(spoken.length,2);assert.equal(spoken[1].text,'Respuesta íntegra');assert.equal(model.speaking,false);model.stopSpeech();
+});
+
+test('common runtime sends structured context only in booking scope and refreshes existing views after persisted confirmation',async()=>{
+ const calls=[];let updates=0;
+ const context={intent:'reserve',requested:{date:'2026-12-02',timeFrom:'10:00',timeTo:'10:00'},services:[]};
+ const proposal={id:'11111111-1111-4111-8111-111111111111',summary:{business:'Test',services:['Corte'],startsAt:'2026-12-02T09:00:00Z',endsAt:'2026-12-02T09:30:00Z',total:12,currency:'EUR',timezone:'Europe/Madrid'}};
+ const runtime=load('lib/centralConversationRuntime.ts',{'@react-native-async-storage/async-storage':{getItem:async()=>null,setItem:async()=>{},removeItem:async()=>{}},'expo-speech':{stop:async()=>{}},'./centralConversation':modelModule,'./centralVoicePreferences':voice,'@/data/booking':{notifyBookingUpdated:()=>updates++},'./centralAssistant':{centralAssistantApi:async(_user,path,body)=>{calls.push({path,body});return path==='/proposal/confirm'?{bookingId:'persisted',status:'PENDING'}:{answer:'Revisa',bookingContext:context,proposal};}}});
+ const a=runtime.centralConversationFor('A');await a.restore();a.setConsent(true);a.setVoice(false);a.bookingContextSupported=true;a.bookingContext=contract.centralBookingContextSchema.parse(context);
+ await a.respond('Corte');assert.equal(calls[0].body.bookingContext.requested.timeFrom,'10:00');assert.equal(updates,0);
+ await a.respond('confirmo');assert.equal(calls[1].path,'/proposal/confirm');assert.equal(updates,1);
+ runtime.setCentralBoardContext('A','22222222-2222-4222-8222-222222222222');a.bookingContext=contract.centralBookingContextSchema.parse(context);await a.respond('Lee el tablero',{bookingActions:false});assert.equal(calls[2].body.bookingContext,undefined);
+ runtime.setCentralBoardContext('A',null);runtime.setCentralSpaceIncidentContext('A',null,true);await a.respond('Lee el espacio',{bookingActions:false});assert.equal(calls[3].body.bookingContext,undefined);assert.equal(calls[3].body.spaceWorkspace,true);
+ runtime.setCentralSpaceIncidentContext('A',null,false);await a.respond('Volver a mi reserva');assert.equal(calls[4].body.bookingContext.requested.timeFrom,'10:00');
 });

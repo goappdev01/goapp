@@ -12,13 +12,18 @@ const router:IRouter=Router();
 router.use(requireAdmin);
 const windows=new Map<string,{count:number;until:number}>();
 const historyEnabled=()=>process.env.GO_CENTRAL_AI_HISTORY_ENABLED==="true";
+/** Old mobile builds validate summary keys strictly. Keep rolling upgrades readable. */
+function clientProposal(proposal:any,version:unknown){
+  if(!proposal?.summary?.conditions||version===1)return proposal;
+  const {conditions,...summary}=proposal.summary;return {...proposal,summary};
+}
 router.get("/capabilities",async(req,res)=>{
   let available=false,actions=false,budget;
   if(centralSettings().enabled)try{const state=await centralControl(req.header("authorization"),"status");
-    available=state.enabled===true&&state.remainingMicroUsd>=200000;actions=available&&centralBookingsEnabled()&&state.authorizedBusinesses?.length>0;
+    available=state.enabled===true&&state.remainingMicroUsd>=200000;actions=state.enabled===true&&centralBookingsEnabled()&&state.authorizedBusinesses?.length>0;
     budget={limitMicroUsd:state.limitMicroUsd,chargedMicroUsd:state.chargedMicroUsd,remainingMicroUsd:state.remainingMicroUsd};
   }catch{/* Fail closed, without revealing configuration or credentials. */}
-  res.json({conversation:available,transcription:false,actions,model:centralSettings().model,budget,
+  res.json({conversation:available,transcription:false,actions,bookingContextVersion:1,model:centralSettings().model,budget,
     history:historyEnabled()?"account-opt-in":"local-opt-in"});
 });
 
@@ -27,7 +32,7 @@ const failure=(res:any,error:unknown)=>res.status(error instanceof CentralAiErro
     error:error instanceof CentralAiError||error instanceof AiUsageBlocked?error.message:"No se pudo comprobar la operación. No se confirma ningún resultado."});
 router.get("/proposal/current",async(req,res)=>{
   if(!centralBookingsEnabled()){res.json({proposal:null});return;}
-  try{res.json({proposal:await centralControl(req.header("authorization"),"current")});}catch(error){failure(res,error);}
+  try{res.json({proposal:clientProposal(await centralControl(req.header("authorization"),"current"),req.query?.bookingContextVersion==="1"?1:0)});}catch(error){failure(res,error);}
 });
 router.post("/proposal/cancel",async(req,res)=>{
   if(req.body?.consent!==true||Object.keys(req.body).some(key=>key!=="consent")){res.status(400).json({error:"Solicitud inválida."});return;}
@@ -97,8 +102,8 @@ router.post("/respond",async(req,res)=>{
   const disconnected=()=>{if(!res.writableEnded)controller.abort();};res.on("close",disconnected);
   try{
     const result=await respondCentral(req.header("authorization"),conversation.data.messages,controller.signal,
-      conversation.data.requestId,conversation.data.timeZone,conversation.data.spaceIncidentId,conversation.data.boardId);
-    res.json({...result,metrics:{...result.metrics,latencyMs:Date.now()-started}});
+      conversation.data.requestId,conversation.data.timeZone,conversation.data.spaceIncidentId,conversation.data.boardId,conversation.data.bookingContext,conversation.data.spaceWorkspace);
+    res.json({...result,...("proposal" in result&&result.proposal?{proposal:clientProposal(result.proposal,conversation.data.bookingContextVersion)}:{}),metrics:{...result.metrics,latencyMs:Date.now()-started}});
   }catch(error){if(!res.destroyed)failure(res,error);}
   finally{clearTimeout(timer);res.off("close",disconnected);}
 });

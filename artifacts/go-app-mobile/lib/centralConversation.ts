@@ -1,7 +1,7 @@
-import {centralMessageSchema,centralProposalSchema,centralBoardProposalSchema,type CentralMessage,type CentralProposal,type CentralBoardProposal} from "@workspace/api-zod";
+import {centralMessageSchema,centralProposalSchema,centralBoardProposalSchema,centralBookingContextSchema,type CentralBookingContext,type CentralMessage,type CentralProposal,type CentralBoardProposal} from "@workspace/api-zod";
 import {centralSpeechPreferences,type CentralSpeechPreferences} from "./centralVoicePreferences";
 
-export type CentralReply={answer:string;proposal?:CentralProposal;boardProposal?:CentralBoardProposal;boardOpenId?:string;metrics?:{latencyMs?:number;inputTokens?:number;outputTokens?:number;
+export type CentralReply={answer:string;bookingContext?:CentralBookingContext;proposal?:CentralProposal;boardProposal?:CentralBoardProposal;boardOpenId?:string;metrics?:{latencyMs?:number;inputTokens?:number;outputTokens?:number;
   actualMicroUsd?:number;estimatedMaximumMicroUsd?:number;chargedMicroUsd?:number;remainingMicroUsd?:number}};
 
 export type CentralSpeechPlayback={position:number;duration:number;playing:boolean;seekable:boolean};
@@ -27,6 +27,9 @@ export class CentralConversation{
   speechPlayback:CentralSpeechPlayback={position:0,duration:0,playing:false,seekable:false};
   usage={inputTokens:0,outputTokens:0,lastLatencyMs:0,measuredCalls:0};
   proposal:CentralProposal|null=null;submitting=false;
+  bookingContext:CentralBookingContext|undefined;
+  bookingContextSupported=false;
+  lastBookingResult:{bookingId:string;status:string}|null=null;
   boardProposal:CentralBoardProposal|null=null;boardOpenId:string|null=null;
   budget:{actualMicroUsd:number;estimatedMaximumMicroUsd:number;chargedMicroUsd:number;remainingMicroUsd:number}|null=null;
   private epoch=0;private speechEpoch=0;private completionTimer:ReturnType<typeof setTimeout>|null=null;private controller:AbortController|null=null;private writes=Promise.resolve();
@@ -62,10 +65,10 @@ export class CentralConversation{
       this.consentReviewed=prefs.consentVersion===CENTRAL_CONSENT_VERSION&&typeof prefs.consent==="boolean";
       this.consent=this.consentReviewed&&prefs.consent===true;
     }
-    if(raw){const saved=JSON.parse(raw);if((!prefs||this.remember)&&saved.remember===true&&Array.isArray(saved.messages)&&saved.messages.length<=20){const messages=saved.messages.map((m:unknown)=>centralMessageSchema.parse(m));if(messages.reduce((n:number,m:CentralMessage)=>n+m.text.length,0)<=12000){this.messages=messages;this.remember=true;}}}
+    if(raw){const saved=JSON.parse(raw);if((!prefs||this.remember)&&saved.remember===true&&Array.isArray(saved.messages)&&saved.messages.length<=20){const messages=saved.messages.map((m:unknown)=>centralMessageSchema.parse(m));if(messages.reduce((n:number,m:CentralMessage)=>n+m.text.length,0)<=12000){this.messages=messages;this.remember=true;const context=centralBookingContextSchema.safeParse(saved.bookingContext);if(context.success)this.bookingContext=context.data;}}}
   }catch{if(epoch===this.epoch)this.notice="No se pudo recuperar el historial local. No se ha transmitido ningún dato.";}
     finally{if(epoch===this.epoch){this.ready=true;this.change();}}}
-  private persist(){const saved=this.remember?JSON.stringify({remember:true,messages:this.messages}):null;
+  private persist(){const saved=this.remember?JSON.stringify({remember:true,messages:this.messages,bookingContext:this.bookingContext}):null;
     const cloudMessages=[...this.messages],cloudEpoch=this.cloudEpoch;
     this.writes=this.writes.then(async()=>{
       await (saved?this.deps.write(this.key,saved):this.deps.remove(this.key));
@@ -130,19 +133,20 @@ export class CentralConversation{
   async changeSpeechRate(rate:number){this.setSpeech({rate});if(this.speechTimelineSupported&&this.speechMessageIndex!==null&&this.deps.setRate)await this.deps.setRate(this.speech.rate);}
   private finish(){this.completed=true;this.change();if(this.completionTimer)clearTimeout(this.completionTimer);this.completionTimer=setTimeout(()=>{this.completed=false;this.completionTimer=null;this.change();},900);}
   interrupt(){this.epoch++;if(this.completionTimer)clearTimeout(this.completionTimer);this.completionTimer=null;this.completed=false;this.controller?.abort();this.controller=null;this.busy=false;this.stopSpeech();this.change();}
-  clear(){if(this.submitting)return;const hadProposal=!!this.proposal;const hadBoard=!!this.boardProposal;this.interrupt();this.messages=[];this.proposal=null;this.boardProposal=null;this.boardOpenId=null;this.notice="";
+  clear(){if(this.submitting||this.proposal?.state==="submitting")return;const hadProposal=!!this.proposal;const hadBoard=!!this.boardProposal;this.interrupt();this.messages=[];this.proposal=null;this.bookingContext=undefined;this.lastBookingResult=null;this.boardProposal=null;this.boardOpenId=null;this.notice="";
     if(hadBoard)void this.deps.cancelBoard?.().catch(()=>{this.notice="No se pudo comprobar la retirada del cambio de Tableros.";this.change();});
     if(hadProposal)void this.deps.cancelProposal?.().catch(()=>{this.notice="No se pudo confirmar la retirada de la propuesta. Ninguna reserva se cancela al borrar el chat.";this.change();});
     void this.persist();this.change();}
-  async cancelProposal(){if(this.submitting)return;await this.deps.cancelProposal?.();this.proposal=null;this.change();}
+  async cancelProposal(){if(this.submitting||this.proposal?.state==="submitting")throw Error("Comprueba primero el resultado del envío pendiente.");await this.deps.cancelProposal?.();this.proposal=null;this.bookingContext=undefined;void this.persist();this.change();}
   async confirmProposal(){
-    if(this.submitting||!this.consent||!this.proposal||!this.deps.confirm)throw Error("Revisa y autoriza la propuesta antes de confirmar.");
+    if(this.busy||this.submitting||!this.consent||!this.proposal||!this.deps.confirm)throw Error("Revisa y autoriza la propuesta antes de confirmar.");
     const proposal=this.proposal,epoch=this.epoch;this.submitting=true;this.notice="Enviando la reserva a GO…";this.change();
     try{const result=await this.deps.confirm(proposal.id);
-      if(!result.bookingId||!["PENDING","CONFIRMED"].includes(result.status))throw Error("GO no confirmó el resultado de la reserva.");
+      if(typeof result.bookingId!=="string"||!result.bookingId.trim()||!["PENDING","CONFIRMED"].includes(result.status))throw Error("GO no confirmó el resultado de la reserva.");
       if(epoch!==this.epoch)return;
-      this.proposal=null;this.notice=result.status==="PENDING"?"Reserva solicitada y guardada en GO. Pendiente de aceptación.":"Reserva confirmada y guardada en GO.";
+      this.lastBookingResult=result;this.proposal=null;this.bookingContext=undefined;this.notice=(result.status==="PENDING"?"Reserva solicitada y guardada en GO. Pendiente de aceptación.":"Reserva confirmada y guardada en GO.")+" Referencia: "+result.bookingId;
       this.messages=[...this.messages,{role:"assistant" as const,text:this.notice}].slice(-20);void this.persist();
+      if(this.voice)this.startSpeech(this.notice,this.messages.length-1,epoch);
     }catch(error){if(epoch===this.epoch){this.notice=error instanceof Error?error.message:"No se pudo comprobar el resultado. Reintenta la misma propuesta sin duplicarla.";
       const status=(error as {status?:number})?.status;
       if(status&&[400,403,409,422].includes(status))this.proposal=null;
@@ -150,16 +154,23 @@ export class CentralConversation{
     }throw error;}
     finally{this.submitting=false;this.change();}
   }
-  async respond(text:string){
+  async respond(text:string,options:{bookingActions?:boolean}={}){
     if(this.submitting)throw Error("Espera el resultado de la reserva antes de cambiar la propuesta.");
     if(!this.ready||!this.consent)throw Error("Autoriza el envío de los mensajes a OpenAI para conversar.");
     if(!text.trim()||text.length>4000)throw Error("Escribe un mensaje de hasta 4.000 caracteres.");
+    const confirmation=options.bookingActions!==false&&/^(?:s[ií](?:,? confirmo)?|confirmo(?: la reserva)?|confirmar(?: reserva)?|de acuerdo|adelante|vale)[.! ]*$/i.test(text.trim());
+    if(confirmation&&this.proposal){await this.confirmProposal();return {answer:this.notice};}
+    if(confirmation&&this.lastBookingResult)return {answer:this.notice};
+    if(this.proposal?.state==="submitting")throw Error("Comprueba el resultado de la misma propuesta antes de cambiar sus datos.");
+    if(options.bookingActions!==false&&(this.proposal||this.bookingContext)&&/^(?:no|cancelar(?: b[uú]squeda)?|descartar|cancela(?: la propuesta)?)[.! ]*$/i.test(text.trim())){await this.cancelProposal();this.notice="Propuesta descartada. No se ha creado ninguna reserva.";this.messages=[...this.messages,{role:"assistant" as const,text:this.notice}].slice(-20);void this.persist();this.change();return {answer:this.notice};}
+    this.lastBookingResult=null;
     this.interrupt();const epoch=this.epoch,controller=new AbortController();this.controller=controller;this.busy=true;this.proposal=null;this.boardProposal=null;this.boardOpenId=null;this.notice="";this.change();
     const input:CentralMessage[]=[...this.messages,{role:"user",text:text.trim()}];
     while(input.length>19||input.reduce((n,m)=>n+m.text.length,0)>8000)input.shift();
     try{const result=await this.deps.respond(input,controller.signal);if(epoch!==this.epoch)throw Error("Consulta interrumpida.");
       const answer=centralMessageSchema.parse({role:"assistant",text:result.answer});
       this.proposal=result.proposal?centralProposalSchema.parse(result.proposal):null;
+      if(result.bookingContext)this.bookingContext=centralBookingContextSchema.parse(result.bookingContext);
       this.boardProposal=result.boardProposal?centralBoardProposalSchema.parse(result.boardProposal):null;
       this.boardOpenId=typeof result.boardOpenId==="string"&&/^[0-9a-f-]{36}$/i.test(result.boardOpenId)?result.boardOpenId:null;
       const cost=result.metrics;

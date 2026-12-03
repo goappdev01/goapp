@@ -4,9 +4,10 @@ import {CentralConversation,type CentralReply} from "./centralConversation";
 import {centralAssistantApi} from "./centralAssistant";
 import {createDeviceSpeechAudio} from "./deviceSpeechAudio";
 import {centralSpeechOptions,deviceVoices} from "./centralVoicePreferences";
+import {notifyBookingUpdated} from "@/data/booking";
 
 /** One existing conversation model per account, shared by chat and general privacy controls. */
-const conversations=new Map<string,{model:CentralConversation;locale:string;spaceIncidentId:string|null;boardId:string|null}>();
+const conversations=new Map<string,{model:CentralConversation;locale:string;spaceIncidentId:string|null;spaceWorkspace:boolean;boardId:string|null}>();
 let speechOwner: string | null = null;
 let speechOperations = Promise.resolve();
 
@@ -17,19 +18,22 @@ function runSpeechOperation<T>(operation: () => T | Promise<T>) {
   return result;
 }
 export function setCentralBoardContext(userId:string,boardId:string|null){const session=conversations.get(userId);if(session)session.boardId=boardId&&/^[0-9a-f-]{36}$/i.test(boardId)?boardId:null;}
-export function setCentralSpaceIncidentContext(userId:string,incidentId:string|null){
+export function setCentralSpaceIncidentContext(userId:string,incidentId:string|null,spaceWorkspace=false){
   const session=conversations.get(userId);
-  if(session)session.spaceIncidentId=incidentId&&/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}$/.test(incidentId)?incidentId:null;
+  if(session){session.spaceIncidentId=incidentId&&/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}$/.test(incidentId)?incidentId:null;session.spaceWorkspace=spaceWorkspace;}
 }
 export function centralConversationFor(userId:string,locale="es-ES"){
   const existing=conversations.get(userId);if(existing){existing.locale=locale;return existing.model;}
-  const state={locale,speechEpoch:0,spaceIncidentId:null as string|null,boardId:null as string|null,model:null as unknown as CentralConversation};
+  const state={locale,speechEpoch:0,spaceIncidentId:null as string|null,spaceWorkspace:false,boardId:null as string|null,model:null as unknown as CentralConversation};
   const timed=createDeviceSpeechAudio();
   state.model=new CentralConversation(userId,{
     read:key=>AsyncStorage.getItem(key),write:(key,value)=>AsyncStorage.setItem(key,value),remove:key=>AsyncStorage.removeItem(key),
     respond:(messages,signal)=>centralAssistantApi<CentralReply>(userId,"/respond",{messages,requestId:globalThis.crypto?.randomUUID?.(),timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone,consent:true,
-      ...(state.spaceIncidentId?{spaceIncidentId:state.spaceIncidentId}:{}),...(state.boardId?{boardId:state.boardId,boardContextConsent:true}:{})},signal),
-    confirm:id=>centralAssistantApi(userId,"/proposal/confirm",{id,confirmed:true,consent:true}),
+      ...(state.spaceIncidentId?{spaceIncidentId:state.spaceIncidentId}:{}),...(state.boardId?{boardId:state.boardId,boardContextConsent:true}:{}),
+      ...(state.spaceWorkspace&&state.model.bookingContextSupported?{spaceWorkspace:true}:{}),
+      ...(!state.boardId&&!state.spaceIncidentId&&!state.spaceWorkspace&&state.model.bookingContextSupported?{bookingContextVersion:1,...(state.model.bookingContext?{bookingContext:state.model.bookingContext}:{})}:{})},signal),
+    confirm:async id=>{const result=await centralAssistantApi<{bookingId:string;status:string}>(userId,"/proposal/confirm",{id,confirmed:true,consent:true});
+      if(typeof result.bookingId==="string"&&result.bookingId.trim()&&["PENDING","CONFIRMED"].includes(result.status))notifyBookingUpdated();return result;},
     cancelProposal:()=>centralAssistantApi(userId,"/proposal/cancel",{consent:true}),
     confirmBoard:id=>centralAssistantApi(userId,"/boards/proposal/confirm",{id,confirmed:true,consent:true}),
     cancelBoard:()=>centralAssistantApi(userId,"/boards/proposal/cancel",{consent:true}),
