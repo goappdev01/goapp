@@ -50,9 +50,11 @@ function fixture(initial = []) {
   });
   let landing = [];
   const hook = load("hooks/useGoLog.ts", {
+    "@/lib/goTaskAccess": { assertTaskUser: async () => {} },
     "@/lib/goLogStore": store,
     react: {
       useEffect(effect) { effect(); },
+      useCallback: fn => fn,
       useSyncExternalStore(subscribe, get) {
         subscribe(() => { landing = plain(get()); });
         landing = plain(get());
@@ -182,7 +184,7 @@ test("Landing hydration preserves empty dateISO and writes only through the shar
   for (const dateISO of ["", "2026-10-24"]) {
     assert.equal(vm.runInNewContext(dateExpression, { legacy: { dateISO }, formatISODate() { throw new Error("Date invented"); } }), dateISO);
   }
-  assert.match(source, /\[goLog, setGoLog\] = useGoLog\(\)/);
+  assert.match(source, /\[goLog, setGoLog\] = useGoLog\([^;]*\)/);
   assert.doesNotMatch(source, /AsyncStorage\.setItem\("go_log_v1"/);
   assert.doesNotMatch(source, /AsyncStorage\.getItem\("go_log_v1"/);
 });

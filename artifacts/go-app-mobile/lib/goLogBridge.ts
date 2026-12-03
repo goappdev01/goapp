@@ -130,6 +130,10 @@ export async function syncBookingToGoLog(
 
     const entry: GoEntry = {
       id:           goLogId,
+      ownerUserId: booking.customerId,
+      actionContext: "live:USER",
+      startDatetime: booking.startDatetime,
+      endDatetime: booking.endDatetime,
       intentKey:    "generico",
       intentLabel:  "Reserva",
       color:        business.bookingColor || "#00e5ff",

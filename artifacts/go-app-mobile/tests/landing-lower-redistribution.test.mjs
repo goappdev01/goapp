@@ -120,7 +120,7 @@ test('Home preserves zero individual offsets for painted intents and contextual 
  const hook=decl('landingArrangement').initializer;
  assert.equal(hook.expression.getText(ast),'useMemo');
  const deps=hook.arguments[1].getText(ast);for(const volatile of ['cambiosOpen','nextAptMinimized','nextAptPanelH','pendingPanelH','goLog'])assert.ok(!deps.includes(volatile));
- assert.ok(source.includes('!anyOperationalPanelOpen && ('));
+ assert.ok(source.includes('!anyOperationalPanelOpen &&'));
 });
 
 test('the restored slot remains associated with DEPORTE, never with a different intention or a duplicated control',()=>{

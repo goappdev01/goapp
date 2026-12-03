@@ -37,7 +37,7 @@ function loadPure(name, imports = {}) {
   return exports;
 }
 const storeModule = loadPure("data/businessDemoStore.ts");
-const bookingRepositoryModule = loadPure("data/demoBookingRepository.ts", { "./businessDemoStore": storeModule });
+const bookingRepositoryModule = loadPure("data/demoBookingRepository.ts", { "./businessDemoStore": storeModule,"./bookingServices":loadPure("data/bookingServices.ts") });
 const localized = loadPure("i18n/translations.ts").translations;
 const initial = {
   businessName: "", address: "", cartaUrl: "", sectorId: null, subId: null, plantillaItems: [],
@@ -468,10 +468,10 @@ test("Expo-compiled DEMO provider keeps form edits visible and persists them acr
 });
 
 
-test("complete DEMO booking reaches its final screen and updates both real calendar callbacks, reload and cancellation", async () => {
+for (const multiple of [false, true]) test("complete DEMO booking reaches its final screen and updates both real calendar callbacks, reload and cancellation" + (multiple ? " with multiple services" : ""), async () => {
   const f = dataFixture();
   await f.store.updateConfig({ businessName: "GO PELUQUERÍA", sectorId: "belleza", subId: "peluqueria", address: "Calle de prueba", phone: "912345678",
-    activeDays: [0,1,2,3,4], services: [{ name: "Corte de prueba", duration: 30, price: 12 }],
+    activeDays: [0,1,2,3,4], services: [{ name: "Corte de prueba", duration: 30, price: 12 }, ...(multiple ? [{ name: "Tinte de prueba", duration: 60, price: 20 }] : [])],
     plantillaItems: [{ id: "puestos", count: 2, label: "Puestos", staffNames: ["Profesional DEMO", "Profesional DOS"] }], completedSteps: [0,1,2,3,4,5,6,7] });
   const plan = floor(f.store); plan.elements.push({ ...plan.elements[0], id: "demo-space-two", label: "Profesional DOS" });
   await f.store.saveFloorPlan(plan);
@@ -490,6 +490,8 @@ test("complete DEMO booking reaches its final screen and updates both real calen
   const navigation = [], props = { visible: true, demoRepository: repo, initialBusinessId: f.store.businessId, onClose() {}, onDemoGoToBooking: (...args) => navigation.push(args) };
   ui.render(Overlay, props); await turn(); ui.render(Overlay, props); await turn();
   let tree = ui.render(Overlay, props); button(tree, "Corte de prueba").props.onPress(); tree = ui.render(Overlay, props);
+  if (multiple) { button(tree, "Tinte de prueba").props.onPress(); tree = ui.render(Overlay, props); }
+  button(tree, "save").props.onPress(); tree = ui.render(Overlay, props);
   button(tree, "Profesional DEMO").props.onPress(); ui.render(Overlay, props); await turn(); tree = ui.render(Overlay, props);
   button(tree, "09:00").props.onPress(); await turn(); tree = ui.render(Overlay, props);
   const confirm = button(tree, "BIZ_CONFIRM_BOOKING_BTN").props.onPress;
@@ -505,6 +507,10 @@ test("complete DEMO booking reaches its final screen and updates both real calen
   assert.equal(clientBoard.props.goLog.length, 1); assert.equal(companyBoard.props.goLog.length, 1);
   assert.equal(clientBoard.props.goLog[0].reservationId, companyBoard.props.goLog[0].reservationId);
   assert.equal(clientBoard.props.goLog[0].staffId, booking.staffId);
+  if (multiple) {
+    assert.equal(booking.services.length, 2); assert.equal(booking.endDatetime, "2030-01-07T10:30:00");
+    for (const board of [clientBoard, companyBoard]) { assert.equal(board.props.goLog[0].duration, "90"); assert.equal(board.props.goLog[0].intentLabel, "Corte de prueba + Tinte de prueba"); }
+  }
   const reopened = f.make(); await reopened.load(); assert.equal(reopened.getSnapshot().bookings.length, 1); assert.equal(reopened.getSnapshot().bookings[0].id, booking.id);
   button(ui.render(Company, companyProps), "Profesional DOS").props.onPress();
   assert.equal(component(ui.render(Company, companyProps), "AgendaBoard").props.goLog.length, 0);

@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { readAuthSession, fetchWithAuth, AuthSessionRequiredError, type AuthSession } from "@/lib/authSession";
 import { expandSearchTerms, normalize } from "./goSearchAliases";
+import type { BookingService } from "./bookingServices";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -63,6 +64,8 @@ export type Booking = {
   id: string;
   businessId: string;
   bookableItemId: string;
+  /** Optional line items; old single-service bookings remain unchanged. */
+  services?: BookingService[];
   customerId: string;
   staffId?: string;      // ID del profesional asignado; undefined = sin preferencia / "cualquiera"
   startDatetime: string; // ISO
@@ -290,6 +293,11 @@ type RemoteBooking = {
   ends_at: string;
   status: "PENDING" | "CONFIRMED" | "CANCELLED" | "COMPLETED" | "NO_SHOW";
   notes?: string | null;
+  service_ids?: string[] | null;
+  service_details?: (Omit<BookingService, "price"> & { price: number | null })[] | null;
+  total_price?: number | null;
+  total_duration_minutes?: number | null;
+  currency?: string | null;
 };
 
 function mapRemoteBusiness(row: RemoteBusiness): Business {
@@ -354,6 +362,7 @@ function mapRemoteBooking(row: RemoteBooking): Booking {
     status,
     paymentStatus: "none",
     notes: row.notes ?? undefined,
+    ...(row.service_details?.length ? { services: row.service_details.map(service => ({ ...service, price: service.price ?? 0, priceKnown: service.price !== null && service.priceKnown !== false })) } : {}),
     slotKey: getBookingSlotKey({
       businessId: row.business_id,
       staffId: row.staff_id ?? undefined,
@@ -374,10 +383,18 @@ function remoteBookingPayload(candidate: Omit<Booking, "id"> & { id?: string }, 
     ends_at: new Date(candidate.endDatetime).toISOString(),
     status: candidate.status === "HOLD" ? "PENDING" : "CONFIRMED",
     notes: candidate.notes ?? null,
+    ...(candidate.services && candidate.services.length > 1 ? {
+      service_ids: candidate.services.map(service => service.id), request_key: candidate.id,
+    } : {}),
   };
 }
 
 async function createRemoteBooking(candidate: Omit<Booking, "id"> & { id?: string }): Promise<Booking> {
+  const ids = candidate.services?.map(service => service.id) ?? [candidate.bookableItemId];
+  if (!ids.length || ids[0] !== candidate.bookableItemId || new Set(ids).size !== ids.length || (ids.length > 1 && ids.some(id => !isCloudId(id)))) {
+    throw new BookingApiError("Selección de servicios no válida.", 400, "INVALID_SERVICES");
+  }
+  if (ids.length > 1 && !candidate.id) throw new BookingApiError("Revisa la reserva antes de confirmar.", 400, "REQUEST_KEY_REQUIRED");
   const session = await getStoredSession();
   const customerId = session?.user?.id;
   if (!session?.access_token || !customerId) throw new BookingAuthenticationError();
@@ -388,6 +405,7 @@ async function createRemoteBooking(candidate: Omit<Booking, "id"> & { id?: strin
       400, "LOCAL_BOOKING_NOT_SUPPORTED",
     );
   }
+  if (ids.length > 1) await requireMultiServiceBookingContract();
   const payload = await supabaseApiRequest<RemoteBooking[] | RemoteBooking>(
     "/supabase/bookings",
     {
@@ -398,7 +416,19 @@ async function createRemoteBooking(candidate: Omit<Booking, "id"> & { id?: strin
   );
   const row = Array.isArray(payload) ? payload[0] : payload;
   if (!row?.id) throw new BookingApiError("Supabase devolvió una reserva inválida.", 502);
+  if (ids.length > 1 && (JSON.stringify(row.service_ids) !== JSON.stringify(ids) ||
+      JSON.stringify(row.service_details?.map(service => service.id)) !== JSON.stringify(ids))) {
+    throw new BookingApiError("El servidor no ha confirmado todos los servicios. No vuelvas a confirmar; revisa tus reservas.", 502, "INVALID_BOOKING_CONTRACT");
+  }
   return mapRemoteBooking(row);
+}
+
+/** No write is attempted against an old server/schema; never downgrade to the first service. */
+export async function requireMultiServiceBookingContract(): Promise<void> {
+  const capability = await supabaseApiRequest<{ version?: number; multiService?: boolean }>("/supabase/booking-capabilities", {}, true);
+  if (capability.version !== 2 || capability.multiService !== true) {
+    throw new BookingApiError("El servidor todavía no permite reservas de varios servicios. La selección se conserva.", 503, "MULTI_SERVICE_UNAVAILABLE");
+  }
 }
 
 // ── Generic helpers ────────────────────────────────────────────────────────────
@@ -1545,11 +1575,18 @@ export async function getAllSlots(
   bookableItemId: string,
   dateISO: string,
   staffId?: string,
+  serviceIds?: string[],
 ): Promise<SlotWithStatus[]> {
-  const item = (await getBookableItems(businessId, isCloudId(businessId))).find(
-    (i) => i.id === bookableItemId
-  );
-  if (!item || !item.active || !item.visible) return [];
+  const catalog = await getBookableItems(businessId, isCloudId(businessId));
+  const ids = serviceIds ?? [bookableItemId];
+  if (!ids.length || ids[0] !== bookableItemId || new Set(ids).size !== ids.length) return [];
+  const selected = ids.map(id => catalog.find(item => item.id === id && item.active && item.visible));
+  if (selected.some(item => !item || !Number.isInteger(item.durationMinutes) || item.durationMinutes <= 0)) return [];
+  const item = { ...selected[0]!, durationMinutes: selected.reduce((sum, value) => sum + value!.durationMinutes, 0) };
+  if (staffId && ids.length > 1) {
+    const staff = (await getStaff(businessId)).find(value => value.id === staffId && value.active);
+    if (!staff || (staff.serviceIds?.length && ids.some(id => !staff.serviceIds!.includes(id)))) return [];
+  }
 
   const date    = new Date(dateISO + "T00:00:00");
   const weekday = date.getDay();
@@ -1579,6 +1616,7 @@ export async function getAllSlots(
       // bloquea el slot (un profesional no puede estar en dos sitios).
       // Sin profesional: solo el mismo servicio cuenta para unidades.
       if (staffId) return !b.staffId || b.staffId === staffId;
+      if (ids.length > 1) return !b.staffId;
       return b.bookableItemId === bookableItemId;
     })
   );
@@ -1603,7 +1641,12 @@ export async function getAllSlots(
       const startISO = `${dateISO}T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00`;
       const endISO   = addMinutesLocal(startISO, item.durationMinutes);
 
-      const isManuallyBlocked = dayBlocks.some((bl) =>
+      const serviceWindowsFit = ids.every(id => windows.some(w => w.active && w.weekday === weekday &&
+        (!w.bookableItemId || w.bookableItemId === id) &&
+        (staffId ? (staffWindowsForDay.length > 0 ? w.staffId === staffId : !w.staffId) : !w.staffId) &&
+        toMinutes(w.visibleStartHour, w.visibleStartMinute ?? 0) <= slotStartMin &&
+        toMinutes(w.visibleEndHour, w.visibleEndMinute ?? 0) >= slotStartMin + item.durationMinutes));
+      const isManuallyBlocked = !serviceWindowsFit || dayBlocks.some((bl) =>
         overlaps(bl.blockStartDatetime, bl.blockEndDatetime, startISO, endISO)
       );
 

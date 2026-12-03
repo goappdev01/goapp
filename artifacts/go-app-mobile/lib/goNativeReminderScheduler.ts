@@ -9,11 +9,13 @@ export type NativeReminderReport = { taskId: string; minutes: number; status: Na
 export type NativeReminderRequest = {
   identifier: string; taskId: string; minutes: number; at: number; scope: TaskScope;
   title: string; sound: boolean; signature: string;
+  completion?: { key: string; schedule: string };
 };
 type NativeRequest = { identifier: string; data: Record<string, unknown> };
 export type NativeReminderPorts = {
   platform: "ios" | "android" | "web";
   readTasks(): Promise<ReminderTask[]>;
+  readCompletionRequests?(scope: TaskScope): Promise<NativeReminderRequest[]>;
   scopeValid(scope: TaskScope): Promise<boolean>;
   permissions(request: boolean): Promise<"allowed" | "quiet" | "denied">;
   pending(): Promise<NativeRequest[]>;
@@ -81,8 +83,11 @@ export function createNativeReminderScheduler(ports: NativeReminderPorts) {
       if (!expected || !await valid(epoch, expected)) return [];
       const entries = await ports.readTasks();
       if (!fresh(epoch, expected)) return [];
-      return entries.filter(entry => isNativeReminderTask(entry) && taskInScope(entry, expected))
+      const report=entries.filter(entry => isNativeReminderTask(entry) && taskInScope(entry, expected))
         .flatMap(entry => reminderOffsets(entry).map(minutes => ({ taskId: entry.id, minutes, status: "unsupported" as const })));
+      const completions=await ports.readCompletionRequests?.(expected) ?? [];
+      if(!await valid(epoch,expected))return [];
+      return [...report,...completions.map(item=>({taskId:item.taskId,minutes:0,status:"unsupported" as const}))];
     }
     const pending = await ports.pending();
     observed = pending.filter(managed);
@@ -131,6 +136,29 @@ export function createNativeReminderScheduler(ports: NativeReminderPorts) {
         if (at <= ports.now()) { report.status = "past"; continue; }
         desired.push({ identifier, taskId: entry.id, minutes, at, scope: { ...expected },
           title: entry.notes || "Tarea", sound: selectedMode === "sound", signature: "", report });
+      }
+    }
+    if (ports.readCompletionRequests) {
+      const completions = await ports.readCompletionRequests(expected);
+      if (!await valid(epoch, expected)) return [];
+      // Keep an already delivered, unresolved notice in Notification Center.
+      // Only its current identity/schedule is accepted; decisions, mute or context changes remove it.
+      for(const old of delivered){
+        if(selectedMode==="silent" || old.data.goActionCompletion!==true || !completions.some(r=>r.completion?.key===old.data.completionKey
+          && r.completion?.schedule===old.data.completionSchedule))continue;
+        try{const sig=JSON.parse(String(old.data.signature));
+          if(Number.isFinite(sig[0]) && sig[0]<=ports.now() && sig[1]===timezone && typeof sig[2]==="string")
+            deliveredSignature.set(old.identifier,[sig[0],sig[1],sig[2]]);
+        }catch{/* malformed native payloads are removed below */}
+      }
+      for (const request of completions) {
+        if (request.at <= ports.now() || !sameScope(request.scope, expected)) continue;
+        const report: NativeReminderReport = { taskId: request.taskId, minutes: 0, at: request.at,
+          identifier: request.identifier, status: "failed" };
+        reports.push(report);
+        if(selectedMode==="silent"){report.status="muted";continue;}
+        desired.push({ ...request, sound: selectedMode === "sound", report });
+        deliveredSignature.set(request.identifier, [request.at, timezone, request.title]);
       }
     }
     let permission: "allowed" | "quiet" | "denied" = "allowed";
