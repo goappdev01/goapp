@@ -24,7 +24,7 @@ import {
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { CatalogComplementSelector, CatalogQuoteBreakdown } from "./CatalogComplementSelector";
-import { groupCatalogMenuProducts, illustrativeCatalogPhoto } from "@/data/catalogMenu";
+import { groupCatalogMenuProducts } from "@/data/catalogMenu";
 import {BookingDesignPhotos} from "./BookingDesignPhotos";
 import {chooseCatalogDesign,reviewCatalogDesigns} from "@/data/bookingDesignChoice";
 import type {BookingDesignSelection} from "@/data/booking";
@@ -1632,7 +1632,6 @@ export function BookingSearchOverlay({
                             {typeof item.catalogMetadata?.variant === "string" && !!item.catalogMetadata.variant &&
                               <Text style={s.metaBadgeText}>{item.catalogMetadata.variant}</Text>}
                             {!!item.description && <Text style={s.metaBadgeText}>{item.description}</Text>}
-                            {illustrativeCatalogPhoto(item)&&<Text testID={`booking-illustrative-photo-${item.id}`} style={s.metaBadgeText}>{lang==="en"?"Illustrative image":"Imagen ilustrativa"}</Text>}
                           </View>
                           <Text style={[s.servicePrice, { color: accentColor }]}>{new Intl.NumberFormat(lang === "en" ? "en-GB" : "es-ES", { style: "currency", currency: "EUR" }).format(item.price)}</Text>
                         </View>)}

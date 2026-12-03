@@ -22,8 +22,12 @@ export function assignCatalogMenuOrder<T extends { category?: string }>(rows: re
     return { ...row, menuSectionOrder: sectionOrder, menuItemOrder: itemOrder++, menuSourceOrder };
   });
 }
-
 type MenuItem = Pick<BookableItem, "id" | "title" | "catalogMetadata">;
+/** Old saved classifications are protected until the owner explicitly edits them. */
+export function catalogCategoryConfirmed(item: MenuItem): boolean {
+  return item.catalogMetadata?.categoryConfirmed === true || item.catalogMetadata?.categoryConfirmed !== false
+    && typeof item.catalogMetadata?.category === "string" && !!item.catalogMetadata.category.trim();
+}
 export type CatalogMenuSection<T extends MenuItem = BookableItem> = { category: string; order: number; items: T[] };
 
 function safeOrder(value: unknown): number | undefined {
@@ -91,7 +95,7 @@ export function assignCatalogMenuImportOrder<T extends { category?: string }>(
 ): (T & CatalogMenuOrder)[] {
   const incoming = assignCatalogMenuOrder(rows);
   const sections = groupCatalogMenuProducts(existing);
-  const existingByCategory = new Map<string, CatalogMenuSection[]>();
+  const existingByCategory = new Map<string, CatalogMenuSection<MenuItem>[]>();
   for (const section of sections) {
     const key = normalized(section.category);
     const matches = existingByCategory.get(key) ?? [];
@@ -119,9 +123,4 @@ export function assignCatalogMenuImportOrder<T extends { category?: string }>(
       throw new Error("El orden de la carta ha alcanzado su límite. Revisa las secciones existentes antes de importar.");
     return { ...row, menuSectionOrder: target.order, menuItemOrder: target.nextItem++, menuSourceOrder: nextSource + index };
   });
-}
-
-export function illustrativeCatalogPhoto(item: Pick<BookableItem, "photoUri" | "catalogMetadata">): boolean {
-  const refs = item.catalogMetadata?.illustrativePhotoUris;
-  return typeof item.photoUri === "string" && Array.isArray(refs) && refs.includes(item.photoUri);
 }

@@ -14,12 +14,16 @@ const compile = file => ts.transpileModule(fs.readFileSync(file, 'utf8'), { comp
 function load(file, imports = {}) {
   const scope = { exports: {}, Date, console, require: name => {
     if (name in imports) return imports[name];
+    if(name==='@/components/ui/GoPressable')return{GoPressable:imports['react-native'].TouchableOpacity};
+    if(name==='@/theme/businessActivityTheme')return{useBusinessActivityPresentation:()=>({color:v=>v,foreground:()=> '#fff'})};
+    if(name==='@/data/catalogImport')return{};
+    if(name==='@/data/catalogMenu')return load('data/catalogMenu.ts');
     throw Error('Unexpected dependency ' + name);
   } };
   vm.runInNewContext(compile(file), scope, { filename: file });
   return scope.exports;
 }
-const stores = load('data/businessDemoStore.ts');
+const stores = load('data/businessDemoStore.ts',{'./goSectorData':{businessActivityUsesFloorPlan:()=>true}});
 const services = load('data/bookingServices.ts');
 const repositories = load('data/demoBookingRepository.ts', { './businessDemoStore': stores, './bookingServices': services });
 const cloud = { isCloudId: () => false, getOwnedBookableItems: async () => { throw Error('Cloud read'); },
@@ -50,6 +54,9 @@ async function fixture() {
     '@/data/demoBookingRepository': repositories, '@/contexts/GoBusinessConfigContext': { useBusinessConfig: () => ({ demo: store }) },
     '@/contexts/LanguageContext': { useLanguage: () => ({ lang: 'es' }) }, '@/lib/sessionEvents': { onSessionChanged: () => () => {} },
     './CatalogPhotoButton': { CatalogPhotoButton: value => { photoButtons.set(value.id, value); return React.createElement('div'); } },
+    '@/components/ui/GoPressable':{GoPressable:components.TouchableOpacity},
+    '@/theme/businessActivityTheme':{useBusinessActivityPresentation:()=>({color:v=>v,foreground:()=> '#fff'})},
+    '@/data/catalogImport':{},'@/data/catalogMenu':load('data/catalogMenu.ts'),
   });
   const container = document.createElement('div'), root = createRoot(container);
   const descendants = node => [node, ...node.childNodes.flatMap(descendants)];

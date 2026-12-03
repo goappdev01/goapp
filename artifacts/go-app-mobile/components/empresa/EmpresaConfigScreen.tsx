@@ -3289,8 +3289,10 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
         ownerScope={ownerScope}
         existingServices={[...config.services,...associatedCatalog.items.filter(item=>item.catalogKind==="product").map(item=>({
           name:item.title,price:item.price,duration:0,catalogId:item.id,category:String(item.catalogMetadata?.category??""),
-          menuSectionOrder:item.catalogMetadata?.menuSectionOrder,menuItemOrder:item.catalogMetadata?.menuItemOrder,
-          menuSourceOrder:item.catalogMetadata?.menuSourceOrder,categoryConfirmed:item.catalogMetadata?.categoryConfirmed===true,
+          menuSectionOrder:typeof item.catalogMetadata?.menuSectionOrder==="number"?item.catalogMetadata.menuSectionOrder:undefined,
+          menuItemOrder:typeof item.catalogMetadata?.menuItemOrder==="number"?item.catalogMetadata.menuItemOrder:undefined,
+          menuSourceOrder:typeof item.catalogMetadata?.menuSourceOrder==="number"?item.catalogMetadata.menuSourceOrder:undefined,
+          categoryConfirmed:item.catalogMetadata?.categoryConfirmed===true,
         }))]}
         onClose={() => { sources.cancel(); setMenuSelectionId(undefined); aiCapabilityGeneration.current++; setOcrVisible(false); setOcrIsUrl(false); setOcrIsAi(false); setOcrFile(null); }}
         onImport={handleOcrImport}

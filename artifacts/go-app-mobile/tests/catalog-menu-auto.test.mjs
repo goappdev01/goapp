@@ -19,8 +19,8 @@ test('menu sections and products retain source order without alphabetical sortin
   {id:'p4',title:'Tarta',category:'Postres'},
  ]).map(row=>({id:row.id,title:row.title,catalogMetadata:{category:row.category,menuSectionOrder:row.menuSectionOrder,menuItemOrder:row.menuItemOrder,menuSourceOrder:row.menuSourceOrder}}));
  const grouped=menu.groupCatalogMenuProducts(rows);
- assert.deepEqual(grouped.map(section=>section.category),['Entrantes','Bebidas','Postres']);
- assert.deepEqual(grouped[0].items.map(item=>item.title),['Zamburiñas','Croquetas']);
+ assert.deepEqual(plain(grouped.map(section=>section.category)),['Entrantes','Bebidas','Postres']);
+ assert.deepEqual(plain(grouped[0].items.map(item=>item.title)),['Zamburiñas','Croquetas']);
 });
 
 test('new menu import appends within saved sections and gives repeated headings distinct order slots',()=>{
@@ -53,7 +53,7 @@ test('legacy catalog rows remain visible after ordered rows without being alphab
   {id:'ordered-2',title:'Croquetas',catalogMetadata:{category:'Entrantes',menuSectionOrder:0,menuItemOrder:2,menuSourceOrder:3}},
   {id:'ordered-1',title:'Tosta',catalogMetadata:{category:'Entrantes',menuSectionOrder:0,menuItemOrder:0,menuSourceOrder:1}},
  ]);
- assert.deepEqual(sections.map(section=>section.items.map(item=>item.title)),[['Tosta','Croquetas','Pimientos']]);
+ assert.deepEqual(plain(sections.map(section=>section.items.map(item=>item.title))),[['Tosta','Croquetas','Pimientos']]);
 });
 
 test('menu source screen authorises before capture/selection, has only three readers and never sends content when opened',async()=>{

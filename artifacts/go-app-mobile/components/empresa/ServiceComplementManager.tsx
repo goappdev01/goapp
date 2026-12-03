@@ -10,7 +10,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { onSessionChanged } from "@/lib/sessionEvents";
 import { CatalogPhotoButton } from "./CatalogPhotoButton";
 import { organizeCatalogCategories, confirmCatalogImport, type CatalogCategoryInput } from "@/data/catalogImport";
-import { assignCatalogMenuImportOrder } from "@/data/catalogMenu";
+import { assignCatalogMenuImportOrder, assignCatalogMenuOrder, groupCatalogMenuProducts, catalogCategoryConfirmed } from "@/data/catalogMenu";
 
 const activityStyleBase = {};
 
@@ -78,7 +78,8 @@ export function useServiceComplementCatalog(businessId: string | undefined, demo
     }
     return (await createBookableItem(item)).id;
   };
-  return { ...catalog, businessId, demo: !!local, loading, busy, error, mutate, associate, saveProduct, createProduct };
+  return { ...catalog, businessId, demo: !!local, loading, busy, error, mutate, associate, saveProduct, createProduct,
+    transformProducts:local?(update:(items:BookableItem[])=>BookableItem[])=>local.transformConfig(config=>({...config,catalogProducts:update(config.catalogProducts??[])})):undefined };
 }
 
 type CatalogController = ReturnType<typeof useServiceComplementCatalog>;
@@ -98,6 +99,13 @@ function ProductRow({ id, serviceName, initialName, initialPrice, initialPhotoUr
   const [saving, setSaving] = useState(false), [error, setError] = useState("");
   const latest = useRef({ name, price, photoUri, photoUris,category,description }); latest.current = { name, price, photoUri, photoUris,category,description };
   const saved = useRef(initialName === undefined ? "" : JSON.stringify([initialName, initialPrice?.toFixed(2), initialPhotoUri,initialPhotoUris,initialCategory??"",initialDescription??""]));
+  useEffect(()=>{
+    const draft=latest.current;
+    if(JSON.stringify([draft.name.trim(),draft.price,draft.photoUri,draft.photoUris,draft.category.trim(),draft.description])!==saved.current)return;
+    const next={name:initialName??"",price:initialPrice===undefined?"":initialPrice.toFixed(2),photoUri:initialPhotoUri,photoUris:initialPhotoUris,category:initialCategory??"",description:initialDescription??""};
+    latest.current=next;saved.current=JSON.stringify([next.name,next.price,next.photoUri,next.photoUris,next.category,next.description]);
+    setName(next.name);setPrice(next.price);setPhotoUri(next.photoUri);setPhotoUris(next.photoUris);setCategory(next.category);setDescription(next.description);
+  },[initialName,initialPrice,initialPhotoUri,initialPhotoUris,initialCategory,initialDescription]);
   const commit = async () => {
     if (saving) return;
     const draft = latest.current;
@@ -219,9 +227,14 @@ export function CatalogProductsEditor({catalog,beforeSave}:{catalog:CatalogContr
   const [drafts,setDrafts]=useState<string[]>([]);
   const {demo:photoStore}=useBusinessConfig();
   const ownerScope=photoStore?{document:photoStore.documentKey,ownerUserId:photoStore.ownerUserId}:undefined;
-  type ProposalRow={id:string;name:string;description:string;price:number;variant:string;expectedCategory:string;category:string};
+  type ProposalRow={id:string;name:string;description:string;price:number;variant:string;expectedCategory:string;category:string;confirmed:boolean};
+  const [manualReview,setManualReview]=useState(false);
   const [proposal,setProposal]=useState<ProposalRow[]>([]),[proposalOpen,setProposalOpen]=useState(false),[organizing,setOrganizing]=useState(false),[organizationError,setOrganizationError]=useState("");
   const organizationRequestId=useRef<string|undefined>(undefined);
+  const proposalEpoch=useRef(0);
+  useEffect(()=>{proposalEpoch.current++;setProposalOpen(false);setProposal([]);setOrganizationError("");organizationRequestId.current=undefined;
+    return onSessionChanged(()=>{proposalEpoch.current++;setProposalOpen(false);setProposal([]);organizationRequestId.current=undefined;});
+  },[catalog.businessId]);
   const products=catalog.items.filter(item=>item.catalogKind==="product"&&item.active!==false);
   const save=(item:BookableItem|undefined,id:string)=>(name:string,price:string,photoUri?:string,photoUris?:string[],category="",description="")=>catalog.mutate(async fresh=>{
     await beforeSave();const value=parseEuroSupplement(price),title=name.trim();
@@ -244,18 +257,31 @@ export function CatalogProductsEditor({catalog,beforeSave}:{catalog:CatalogContr
   });
   const organize=async()=>{
     if(organizing||!catalog.businessId)return;
-    const candidates=products.filter(item=>item.catalogMetadata?.categoryConfirmed!==true).slice(0,40);
+    const candidates=products.filter(item=>!catalogCategoryConfirmed(item)).slice(0,40);
     if(!candidates.length){setOrganizationError("Todos los productos ya tienen una categoría confirmada.");return;}
     setOrganizing(true);setOrganizationError("");
+    const epoch=proposalEpoch.current;
     try{
       const inputs:CatalogCategoryInput[]=candidates.map(item=>({id:item.id,name:item.title,description:(item.description??"").slice(0,300)}));
       organizationRequestId.current??="xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,c=>{const n=Math.floor(Math.random()*16);return(c==="x"?n:n&3|8).toString(16);});
       const suggestions=await organizeCatalogCategories(catalog.businessId,inputs,true,ownerScope,organizationRequestId.current);
+      if(epoch!==proposalEpoch.current)return;
       organizationRequestId.current=undefined;
-      setProposal(suggestions.map(row=>{const item=candidates.find(value=>value.id===row.id)!;return{id:item.id,name:item.title,description:item.description??"",price:item.price,variant:String(item.catalogMetadata?.variant??""),expectedCategory:String(item.catalogMetadata?.category??""),category:row.category};}));
+      setManualReview(false);
+      const categories=new Map<string,ProposalRow[]>();
+      for(const row of suggestions){const item=candidates.find(value=>value.id===row.id)!,key=row.category.normalize("NFKC").trim().toLocaleLowerCase("es"),group=categories.get(key)??[];
+        group.push({id:item.id,name:item.title,description:item.description??"",price:item.price,variant:String(item.catalogMetadata?.variant??""),expectedCategory:String(item.catalogMetadata?.category??""),category:row.category,confirmed:catalogCategoryConfirmed(item)});categories.set(key,group);}
+      setProposal([...categories.values()].flat());
       setProposalOpen(true);
-    }catch(error){setOrganizationError(error instanceof Error?error.message:"GO IA no pudo proponer categorías. No se guardó nada.");}
+    }catch(error){if(epoch===proposalEpoch.current)setOrganizationError(error instanceof Error?error.message:"GO IA no pudo proponer categorías. No se guardó nada.");}
     finally{setOrganizing(false);}
+  };
+  const editCategories=()=>{
+    setManualReview(true);setOrganizationError("");
+    setProposal(groupCatalogMenuProducts(products).flatMap(group=>group.items.map(item=>({id:item.id,name:item.title,
+      description:item.description??"",price:item.price,variant:String(item.catalogMetadata?.variant??""),
+      expectedCategory:String(item.catalogMetadata?.category??""),category:String(item.catalogMetadata?.category??""),confirmed:catalogCategoryConfirmed(item)}))));
+    setProposalOpen(true);
   };
   const proposalGroups=proposal.reduce<{category:string;rows:ProposalRow[]}[]>((groups,row)=>{const category=row.category.trim(),last=groups.at(-1);if(last?.category===category)last.rows.push(row);else groups.push({category,rows:[row]});return groups;},[]);
   const moveProposalGroup=(rowId:string,delta:-1|1)=>{
@@ -265,8 +291,9 @@ export function CatalogProductsEditor({catalog,beforeSave}:{catalog:CatalogContr
   };
   const applyProposal=async()=>{
     if(!catalog.businessId||!proposal.length)return;
-    const confirmedProducts=products.filter(item=>item.catalogMetadata?.categoryConfirmed===true);
-    const positions=assignCatalogMenuImportOrder(proposal.map(row=>({id:row.id,category:row.category.trim()})),confirmedProducts.map(item=>({
+    const confirmedProducts=products.filter(item=>catalogCategoryConfirmed(item));
+    const draftPositions=proposal.map(row=>({id:row.id,category:row.category.trim()}));
+    const positions=manualReview?assignCatalogMenuOrder(draftPositions):assignCatalogMenuImportOrder(draftPositions,confirmedProducts.map(item=>({
       id:item.id,title:item.title,catalogMetadata:item.catalogMetadata,
     })));
     if(positions.some(row=>!row.category.trim())){setOrganizationError("Completa todas las categorías antes de aplicar.");return;}
@@ -275,26 +302,35 @@ export function CatalogProductsEditor({catalog,beforeSave}:{catalog:CatalogContr
       const draft=proposal[index],item=currentById.get(draft.id);
       if(!item||item.title!==draft.name||item.price!==draft.price||(item.description??"")!==draft.description
         ||String(item.catalogMetadata?.variant??"")!==draft.variant||item.active===false||item.catalogKind!=="product"
-        ||item.catalogMetadata?.categoryConfirmed===true||String(item.catalogMetadata?.category??"")!==draft.expectedCategory)
+        ||catalogCategoryConfirmed(item)!==draft.confirmed||!manualReview&&catalogCategoryConfirmed(item)||String(item.catalogMetadata?.category??"")!==draft.expectedCategory)
         throw Error("El catálogo cambió mientras revisabas la propuesta. No se aplicaron categorías.");
       return{name:item.title,description:item.description??"",price:item.price,duration:0,capacity:1 as const,kind:"product" as const,
         category:position.category.trim(),variant:String(item.catalogMetadata?.variant??""),updateName:item.title,
         menuSectionOrder:position.menuSectionOrder,menuItemOrder:position.menuItemOrder,menuSourceOrder:position.menuSourceOrder,
         categoryConfirmed:position.category.trim().normalize("NFKC").toLocaleLowerCase("es")!=="pendiente de revisar",
-        organizeSuggestion:true,expectedCategory:draft.expectedCategory,expectedPrice:draft.price,expectedDescription:draft.description,expectedVariant:draft.variant};
+        organizeSuggestion:true,menuMetadataOnly:true,targetId:item.id,manualCategoryReview:manualReview,
+        expectedCategory:draft.expectedCategory,expectedPrice:draft.price,expectedDescription:draft.description,expectedVariant:draft.variant};
     });
     await catalog.mutate(async fresh=>{
       for(const row of proposal){const item=fresh.items.find(value=>value.id===row.id);if(!item||item.title!==row.name||item.price!==row.price
         ||(item.description??"")!==row.description||String(item.catalogMetadata?.variant??"")!==row.variant||item.active===false||item.catalogKind!=="product"
-        ||item.catalogMetadata?.categoryConfirmed===true||String(item.catalogMetadata?.category??"")!==row.expectedCategory)
+        ||catalogCategoryConfirmed(item)!==row.confirmed||!manualReview&&catalogCategoryConfirmed(item)||String(item.catalogMetadata?.category??"")!==row.expectedCategory)
         throw Error("El catálogo cambió mientras revisabas la propuesta. No se aplicaron categorías.");}
-      await beforeSave();
       if(catalog.demo){
-        for(let index=0;index<rows.length;index++){
-          const row=rows[index],existing=fresh.items.find(value=>value.id===proposal[index].id)!;
-          await catalog.saveProduct({...existing,catalogMetadata:{...existing.catalogMetadata,category:row.category,variant:row.variant,
-            menuSectionOrder:row.menuSectionOrder,menuItemOrder:row.menuItemOrder,menuSourceOrder:row.menuSourceOrder,categoryConfirmed:row.categoryConfirmed}});
-        }
+        if(!catalog.transformProducts)throw Error("No se pudo comprobar el catálogo central.");
+        await catalog.transformProducts(current=>{
+          if(proposal.some(row=>!current.some(item=>item.id===row.id)))throw Error("El catálogo cambió; vuelve a revisar las categorías.");
+          return current.map(existing=>{
+          const index=proposal.findIndex(item=>item.id===existing.id);if(index<0)return existing;
+          const row=rows[index],expected=proposal[index];
+          if(existing.title!==expected.name||existing.price!==expected.price||(existing.description??"")!==expected.description
+            ||String(existing.catalogMetadata?.variant??"")!==expected.variant||existing.active===false
+            ||String(existing.catalogMetadata?.category??"")!==expected.expectedCategory||catalogCategoryConfirmed(existing)!==expected.confirmed)
+            throw Error("El catálogo cambió; vuelve a revisar las categorías.");
+          return {...existing,catalogMetadata:{...existing.catalogMetadata,category:row.category,
+            menuSectionOrder:row.menuSectionOrder,menuItemOrder:row.menuItemOrder,menuSourceOrder:row.menuSourceOrder,categoryConfirmed:row.categoryConfirmed}};
+          });
+        });
       }else await confirmCatalogImport(catalog.businessId!,rows);
     });
     setProposalOpen(false);setProposal([]);setOrganizationError("");
@@ -305,34 +341,38 @@ export function CatalogProductsEditor({catalog,beforeSave}:{catalog:CatalogContr
       onDelete={()=>catalog.mutate(()=>catalog.saveProduct({...item,active:false,visible:false}))}/>)}
     {drafts.map(id=><ProductRow key={id} id={id} serviceName="catálogo" showCategory photoBusinessId={catalog.businessId} demo={catalog.demo} onSave={save(undefined,id)} onDelete={()=>setDrafts(v=>v.filter(x=>x!==id))}/>)}
     <GoPressable testID="catalog-product-manual" onPress={()=>setDrafts(v=>[...v,Date.now().toString()+Math.random()])} style={{minHeight:44,justifyContent:"center"}}><Text style={{fontWeight:"700",color:"#111827"}}>+ Añadir producto manualmente</Text></GoPressable>
-    {products.some(item=>item.catalogMetadata?.categoryConfirmed!==true)&&<View style={{gap:4}}>
+    {!!products.length&&<GoPressable testID="catalog-edit-categories" disabled={catalog.busy||organizing} onPress={editCategories} style={{minHeight:44,justifyContent:"center"}}><Text style={{fontWeight:"700",color:"#111827"}}>Editar y ordenar categorías</Text></GoPressable>}
+    {products.some(item=>!catalogCategoryConfirmed(item))&&<View style={{gap:4}}>
       <Text style={{fontSize:12,color:"#4B5563"}}>Al pulsar «Organizar con GO IA», autorizas enviar los nombres y descripciones de hasta 40 productos para proponer categorías. Los demás quedan intactos; no se guarda nada hasta que revises y apliques.</Text>
       <GoPressable testID="catalog-organize-ai" disabled={organizing||catalog.busy} busy={organizing} onPress={organize} style={{minHeight:46,justifyContent:"center",alignItems:"center",borderRadius:10,backgroundColor:"#FFF7D6",borderWidth:1,borderColor:"#D7AE36"}}><Text style={{fontWeight:"800",color:"#654E0B"}}>Organizar con GO IA</Text></GoPressable>
     </View>}
     {!!organizationError&&<Text accessibilityRole="alert" testID="catalog-organize-error" style={{color:"#B91C1C"}}>{organizationError}</Text>}
     {catalog.loading&&<Text>Recuperando catálogo…</Text>}{!!catalog.error&&<Text accessibilityRole="alert" style={{color:"#B91C1C"}}>{catalog.error}</Text>}
-    <Modal visible={proposalOpen} transparent animationType="fade" onRequestClose={()=>setProposalOpen(false)} accessibilityViewIsModal>
+    <Modal visible={proposalOpen} transparent animationType="fade" onRequestClose={()=>{if(!catalog.busy)setProposalOpen(false);}} accessibilityViewIsModal>
       <View style={{flex:1,justifyContent:"center",backgroundColor:"#0009",padding:14}}><View style={{maxHeight:"92%",backgroundColor:"#FFFFFF",borderRadius:16,padding:14,gap:8}}>
-        <Text accessibilityRole="header" style={{fontSize:18,fontWeight:"800",color:"#111827"}}>Revisar categorías propuestas</Text>
-        <Text style={{fontSize:12,color:"#4B5563"}}>GO IA no ha cambiado nombres, precios, fotos ni productos. Puedes editar categorías y ordenar los grupos antes de aplicar.</Text>
+        <Text accessibilityRole="header" style={{fontSize:18,fontWeight:"800",color:"#111827"}}>{manualReview?"Editar categorías":"Revisar categorías propuestas"}</Text>
+        <Text style={{fontSize:12,color:"#4B5563"}}>Puedes crear o renombrar categorías, cambiar la categoría de cada producto y ordenar los grupos. Aplica al terminar de revisar.</Text>
         <ScrollView keyboardShouldPersistTaps="handled" style={{flexGrow:0}} contentContainerStyle={{gap:6}}>
           {proposalGroups.map((group,index)=><View key={group.rows[0].id} testID={`catalog-proposal-group-${index}`} style={{borderTopWidth:index?1:0,borderColor:"#E5E7EB",paddingTop:6}}>
-            <View style={{flexDirection:"row",alignItems:"center",gap:4}}><Text style={{flex:1,fontSize:14,fontWeight:"800",color:"#172B4D"}}>{group.category} · {group.rows.length}</Text>
+            <View style={{flexDirection:"row",alignItems:"center",gap:4}}><TextInput accessibilityLabel={`Nombre de categoría ${index+1}`} value={group.category}
+              onChangeText={value=>setProposal(current=>current.map(candidate=>group.rows.some(row=>row.id===candidate.id)?{...candidate,category:value}:candidate))}
+              maxLength={80} style={{flex:1,minHeight:44,fontSize:14,fontWeight:"800",color:"#172B4D"}}/>
               <GoPressable testID={`catalog-proposal-up-${index}`} accessibilityLabel="Subir categoría" disabled={index===0} onPress={()=>moveProposalGroup(group.rows[0].id,-1)} style={{minWidth:44,minHeight:44,alignItems:"center",justifyContent:"center"}}><Text style={{fontSize:20,color:index===0?"#9CA3AF":"#172B4D"}}>↑</Text></GoPressable>
               <GoPressable testID={`catalog-proposal-down-${index}`} accessibilityLabel="Bajar categoría" disabled={index===proposalGroups.length-1} onPress={()=>moveProposalGroup(group.rows[0].id,1)} style={{minWidth:44,minHeight:44,alignItems:"center",justifyContent:"center"}}><Text style={{fontSize:20,color:index===proposalGroups.length-1?"#9CA3AF":"#172B4D"}}>↓</Text></GoPressable>
             </View>
             {group.rows.map(row=><View key={row.id} style={{paddingVertical:4,gap:3}}><Text style={{fontWeight:"600",color:"#111827"}}>{row.name}</Text>
               {!!row.description&&<Text numberOfLines={2} style={{fontSize:12,color:"#6B7280"}}>{row.description}</Text>}
               <TextInput testID={`catalog-proposal-category-${row.id}`} accessibilityLabel={`Categoría propuesta para ${row.name}`} value={row.category}
-                onChangeText=value=>setProposal(current=>current.map(candidate=>candidate.id===row.id?{...candidate,category:value}:candidate)) maxLength={80}
+                onChangeText={value=>setProposal(current=>current.map(candidate=>candidate.id===row.id?{...candidate,category:value}:candidate))} maxLength={80}
                 style={{minHeight:40,borderWidth:1,borderColor:"#D1D5DB",borderRadius:8,paddingHorizontal:9,color:"#111827"}} />
             </View>)}
           </View>)}
         </ScrollView>
         <View style={{flexDirection:"row",gap:8}}>
-          <GoPressable testID="catalog-proposal-cancel" onPress={()=>setProposalOpen(false)} style={{flex:1,minHeight:46,justifyContent:"center",alignItems:"center",borderRadius:9,borderWidth:1,borderColor:"#D1D5DB"}}><Text style={{fontWeight:"700",color:"#172B4D"}}>Cancelar</Text></GoPressable>
-          <GoPressable testID="catalog-proposal-apply" busy={catalog.busy} disabled={catalog.busy} onPress={applyProposal} style={{flex:1,minHeight:46,justifyContent:"center",alignItems:"center",borderRadius:9,backgroundColor:"#D8792B"}}><Text style={{fontWeight:"800",color:"#FFFFFF"}}>Aplicar categorías</Text></GoPressable>
+          <GoPressable testID="catalog-proposal-cancel" disabled={catalog.busy} onPress={()=>setProposalOpen(false)} style={{flex:1,minHeight:46,justifyContent:"center",alignItems:"center",borderRadius:9,borderWidth:1,borderColor:"#D1D5DB"}}><Text style={{fontWeight:"700",color:"#172B4D"}}>Cancelar</Text></GoPressable>
+          <GoPressable testID="catalog-proposal-apply" busy={catalog.busy} disabled={catalog.busy} onPress={applyProposal} onActionError={error=>setOrganizationError(error instanceof Error?error.message:"No se confirmó el cambio de categorías.")} style={{flex:1,minHeight:46,justifyContent:"center",alignItems:"center",borderRadius:9,backgroundColor:"#D8792B"}}><Text style={{fontWeight:"800",color:"#FFFFFF"}}>Aplicar categorías</Text></GoPressable>
         </View>
+        {!!organizationError&&<Text accessibilityRole="alert" style={{color:"#B91C1C"}}>{organizationError}</Text>}
       </View></View>
     </Modal>
   </View>;

@@ -160,9 +160,10 @@ router.post("/businesses/:businessId/catalog-import/extract", async (req, res) =
 router.post("/businesses/:businessId/catalog-import/confirm", async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   const rows = req.body?.services;
-  if (!Array.isArray(rows) || !rows.length || rows.length > 40 || Object.keys(req.body ?? {}).some(key => key !== "services")
+  const metadataOnly=Array.isArray(rows)&&rows.every(row=>row?.menuMetadataOnly===true);
+  if (!Array.isArray(rows) || !rows.length || rows.length > (metadataOnly?1000:40) || Object.keys(req.body ?? {}).some(key => key !== "services")
     || rows.some(row => !row || typeof row !== "object" || Array.isArray(row)
-      || Object.keys(row).some(key => !["name", "description", "price", "duration", "capacity", "kind", "category", "variant", "updateName", "menuSectionOrder", "menuItemOrder", "menuSourceOrder", "categoryConfirmed", "organizeSuggestion", "expectedCategory", "expectedPrice", "expectedDescription", "expectedVariant"].includes(key))
+      || Object.keys(row).some(key => !["name", "description", "price", "duration", "capacity", "kind", "category", "variant", "updateName", "menuSectionOrder", "menuItemOrder", "menuSourceOrder", "categoryConfirmed", "organizeSuggestion", "expectedCategory", "expectedPrice", "expectedDescription", "expectedVariant", "menuMetadataOnly", "targetId", "manualCategoryReview"].includes(key))
       || typeof row.name !== "string" || row.name.trim().length < 2 || row.name.length > 120
       || typeof row.description !== "string" || row.description.length > 1000
       || ![undefined, "service", "product"].includes(row.kind)
@@ -172,6 +173,10 @@ router.post("/businesses/:businessId/catalog-import/confirm", async (req, res) =
       || [row.menuSectionOrder,row.menuItemOrder,row.menuSourceOrder].some(value=>value!==undefined&&(!Number.isInteger(value)||value<0||value>10000))
       || row.categoryConfirmed!==undefined&&typeof row.categoryConfirmed!=="boolean"
       || row.organizeSuggestion!==undefined&&typeof row.organizeSuggestion!=="boolean"
+      || row.menuMetadataOnly!==undefined&&typeof row.menuMetadataOnly!=="boolean"
+      || row.manualCategoryReview!==undefined&&typeof row.manualCategoryReview!=="boolean"
+      || row.targetId!==undefined&&(typeof row.targetId!=="string"||!uuid.test(row.targetId))
+      || row.menuMetadataOnly===true&&(row.organizeSuggestion!==true||!row.targetId)
       || row.expectedCategory!==undefined&&(typeof row.expectedCategory!=="string"||row.expectedCategory.length>80)
       || row.expectedPrice!==undefined&&(typeof row.expectedPrice!=="number"||!Number.isFinite(row.expectedPrice)||row.expectedPrice<0||row.expectedPrice>100000||Math.abs(row.expectedPrice*100-Math.round(row.expectedPrice*100))>0.0001)
       || row.expectedDescription!==undefined&&(typeof row.expectedDescription!=="string"||row.expectedDescription.length>1000)

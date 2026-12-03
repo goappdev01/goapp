@@ -16,7 +16,7 @@ test('28 restaurant products: full-screen grouped review, compact rows, editable
   await f.settle(()=>f.get('catalog-select-1').onPress());await f.settle(()=>f.get('catalog-details-2').onPress());await f.settle(()=>f.get('catalog-remove-2').onPress());
   assert.equal(f.calls.saved.length,0);await f.settle(()=>f.get('catalog-confirm').onPress());
   assert.equal(f.calls.saved.length,1);const saved=f.calls.saved[0];assert.equal(saved.length,26);assert.ok(saved.every(r=>r.kind==='product'&&r.duration===0));
-  assert.deepEqual(JSON.parse(JSON.stringify(saved[0])),{name:'Plato revisado',price:12.5,duration:0,capacity:1,kind:'product',category:'Especialidades',description:'Descripción comprobada',variant:'Grande'});
+  assert.deepEqual(JSON.parse(JSON.stringify(saved[0])),{name:'Plato revisado',price:12.5,duration:0,capacity:1,kind:'product',category:'Especialidades',description:'Descripción comprobada',variant:'Grande',categoryConfirmed:true,menuSectionOrder:0,menuItemOrder:0,menuSourceOrder:0});
   assert.equal(f.calls.ai,0);
  }finally{await f.close();}
 });

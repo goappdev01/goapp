@@ -65,11 +65,14 @@ export async function organizeCatalogCategories(authorization: string | undefine
   const ids = new Set<string>();
   if (items.some(item=>!item || typeof item!=="object" || Array.isArray(item)
     || Object.keys(item).some(key=>!['id','name','description'].includes(key))
-    || typeof item.id!=="string" || item.id.length<1 || item.id.length>1024 || /[\u0000-\u001f]/.test(item.id) || ids.has(item.id)
+    || typeof item.id!=="string" || item.id.length<1 || item.id.length>1024 || /[\u0000-\u001f]/.test(item.id)
     || typeof item.name!=="string" || item.name.trim().length<2 || item.name.length>120
     || item.description!==undefined && (typeof item.description!=="string" || item.description.length>300)))
     throw new CentralAiError("CATALOG_ORGANIZE_INVALID","Uno de los productos cambió. Vuelve a abrir la carta.",400);
-  for (const item of items) ids.add(item.id);
+  for (const item of items) {
+    if(ids.has(item.id)) throw new CentralAiError("CATALOG_ORGANIZE_INVALID","Selecciona productos distintos para organizar.",400);
+    ids.add(item.id);
+  }
   if (!await catalogAiAvailable(authorization))
     throw new CentralAiError("CATALOG_AI_UNAVAILABLE","GO IA no está disponible para esta cuenta o su presupuesto. Puedes clasificar los productos manualmente.",503);
 

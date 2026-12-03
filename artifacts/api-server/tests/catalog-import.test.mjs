@@ -140,6 +140,8 @@ test('category suggestions use the central ledger once, hide database IDs from t
     throw new Error(`Unexpected mocked request ${target.pathname}`);
   };
   try{
+    await assert.rejects(()=>source.organizeCatalogCategories('Bearer owner',{consent:true,requestId:'44444444-4444-4444-8444-444444444448',items:[{id:'same',name:'Agua'},{id:'same',name:'Tarta'}]}),/distintos/);
+    assert.equal(provider.length,0);assert.equal(ledger.length,0);
     const result=await source.organizeCatalogCategories('Bearer owner',{consent:true,requestId:'44444444-4444-4444-8444-444444444447',items:[
       {id:'private-db-id-1',name:'Croquetas',description:'Patata y jamón'},
       {id:'private-db-id-2',name:'Agua',description:''},
@@ -224,6 +226,20 @@ test('menu metadata migration preserves product identity, photos and manually co
     await db.exec('reset role');
     const stale=(await db.query('select id,price,ui_metadata from services where id=$1',[prior])).rows[0];
     assert.equal(stale.id,prior);assert.equal(Number(stale.price),8.75);assert.equal(stale.ui_metadata.category,'Entrantes');
+    await user(owner);
+    const metadata={...suggestion,targetId:prior,menuMetadataOnly:true,expectedPrice:8.75,manualCategoryReview:true,name:'No debe renombrarse',price:999};
+    assert.equal((await save([metadata])).rows[0].result.updated,1);
+    await db.exec('reset role');
+    const metadataSaved=(await db.query('select id,name,price,ui_metadata from services where id=$1',[prior])).rows[0];
+    assert.equal(metadataSaved.name,'Croquetas');assert.equal(Number(metadataSaved.price),8.75);
+    assert.equal(metadataSaved.ui_metadata.category,'Postres');assert.equal(metadataSaved.ui_metadata.photoUri,photo);
+    assert.equal(metadataSaved.ui_metadata.menuSectionOrder,2);
+    assert.equal((await db.query("select has_function_privilege('anon','public.go_import_catalog_menu_services(uuid,jsonb)','execute') allowed")).rows[0].allowed,false);
+    await user(owner);
+    const current={...metadata,expectedCategory:'Postres',category:'Especiales'};
+    await assert.rejects(()=>save([current,{...current,targetId:stranger}]),/El catálogo cambió/);
+    await db.exec('reset role');
+    assert.equal((await db.query('select ui_metadata->>\'category\' category from services where id=$1',[prior])).rows[0].category,'Postres','All metadata writes roll back when one reviewed identity changed');
   } finally { await db.close(); }
 });
 

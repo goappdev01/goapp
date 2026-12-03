@@ -4,7 +4,7 @@ import { projectAllowedFields } from "@workspace/api-zod";
 export type CatalogImportCandidate = { name: string; price: number | null; duration: number | null; description: string; category?: string; variant?: string; needsReview?: boolean; kind?: "product" | "service" };
 export type CatalogImportService = { name: string; price: number; duration: number; capacity: 1; description: string; kind?: "service" | "product"; category?: string; variant?: string; updateId?:string; updateName?:string;
   menuSectionOrder?:number; menuItemOrder?:number; menuSourceOrder?:number; categoryConfirmed?:boolean; organizeSuggestion?:boolean; expectedCategory?:string;
-  expectedPrice?:number; expectedDescription?:string; expectedVariant?:string };
+  expectedPrice?:number; expectedDescription?:string; expectedVariant?:string; menuMetadataOnly?:boolean; targetId?:string; manualCategoryReview?:boolean };
 export type CatalogOwnerScope = { document: string; ownerUserId: string };
 export type CatalogCategoryInput = { id: string; name: string; description?: string };
 export type CatalogCategorySuggestion = { id: string; category: string };
