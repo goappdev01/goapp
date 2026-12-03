@@ -54,8 +54,8 @@ test('Landing applies V1 gating without mounting hidden orbit or satellite hitbo
 });
 
 test('short card taps remain separate from long-press action loading and existing swipe responders', () => {
-  assert.match(source, /setNextAptMinimized\(false\)[\s\S]*?onLongPress=\{\(\) => \{[\s\S]*?startRelatedGoAction\(nextAppointment\.g\)/);
-  assert.match(source, /setCambiosOpen\(true\)[\s\S]*?onLongPress=\{\(\) => \{[\s\S]*?startRelatedGoAction\(item\.g\)/);
+  assert.match(source, /key: "visit"[\s\S]*?setNextAptMinimized\([\s\S]*?onLongPress: \(\) => \{[\s\S]*?startRelatedGoAction\(entry\.g\)/);
+  assert.match(source, /key: "changes"[\s\S]*?setCambiosOpen\(true\)[\s\S]*?onLongPress: \(\) => \{[\s\S]*?startRelatedGoAction\(item\.g\)/);
   assert.match(source, /nextCardPanRef\.panHandlers/);
   assert.match(source, /cambiosCardPanRef\.panHandlers/);
   assert.match(source, /const startRelatedGoAction = \(g: typeof goLog\[number\]\) => \{[\s\S]*?loadGoIntoForm\(g\)/);

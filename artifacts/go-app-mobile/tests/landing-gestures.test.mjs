@@ -105,7 +105,8 @@ test('calendar header remains laid out but invisible and untouchable throughout 
     const style = vm.runInNewContext(`(${attribute('style')})`, context);
     assert.equal(vm.runInNewContext(attribute('pointerEvents'), context), showBookingFromCal ? 'none' : 'auto');
     assert.equal(style.opacity, showBookingFromCal ? 0 : 1);
-    assert.equal(style.paddingTop, 52, 'calendar geometry does not change');
+    assert.equal(style.paddingTop, 44, 'compact calendar geometry does not change during reservations');
+    assert.equal(style.paddingBottom, 0, 'opening reservations does not add an empty margin');
   }
   const overlay = find(home, node => ts.isJsxSelfClosingElement(node)
     && node.tagName.getText(home) === 'BookingSearchOverlay');
