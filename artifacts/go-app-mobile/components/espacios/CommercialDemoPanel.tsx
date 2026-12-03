@@ -210,7 +210,7 @@ const s = StyleSheet.create({
   controlRow: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   controlButton: { flexGrow: 1, flexShrink: 0, flexBasis: 120, minHeight: 64, maxWidth: "100%",
     alignItems: "center", paddingHorizontal: 12, paddingVertical: 10 },
-  controlText: { fontSize: 16, lineHeight: 21, textAlign: "center" },
+  controlText: { fontSize: 14, lineHeight: 20, textAlign: "center", alignSelf: "stretch", maxWidth: "100%", flexShrink: 1 },
   row: { flexDirection: "row", flexWrap: "wrap", gap: 7, paddingHorizontal: 12 },
   card: { borderRadius: 14, backgroundColor: "#fff", borderWidth: 1, borderColor: "#dce7f2", padding: 14, gap: 8 },
   cardTitle: { color: "#17365f", fontSize: 15, fontWeight: "800" },
