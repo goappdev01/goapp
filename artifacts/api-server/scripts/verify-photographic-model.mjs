@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
+import { registerMeshopt } from './space-model-meshopt.mjs';
 const requireMobile=createRequire(new URL('../../go-app-mobile/package.json',import.meta.url));
 const THREE=requireMobile('three');
 const directory=resolve(process.argv[2]||'');
@@ -14,7 +15,7 @@ const metadata=JSON.parse(await readFile(join(directory,'manifest.json'),'utf8')
 const bytes=await readFile(join(directory,'model.glb'));
 const hash=value=>createHash('sha256').update(value).digest('hex');
 assert.equal(hash(bytes),metadata.sha256);assert.equal(bytes.length,metadata.bytes);
-const document=await new NodeIO().registerExtensions(ALL_EXTENSIONS).readBinary(bytes);
+const document=await (await registerMeshopt(new NodeIO().registerExtensions(ALL_EXTENSIONS))).readBinary(bytes);
 const surfaces=[],textures=new Set();let triangles=0;
 for(const node of document.getRoot().listNodes())if(node.getMesh())for(const primitive of node.getMesh().listPrimitives()){
   assert.equal(primitive.getMode(),4);

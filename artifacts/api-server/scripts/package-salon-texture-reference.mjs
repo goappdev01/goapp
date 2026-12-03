@@ -9,6 +9,7 @@ import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { colmapCameraAlignment } from './space-colmap-camera.mjs';
 import { isOpenMvsPlaceholderFace } from './openmvs-texture-evidence.mjs';
+import { encodeVerifiedMeshopt, registerMeshopt } from './space-model-meshopt.mjs';
 const requireMobile = createRequire(new URL('../../go-app-mobile/package.json', import.meta.url));
 const jpeg = requireMobile('jpeg-js');
 const folder = resolve(process.argv[2] || ''), previous = resolve(process.argv[3] || '');
@@ -16,6 +17,7 @@ const newScene = process.argv.includes('--new-scene');
 if (process.argv.length !== (newScene ? 5 : 4)) throw Error('Usage: OBJ-directory previous-model-directory | prepared-scene-directory --new-scene');
 const hash = data => createHash('sha256').update(data).digest('hex');
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
+await registerMeshopt(io);
 let metadata, alignment;
 if (newScene) {
   let frames;
@@ -153,6 +155,8 @@ if (bytes.length > 40000000) {
   quantization={bits:16,maxCoordinateErrorModelUnits:maxError,trianglesRemoved:0,texturePixelsChanged:false,metricPrecisionVerified:false};
   bytes=await io.writeBinary(doc);
 }
+let compression=null;
+if(bytes.length>40000000){const result=await encodeVerifiedMeshopt(io,doc);bytes=result.bytes;compression=result.proof;}
 if (bytes.length > 40000000 || !newScene && faces !== metadata.provenance.triangleCount) throw Error(`Unsafe size or geometry mismatch: ${bytes.length} bytes, ${faces} triangles.`);
 const digest = hash(bytes), uuid = digest => `${digest.slice(0, 8)}-${digest.slice(8, 12)}-4${digest.slice(13, 16)}-8${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
 const id = uuid(hash('OBJ-asset-' + digest)), versionId = uuid(hash('OBJ-version-' + digest));
@@ -168,7 +172,7 @@ const result = { ...metadata, id, versionId, modelVersion: 'colmap-' + digest.sl
     vertices: uniqueCorners, uvCentroidBlackFraction: dark / measured,
     mobileTexturePreparation:texturePreparation?{...texturePreparation,sourceDirectory:undefined}:null,
     excludedUntexturedFaces, rawTriangleCount:faces+excludedUntexturedFaces,
-    quantization,
+    quantization, compression,
   } };
 await writeFile(join(outputDir, 'model.glb'), bytes, { flag: 'wx' });
 await writeFile(join(outputDir, 'manifest.json'), JSON.stringify(result, null, 2), { flag: 'wx' });

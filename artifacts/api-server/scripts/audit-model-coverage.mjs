@@ -5,11 +5,12 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { createRequire } from 'node:module';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { registerMeshopt } from './space-model-meshopt.mjs';
 const requireMobile = createRequire(new URL('../../go-app-mobile/package.json', import.meta.url));
 const THREE = requireMobile('three'), jpeg=requireMobile('jpeg-js');
 const [modelArg,cameraArg]=process.argv.slice(2), model=resolve(modelArg), folder=resolve(cameraArg);
 const meta=JSON.parse(await readFile(join(model,'manifest.json'),'utf8'));
-const doc=await new NodeIO().registerExtensions(ALL_EXTENSIONS).read(join(model,'model.glb'));
+const doc=await (await registerMeshopt(new NodeIO().registerExtensions(ALL_EXTENSIONS))).read(join(model,'model.glb'));
 const surfaces=[],meshImage=new Map();
 for(const node of doc.getRoot().listNodes())if(node.getMesh())for(const primitive of node.getMesh().listPrimitives()){
   if(primitive.getMode()!==4)continue;

@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { SpatialAnchorV2 } from './spaceAssetContract';
 import { interiorLookAfterDrag, savedCameraDirection, worldSurfaceNormal } from './spaceModelCoordinates';
@@ -263,7 +264,7 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
       frame = requestAnimationFrame(animate); };
     frame = requestAnimationFrame(animate);
     let lastProgressAt = 0;
-    void new GLTFLoader().loadAsync(sourceUrl, event => {
+    void new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(sourceUrl, event => {
       if (!live || performance.now() - lastProgressAt < 500) return;
       lastProgressAt = performance.now();
       send('progress', { loaded: event.loaded, total: event.total });
