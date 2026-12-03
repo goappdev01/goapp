@@ -20026,29 +20026,28 @@ function HomeScreenContent() {
             </>
           )}
           <Pressable onPress={() => setCalPanelOpen(false)} style={{ flex: 1 }}>
-            {/* Header row: label izquierda + config toggle derecha */}
-            {!demoCustomerCalendarSelected && (<View
+            {/* AgendaBoard shares the existing view/settings header with month navigation. */}
+            <View testID="calendar-agenda-viewport" style={{ flex: 1 }}>
+            {demoCustomerCalendarSelected ? (demoBookingRepository
+              ? <View style={{ flex: 1, paddingRight: Math.max(insets.right, 0) + 64 }}><DemoCustomerCalendar repository={demoBookingRepository} focus={demoCalendarFocus} onPersonal={() => setDemoCustomerCalendarSelected(false)} /></View>
+              : <Text style={{color:"#ffffff",padding:16}}>Verificando autorización del propietario…</Text>) : (<AgendaBoard
+                renderHeader={monthNavigation => (<View testID="calendar-header"
               pointerEvents={showBookingFromCal ? "none" : "auto"}
-              style={{ opacity: showBookingFromCal ? 0 : 1, paddingTop: insets.top + 8, paddingHorizontal: 16, paddingBottom: 6, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
+              style={{ zIndex: 20, opacity: showBookingFromCal ? 0 : 1, paddingTop: insets.top + 8, paddingLeft: Math.max(insets.left + 8, 8), paddingRight: Math.max(insets.right + 8, 8), gap: 4, paddingBottom: 6, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
             >
-              <GoCalendarViewSelector value={calBgViewMode} onChange={changeCalendarView} />
-              {demoBookingRepository && <TouchableOpacity accessibilityRole="button" onPress={event => { event.stopPropagation(); setCalConfigVisible(false); setCalQuickCreateOpen(false); setCalPanelOpen(false); closeMonthGrid(); setDemoCustomerCalendarSelected(true); }} style={{padding:8}}><Text style={{color:"#ff7474",fontSize:10,fontWeight:"700"}}>DEMO LOCAL</Text></TouchableOpacity>}
+              <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 0 }}><GoCalendarViewSelector compact value={calBgViewMode} onChange={changeCalendarView} />{demoBookingRepository && <TouchableOpacity accessibilityRole="button" onPress={event => { event.stopPropagation(); setCalConfigVisible(false); setCalQuickCreateOpen(false); setCalPanelOpen(false); closeMonthGrid(); setDemoCustomerCalendarSelected(true); }} style={{paddingHorizontal:2,paddingVertical:8,width:44,minHeight:44,justifyContent:"center"}}><Text style={{color:"#ff7474",fontSize:10,fontWeight:"700",textAlign:"center"}}>DEMO LOCAL</Text></TouchableOpacity>}</View>
+              <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center" }}>{monthNavigation}</View>
               <TouchableOpacity
                 onPress={(e) => { e.stopPropagation(); Haptics.selectionAsync(); setCalConfigVisible(true); }}
                 activeOpacity={0.7}
-                hitSlop={10}
-                style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 9, backgroundColor: calConfigVisible ? "rgba(255,255,255,0.10)" : "rgba(255,255,255,0.06)", borderWidth: 1, borderColor: calConfigVisible ? "rgba(255,255,255,0.40)" : "rgba(255,255,255,0.14)" }}
+                hitSlop={{ top: 10, bottom: 10, left: 2, right: 2 }}
+                style={{ flexDirection: "row", alignItems: "center", flexShrink: 0, gap: 4, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 9, backgroundColor: calConfigVisible ? "rgba(255,255,255,0.10)" : "rgba(255,255,255,0.06)", borderWidth: 1, borderColor: calConfigVisible ? "rgba(255,255,255,0.40)" : "rgba(255,255,255,0.14)" }}
               >
                 <Feather name={calConfigVisible ? "chevron-up" : "settings"} size={9} color="#ffffff" />
                 {!calConfigVisible && <Text style={{ color: "rgba(255,255,255,0.85)", fontSize: 8, fontWeight: "700", letterSpacing: 0.8 }}>CONFIG</Text>}
               </TouchableOpacity>
             </View>)}
-
-
-            <View testID="calendar-agenda-viewport" style={{ flex: 1, paddingBottom: 64 }}>
-            {demoCustomerCalendarSelected ? (demoBookingRepository
-              ? <DemoCustomerCalendar repository={demoBookingRepository} focus={demoCalendarFocus} onPersonal={() => setDemoCustomerCalendarSelected(false)} />
-              : <Text style={{color:"#ffffff",padding:16}}>Verificando autorización del propietario…</Text>) : (<AgendaBoard
+                contentRightInset={Math.max(insets.right, 0) + 64}
                 goLog={goLog.filter((e: any) => {
                   const id: string = e.id ?? "";
                   if (isUserMode     && id.startsWith("go_booking_prv_")) return false;
@@ -20232,7 +20231,7 @@ function HomeScreenContent() {
               Solo visibles cuando el panel mensual está CERRADO y GO Reservas no está activo. */}
           {!monthGridOpen && !calReservasOpen && !(calendarTaskContextRef.current && fieldSelectorOpen) && <View
             testID="calendar-floating-controls"
-            style={{ position: "absolute", right: Math.max(insets.right + 14, 14), bottom: overlayPanelHeight + 10, flexDirection: "row", alignItems: "center", gap: 8, zIndex: 30 }}
+            style={{ position: "absolute", right: Math.max(insets.right + 14, 14), bottom: overlayPanelHeight + 10, flexDirection: "column", alignItems: "center", gap: 8, zIndex: 30 }}
           >
             {!demoCustomerCalendarSelected && (<TouchableOpacity
               onPress={() => {

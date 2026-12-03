@@ -292,6 +292,8 @@ export type AgendaBoardProps = {
   onSendGoChat?: (entryId: string, chatKey: string, text: string, senderType: "cliente" | "empresa") => void;
   embedded?: boolean;
   style?: ViewStyle;
+  renderHeader?: (monthNavigation: React.ReactNode | null) => React.ReactNode;
+  contentRightInset?: number;
   calSizeKey?: CalSizeKey;
   viewMode?: "semana" | "mes_lineal" | "dia";
   calViewMonth?: string;
@@ -682,6 +684,8 @@ export function AgendaBoard({
   onSendGoChat,
   embedded = false,
   style,
+  renderHeader,
+  contentRightInset = 0,
   calSizeKey = DEFAULT_GO_RENDER_PRESET.calSize,
   viewMode = "semana",
   calViewMonth,
@@ -829,6 +833,7 @@ export function AgendaBoard({
 
   // ── CALENDAR SIZE SYSTEM ─────────────────────────────────────────
   const screenW = Dimensions.get("window").width;
+  const contentWidth = Math.max(1, screenW - contentRightInset);
   // "dia" mode: single column at full screen width
   const columnW = viewMode === "dia"
     ? screenW - 24
@@ -1186,10 +1191,16 @@ export function AgendaBoard({
   // Called on every finger move — determine which column is under the finger
   // Also triggers edge-auto-scroll when near screen edges during drag
   const jsUpdateTarget = useCallback((absX: number) => {
+    // The floating-control rail is outside the calendar hit area.
+    if (contentRightInset > 0 && absX >= boardX.current + contentWidth) {
+      clearEdgeScroll();
+      setDragTargetColId(null);
+      return;
+    }
     // ── Edge auto-scroll ──────────────────────────────────────────
     const EDGE_ZONE = 60;
     const newDir: "left" | "right" | null =
-      absX < EDGE_ZONE ? "left" : absX > screenW - EDGE_ZONE ? "right" : null;
+      absX < EDGE_ZONE ? "left" : absX > contentWidth - EDGE_ZONE ? "right" : null;
 
     if (newDir !== edgeScrollDir.current) {
       // Direction changed — stop previous and start new if needed
@@ -1224,11 +1235,12 @@ export function AgendaBoard({
       }
       return found;
     });
-  }, [screenW, clearEdgeScroll]);
+  }, [contentWidth, contentRightInset, clearEdgeScroll]);
 
   // Called on successful drop — compute final column and trigger onMoveItem
   const jsDropAt = useCallback((absX: number, itemId: string, itemTime: string) => {
     if (!allowedEntryIdsRef.current.has(itemId)) { jsCancelDragRef.current(); return; }
+    if (contentRightInset > 0 && absX >= boardX.current + contentWidth) { jsCancelDragRef.current(); return; }
     clearEdgeScroll();
     const relX = absX - boardX.current + scrollX.current;
     let targetCol: Column | undefined;
@@ -1272,7 +1284,7 @@ export function AgendaBoard({
 
     setDragItem(null);
     setDragTargetColId(null);
-  }, [clearEdgeScroll]);
+  }, [clearEdgeScroll, contentWidth, contentRightInset]);
 
   // Called on cancelled/failed gesture
   const jsCancelDrag = useCallback(() => {
@@ -1323,7 +1335,7 @@ export function AgendaBoard({
   );
 
   // ── CARD ─────────────────────────────────────────────────────────
-  const renderItemCard = (item: GoEntry, dnProgress = 0, colMode: "stress" | "normal" | "relax" = "normal", colDateISO?: string) => {
+  const renderItemCard = (item: GoEntry, dnProgress = 0, colMode: "stress" | "normal" | "relax" = "normal", colDateISO?: string, isPendingColumn = false) => {
     const hasProposal = !!(item.changeProposal);
     const isAcceptedProposal = hasProposal && item.estado === "aceptado";
     const _proposalColor   = isAcceptedProposal ? "#22c55e"               : "#FF8C00";
@@ -1371,6 +1383,7 @@ export function AgendaBoard({
     // A card is only treated as a valid bookable reservation if it carries
     // both staffId and slotKey — without them slot-conflict detection cannot work.
     const isBookingCard = _isRawBookingType && _hasRequiredSlotFields;
+    const compactPendingMetadata = isPendingColumn && !isExpanded && !isBookingCard;
 
     if (_isRawBookingType) {
       if (!_hasRequiredSlotFields) {
@@ -1592,9 +1605,9 @@ export function AgendaBoard({
           {/* ── Tappable body: opens/closes card on tap.
               Lives outside the footer so button presses never bubble here. ── */}
           <TouchableOpacity onPress={tapThis} activeOpacity={0.85} style={{ gap: colMode === "stress" ? 2 : colMode === "relax" ? 7 : 4 }}>
-            {/* Keep the time intact; secondary indicators can wrap on narrow cards. */}
-            <View style={s.cardTopRow}>
-              <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 0, flexWrap: "wrap", maxWidth: "100%" }}>
+            {/* Pending tasks keep time/type together; other cards retain their metadata layout. */}
+            <View style={[s.cardTopRow, compactPendingMetadata && { flexWrap: "nowrap" }]}>
+              <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 0, flexWrap: compactPendingMetadata ? "nowrap" : "wrap", maxWidth: "100%" }}>
                 {hasTime && (
                   <Text numberOfLines={1} style={[s.cardTime, { fontSize: timeFont, color: _textPrimary, flexShrink: 0 }]}>
                     {formatTimeDisplay(item.time)}
@@ -1627,7 +1640,7 @@ export function AgendaBoard({
                   );
                 })()}
               </View>
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap", flexShrink: 1, maxWidth: "100%", marginLeft: "auto", gap: 5 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", flexWrap: compactPendingMetadata ? "nowrap" : "wrap", flexShrink: 1, maxWidth: "100%", marginLeft: "auto", gap: 5 }}>
                 {!!itemWeatherAlert && (
                   <Feather
                     name={getWeatherFeatherIcon(itemWeatherAlert.weatherCode) as any}
@@ -1635,11 +1648,11 @@ export function AgendaBoard({
                     color={getWeatherColor(itemWeatherAlert.weatherCode)}
                   />
                 )}
-                {hasMessage && (
+                {hasMessage && (!isPendingColumn || isBookingCard) && (
                   <Feather name="message-circle" size={11} color="rgba(96,165,250,0.85)" />
                 )}
                 <View style={[s.cardTypeBadge, { backgroundColor: badge.color + "22" }]}>
-                  <Text style={[s.cardTypeBadgeText, { color: badge.color }]}>{badge.label}</Text>
+                  <Text numberOfLines={compactPendingMetadata ? 1 : undefined} style={[s.cardTypeBadgeText, { color: badge.color }]}>{badge.label}</Text>
                 </View>
               </View>
             </View>
@@ -1840,8 +1853,11 @@ export function AgendaBoard({
                 Haptics.selectionAsync().catch(() => {});
                 handleOpenMessage(item);
               }}
+              accessibilityRole="button"
+              accessibilityLabel={t("agenda_write_msg")}
               activeOpacity={0.75}
               style={{
+                minHeight: isPendingColumn ? 44 : undefined,
                 flexDirection: "row",
                 alignItems: "center",
                 gap: 7,
@@ -1858,7 +1874,9 @@ export function AgendaBoard({
                 style={{ color: "rgba(96,165,250,0.75)", fontSize: 10, fontWeight: "600", flex: 1 }}
                 numberOfLines={1}
               >
-                {item.notes
+                {isPendingColumn
+                  ? t("agenda_write_msg")
+                  : item.notes
                   ? item.notes
                   : (item as any).message
                   ? (item as any).message
@@ -2378,7 +2396,7 @@ export function AgendaBoard({
                 nestedScrollEnabled
                 scrollEnabled={!dragItem}
               >
-                {compactItems.map((item) => renderItemCard(item, colDnProgress, colHumanMode, col.dateISO))}
+                {compactItems.map((item) => renderItemCard(item, colDnProgress, colHumanMode, col.dateISO, !!col.isRetrasados))}
               </ScrollView>
             );
           })()
@@ -2430,6 +2448,22 @@ export function AgendaBoard({
   };
 
   // ── RENDER ────────────────────────────────────────────────────────
+  // Same active month and callbacks in the embedded header or standalone board.
+  const monthNavigation = viewMode === "mes_lineal" ? (<View style={[s.monthNavBar, !!renderHeader && s.monthNavInline]}>
+          <TouchableOpacity onPress={event => { event.stopPropagation(); changeMonth(-1); }} accessibilityRole="button" accessibilityLabel={lang === "en" ? "Previous month" : "Mes anterior"} style={[s.monthNavBtn, !!renderHeader && s.monthNavInlineBtn]} activeOpacity={0.7}>
+            <Feather name="chevron-left" size={18} color="#ffffff" />
+          </TouchableOpacity>
+          <Text style={[s.monthNavTitle, !!renderHeader && s.monthNavInlineTitle]} numberOfLines={renderHeader ? 1 : undefined} adjustsFontSizeToFit={!!renderHeader} minimumFontScale={0.6}>
+            {((): string => {
+              const [y, m] = activeMonth.split("-").map(Number);
+              return `${monthNamesArr[m - 1]} ${y}`;
+            })()}
+          </Text>
+          <TouchableOpacity onPress={event => { event.stopPropagation(); changeMonth(1); }} accessibilityRole="button" accessibilityLabel={lang === "en" ? "Next month" : "Mes siguiente"} style={[s.monthNavBtn, !!renderHeader && s.monthNavInlineBtn]} activeOpacity={0.7}>
+            <Feather name="chevron-right" size={18} color="#ffffff" />
+          </TouchableOpacity>
+        </View>) : null;
+
   return (
     <View
       ref={boardViewRef}
@@ -2442,23 +2476,9 @@ export function AgendaBoard({
       }}
     >
 
-      {/* Month navigation works with either the caller's month or a local fallback. */}
-      {viewMode === "mes_lineal" && (
-        <View style={s.monthNavBar}>
-          <TouchableOpacity onPress={event => { event.stopPropagation(); changeMonth(-1); }} accessibilityRole="button" accessibilityLabel={lang === "en" ? "Previous month" : "Mes anterior"} style={s.monthNavBtn} activeOpacity={0.7}>
-            <Feather name="chevron-left" size={18} color="#ffffff" />
-          </TouchableOpacity>
-          <Text style={s.monthNavTitle}>
-            {((): string => {
-              const [y, m] = activeMonth.split("-").map(Number);
-              return `${monthNamesArr[m - 1]} ${y}`;
-            })()}
-          </Text>
-          <TouchableOpacity onPress={event => { event.stopPropagation(); changeMonth(1); }} accessibilityRole="button" accessibilityLabel={lang === "en" ? "Next month" : "Mes siguiente"} style={s.monthNavBtn} activeOpacity={0.7}>
-            <Feather name="chevron-right" size={18} color="#ffffff" />
-          </TouchableOpacity>
-        </View>
-      )}
+      {renderHeader ? renderHeader(monthNavigation) : monthNavigation}
+
+      <View testID="calendar-board-content" style={{ flex: 1, marginRight: contentRightInset }}>
 
       <GHScrollView
         ref={scrollViewRef}
@@ -2486,9 +2506,9 @@ export function AgendaBoard({
       {viewMode === "mes_lineal" && (() => {
         const totalCols = allColumns.length;
         const totalContentW = totalCols * (columnW + colGap);
-        const maxScrollX = Math.max(1, totalContentW - screenW);
+        const maxScrollX = Math.max(1, totalContentW - contentWidth);
         const BAR_W = 72;
-        const thumbW = Math.max(10, Math.round((screenW / Math.max(screenW + 1, totalContentW)) * BAR_W));
+        const thumbW = Math.max(10, Math.round((contentWidth / Math.max(contentWidth + 1, totalContentW)) * BAR_W));
         const thumbTravel = BAR_W - thumbW;
         const thumbX = scrollXAnim.interpolate({
           inputRange: [0, maxScrollX],
@@ -2582,6 +2602,8 @@ export function AgendaBoard({
           </ScrollView>
         </View>
       )}
+
+      </View>
 
       {/* Float card lives outside the scroll view so it can move freely */}
       {renderFloatCard()}
@@ -3695,6 +3717,11 @@ const s = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: "rgba(255,255,255,0.15)",
   },
+  monthNavInline: {
+    flex: 1, minWidth: 0, paddingHorizontal: 0, paddingVertical: 0, borderBottomWidth: 0,
+  },
+  monthNavInlineBtn: { width: 32 },
+  monthNavInlineTitle: { flex: 1, minWidth: 0, textAlign: "center" },
   monthNavBtn: {
     width: 44,
     height: 44,
