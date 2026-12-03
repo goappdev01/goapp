@@ -150,10 +150,11 @@ export function SectorTemplatesPanel({ visible, userId, onClose, onExit, onActiv
       placeholderTextColor="#9ab1ca" /></View>;
   const field = (label: string, key: keyof Form, multiline = false) => form
     ? input(label, String(form[key]), value => setForm({ ...form, [key]: value }), multiline) : null;
-  const chip = (label: string, active: boolean, press: () => unknown, busy = false) =>
+  const chip = (label: string, active: boolean, press: () => unknown, busy = false, lowerControl = false) =>
     <Pressable key={label} accessibilityLabel={label} accessibilityRole="button"
       accessibilityState={{ selected: active }} onPress={async () => { await press(); }} busy={busy} disabled={saving && !busy}
-      style={[s.chip, active && s.selected]}><Text style={s.chipText}>{label}</Text></Pressable>;
+      style={[s.chip, lowerControl && s.controlButton, active && s.selected]}>
+      <Text style={[s.chipText, lowerControl && s.controlText]}>{label}</Text></Pressable>;
   const back = onClose;
   return <Modal visible={visible} animationType="slide" onRequestClose={back}>
     <KeyboardAvoidingView testID="space-templates-screen" behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -231,15 +232,19 @@ export function SectorTemplatesPanel({ visible, userId, onClose, onExit, onActiv
         </>}
       </ScrollView>
       <View testID="space-templates-controls" style={[s.controls,
-        hand === "left" ? { paddingLeft: 92, alignItems: "flex-end" } : { paddingRight: 92, alignItems: "flex-start" }]}>
-        <View style={s.row}>{chip("Plantillas", tab === "plantillas", () => setTab("plantillas"))}
-          {chip("Espacios", tab === "empresas", () => setTab("empresas"))}</View>
-        <View style={s.row}>
-          {tab === "plantillas" && (!form ? chip("+ Nueva plantilla", false, () => setForm(blankForm())) : <>
-            {chip("Cancelar", false, () => setForm(null))}
-            {chip("Guardar borrador", false, save, saving)}
-          </>)}
-          {tab === "empresas" && selected && chip("Guardar asignación", false, assign, saving)}
+        hand === "left" ? { paddingLeft: 92, alignItems: "flex-start" } : { paddingRight: 92, alignItems: "flex-end" }]}>
+        <View style={s.controlGroup}>
+          <View style={s.controlRow}>
+            {chip("Plantillas", tab === "plantillas", () => setTab("plantillas"), false, true)}
+            {chip("Espacios", tab === "empresas", () => setTab("empresas"), false, true)}
+          </View>
+          {(tab === "plantillas" || selected) && <View style={s.controlRow}>
+            {tab === "plantillas" && (!form ? chip("+ Nueva plantilla", false, () => setForm(blankForm()), false, true) : <>
+              {chip("Cancelar", false, () => setForm(null), false, true)}
+              {chip("Guardar borrador", false, save, saving, true)}
+            </>)}
+            {tab === "empresas" && selected && chip("Guardar asignación", false, assign, saving, true)}
+          </View>}
         </View>
       </View>
       <SpaceFloatingNavigation screenKey="templates" onBack={back} onExit={onExit} disabled={saving} />
@@ -254,6 +259,10 @@ const s = StyleSheet.create({
   scroll: { flex: 1 },
   content: { flexGrow: 1, justifyContent: "flex-end", padding: 16, gap: 12, paddingBottom: 8 },
   controls: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8, gap: 7 },
+  controlGroup: { width: "100%", maxWidth: 360, gap: 10 },
+  controlRow: { flexDirection: "row", gap: 10 },
+  controlButton: { flex: 1, minHeight: 56, alignItems: "center", paddingHorizontal: 12, paddingVertical: 10 },
+  controlText: { fontSize: 16, lineHeight: 21, textAlign: "center" },
   row: { flexDirection: "row", flexWrap: "wrap", gap: 7, maxWidth: "100%" },
   card: { borderRadius: 14, backgroundColor: "#fff", borderWidth: 1, borderColor: "#dce7f2",
     padding: 14, gap: 8 }, cardTitle: { color: "#17365f", fontSize: 15, fontWeight: "800" },
