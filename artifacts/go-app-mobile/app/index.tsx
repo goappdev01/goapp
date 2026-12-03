@@ -7,6 +7,7 @@ import type { GoEntry } from "@/components/AgendaOperativa";
 import { useGoLog } from "@/hooks/useGoLog";
 import { readGoLog, flushGoLog, commitGoLogSnapshot, updateGoLog } from "@/lib/goLogStore";
 import { onSessionChanged } from "@/lib/sessionEvents";
+import { recordAuthTrace } from "@/lib/authTrace";
 import { clearAuthSession, restoreStoredAuthentication, consumeAuthRecoveryNotice } from "@/lib/authSession";
 import { getTaskUser, assertTaskUser } from "@/lib/goTaskAccess";
 import { isNativeReminderTask } from "@/lib/goNativeReminderScheduler";
@@ -2623,7 +2624,9 @@ export default function HomeScreen() {
   else if ((!adminAccess.checking && !adminAccess.unavailable) || ownerIdentity.current !== adminAccess.userId) ownerIdentity.current = null;
   // Retain mounted presentation during a recheck/temporary outage; inner permission checks still deny operations.
   const ownerPresentation = goView.isOwner || (!!adminAccess.userId && (adminAccess.checking || adminAccess.unavailable) && ownerIdentity.current === adminAccess.userId);
-  return ownerPresentation ? <HomeScreenContent /> : <BusinessAccessGate><HomeScreenContent /></BusinessAccessGate>;
+  // Keep the same parent across permission changes: a wrapper swap remounts
+  // Home and restarts authentication. Presentation never grants operations.
+  return <BusinessAccessGate ownerPresentation={ownerPresentation}><HomeScreenContent /></BusinessAccessGate>;
 }
 
 function HomeScreenContent() {
@@ -2962,14 +2965,18 @@ function HomeScreenContent() {
 
   // Restore the stored session before presentation. Token renewal never resets navigation.
   useEffect(() => {
+    recordAuthTrace("home.mount");
     let cancelled = false, revision = 0, completed = false, needsRetry = true;
     const validRoles: AccountRole[] = ["usuario", "empresa", "admin", "trabajador", "proveedor", "partner", "franquicia"];
     const restore = async () => {
       const request = ++revision;
+      recordAuthTrace("home.restore.start", { request });
       if (!completed) setAuthBootstrapError(null);
       try {
         const { session, role } = await restoreStoredAuthentication();
         if (cancelled || request !== revision) return;
+        recordAuthTrace("home.restore.end", { request, present: !!session,
+          outcome: !session ? "missing" : typeof role === "string" && validRoles.includes(role as AccountRole) ? "restored" : "unknown-role" });
         if (!session) {
           commitAccountType(null);
           const notice = consumeAuthRecoveryNotice();
@@ -2982,6 +2989,7 @@ function HomeScreenContent() {
         setAuthBootstrapError(null); setAuthBootstrapComplete(true);
       } catch {
         if (!cancelled && request === revision) {
+          recordAuthTrace("home.restore.error", { request });
           needsRetry = true;
           // An unreadable keychain is temporary; never turn it into a logout or a new login prompt.
           if (!completed) setAuthBootstrapError("No se pudo recuperar la sesión. Desbloquea el dispositivo y vuelve a intentarlo.");
@@ -2994,8 +3002,15 @@ function HomeScreenContent() {
       if (state === "active" && needsRetry) void restore();
     });
     void restore();
-    return () => { cancelled = true; revision++; authBootstrapRetryRef.current = null; unsubscribe(); activity.remove(); };
+    return () => { recordAuthTrace("home.unmount"); cancelled = true; revision++; authBootstrapRetryRef.current = null; unsubscribe(); activity.remove(); };
   }, []);
+
+  useEffect(() => {
+    recordAuthTrace("home.presentation", {
+      screen: !authBootstrapComplete || !modeLoaded ? "recovering" : goAuthOpen ? userAccountType === null ? "welcome" : "access" : "landing",
+      context: goView.view, checking: adminAccess.checking, loaded: goView.loaded,
+    });
+  }, [authBootstrapComplete, modeLoaded, goAuthOpen, userAccountType, goView.view, goView.loaded, adminAccess.checking]);
 
   // Helper: guarda MI TELÉFONO GO y muestra feedback verde 1 segundo.
   // Se llama en blur, Enter/Done, y al cerrar Herramientas.
