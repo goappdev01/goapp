@@ -150,7 +150,8 @@ test("all completion reminders share the existing OS capacity, permissions and c
  const ports={platform:"ios",readTasks:async()=>[],readCompletionRequests:s=>policy.requests(s),scopeValid:async s=>state.user===s.userId,
    permissions:async()=>state.permission,now:()=>clock,pending:async()=>[...os.values()],delivered:async()=>[],
    cancel:async id=>{os.delete(id);},dismiss:async()=>{},schedule:async r=>{
-    calls.push(r);os.set(r.identifier,{identifier:r.identifier,data:{taskId:r.taskId,minutes:r.minutes,signature:r.signature}});return r.identifier;}};
+    calls.push(r);os.set(r.identifier,{identifier:r.identifier,data:{taskId:r.taskId,minutes:r.minutes,signature:r.signature,
+      ...(r.completion?{goActionCompletion:true,completionKey:r.completion.key,completionSchedule:r.completion.schedule}:{})}});return r.identifier;}};
  const scheduler=controller.createNativeReminderScheduler(ports);
  let report=await scheduler.setScope(S);assert.ok(report.length);assert.ok(report.every(r=>r.status==="denied"));assert.equal(os.size,0);
  state.permission="allowed";report=await scheduler.refresh(S);assert.equal(report.length,8);assert.ok(report.every(r=>r.status==="scheduled"));assert.equal(os.size,8);

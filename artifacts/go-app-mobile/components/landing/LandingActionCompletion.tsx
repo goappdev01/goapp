@@ -56,7 +56,7 @@ export function LandingActionCompletion({model,frame,onPropose,onPendingList,lan
  const document=model.doc;
  const position=anchorAbove?{bottom:"100%" as const,marginBottom:LANDING_COMPLETION_PANEL_GAP}:{top:frame.y};
  if(model.scope && model.error && !document)return <View pointerEvents="box-none" onLayout={event=>{if(anchorAbove)onCompactHeight?.(event.nativeEvent.layout.height);}} style={{position:"absolute",left:frame.x,...position,width:frame.width,zIndex:90}}>
-  <Text accessibilityLiveRegion="polite" style={{color:"#facc15",fontSize:12}}>{label("No se pudieron leer las confirmaciones. No se ha modificado ningún dato.","Confirmations could not be read. No data has been changed.")}</Text>
+  <Text accessibilityLiveRegion="polite" style={{color:"#cbd5e1",fontSize:12}}>Alarma no activada</Text>
  </View>;
  if(!document || !model.scope || !model.unresolved.length && !model.pending.length && !model.savingCount && !model.failedDecisions?.length)return null;
  const compact=anchorAbove || frame.height<180;
@@ -116,7 +116,6 @@ export function LandingActionCompletion({model,frame,onPropose,onPendingList,lan
      {new Date(d.at).toLocaleString(en?"en-GB":"es-ES")} · {d.status==="done"?label("REALIZADO","DONE"):label("PENDIENTE","PENDING")}
     </Text>)}
    </View>}
-   <Text style={{color:"#aeb7c6",fontSize:11}}>{label("Los avisos del teléfono requieren permiso. Su cola es limitada y se actualiza al volver a GO. La solicitud se conserva aquí aunque el sistema no pueda avisar.","Phone reminders require permission. The limited OS queue is replenished when GO opens. Requests remain here even when the OS cannot deliver.")}</Text>
   </View>}
   {!!model.savingCount&&<Text testID="completion-saving" accessibilityLiveRegion="polite" style={{color:"#cbd5e1",fontSize:12}}>{label("Guardando decisiones: ","Saving decisions: ")}{model.savingCount}</Text>}
   {!!model.failedDecisions?.length&&<View testID="completion-write-errors" style={{gap:6}}>
@@ -125,7 +124,7 @@ export function LandingActionCompletion({model,frame,onPropose,onPendingList,lan
     <TouchableOpacity accessibilityRole="button" accessibilityLabel={label("Reintentar guardado de ","Retry saving ")+(failure.entry.notes || failure.entry.intentLabel || failure.entry.id)} style={button} onPress={()=>void model.retryDecision(failure.id)}><Text style={text}>{label("Reintentar guardado","Retry save")}</Text></TouchableOpacity>
    </View>)}
   </View>}
-  {!!(model.error || model.feedback)&&<Text accessibilityLiveRegion="polite" style={{color:"#facc15",fontSize:12}}>{model.error || model.feedback}</Text>}
+  <Text testID="completion-alarm-status" accessibilityLiveRegion="polite" style={{color:"#cbd5e1",fontSize:12}}>{model.error ? "Alarma no activada" : entry ? model.alarmStatus?.(entry) || "Alarma no activada" : "Alarma no activada"}</Text>
  </View>;
  return <>
   <View testID="landing-action-completion" pointerEvents="box-none" onLayout={event=>{if(anchorAbove)onCompactHeight?.(event.nativeEvent.layout.height);}} style={{position:"absolute",left:frame.x,...position,width:frame.width,...(anchorAbove?{minHeight:44}:{height:Math.max(0,frame.height)}),zIndex:90}}>
