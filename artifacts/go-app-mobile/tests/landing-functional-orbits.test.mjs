@@ -10,6 +10,10 @@ const purpose=load('components/landing/landingOrbitPurpose.ts');
 const plain=x=>JSON.parse(JSON.stringify(x));
 const base=execFileSync('git',['show','32b53a1e8648d5b91e66396e5ad329accf2542bd:artifacts/go-app-mobile/app/index.tsx'],{encoding:'utf8',maxBuffer:8*1024*1024});
 const old=ts.createSourceFile('baseline.tsx',base,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX),oldNodes=[];function visit(n){oldNodes.push(n);ts.forEachChild(n,visit);}visit(old);
+// GO IA CENTRAL added authorized contextual booking props after the original
+// orbital layout approval. Preserve that released contract as well as geometry.
+const bookingBase=execFileSync('git',['show','a159b3a0f05d71c3119c57a5740305f4dd2aa18c:artifacts/go-app-mobile/app/index.tsx'],{encoding:'utf8',maxBuffer:8*1024*1024});
+const bookingAst=ts.createSourceFile('booking-baseline.tsx',bookingBase,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX),bookingNodes=[];function visitBooking(n){bookingNodes.push(n);ts.forEachChild(n,visitBooking);}visitBooking(bookingAst);
 const val=(node,key,tree=ast)=>node.properties.find(p=>p.name?.getText(tree)===key)?.initializer;
 const jsx=(id)=>nodes.find(n=>(ts.isJsxSelfClosingElement(n)||ts.isJsxOpeningElement(n))&&n.attributes.properties.some(p=>p.name?.getText(ast)==='testID'&&p.initializer?.text===id));
 const attr=(node,key)=>node.attributes.properties.find(p=>p.name?.getText(ast)===key)?.initializer;
@@ -22,6 +26,28 @@ test('black internal management and smaller white special access use one permane
  for(const id of ['landing-reservations-shortcut','landing-help-button']){const node=jsx(id);assert.equal(node.tagName.getText(ast),'LandingSpecialShortcut');assert.match(attr(node,'visualSize').getText(ast),/fourthLevel.visualSize/);}
  const white=fs.readFileSync('components/landing/LandingSpecialShortcut.tsx','utf8');assert.match(white,/<LandingFourthLevelShortcut/);const shell=fs.readFileSync('components/landing/LandingFourthLevelShortcut.tsx','utf8');assert.match(shell,/GoPressable/);assert.match(shell,/LANDING_SPECIAL_ORBIT_GRADIENT/);
 });
+test('unfinished business setup keeps internal orbit labels white; contextual dimming remains independent',()=>{
+ const statements=['targetOpacity','animatedOpacity','finalOpacity'].map(name=>'const '+decl(name).getText(ast)+';').join('\n');
+ for(const configured of [false,true])for(const key of purpose.LANDING_INTERNAL_ORBITS){
+  const opacity=vm.runInNewContext(transpile(statements+'\nresult=finalOpacity;'),{
+   result:null,empresaConfigurada:configured,isBusinessMode:true,s:{key},isOrigin:false,isDimmed:false,
+   satCtxAnim:{interpolate:({outputRange})=>outputRange[1]},
+   Animated:{multiply(){throw Error('Setup must not attenuate the approved labels');}},
+  });
+  assert.equal(opacity,1,`${key}, configured=${configured}`);
+ }
+ for(const [isOrigin,isDimmed,expected] of [[true,false,0.25],[false,true,0]]){
+  const opacity=vm.runInNewContext(transpile(statements+'\nresult=finalOpacity;'),{
+   result:null,isOrigin,isDimmed,satCtxAnim:{interpolate:({outputRange})=>outputRange[1]},
+  });assert.equal(opacity,expected,'existing context transitions are preserved');
+ }
+ const map=nodes.find(n=>ts.isCallExpression(n)&&n.expression.getText(ast)==='visibleSatellites.map');
+ assert.ok(map,'actual internal orbit renderer');
+ const labels=nodes.filter(n=>ts.isJsxElement(n)&&n.pos>=map.pos&&n.end<=map.end&&n.openingElement.tagName.getText(ast)==='Text'&&n.children.some(c=>ts.isJsxExpression(c)&&c.expression?.getText(ast).includes('displayLabel')));
+ assert.equal(labels.length,3,'Contact, Calendar and remaining internal orbits');
+ for(const label of labels){const style=attr(label.openingElement,'style').expression;assert.equal(val(style,'color').whenFalse.text,'#ffffff');}
+ assert.match(map.getText(ast),/opacity: finalOpacity/);
+});
 test('Calendar stays in the exact former booking slot, opens personal calendar only and cannot start contact-based creation',()=>{
  assert.equal(val(definition,'deg').getText(ast),'22.5');assert.equal(val(definition,'label').getText(ast),"t('orbit_calendar')");
  const calls=[];const cb=vm.runInNewContext(transpile('result='+val(definition,'onPress').getText(ast)),{result:null,Haptics:{selectionAsync(){}},setOtrosOpen:v=>calls.push(['other',v]),setCalOpen:v=>calls.push(['calendar',v]),openCal:()=>{throw Error('Contact-based creation is not the personal Calendar entry');}});cb();assert.deepEqual(calls,[['other',false],['calendar',true]]);
@@ -33,8 +59,8 @@ test('white Reservations invokes the existing booking engine directly, without o
  const shortcut=jsx('landing-reservations-shortcut'),fn=vm.runInNewContext(transpile('result='+attr(shortcut,'onPress').expression.getText(ast)),{result:null,setOtrosOpen(){},openCalendarReservation:open});fn();assert.deepEqual(calls,[['date',null],['booking',true]]);
  const booking=nodes.filter(n=>ts.isJsxSelfClosingElement(n)&&n.tagName.getText(ast)==='BookingSearchOverlay'&&n.getText(ast).includes('visible={showBookingFromCal'));assert.equal(booking.length,1);
  for(let parent=booking[0].parent;parent;parent=parent.parent)assert.ok(!(ts.isJsxElement(parent)&&parent.openingElement.tagName.getText(ast)==='Modal'),'Booking source is mounted outside the closed Calendar modal');
- const prior=oldNodes.find(n=>ts.isJsxSelfClosingElement(n)&&n.tagName.getText(old)==='BookingSearchOverlay'&&n.getText(old).includes('visible={showBookingFromCal'));
- assert.equal(booking[0].getText(ast).replace(/\s+/g,''),prior.getText(old).replace(/\s+/g,''),'same booking props, permissions, repository, save, return and cancellation callbacks');
+ const prior=bookingNodes.find(n=>ts.isJsxSelfClosingElement(n)&&n.tagName.getText(bookingAst)==='BookingSearchOverlay'&&n.getText(bookingAst).includes('visible={showBookingFromCal'));
+ assert.equal(booking[0].getText(ast).replace(/\s+/g,''),prior.getText(bookingAst).replace(/\s+/g,''),'same released booking props, permissions, repository, save, return and cancellation callbacks');
  assert.match(decl('anyOverlayOpen').getText(ast),/showBookingFromCal/);
 });
 test('Help keeps the current support action; Admin and Espacios keep exactly their effective authorization predicates',()=>{
