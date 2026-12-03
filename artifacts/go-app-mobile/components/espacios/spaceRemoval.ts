@@ -10,9 +10,16 @@ export type SpaceRemovalSnapshot = {
 export function isSpaceTrashed(trash: readonly SpaceTrashItem[], kind: SpaceTrashItem['kind'], spaceId: string, id = spaceId) {
   return trash.some(item => item.kind === kind && item.spaceId === spaceId && item.id === id);
 }
+/** Retire a verified library row only. Sources, jobs and incident links are never deleted. */
+export function videoPresentationBlockers(target: RemovalTarget, captures: readonly { id: string }[], pending: readonly { id: string }[]): string[] {
+  if (target.kind !== 'video' || ![...captures, ...pending].some(item => item.id === target.id))
+    throw Error('El vídeo ya no figura en este espacio. Vuelve a abrir la lista.');
+  return [];
+}
 /** Fail closed: an existing local model has sources not yet exposed by the mobile catalogue. */
 export function spaceRemovalBlockers(target: RemovalTarget, snapshot: SpaceRemovalSnapshot): string[] {
   if (target.kind === 'model') throw Error('Las versiones se retiran de la lista sin eliminar sus archivos ni vínculos.');
+  if (target.kind === 'video') return videoPresentationBlockers(target, snapshot.captures, snapshot.pending);
   const space = target.kind === 'space', reasons = new Set<string>();
   if (!space && ![...snapshot.captures, ...snapshot.pending].some(item => item.id === target.id))
     throw Error('El vídeo ya no figura en este espacio. Vuelve a abrir la lista.');

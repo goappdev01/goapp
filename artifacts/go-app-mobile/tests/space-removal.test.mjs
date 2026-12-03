@@ -21,12 +21,12 @@ test('space removal protects each dependency, pending originals and all eleven S
   const before=JSON.stringify(captures);assert.ok(spaceRemovalBlockers(space,{...empty(),captures}).length);
   assert.equal(JSON.stringify(captures),before);
 });
-test('video removal protects failed jobs too and conservatively blocks unexposed model sources', () => {
+test('retiring a video preserves all linked jobs, models and incidents without blocking its presentation removal', () => {
   const sample={...empty(),captures:[{id:video.id}]};
   assert.deepEqual(spaceRemovalBlockers(video,sample),[]);
   for(const patch of [{jobs:[{source_media_id:video.id,result_media_id:null,state:'failed'}]},
     {models:[{spaceId:salon}]},{incidents:[{id:'point'}]},{calendar:[{spaceDbId:salon}]}])
-    assert.ok(spaceRemovalBlockers(video,{...sample,...patch}).length);
+    assert.deepEqual(spaceRemovalBlockers(video,{...sample,...patch}),[]);
   assert.throws(()=>spaceRemovalBlockers(video,empty()));
 });
 test('cancel and failed verification never write; a newly linked item is caught after confirmation',async()=>{

@@ -23,6 +23,8 @@ const memory = { getItem: async key => data.get(key) ?? null, setItem: async (ke
 const navigationHand = evaluate('components/ui/GoNavigationHand.tsx');
 const spaces = [{ id: salon, name: 'SALÓN', import_key: `go-capture-${salon}` }, { id: cocina, name: 'COCINA', import_key: `go-capture-${cocina}` }];
 const item = { id: 'video-one', kind: 'video', mimeType: 'video/mp4', name: 'original.mp4', bytes: 26000000, durationSeconds: 77 };
+let captureMediaRows=[item],pickerAssets=[],copyCount=0;
+const pendingQueues=new Map(),copiedFiles=new Map();
 const model = { id: 'model', spaceId: salon, versionId: version, modelVersion: 'colmap-1234567890123456', name: 'SALÓN · texturas', partial: true };
 let availableModels = [model];
 const anchor = { spaceId: salon, versionId: version, location: { mode: 'mesh3d', calibratedMeters: false, point: { x: 1, y: 2, z: 3 } } };
@@ -32,7 +34,8 @@ let loadSpaces = async () => spaces;
 const gateway = {
   reconstructionRetryAvailable: async () => false,
   loadPrivateCaptureSpaces: (...args) => loadSpaces(...args),
-  loadHostedCaptureMedia: async (_user, id) => { calls.push(['media', id]); return id === salon ? [item] : []; },
+  loadHostedCaptureMedia: async (_user, id) => { calls.push(['media', id]); return id === salon ? captureMediaRows : []; },
+  uploadHostedMedia:async(_user,_space,copied)=>{if(!captureMediaRows.some(v=>v.id===copied.id))captureMediaRows=[...captureMediaRows,copied];return copied;},
   loadSpaceReconstructionJobs: async () => [],
   loadHostedReferences: async () => [], loadHostedSpaceCalendar: async () => [],
   loadModelIncidents: async (_user, id) => { calls.push(['incidents', id]); return id === salon ? incidentRows : []; },
@@ -44,7 +47,7 @@ const gateway = {
 const imports = {
   'react-native': rn, '@react-native-async-storage/async-storage': memory,
   '@/components/ui/GoPressable': { GoPressable: press }, '@expo/vector-icons': { Feather: () => null },
-  'expo-image-picker': {}, 'expo-sharing': { isAvailableAsync: async () => true, shareAsync: async () => calls.push(['share']) },
+  'expo-image-picker': {requestMediaLibraryPermissionsAsync:async()=>({granted:true}),VideoExportPreset:{Passthrough:0},UIImagePickerPreferredAssetRepresentationMode:{Current:0},launchImageLibraryAsync:async()=>({canceled:false,assets:pickerAssets})}, 'expo-sharing': { isAvailableAsync: async () => true, shareAsync: async () => calls.push(['share']) },
   'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 44, bottom: 34 }) },
   './goSpaceGateway': gateway,
   './SpaceModelReview.dom': props => React.createElement(rn.View, { testID: 'real-model-proxy', ...props }),
@@ -55,9 +58,10 @@ const imports = {
   './localReconstructionClient': { loadLocalReconstructions: async () => availableModels,
     openLocalReconstruction: async (_user, id) => { calls.push(['model-open']); return { ...availableModels.find(row => row.id === id), modelUrl: 'http://private/model.glb' }; } },
   './spaceAssetContract': { validSpatialAnchor: () => true },
-  './localMediaStore': { spaceMediaExists: async () => true, spaceMediaUri: () => 'file:///private/original.mp4' },
-  './spaceCaptureDraftStore': { spaceCaptureDraftStore: { load: async () => [], save: async () => {} } },
-  './spaceCaptureQueue': { pendingCaptureItems: local => local, DEFAULT_CAPTURE_ORIGINAL_BYTES: 120000000, PC1_REVIEW_ORIGINAL_BYTES: 1000000000 },
+  './localMediaStore': { spaceMediaExists: async () => true, spaceMediaUri: () => 'file:///private/original.mp4',
+    copySpaceMedia:async(user,_uri,name,mimeType,_phase,metadata)=>{const copy={...item,id:'import-'+(++copyCount),name,mimeType,phase:null,...metadata,fileKey:`go-espacios-demo/${user}/import-${copyCount}.mp4`};copiedFiles.set(copy.id,copy);return copy;} },
+  './spaceCaptureDraftStore': { spaceCaptureDraftStore: { load: async (user,space) => pendingQueues.get(user+':'+space)??[], save: async (user,space,rows) => {pendingQueues.set(user+':'+space,rows);} } },
+  './spaceCaptureQueue': evaluate('components/espacios/spaceCaptureQueue.ts'),
   './SpaceFloatingNavigation': { SpaceFloatingNavigation: props => React.createElement(rn.View, { testID: 'navigation', ...props }) },
   './SpaceLoadingState': { SpaceLoadingState: props => React.createElement(rn.View, { testID: 'space-opening-state', ...props }) },
   './GuidedRoomCapture': { GuidedRoomCapture: () => null }, './videoCaptureReview': {},
@@ -255,4 +259,36 @@ test('opening globe lasts for real workspace I/O, permits return to GO, and stop
   assert.equal(registry.has('space-opening-state'),false,'a failed request must not leave an endless loader');
   assert.ok(element.textContent.includes('No se pudo'),'failure remains visible instead of a misleading loading animation');
  }finally{loadSpaces=async()=>spaces;await flush(()=>root.unmount());}
+});
+
+test('real video library stops a successful batch at 30, retires linked videos persistently, and keeps originals recoverable',async()=>{
+ const element=document.createElement('div');let root=createRoot(element);
+ const render=()=>root.render(React.createElement(SpaceCapturePanel,{visible:true,userId:'capacity-owner',onClose:()=>{},onExit:()=>{},onGoAi:()=>{}}));
+ const modelsBefore=JSON.stringify(availableModels),incidentsBefore=JSON.stringify(incidentRows),copiesBefore=copyCount;
+ captureMediaRows=Array.from({length:29},(_,i)=>({...item,id:'existing-'+i,name:'Existing '+i+'.mp4'}));
+ pickerAssets=[1,2,3].map(i=>({uri:'file:///photos/new-'+i+'.mov',fileName:'New '+i+'.MOV',mimeType:'video/quicktime',width:1920,height:1080,duration:77000}));
+ try{
+  await flush(render);await flush(()=>get('space-choice-'+salon).onPress());await flush(()=>get('space-active-orbit').onAction('videos'));
+  await flush(()=>get('space-import-video').onPress());
+  assert.equal(captureMediaRows.length,30);assert.equal(copyCount-copiesBefore,1,'upload success must not free a slot inside the same multi-select');
+  // The fixture modules use separate VM Error realms; production uses one JS bundle.
+  assert.match(element.textContent,/30 vídeos visibles|No se pudo completar la operación/);
+  const preserved=JSON.stringify(captureMediaRows),fileCount=copiedFiles.size;
+  removalDecision='cancel';await flush(()=>get('space-video-row-existing-0').onRemove());
+  assert.ok(registry.has('Ver Existing 0.mp4'));
+  removalDecision='accept';await flush(()=>get('space-video-row-existing-0').onRemove());
+  assert.equal(registry.has('Ver Existing 0.mp4'),false,'models and incidents must not block presentation-only retirement');
+  assert.equal(JSON.stringify(captureMediaRows),preserved,'the hosted source was never deleted');
+  await flush(()=>root.unmount());root=createRoot(element);await flush(render);await flush(()=>get('space-active-orbit').onAction('videos'));
+  assert.equal(registry.has('Ver Existing 0.mp4'),false,'retirement survives app remount');
+  await flush(()=>get('space-import-video').onPress());assert.equal(copyCount-copiesBefore,2,'retirement releases precisely one slot');
+  await flush(()=>get('space-trash-toggle').onPress());await flush(()=>get('space-restore-existing-0').onPress());
+  assert.ok(element.textContent.includes('No se pudo recuperar el elemento'),'a full library cannot restore a 31st visible video');
+  assert.ok(registry.has('space-restore-existing-0'),'the recoverable original stays in trash');
+  await flush(()=>get('space-trash-toggle').onPress());await flush(()=>get('space-video-row-existing-1').onRemove());
+  await flush(()=>get('space-trash-toggle').onPress());await flush(()=>get('space-restore-existing-0').onPress());
+  assert.ok(registry.has('Ver Existing 0.mp4'),'restoring returns the same retained source');
+  assert.equal(captureMediaRows.length,31,'30 visible plus one retired source remain available internally');
+  assert.equal(copiedFiles.size,fileCount+1);assert.equal(JSON.stringify(availableModels),modelsBefore);assert.equal(JSON.stringify(incidentRows),incidentsBefore);
+ }finally{removalDecision='cancel';captureMediaRows=[item];pickerAssets=[];await flush(()=>root.unmount());}
 });

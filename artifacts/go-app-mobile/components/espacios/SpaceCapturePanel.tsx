@@ -24,7 +24,8 @@ import { loadLocalReconstructions, openLocalReconstruction, type LocalReconstruc
 import { validSpatialAnchor, type SpatialAnchorV2 } from "./spaceAssetContract";
 import { copySpaceMedia, deleteSpaceMedia, spaceMediaExists, spaceMediaUri } from "./localMediaStore";
 import { spaceCaptureDraftStore } from "./spaceCaptureDraftStore";
-import { captureVideoMime, pendingCaptureItems, DEFAULT_CAPTURE_ORIGINAL_BYTES, PC1_REVIEW_ORIGINAL_BYTES } from "./spaceCaptureQueue";
+import { captureVideoMime, pendingCaptureItems, DEFAULT_CAPTURE_ORIGINAL_BYTES, PC1_REVIEW_ORIGINAL_BYTES,
+  activeCaptureVideoIds, assertCaptureVideoSlot } from "./spaceCaptureQueue";
 import type { SpaceAttachment, CameraPose } from "./spatialTypes";
 import { SpaceFloatingNavigation } from "./SpaceFloatingNavigation";
 import { SpaceLoadingState } from "./SpaceLoadingState";
@@ -37,7 +38,7 @@ import { SpaceFilesPanel } from './SpaceFilesPanel';
 import { createSpaceReferenceStore } from './spaceReferenceStoreCore';
 import { GoNavigationHand } from '@/components/ui/GoNavigationHand';
 import { SpaceTrashRow } from './SpaceTrashRow';
-import { isSpaceTrashed, requestSpaceRemoval, spaceRemovalBlockers, type SpaceTrashItem, type RemovalTarget } from './spaceRemoval';
+import { isSpaceTrashed, requestSpaceRemoval, spaceRemovalBlockers, videoPresentationBlockers, type SpaceTrashItem, type RemovalTarget } from './spaceRemoval';
 import { registerSpaceNavigation } from './spaceNavigationBridge';
 import { createSpaceWorkspaceStore, accessibleActiveSpace, preferredSpaceModel, pushWorkspacePage,
   backWorkspacePage, applyModelReviewDispositions, type WorkspacePage, type WorkspacePreferences } from './spaceWorkspace';
@@ -702,8 +703,8 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
     const spaceId = selected.id;
     setBusy(true); setError("");
     try {
-      let queue = await spaceCaptureDraftStore.load(userId, spaceId);
-      if (queue.length + remote.length >= 12) throw Error("Máximo 12 vídeos por espacio en esta prueba.");
+      let queue = await spaceCaptureDraftStore.load(userId, spaceId, { strict: true });
+      assertCaptureVideoSlot(activeCaptureVideoIds(spaceId, queue, remote, preferences.current.trash ?? []));
       const mime = captureVideoMime(null, uri);
       const copied = await copySpaceMedia(userId, uri,
         `captura-guiada-${Date.now()}.${mime === "video/quicktime" ? "mov" : "mp4"}`,
@@ -763,9 +764,10 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
           allowsMultipleSelection: true, ...compression });
       if (result.canceled) return;
       const spaceId = selected.id;
-      let queue = await spaceCaptureDraftStore.load(userId, spaceId);
+      let queue = await spaceCaptureDraftStore.load(userId, spaceId, { strict: true });
+      const captureIds = activeCaptureVideoIds(spaceId, queue, remote, preferences.current.trash ?? []);
       for (const asset of result.assets) {
-        if (queue.length + remote.length >= 12) throw Error("Máximo 12 vídeos por espacio en esta prueba.");
+        assertCaptureVideoSlot(captureIds);
         const mime = captureVideoMime(asset.mimeType, asset.fileName);
         const copied = await copySpaceMedia(userId, asset.uri, asset.fileName ?? `captura-${Date.now()}`,
           mime, null, { width: asset.width, height: asset.height,
@@ -775,6 +777,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
         try { await spaceCaptureDraftStore.save(userId, spaceId, next); }
         catch (cause) { await deleteSpaceMedia(userId, copied).catch(() => {}); throw cause; }
         queue = next;
+        captureIds.add(copied.id);
         if (isActive(userId, spaceId)) setPending(queue);
         try { queue = await upload(copied, spaceId, queue); }
         catch (cause) {
@@ -846,6 +849,13 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
   const inspectRemoval = async (target: RemovalTarget) => {
     const catalogue = await loadPrivateCaptureSpaces(userId);
     if (!catalogue.some(space => space.id === target.spaceId)) throw Error('No se pudo verificar el acceso al espacio.');
+    if (target.kind === 'video') {
+      const [captures, queued] = await Promise.all([
+        loadHostedCaptureMedia(userId, target.spaceId),
+        spaceCaptureDraftStore.load(userId, target.spaceId, { strict: true }),
+      ]);
+      return videoPresentationBlockers(target, captures, queued);
+    }
     if (target.kind === 'model') {
       const models = await loadLocalReconstructions(userId);
       if (models.some(model => model.id === target.id && model.spaceId === target.spaceId)) return [];
@@ -877,6 +887,8 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
         confirm: () => new Promise<boolean>(resolve => Alert.alert('Eliminar',
           target.kind === 'model'
             ? `¿Retirar «${target.name}» de la lista? Podrás recuperarla. Los archivos y las incidencias se conservan.`
+            : target.kind === 'video'
+            ? `¿Retirar «${target.name}» de la lista? Podrás recuperarlo. El original y sus vínculos se conservan.`
             : `¿Mover «${target.name}» a la papelera de este dispositivo? Puedes recuperarlo. Los archivos originales se conservan.`, [
             { text: 'Cancelar', style: 'cancel', onPress: () => resolve(false) },
             { text: 'Eliminar', style: 'destructive', onPress: () => resolve(true) },
@@ -907,11 +919,19 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
       const catalogue = await loadPrivateCaptureSpaces(userId);
       if (!catalogue.some(space => space.id === item.spaceId)) throw Error('Espacio no disponible.');
       if (item.kind === 'model') await inspectRemoval(item);
+      if (item.kind === 'video') {
+        const [captures, queued] = await Promise.all([
+          loadHostedCaptureMedia(userId, item.spaceId),
+          spaceCaptureDraftStore.load(userId, item.spaceId, { strict: true }),
+        ]);
+        videoPresentationBlockers(item, captures, queued);
+        assertCaptureVideoSlot(activeCaptureVideoIds(item.spaceId, queued, captures, preferences.current.trash ?? []));
+      }
       if (account.current !== userId || origin !== activeScope.current) return;
       const next = { ...preferences.current, trash: (preferences.current.trash ?? []).filter(row => !(row.kind === item.kind && row.spaceId === item.spaceId && row.id === item.id)) };
       await workspaceStore.save(userId, next);
       if (account.current === userId && origin === activeScope.current) { preferences.current = next; setTrash(next.trash); setShowTrash(false); }
-    } catch { if (account.current === userId) setError('No se pudo recuperar el elemento. La papelera se conserva.'); }
+    } catch (cause) { if (account.current === userId) setError(`No se pudo recuperar el elemento. La papelera se conserva. ${errorText(cause)}`); }
     finally { removalInFlight.current = false; if (account.current === userId) setBusy(false); }
   };
   const trashForPage = trash.filter(item => capturePage === 'spaces' ? item.kind === 'space'
