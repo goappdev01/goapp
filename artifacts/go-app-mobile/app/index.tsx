@@ -18485,17 +18485,14 @@ function HomeScreenContent() {
                           : !notesDraft.trim() ? "bell"
                           : null
                         : null;
-                  const learningDimFactor = (_lStep !== null)
-                    ? (s.key === _lStep ? 1.0 : 0.38)
-                    : 1.0;
-
                   // Paso 5 onboarding: el satélite NOTA respira visualmente
                   const isNoteStep = _lStep === "bell" && s.key === "bell";
                   // Empresa setup pendiente: el satélite EMPRESA respira con acento verde
                   const isEmpresaSetupStep = _empresaPending && s.key === "mas" && !ctxReplace && !isOrigin;
-                  const finalOpacity = learningDimFactor < 1
-                    ? Animated.multiply(animatedOpacity, learningDimFactor)
-                    : animatedOpacity;
+                  // A pending business setup may highlight its own entry, but must
+                  // not dim the approved white labels of the other internal orbits.
+                  // Context transitions keep their existing opacity animation.
+                  const finalOpacity = animatedOpacity;
 
                   // Replaced satellites spring-scale in from 0.6 → 1
                   const animatedScale = ctxReplace
