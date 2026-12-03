@@ -1,0 +1,584 @@
+{
+  "date": "2026-12-03",
+  "initialMain": "038363b534cd90656e0095c0623ca21bfa572f9d",
+  "approvedDemo": "6465aa047b68c42a118b8aca2fdd627c2ffdb3da",
+  "demoTag": "go-espacios-demo-miguel-20261203",
+  "repositories": 4,
+  "worktrees": 131,
+  "dirtyWorktrees": 35,
+  "localBranchesAudited": 328,
+  "archivedCommitTips": 28,
+  "recoveredSnapshots": 26,
+  "recoveredSourceFiles": 730,
+  "excludedTemporaryPrivateOrMissingFiles": 8527,
+  "excludedCredentialLiteralMatches": 13,
+  "branches": [
+    {
+      "branch": "codex/pc1-archive-20261203/codex-agent4-booking-home-service",
+      "sha": "532c456e857b7a8f82cb0875a325bacb09b03d8f",
+      "sourceBase": "532c456e857b7a8f82cb0875a325bacb09b03d8f",
+      "disposition": "Historical unpublished work; preserve without replacing current functional MAIN."
+    },
+    {
+      "branch": "codex/pc1-archive-20261203/codex-agent4-notes-unified-access-20261105",
+      "sha": "ef6382527a286e76c4ad8c88508521cddb951629",
+      "sourceBase": "ef6382527a286e76c4ad8c88508521cddb951629",
+      "disposition": "Historical unpublished work; preserve without replacing current functional MAIN."
+    },
+    {
+      "branch": "codex/pc1-archive-20261203/codex-catalog-photos-real",
+      "sha": "88a66f73b498c393e817ddf1234f744ef743e9fb",
+      "sourceBase": "88a66f73b498c393e817ddf1234f744ef743e9fb",
+      "disposition": "Historical unpublished work; preserve without replacing current functional MAIN."
+    },
+    {
+      "branch": "codex/pc1-archive-20261203/codex-factory-a4-6adf69637e87-1-a6ab1c",
+      "sha": "a20510ddf44736c5e5a754c276e51e874a7b70bb",
+      "sourceBase": "a20510ddf44736c5e5a754c276e51e874a7b70bb",
+      "disposition": "Historical unpublished work; preserve without replacing current functional MAIN."
+    },
+    {
+      "branch": "codex/pc1-archive-20261203/codex-factory-a4-6adf6c0b97f6-1-d8f7ad",
+      "sha": "736a1e27d53dabf6c5ff4c525e527edbaeaf9327",
+      "sourceBase": "736a1e27d53dabf6c5ff4c525e527edbaeaf9327",
+      "disposition": "Historical unpublished work; preserve without replacing current functional MAIN."
+    },
+    {
+      "branch": "codex/pc1-archive-20261203/codex-factory-a4-6ae29ecd9c36-1-c46da5",
+      "sha": "74d4dd86fc20263749c56e714fbe39a02c98e92c",
+      "sourceBase": "74d4dd86fc20263749c56e714fbe39a02c98e92c",
+      "disposition": "Historical unpublished work; preserve without replacing current functional MAIN."
+    },
+    {
+      "branch": "codex/pc1-archive-20261203/codex-factory-a4-6aeca374d86e-1-381725",
+      "sha": "0b03489613b9784763c981a293b2854c3658f874",
+      "sourceBase": "0b03489613b9784763c981a293b2854c3658f874",
+      "disposition": "Historical unpublished work; preserve without replacing current functional MAIN."
+    },
+    {
+      "branch": "codex/pc1-archive-20261203/codex-factory-a4-6af195fd65e3-1-5ee86c",
+      "sha": "01bbb1841bd0ddbc69fe50dc15f8d16de33e5ea1",
+      "sourceBase": "01bbb1841bd0ddbc69fe50dc15f8d16de33e5ea1",
+      "disposition": "Historical unpublished work; preserve without replacing current functional MAIN."
+    },
+    {
+      "branch": "codex/pc1-archive-20261203/codex-factory-a4-6af5688f32b1-1-de65ab",
+      "sha": "dd3038f453fc3fa582c4857ca0548aff9b2eac84",
+      "sourceBase": "dd3038f453fc3fa582c4857ca0548aff9b2eac84",
+      "disposition": "Historical unpublished work; preserve without replacing current functional MAIN."
+    },
+    {
+      "branch": "codex/pc1-archive-20261203/codex-factory-a4-6af56ad39a0a-1-ba8ca6",
+      "sha": "4769a1316f9c5cb8e81af144c62b331b5580cd08",
+      "sourceBase": "4769a1316f9c5cb8e81af144c62b331b5580cd08",
+      "disposition": "Historical unpublished work; preserve without replacing current functional MAIN."
+    },
+    {
+      "branch": "codex/pc1-archive-20261203/codex-factory-a4-6af56f3f37c7-1-5bd4a4",
+      "sha": "9bd1acc7e6f952434ac2dfab5c075d8bf4839cdf",
+      "sourceBase": "9bd1acc7e6f952434ac2dfab5c075d8bf4839cdf",
+      "disposition": "Historical unpublished work; preserve without replacing current functional MAIN."
+    },
+    {
+      "branch": "codex/pc1-archive-20261203/codex-factory-a4-6af574030984-1-d0df3a",
+      "sha": "9494ed9b13493734f67160f72124fb6c4947d461",
+      "sourceBase": "9494ed9b13493734f67160f72124fb6c4947d461",
+      "disposition": "Historical unpublished work; preserve without replacing current functional MAIN."
+    },
+    {
+      "branch": "codex/pc1-archive-20261203/codex-factory-a4-6af57a0cb857-1-f48fa0",
+      "sha": "9519daf0a1b884b33668664cecc06476db28cdfd",
+      "sourceBase": "9519daf0a1b884b33668664cecc06476db28cdfd",
+      "disposition": "Historical unpublished work; preserve without replacing current functional MAIN."
+    },
+    {
+      "branch": "codex/pc1-archive-20261203/codex-factory-a4-6af6aeedad91-1-5c5ff6",
+      "sha": "495e51b75b2eea829a43c125b73fed08f2db0fe7",
+      "sourceBase": "495e51b75b2eea829a43c125b73fed08f2db0fe7",
+      "disposition": "Historical unpublished work; preserve without replacing current functional MAIN."
+    },
+    {
+      "branch": "codex/pc1-archive-20261203/codex-factory-a4-6af98c2d120d-2-01d2f8",
+      "sha": "71e4c49ff666cc837bea0aa9386a0cb64d5fcbde",
+      "sourceBase": "71e4c49ff666cc837bea0aa9386a0cb64d5fcbde",
+      "disposition": "Historical unpublished work; preserve without replacing current functional MAIN."
+    },
+    {
+      "branch": "codex/pc1-archive-20261203/codex-factory-a4-6af99ade857f-1-b4f9cf",
+      "sha": "250e70157a6843c10e8ed7a71368d0aeb3573c81",
+      "sourceBase": "250e70157a6843c10e8ed7a71368d0aeb3573c81",
+      "disposition": "Historical unpublished work; preserve without replacing current functional MAIN."
+    },
+    {
+      "branch": "codex/pc1-archive-20261203/codex-factory-a4-6af9c66dd536-1-f2baf3",
+      "sha": "fc37b96a9e37b5811ac074546a8dd81edba885ee",
+      "sourceBase": "fc37b96a9e37b5811ac074546a8dd81edba885ee",
+      "disposition": "Historical unpublished work; preserve without replacing current functional MAIN."
+    },
+    {
+      "branch": "codex/pc1-archive-20261203/codex-factory-a4-6af9cb558364-1-20a15b",
+      "sha": "72c44400cac39e3655ef711371e80b3f80696fc8",
+      "sourceBase": "72c44400cac39e3655ef711371e80b3f80696fc8",
+      "disposition": "Historical unpublished work; preserve without replacing current functional MAIN."
+    },
+    {
+      "branch": "codex/pc1-archive-20261203/codex-factory-a4-6afc2bd436b1-1-468e52",
+      "sha": "9f2a5fb59b37e7773c43b49b277606e18c4ad822",
+      "sourceBase": "9f2a5fb59b37e7773c43b49b277606e18c4ad822",
+      "disposition": "Historical unpublished work; preserve without replacing current functional MAIN."
+    },
+    {
+      "branch": "codex/pc1-archive-20261203/codex-factory-a4-6afc2bd436b1-2-5701f5",
+      "sha": "08997ef73e66df5e4b184d6f43b02b09181d0233",
+      "sourceBase": "08997ef73e66df5e4b184d6f43b02b09181d0233",
+      "disposition": "Historical unpublished work; preserve without replacing current functional MAIN."
+    },
+    {
+      "branch": "codex/pc1-archive-20261203/codex-finance-open-error-20261113",
+      "sha": "b8446e6b435e6217a85c76dc5583d534aaa5a80a",
+      "sourceBase": "b8446e6b435e6217a85c76dc5583d534aaa5a80a",
+      "disposition": "Historical unpublished work; preserve without replacing current functional MAIN."
+    },
+    {
+      "branch": "codex/pc1-archive-20261203/codex-go-ai-contextual-privacy",
+      "sha": "2838c4b7fbf4a93831bb600db01d2ab0b6d29a43",
+      "sourceBase": "2838c4b7fbf4a93831bb600db01d2ab0b6d29a43",
+      "disposition": "Historical unpublished work; preserve without replacing current functional MAIN."
+    },
+    {
+      "branch": "codex/pc1-archive-20261203/codex-go-bridge-orbits-v2-20261111",
+      "sha": "fda10545cc1a32aba98290d93a13df8f6551d8f4",
+      "sourceBase": "fda10545cc1a32aba98290d93a13df8f6551d8f4",
+      "disposition": "Historical unpublished work; preserve without replacing current functional MAIN."
+    },
+    {
+      "branch": "codex/pc1-archive-20261203/codex-go-peluquerias-v1-recovery-127-20261023",
+      "sha": "ead028594b143f1b021fe162101869c5b055cf8d",
+      "sourceBase": "ead028594b143f1b021fe162101869c5b055cf8d",
+      "disposition": "Historical unpublished work; preserve without replacing current functional MAIN."
+    },
+    {
+      "branch": "codex/pc1-archive-20261203/codex-listados-repair-backup-20261106",
+      "sha": "ab9cdbaddc31c9722d829e3baced5de7c6b3c1c4",
+      "sourceBase": "ab9cdbaddc31c9722d829e3baced5de7c6b3c1c4",
+      "disposition": "Historical unpublished work; preserve without replacing current functional MAIN."
+    },
+    {
+      "branch": "codex/pc1-archive-20261203/fix-landing-confidence-go-yellow",
+      "sha": "4eb295f2f6e292a287564e4ac60c5a1ea1a55364",
+      "sourceBase": "4eb295f2f6e292a287564e4ac60c5a1ea1a55364",
+      "disposition": "Historical unpublished work; preserve without replacing current functional MAIN."
+    },
+    {
+      "branch": "codex/pc1-archive-20261203/rehearsal-admin-integration-2026-10-09",
+      "sha": "9c6eda3330e3756da1d792ef9c10babcfc3e986d",
+      "sourceBase": "9c6eda3330e3756da1d792ef9c10babcfc3e986d",
+      "disposition": "Historical unpublished work; preserve without replacing current functional MAIN."
+    },
+    {
+      "branch": "codex/pc1-archive-20261203/review-landing-visual-variants",
+      "sha": "b8254e5d7af82db6ab26ad73e3e26267373da0ff",
+      "sourceBase": "b8254e5d7af82db6ab26ad73e3e26267373da0ff",
+      "disposition": "Historical unpublished work; preserve without replacing current functional MAIN."
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/001-codex-go-booking-timeline-20261022",
+      "sha": "a63aa527af7eb3b6196a61d72c1aac5b58db54ed",
+      "sourceBase": "6c834db0d02a9ad3d1efc7825287d40767dafdd8",
+      "sourceFileCount": 61,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/002-codex-go-catalog-associations-20261023",
+      "sha": "951b8745785a7c78afdd036627457ed4ba1e34ec",
+      "sourceBase": "6c834db0d02a9ad3d1efc7825287d40767dafdd8",
+      "sourceFileCount": 70,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/003-go-listados-20261106-validation",
+      "sha": "dc2424a96925c42e726bfec520903495eaab8d14",
+      "sourceBase": "c2f6c28e09747f4c8569251839e4113002bfbf72",
+      "sourceFileCount": 13,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/004-go-listados-restore-20261106-validation",
+      "sha": "86b4da9fe8722d1239cc8923098166ee87153e7f",
+      "sourceBase": "cd33bcc9775c7a72a954b8163eff7105c1c62ad9",
+      "sourceFileCount": 4,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/006-codex-catalog-photos-real",
+      "sha": "fd78e2ab7d6a0f28c0c2c0fe3dc908981efa1959",
+      "sourceBase": "88a66f73b498c393e817ddf1234f744ef743e9fb",
+      "sourceFileCount": 2,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/007-codex-go-admin-variants-satellites-20261021",
+      "sha": "4b798da2a54d8333a1b2a5eb1dd0221a626ae17c",
+      "sourceBase": "6c834db0d02a9ad3d1efc7825287d40767dafdd8",
+      "sourceFileCount": 4,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/008-codex-go-calendar-landing-preview-20261014",
+      "sha": "e9f3d5b43956324c0bc4375fbc3a4a545f027a69",
+      "sourceBase": "8151f07a3763b82d0910b9f5f9c10298b0e86003",
+      "sourceFileCount": 35,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/009-codex-go-calendario-layout-pr16",
+      "sha": "af1d46a270726ca55bf4694a2b0d178db9fb457a",
+      "sourceBase": "8151f07a3763b82d0910b9f5f9c10298b0e86003",
+      "sourceFileCount": 5,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/010-codex-booking-accepted-spacing",
+      "sha": "ad1a3dff51af6c93567d3fe242310d84d2a37c2a",
+      "sourceBase": "c471195fb4315d2e037f17cc7ec3e102b5c93fe4",
+      "sourceFileCount": 16,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/012-codex-go-imprimir-agent5",
+      "sha": "4e166555fc2868e17926d52d1b55d6ed1547203c",
+      "sourceBase": "8151f07a3763b82d0910b9f5f9c10298b0e86003",
+      "sourceFileCount": 185,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/013-codex-go-next-visit-restoration-20261021",
+      "sha": "698bd88f6181f070ece395418234744a463fa1a8",
+      "sourceBase": "6c834db0d02a9ad3d1efc7825287d40767dafdd8",
+      "sourceFileCount": 50,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/014-codex-go-nota-funciones-20261021",
+      "sha": "4555858f38b8fd2c7b39518723d86ba2d6760092",
+      "sourceBase": "6c834db0d02a9ad3d1efc7825287d40767dafdd8",
+      "sourceFileCount": 12,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/016-codex-go-reservas-peluqueria-20261021",
+      "sha": "0122666d9ecd5c047667cffcf968faea25d79911",
+      "sourceBase": "6c834db0d02a9ad3d1efc7825287d40767dafdd8",
+      "sourceFileCount": 44,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/017-codex-go-session-only-20261014",
+      "sha": "a7dfe2606a0a3c8f5d9b63b15377945f6b4d9261",
+      "sourceBase": "8151f07a3763b82d0910b9f5f9c10298b0e86003",
+      "sourceFileCount": 14,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/018-codex-go-tasks-diseno-v1",
+      "sha": "ef36a1a687914b6a59ccf9659c498f5997b44239",
+      "sourceBase": "75cfd6a2a507cac9f02d2085b8e4c67bce12935e",
+      "sourceFileCount": 4,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/019-integration-go-v1-calendario-ia-landing",
+      "sha": "7798153e05e7113cc3534289c4150adf5ec444a6",
+      "sourceBase": "7786872145076909b497ead88c3ecf1ef74da93d",
+      "sourceFileCount": 51,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/020-codex-go-v1-joint-integration-20261015",
+      "sha": "f0e694317e077004d75384c9a6b64fe83c632531",
+      "sourceBase": "6c834db0d02a9ad3d1efc7825287d40767dafdd8",
+      "sourceFileCount": 46,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/022-integration-go-v1-tercera-consolidacion-2026-10-13",
+      "sha": "e8a0884532cd1b0fe854955c94d0cb078fde486e",
+      "sourceBase": "c879eeada9de4c47bb55ca3a29e2ee935cc0e73c",
+      "sourceFileCount": 3,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/023-codex-go-visual-only-20261014",
+      "sha": "93ff36d491ba76edf4dfae0343244aa027a2ac00",
+      "sourceBase": "8151f07a3763b82d0910b9f5f9c10298b0e86003",
+      "sourceFileCount": 26,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/026-codex-agent-4-visual-go-v1",
+      "sha": "08d38c922022af6ba823e08bb71684635afe2a58",
+      "sourceBase": "75cfd6a2a507cac9f02d2085b8e4c67bce12935e",
+      "sourceFileCount": 15,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/033-codex-go-live-wheel-20261111",
+      "sha": "4f300da1301cae6b0c6945db6f8604d8a3d2778a",
+      "sourceBase": "89018bf3ec5742496a3cdc6e5149b187a37f13f3",
+      "sourceFileCount": 1,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/053-work-GO-RESERVAS-SQL-ENSAYO-20261115",
+      "sha": "5527391970ffbbfc548c282acb6d934da55c9837",
+      "sourceBase": "3f65d58c86bb90e00949f153b8c21fc0b280af0e",
+      "sourceFileCount": 2,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/081-codex-factory-a4-6af57a0cb857-2-08d9c6",
+      "sha": "b49d22e7fdc472d5c0b22e4bd58cb1737de37ceb",
+      "sourceBase": "0c40745991a6a1696148c83fea78530dc0b3736d",
+      "sourceFileCount": 28,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/113-codex-go-peluquerias-v1-recovery-127-20261023",
+      "sha": "bf8bf28e06d429d8ff63e04742e70ba64d6396df",
+      "sourceBase": "ead028594b143f1b021fe162101869c5b055cf8d",
+      "sourceFileCount": 1,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/122-experiment-landing-visual-variants",
+      "sha": "fdb3534dcaf6aabd54e852bc124d770cfad52a8a",
+      "sourceBase": "ae3e3d6f381ff1e4aab92f1afc8906aaa3bcd962",
+      "sourceFileCount": 17,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/125-integration-go-v1-consolidacion-2026-10-12",
+      "sha": "51158fbe4b3b6568481daa7bc5135206f8f930ea",
+      "sourceBase": "6bacea39422424ac0d1008b0a2defba21a8219ea",
+      "sourceFileCount": 21,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+    }
+  ],
+  "comparison": [
+    {
+      "branch": "codex/pc1-recovery-20261203/001-codex-go-booking-timeline-20261022",
+      "counts": {
+        "identicalToMain": 10,
+        "differentFromMain": 50,
+        "absentFromMain": 1
+      }
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/002-codex-go-catalog-associations-20261023",
+      "counts": {
+        "identicalToMain": 12,
+        "differentFromMain": 57,
+        "absentFromMain": 1
+      }
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/003-go-listados-20261106-validation",
+      "counts": {
+        "identicalToMain": 0,
+        "differentFromMain": 3,
+        "absentFromMain": 10
+      }
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/004-go-listados-restore-20261106-validation",
+      "counts": {
+        "identicalToMain": 0,
+        "differentFromMain": 3,
+        "absentFromMain": 1
+      }
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/006-codex-catalog-photos-real",
+      "counts": {
+        "identicalToMain": 0,
+        "differentFromMain": 0,
+        "absentFromMain": 2
+      }
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/007-codex-go-admin-variants-satellites-20261021",
+      "counts": {
+        "identicalToMain": 0,
+        "differentFromMain": 3,
+        "absentFromMain": 1
+      }
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/008-codex-go-calendar-landing-preview-20261014",
+      "counts": {
+        "identicalToMain": 2,
+        "differentFromMain": 32,
+        "absentFromMain": 1
+      }
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/009-codex-go-calendario-layout-pr16",
+      "counts": {
+        "identicalToMain": 0,
+        "differentFromMain": 4,
+        "absentFromMain": 1
+      }
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/010-codex-booking-accepted-spacing",
+      "counts": {
+        "identicalToMain": 0,
+        "differentFromMain": 15,
+        "absentFromMain": 1
+      }
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/012-codex-go-imprimir-agent5",
+      "counts": {
+        "identicalToMain": 0,
+        "differentFromMain": 5,
+        "absentFromMain": 180
+      }
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/013-codex-go-next-visit-restoration-20261021",
+      "counts": {
+        "identicalToMain": 5,
+        "differentFromMain": 41,
+        "absentFromMain": 4
+      }
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/014-codex-go-nota-funciones-20261021",
+      "counts": {
+        "identicalToMain": 0,
+        "differentFromMain": 11,
+        "absentFromMain": 1
+      }
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/016-codex-go-reservas-peluqueria-20261021",
+      "counts": {
+        "identicalToMain": 7,
+        "differentFromMain": 36,
+        "absentFromMain": 1
+      }
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/017-codex-go-session-only-20261014",
+      "counts": {
+        "identicalToMain": 2,
+        "differentFromMain": 11,
+        "absentFromMain": 1
+      }
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/018-codex-go-tasks-diseno-v1",
+      "counts": {
+        "identicalToMain": 0,
+        "differentFromMain": 3,
+        "absentFromMain": 1
+      }
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/019-integration-go-v1-calendario-ia-landing",
+      "counts": {
+        "identicalToMain": 5,
+        "differentFromMain": 45,
+        "absentFromMain": 1
+      }
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/020-codex-go-v1-joint-integration-20261015",
+      "counts": {
+        "identicalToMain": 5,
+        "differentFromMain": 40,
+        "absentFromMain": 1
+      }
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/022-integration-go-v1-tercera-consolidacion-2026-10-13",
+      "counts": {
+        "identicalToMain": 1,
+        "differentFromMain": 2,
+        "absentFromMain": 0
+      }
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/023-codex-go-visual-only-20261014",
+      "counts": {
+        "identicalToMain": 1,
+        "differentFromMain": 24,
+        "absentFromMain": 1
+      }
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/026-codex-agent-4-visual-go-v1",
+      "counts": {
+        "identicalToMain": 0,
+        "differentFromMain": 3,
+        "absentFromMain": 12
+      }
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/033-codex-go-live-wheel-20261111",
+      "counts": {
+        "identicalToMain": 0,
+        "differentFromMain": 1,
+        "absentFromMain": 0
+      }
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/053-work-GO-RESERVAS-SQL-ENSAYO-20261115",
+      "counts": {
+        "identicalToMain": 0,
+        "differentFromMain": 0,
+        "absentFromMain": 2
+      }
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/081-codex-factory-a4-6af57a0cb857-2-08d9c6",
+      "counts": {
+        "identicalToMain": 10,
+        "differentFromMain": 16,
+        "absentFromMain": 2
+      }
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/113-codex-go-peluquerias-v1-recovery-127-20261023",
+      "counts": {
+        "identicalToMain": 1,
+        "differentFromMain": 0,
+        "absentFromMain": 0
+      }
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/122-experiment-landing-visual-variants",
+      "counts": {
+        "identicalToMain": 0,
+        "differentFromMain": 11,
+        "absentFromMain": 6
+      }
+    },
+    {
+      "branch": "codex/pc1-recovery-20261203/125-integration-go-v1-consolidacion-2026-10-12",
+      "counts": {
+        "identicalToMain": 0,
+        "differentFromMain": 20,
+        "absentFromMain": 1
+      }
+    }
+  ],
+  "limitations": [
+    "Historical snapshots are recoverable source, not a claim that obsolete flows or draft SQL can be integrated without separate validation.",
+    "No production migration, provider processing, charge activation or manual Railway deployment.",
+    "Private models/media are excluded from this public repository. Private remote backup is blocked by expired Supabase dashboard authentication.",
+    "Local-model incidents and attachments remain on the owner iPhone; they were not extracted from PC1 and are not claimed to be included in the PC1 model archive.",
+    "Known baseline test-fixture failures are recorded separately from integration regressions."
+  ]
+}
