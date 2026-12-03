@@ -1,4 +1,4 @@
-import { initialCatalogStructure, validateCatalogEditorSave, catalogEditorItemSchema, type CatalogEditorSnapshot,
+import { initialCatalogStructure, reconcileCatalogImports, validateCatalogEditorSave, catalogEditorItemSchema, type CatalogEditorSnapshot,
   type CatalogEditorItem, type CatalogEditorSave, type CatalogStructure } from "@workspace/api-zod";
 
 type Draft={graph:CatalogStructure;items:CatalogEditorItem[]};
@@ -18,7 +18,8 @@ export class CatalogEditorController {
     if(this.active)throw Error("Hay una operación pendiente.");
     this.active=true;const epoch=this.epoch;this.emit({busy:true,error:""});
     try {const base=await this.repository.read();if(epoch!==this.epoch)return;
-      this.undoDraft=null;this.pending=null;this.emit({base,draft:{graph:base.graph??initialCatalogStructure(base.scope,base.items,this.nextId,base.initialLayout),items:base.items},dirty:false,canUndo:false});
+      const graph=base.graph?reconcileCatalogImports(base.graph,base.items,this.nextId,base.initialLayout):initialCatalogStructure(base.scope,base.items,this.nextId,base.initialLayout);
+      this.undoDraft=null;this.pending=null;this.emit({base,draft:{graph,items:base.items},dirty:!!base.graph&&graph!==base.graph,canUndo:false});
     }catch(error){if(epoch===this.epoch)this.emit({error:(error as Error).message});throw error;}
     finally{this.active=false;if(epoch===this.epoch)this.emit({busy:false});}
   }

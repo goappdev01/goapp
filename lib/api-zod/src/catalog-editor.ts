@@ -81,13 +81,32 @@ export function initialCatalogStructure(scope: CatalogStructureScope, items: rea
     const item=byId.get(row.itemId);if(!item?.active)continue;
     const origin="sourceServiceId" in row&&row.sourceServiceId?byId.get(row.sourceServiceId):undefined;
     if("sourceServiceId" in row&&row.sourceServiceId&&origin?.kind!=="service")throw Error("CATALOG_GROUP_ORIGIN_INVALID");
-    let group=graph.groups.find(g=>g.originServiceId===origin?.id);
-    if(!group){group={id:nextId(),name:origin?.name??"Catálogo",order:graph.groups.length,archived:false,...(origin?{originServiceId:origin.id}:{})};graph.groups.push(group);}
-    const name=row.category.trim()||"Sin agrupar";let subgroup=graph.subgroups.find(s=>s.groupId===group!.id&&s.name===name);
+    const headings=row.category.split(" › ");
+    const groupName=origin?.name??(headings.length===2&&headings.every(v=>v.trim())?headings[0].trim():"Catálogo");
+    let group=graph.groups.find(g=>g.originServiceId===origin?.id&&g.name===groupName);
+    if(!group){group={id:nextId(),name:groupName,order:graph.groups.length,archived:false,...(origin?{originServiceId:origin.id}:{})};graph.groups.push(group);}
+    const name=(headings.length===2?headings[1]:row.category).trim()||"Sin agrupar";let subgroup=graph.subgroups.find(s=>s.groupId===group!.id&&s.name===name);
     if(!subgroup){subgroup={id:nextId(),groupId:group.id,name,order:graph.subgroups.filter(s=>s.groupId===group!.id).length,archived:false};graph.subgroups.push(subgroup);}
     if(!graph.memberships.some(m=>m.subgroupId===subgroup!.id&&m.itemId===item.id))graph.memberships.push({id:nextId(),itemId:item.id,subgroupId:subgroup.id,order:graph.memberships.filter(m=>m.subgroupId===subgroup!.id).length,archived:false});
   }
   return graph;
+}
+
+/** Newly imported identities join their explicit headings without replacing any reviewed/manual placement. Read-only draft until Save. */
+export function reconcileCatalogImports(graph:CatalogStructure,items:readonly CatalogEditorItem[],nextId:()=>string,layout:CatalogEditorSnapshot["initialLayout"]=[]):CatalogStructure {
+  const missing=new Set(items.filter(item=>item.active&&!graph.memberships.some(m=>m.itemId===item.id)).map(item=>item.id));
+  if(!missing.size)return graph;
+  const incoming=initialCatalogStructure(graph.scope,items,nextId,(layout??[]).filter(row=>missing.has(row.itemId)));
+  const groups=[...graph.groups],subgroups=[...graph.subgroups],memberships=[...graph.memberships];
+  for(const member of incoming.memberships.filter(m=>missing.has(m.itemId))){
+    const fromSub=incoming.subgroups.find(s=>s.id===member.subgroupId)!,fromGroup=incoming.groups.find(g=>g.id===fromSub.groupId)!;
+    let group=groups.find(g=>!g.archived&&(fromGroup.originServiceId?g.originServiceId===fromGroup.originServiceId:!g.originServiceId&&g.name===fromGroup.name));
+    if(!group){group={...fromGroup,order:groups.length};groups.push(group);}
+    let sub=subgroups.find(s=>!s.archived&&s.groupId===group!.id&&s.name===fromSub.name);
+    if(!sub){sub={...fromSub,groupId:group.id,order:subgroups.filter(s=>s.groupId===group!.id).length};subgroups.push(sub);}
+    memberships.push({...member,subgroupId:sub.id,order:memberships.filter(m=>!m.archived&&m.subgroupId===sub!.id).length});
+  }
+  return {...graph,groups,subgroups,memberships};
 }
 
 /** An explicit reviewed proposal changes placements only; canonical data and archived history survive. */
