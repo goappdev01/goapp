@@ -57,8 +57,13 @@ const floor = store => ({ id: store.planId, businessId: store.businessId, elemen
   id: "demo-space", type: "silla", label: "Profesional DEMO", capacity: 1, x: 0, y: 0, width: 90, height: 52,
   status: "disponible", reservable: true,
 }], updatedAt: 1 });
+const futureReservationDay = new Date();
+futureReservationDay.setDate(futureReservationDay.getDate() + 7 + (1 - futureReservationDay.getDay() + 7) % 7);
+futureReservationDay.setHours(12, 0, 0, 0);
+const futureReservationISO = [futureReservationDay.getFullYear(), String(futureReservationDay.getMonth() + 1).padStart(2, "0"), String(futureReservationDay.getDate()).padStart(2, "0")].join("-");
+const futureReservationLabel = futureReservationISO.split("-").reverse().join("/");
 const reservation = store => ({ id: "demo-reservation", planId: store.planId, elementId: "demo-space",
-  customerName: "Cliente de prueba", date: "12/10/2026", dateISO: "2026-10-12", time: "12:00",
+  customerName: "Cliente de prueba", date: futureReservationLabel, dateISO: futureReservationISO, time: "12:00",
   status: "pendiente", notes: "Prueba local", createdAt: 1 });
 
 test("DEMO uses only its owner key and cannot import real config, agenda or floor data", async () => {
@@ -125,7 +130,7 @@ test("floor and pending reservation persist and feed only the DEMO calendar", as
   const again = f.make(); await again.load();
   const doc = again.getSnapshot();
   assert.equal(doc.reservations[0].status, "pendiente"); assert.equal(doc.plan.elements[0].status, "reservado");
-  assert.equal(doc.entries.length, 1); assert.equal(doc.entries[0].dateISO, "2026-10-12");
+  assert.equal(doc.entries.length, 1); assert.equal(doc.entries[0].dateISO, futureReservationISO);
   assert.equal(doc.entries[0].ownerUserId, owner); assert.equal(doc.entries[0].businessId, f.store.businessId);
   await assert.rejects(f.store.saveReservations(f.store.planId, [{ ...reservation(f.store), elementId: "real-space" }]), /espacio guardado/);
 });

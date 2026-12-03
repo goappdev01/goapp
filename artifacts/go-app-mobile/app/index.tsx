@@ -12265,27 +12265,9 @@ function HomeScreenContent() {
     const visualPanelTop = rawPanelTopY - 16;
     const availableSpace = Math.max(0, visualPanelTop - titleBottom);
 
-    // ── Escalado GO en LISTADO GLOBAL ──────────────────────────────────────
-    //
-    // REGLA: tamaño deseado directo, sin physicalCap.
-    //   1–2 fichas → 1.00  (máximo — ya validados)
-    //   3 fichas   → 0.97  (referencia base exacta — no tocar)
-    //   4–5 fichas → 1.00  (máximo — no reducir por falta de espacio)
-    //   6 fichas   → 0.87
-    //   7+ fichas  → proporcional al espacio disponible
-    //
-    // MIN_VIS = 0.30: ocultar solo si el hueco es físicamente nulo.
-    const MIN_VIS = 0.30;
     let visualScale = 1.0;
-
     if (listOpen) {
-      const availableRatio = availableSpace / safeScreenHeight;
-      if (availableRatio < 0.05) {
-        setListGoVisible(false);
-      } else {
-        visualScale = GO_SIZE_8.goSize / goSize;
-        setListGoVisible(true);
-      }
+      visualScale = GO_SIZE_8.goSize / goSize;
     } else {
       setListGoVisible(false);
     }
@@ -12363,6 +12345,12 @@ function HomeScreenContent() {
     }
     // ────────────────────────────────────────────────────────────────────────
 
+    // Include every orbit and its glow; never leave a clipped GO fragment.
+    if (listOpen) {
+      const fullGoHeight = (systemBoundingRadius * 2 + 24) * visualScale;
+      setListGoVisible(overlayPanelHeight > 0 && fullGoHeight <= availableSpace * 0.88);
+    }
+
     // ── Posición: centro visual entre título y panel ─────────────────────────
     //
     // centerY = punto medio entre titleBottom (borde inferior del título) y
@@ -12423,6 +12411,7 @@ function HomeScreenContent() {
     minY,
     maxY,
     orbitWrapSize,
+    systemBoundingRadius,
     titleBottomLocalY,
     uiScale,
     handedness,
@@ -21506,7 +21495,7 @@ function HomeScreenContent() {
 
           {/* Etiqueta TÍTULO */}
           <Text style={{ color: "rgba(255,255,255,0.38)", fontSize: 9, fontFamily: "Inter_700Bold", fontWeight: "800", letterSpacing: 1.4, marginBottom: 5, marginLeft: 2 }}>
-            TÍTULO
+            {t('board_title_label').toUpperCase()}
           </Text>
 
           {/* TÍTULO OPERATIVO — una sola línea, nunca crece */}
@@ -21538,7 +21527,7 @@ function HomeScreenContent() {
 
           {/* Etiqueta TAREA INTERNA */}
           <Text style={{ color: "rgba(255,255,255,0.38)", fontSize: 9, fontFamily: "Inter_700Bold", fontWeight: "800", letterSpacing: 1.4, marginBottom: 5, marginLeft: 2 }}>
-            INTERNAL TASK
+            {t('label_task_internal').toUpperCase()}
           </Text>
 
           {/* TAREA INTERNA — multilinea opcional */}
@@ -21600,7 +21589,7 @@ function HomeScreenContent() {
           >
             <Feather name="edit-2" size={12} color="#60a5fa" />
             <Text style={{ color: "#60a5fa", fontSize: 10, fontFamily: "Inter_700Bold", fontWeight: "800", letterSpacing: 0.5 }}>
-              INTERNA
+              {t('tasks_internal_short').toUpperCase()}
             </Text>
           </TouchableOpacity>
 
@@ -21633,7 +21622,7 @@ function HomeScreenContent() {
           >
             <Feather name="edit-2" size={12} color="#fb923c" />
             <Text style={{ color: "#fb923c", fontSize: 10, fontFamily: "Inter_700Bold", fontWeight: "800", letterSpacing: 0.5 }}>
-              EXTERNA
+              {t('tasks_external_short').toUpperCase()}
             </Text>
           </TouchableOpacity>
 
@@ -21648,7 +21637,7 @@ function HomeScreenContent() {
               toggleNotaRecording();
             }}
             activeOpacity={0.8}
-            accessibilityLabel={notaAudioRecording ? "Detener grabación" : notaAudioUri ? "Grabar de nuevo" : "Grabar audio"}
+            accessibilityLabel={notaAudioRecording ? t('tasks_stop_recording') : notaAudioUri ? t('tasks_record_again') : t('tasks_record_audio')}
             hitSlop={8}
             style={{
               width: 40,
@@ -21692,7 +21681,7 @@ function HomeScreenContent() {
               setQuickNoteAlarm(a => !a);
             }}
             activeOpacity={0.8}
-            accessibilityLabel={quickNoteAlarm ? "Desactivar recordatorio" : "Activar recordatorio"}
+            accessibilityLabel={quickNoteAlarm ? t('tasks_disable_reminder') : t('tasks_enable_reminder')}
             hitSlop={8}
             style={{
               width: 40,
@@ -21720,7 +21709,7 @@ function HomeScreenContent() {
               setNotesOpen(false);
             }}
             activeOpacity={0.8}
-            accessibilityLabel="Cerrar"
+            accessibilityLabel={t('close')}
             hitSlop={8}
             style={{
               width: 40,
@@ -21761,44 +21750,19 @@ function HomeScreenContent() {
         compactHeader
         minimized={listMinimized}
         title={(() => {
-          if (llamadasListOpen || typeFilter === "LLAMADA") return "CALL LOG";
-          if (listFilter === "papelera") return "DELETED";
-          if (listFilter === "pendiente") return "PENDING";
-          if (listFilter === "aceptado") return "ACCEPTED";
-          if (listFilter === "propuesta") return "CHANGE PROPOSALS";
-          if (typeFilter === "TAREA_INTERNA") return "INTERNAL TASKS";
-          if (typeFilter === "TAREA") return "TASKS";
-          if (typeFilter === "GO_INTERNO") return "INTERNAL GOs";
-          return "GO · TASKS";
+          if (llamadasListOpen || typeFilter === "LLAMADA") return t('tasks_call_log').toUpperCase();
+          if (listFilter === "papelera") return t('status_deleted').toUpperCase();
+          if (listFilter === "pendiente") return t('status_pending_label').toUpperCase();
+          if (listFilter === "aceptado") return t('status_accepted').toUpperCase();
+          if (listFilter === "propuesta") return t('tasks_change_proposals').toUpperCase();
+          if (typeFilter === "TAREA_INTERNA") return t('tasks_internal_tasks').toUpperCase();
+          if (typeFilter === "TAREA") return t('stat_tasks_label').toUpperCase();
+          if (typeFilter === "GO_INTERNO") return t('tasks_internal_gos').toUpperCase();
+          return t('tasks_title');
         })()}
         protectBrand
         paddingBottom={quickCreateKbVisible ? 0 : paddingBottom + 4}
         containerBg={screenBgColors.listados || undefined}
-        above={
-          /* Fondo adaptativo del listado — muestra la órbita GO del contexto
-             activo en lugar de dejar que el Landing se cuele por el backdrop
-             semitransparente. El intent hereda el contexto de trabajo actual. */
-          <View pointerEvents="none" style={{ paddingTop: 18, alignItems: "center", opacity: 0.38 }}>
-            {renderGoOrbit(GO_SIZE_3, intent)}
-            <Text style={{
-              color: intent.color,
-              fontSize: 9,
-              fontFamily: "Inter_700Bold", fontWeight: "800",
-              letterSpacing: 2,
-              marginTop: 8,
-              opacity: 0.90,
-            }}>
-              {llamadasListOpen || typeFilter === "LLAMADA" ? "CALL LOG"
-               : typeFilter === "GO_INTERNO"    ? "INTERNAL GOs"
-               : typeFilter === "TAREA_INTERNA" ? "INTERNAL TASKS"
-               : typeFilter === "TAREA"         ? "TASKS"
-               : listFilter  === "pendiente"    ? "PENDING"
-               : listFilter  === "aceptado"     ? "ACCEPTED"
-               : listFilter  === "papelera"     ? "DELETED"
-               : `${intent.label.toUpperCase()} · GO`}
-            </Text>
-          </View>
-        }
         footer={
           /* CONTROLES DEL LISTADO — el cluster principal de botones se
              agrupa en el lado del pulgar (derecha en diestro, izquierda
@@ -21860,9 +21824,7 @@ function HomeScreenContent() {
             const CAT_GAP     = listGoSize === "compacto" ?  3 : listGoSize === "grande" ?  5 :  4;
             const ROW_GAP     = listGoSize === "compacto" ?  4 : listGoSize === "grande" ?  8 :  6;
             const GAP_CTRL    = listGoSize === "compacto" ?  6 : listGoSize === "grande" ? 10 :  8;
-            const GAP_CLUSTER = listGoSize === "compacto" ?  4 : listGoSize === "grande" ?  8 :  6;
-            const PLUS_ICON   = listGoSize === "compacto" ? 16 : listGoSize === "grande" ? 22 : 19;
-            // ────────────────────────────────────────────────────────────────
+            const GAP_CLUSTER = listGoSize === "compacto" ?  4 : listGoSize === "grande" ?  8 :  6;             // ────────────────────────────────────────────────────────────────
             // Orden FIJO — sin reordenamiento dinámico.
             // La posición de cada botón es siempre la misma para crear
             // memoria muscular y evitar confusión.
@@ -21873,11 +21835,11 @@ function HomeScreenContent() {
             const countPendiente = goLog.filter((g) => !g.deleted && g.estado === "pendiente").length;
             const countPropuesta = goLog.filter((g) => !g.deleted && (g.estado === "propuesto" || g.estado === "propuesta_pendiente")).length;
             const filterDefs = [
-              { k: "todos" as const,     icon: "list" as const,       label: "All",       color: "#ffffff", iconOn: "#0a0a0a", count: 0 },
-              { k: "aceptado" as const,  icon: "check" as const,      label: "Accepted",  color: "#16a34a", iconOn: "#ffffff", count: 0 },
-              { k: "pendiente" as const, icon: "mail" as const,       label: "Pending",   color: "#eab308", iconOn: "#0a0a0a", count: countPendiente },
-              { k: "propuesta" as const, icon: "refresh-cw" as const, label: "Proposals", color: "#f97316", iconOn: "#ffffff", count: countPropuesta },
-              { k: "papelera" as const,  icon: "trash-2" as const,    label: "Trash",     color: "#dc2626", iconOn: "#ffffff", count: 0 },
+              { k: "todos" as const,     icon: "list" as const,       label: t('filter_todos'),       color: "#ffffff", iconOn: "#0a0a0a", count: 0 },
+              { k: "aceptado" as const,  icon: "check" as const,      label: t('status_accepted'),  color: "#16a34a", iconOn: "#ffffff", count: 0 },
+              { k: "pendiente" as const, icon: "mail" as const,       label: t('status_pending_label'),   color: "#eab308", iconOn: "#0a0a0a", count: countPendiente },
+              { k: "propuesta" as const, icon: "refresh-cw" as const, label: t('tasks_proposals'), color: "#f97316", iconOn: "#ffffff", count: countPropuesta },
+              { k: "papelera" as const,  icon: "trash-2" as const,    label: t('tasks_trash'),     color: "#dc2626", iconOn: "#ffffff", count: 0 },
             ];
             const renderFilterBtn = (f: typeof filterDefs[number]) => {
               const active = listFilter === f.k;
@@ -21987,7 +21949,7 @@ function HomeScreenContent() {
                   AsyncStorage.setItem("go_list_size_v1", next).catch(() => {});
                 }}
                 hitSlop={6}
-                accessibilityLabel="Cambiar tamaño de tarjetas"
+                accessibilityLabel={t('tasks_card_size')}
                 style={({ pressed }) => ({
                   width: BTN,
                   height: BTN,
@@ -22022,8 +21984,8 @@ function HomeScreenContent() {
                 hitSlop={6}
                 accessibilityLabel={
                   allExpanded
-                    ? "Colapsar todas las tarjetas"
-                    : "Expandir todas las tarjetas"
+                    ? t('tasks_collapse_all')
+                    : t('tasks_expand_all')
                 }
                 style={({ pressed }) => ({
                   width: BTN,
@@ -22091,7 +22053,7 @@ function HomeScreenContent() {
                   setListFiltersHidden((prev) => !prev);
                 }}
                 hitSlop={6}
-                accessibilityLabel={listFiltersHidden ? "Mostrar menús secundarios" : "Ocultar menús secundarios"}
+                accessibilityLabel={listFiltersHidden ? t('tasks_show_menus') : t('tasks_hide_menus')}
                 style={({ pressed }) => ({
                   width: BTN_MINI,
                   height: BTN_MINI,
@@ -22128,7 +22090,7 @@ function HomeScreenContent() {
                   setListFiltersHidden(false);
                 }}
                 hitSlop={6}
-                accessibilityLabel="Cerrar listado"
+                accessibilityLabel={t('tasks_close_list')}
                 style={({ pressed }) => ({
                   width: BTN_MINI,
                   height: BTN_MINI,
@@ -22158,7 +22120,7 @@ function HomeScreenContent() {
                 key="sort-order"
                 onPress={() => { Haptics.selectionAsync(); toggleGoSortOrder(); }}
                 hitSlop={6}
-                accessibilityLabel={goSortOrder === "desc" ? "Orden invertido — pulsa para restaurar" : "Orden natural — pulsa para invertir"}
+                accessibilityLabel={goSortOrder === "desc" ? t('tasks_sort_reverse') : t('tasks_sort_natural')}
                 style={({ pressed }) => ({
                   width: BTN,
                   height: BTN,
@@ -22251,12 +22213,12 @@ function HomeScreenContent() {
               icon: keyof typeof Feather.glyphMap;
               color: string;
             }> = [
-              { k: "todos",         label: "All",          icon: "grid",         color: "#ffffff" },
+              { k: "todos",         label: t('filter_todos'),          icon: "grid",         color: "#ffffff" },
               { k: "GO",            label: "GO",           icon: "send",         color: "#6ee7b7" },
-              { k: "GO_INTERNO",    label: "GO internal",  icon: "send",         color: "#16a34a" },
-              { k: "TAREA",         label: "Tasks",         icon: "check-square", color: "#f59e0b" },
-              { k: "TAREA_INTERNA", label: "Internal task", icon: "check-square", color: "#d97706" },
-              { k: "LLAMADA",       label: "Calls",         icon: "phone",        color: "#3b82f6" },
+              { k: "GO_INTERNO",    label: t('tasks_go_internal'),  icon: "send",         color: "#16a34a" },
+              { k: "TAREA",         label: t('stat_tasks_label'),         icon: "check-square", color: "#f59e0b" },
+              { k: "TAREA_INTERNA", label: t('label_task_internal'), icon: "check-square", color: "#d97706" },
+              { k: "LLAMADA",       label: t('tasks_calls'),         icon: "phone",        color: "#3b82f6" },
             ];
             // Diestro: orden físico izq→der = [📞, Tareas, GO, Todos] con flex-end
             //   → visual der→izq = Todos, GO, Tareas, 📞  ✓
@@ -22287,35 +22249,35 @@ function HomeScreenContent() {
                     : null,
                 ]}
               >
-                {orderedTypeDefs.map((t) => {
+                {orderedTypeDefs.map((typeDef) => {
                   // El botón LLAMADA está activo cuando estamos en la vista
                   // de llamadas (llamadasListOpen). El resto usan typeFilter.
-                  const active = t.k === "LLAMADA"
+                  const active = typeDef.k === "LLAMADA"
                     ? llamadasListOpen
-                    : typeFilter === t.k && !llamadasListOpen;
-                  const isWhite = t.color === "#ffffff";
+                    : typeFilter === typeDef.k && !llamadasListOpen;
+                  const isWhite = typeDef.color === "#ffffff";
                   return (
                     <TouchableOpacity
-                      key={t.k}
+                      key={typeDef.k}
                       onPress={() => {
                         Haptics.selectionAsync();
-                        if (t.k === "LLAMADA") {
+                        if (typeDef.k === "LLAMADA") {
                           // Abre la vista dedicada de llamadas (NO llama directamente)
                           setLlamadasListOpen(true);
                           setTypeFilter("todos");
                         } else {
                           setLlamadasListOpen(false);
                           setTypeFilter((cur) =>
-                            t.k === "todos"
+                            typeDef.k === "todos"
                               ? "todos"
-                              : cur === t.k
+                              : cur === typeDef.k
                                 ? "todos"
-                                : t.k,
+                                : typeDef.k,
                           );
                         }
                       }}
                       activeOpacity={0.85}
-                      accessibilityLabel={`Filtrar por ${t.label}`}
+                      accessibilityLabel={t('tasks_filter_by').replace('__LABEL__', typeDef.label)}
                       style={{
                         flexDirection: "row",
                         alignItems: "center",
@@ -22323,20 +22285,20 @@ function HomeScreenContent() {
                         paddingHorizontal: CHIP_PH,
                         paddingVertical: CHIP_PV,
                         borderRadius: 999,
-                        backgroundColor: active ? t.color : "#1a1a1c",
+                        backgroundColor: active ? typeDef.color : "#1a1a1c",
                         borderWidth: 1.2,
                         borderColor: active
-                          ? t.color
+                          ? typeDef.color
                           : isWhite
                             ? "rgba(255,255,255,0.22)"
-                            : `${t.color}80`,
+                            : `${typeDef.color}80`,
                         justifyContent: "center",
                       }}
                     >
                       <Feather
-                        name={t.icon}
+                        name={typeDef.icon}
                         size={CHIP_ICON}
-                        color={active ? (isWhite ? "#0a0a0a" : "#ffffff") : t.color}
+                        color={active ? (isWhite ? "#0a0a0a" : "#ffffff") : typeDef.color}
                       />
                       <Text
                         style={{
@@ -22350,7 +22312,7 @@ function HomeScreenContent() {
                           letterSpacing: 0.4,
                         }}
                       >
-                        {t.label}
+                        {typeDef.label}
                       </Text>
                     </TouchableOpacity>
                   );
@@ -22410,7 +22372,7 @@ function HomeScreenContent() {
                         setActivityFilter(c.key === "todas" ? "todas" : (cur: "todas" | GoActivityKey) => cur === c.key ? "todas" : c.key as GoActivityKey);
                       }}
                       activeOpacity={0.85}
-                      accessibilityLabel={`Categoría ${c.label}`}
+                      accessibilityLabel={t('tasks_filter_by').replace('__LABEL__', c.label)}
                       style={{
                         flexDirection: "row",
                         alignItems: "center",
@@ -22448,8 +22410,8 @@ function HomeScreenContent() {
               </ScrollView>
             );
             const quickCreateOptions = [
-              { kind: "NOTA_INTERNA" as const, label: "INTERNAL TASK", icon: "file-text" as const, color: "#7c3aed", iconOn: "#ffffff" },
-              { kind: "NOTA_EXTERNA" as const, label: "EXTERNAL TASK", icon: "file-text" as const, color: "#f97316", iconOn: "#ffffff" },
+              { kind: "NOTA_INTERNA" as const, label: t('label_task_internal').toUpperCase(), icon: "file-text" as const, color: "#7c3aed", iconOn: "#ffffff" },
+              { kind: "NOTA_EXTERNA" as const, label: t('label_task_external').toUpperCase(), icon: "file-text" as const, color: "#f97316", iconOn: "#ffffff" },
             ];
             const handleQuickCreate = (kind: "NOTA_INTERNA" | "NOTA_EXTERNA") => {
               Haptics.selectionAsync().catch(() => {});
@@ -22484,7 +22446,7 @@ function HomeScreenContent() {
                         {/* Fila superior: label tenue + botón ↑ a la derecha */}
                         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
                           <Text style={{ color: "rgba(255,255,255,0.28)", fontSize: 9, fontFamily: "Inter_700Bold", fontWeight: "800", letterSpacing: 1.2 }}>
-                            NUEVA TAREA
+                            {t('new_task_label').toUpperCase()}
                           </Text>
                           <Pressable
                             onPress={() => Keyboard.dismiss()}
@@ -22534,7 +22496,7 @@ function HomeScreenContent() {
                       /* ── MODO SELECCIÓN: layout normal con 2×2 botones ── */
                       <>
                         <Text style={{ color: "rgba(255,255,255,0.40)", fontSize: 9, fontFamily: "Inter_700Bold", fontWeight: "800", letterSpacing: 1.2, marginBottom: 7 }}>
-                          NUEVA TAREA
+                          {t('new_task_label').toUpperCase()}
                         </Text>
                         {/* Campo título */}
                         <View
@@ -22709,7 +22671,7 @@ function HomeScreenContent() {
                         transform: [{ scale: pressed ? 0.93 : 1 }],
                       })}
                     >
-                      <Feather name="plus" size={PLUS_ICON} color="#ffffff" />
+                      <MaterialCommunityIcons name="note-edit-outline" size={21} color="#ffffff" />
                     </Pressable>
                     {clusterScroll}
                   </View>
@@ -22880,17 +22842,17 @@ function HomeScreenContent() {
                 const curSlot = slotOf(g);
                 const slotMeta = {
                   papelera: {
-                    label: "TRASH",
+                    label: t('tasks_trash').toUpperCase(),
                     icon: "trash-2" as const,
                     color: "#7f1d1d",
                   },
                   pendiente: {
-                    label: "PENDING",
+                    label: t('status_pending_label').toUpperCase(),
                     icon: "mail" as const,
                     color: "#a16207",
                   },
                   aceptado: {
-                    label: "ACCEPTED",
+                    label: t('status_accepted').toUpperCase(),
                     icon: "check" as const,
                     color: "#16a34a",
                   },
@@ -22933,6 +22895,55 @@ function HomeScreenContent() {
                     }
                   }
                 };
+                const statusPill = (
+                  <TouchableOpacity
+                    activeOpacity={1}
+                    hitSlop={6}
+                    onPress={(e) => {
+                      if ((e as any)?.stopPropagation) (e as any).stopPropagation();
+                      Haptics.selectionAsync().catch(() => {});
+                      setExpandedId((prev) => (prev === g.id ? null : g.id));
+                    }}
+                    style={{
+                      paddingHorizontal: lv(7),
+                      paddingVertical: isProposalEstado ? lv(4) : lv(3),
+                      borderRadius: lv(7),
+                      backgroundColor: "#000000",
+                      borderWidth: 1.5,
+                      borderColor:
+                        g.estado === "aceptado"
+                          ? `${stateColor}99`
+                          : isProposalEstado
+                            ? "rgba(249,115,22,0.80)"
+                            : g.estado === "rechazado"
+                              ? "rgba(220,38,38,0.80)"
+                              : "rgba(234,179,8,0.80)",
+                      alignItems: "center",
+                    }}
+                  >
+                    {isProposalEstado ? (
+                      <Text style={{ color: "#f97316", fontSize: lv(9), fontFamily: "Inter_700Bold", fontWeight: "800", letterSpacing: 0.6, textAlign: "center" }}>
+                        {g.estado === "propuesta_pendiente" ? t('biz_change_proposed') : t('biz_change_received')}
+                      </Text>
+                    ) : (
+                      <Text
+                        style={{
+                          color:
+                            g.estado === "aceptado"
+                              ? stateColor
+                              : g.estado === "rechazado"
+                                ? "#dc2626"
+                                : "#eab308",
+                          fontSize: lv(9),
+                          fontFamily: "Inter_700Bold", fontWeight: "800",
+                          letterSpacing: 0.6,
+                        }}
+                      >
+                        {statusLabel.toUpperCase()}
+                      </Text>
+                    )}
+                  </TouchableOpacity>
+                );
                 return (
                   <React.Fragment key={g.id}>
                   {showNoDateSeparator && (
@@ -22969,7 +22980,7 @@ function HomeScreenContent() {
                       setExpandedId((prev) => (prev === g.id ? null : g.id));
                     }}
                     style={{
-                      paddingVertical: lv(8),
+                      paddingVertical: lv(isProposalEstado ? 6 : 8),
                       paddingHorizontal: lv(14),
                       borderRadius: lv(14),
                       backgroundColor: "#161618",
@@ -22992,6 +23003,7 @@ function HomeScreenContent() {
                   >
                     {/* ── FILA 1: TÍTULO COMPLETO — todo el ancho hasta el checkbox ── */}
                     <View style={{ flexDirection: "row", alignItems: "center", gap: lv(8), marginBottom: lv(3) }}>
+                      {handedness === "left" && isProposalEstado && statusPill}
                       {/* CHECKBOX — izquierda si ZURDO */}
                       {handedness === "left" && (
                         <TouchableOpacity
@@ -23096,6 +23108,7 @@ function HomeScreenContent() {
                           );
                         })()}
                       </TouchableOpacity>
+                      {handedness === "right" && isProposalEstado && statusPill}
                       {/* CHECKBOX — derecha si DIESTRO */}
                       {handedness === "right" && (
                         <TouchableOpacity
@@ -23163,10 +23176,10 @@ function HomeScreenContent() {
                               const total = g.recipients.length;
                               const first = displayContact(g.recipients[0].name, g.recipients[0].phone);
                               const label = total === 1
-                                ? first || "1 participante"
+                                ? first || "1 " + t('participant_singular')
                                 : first
                                   ? `${first} +${total - 1}`
-                                  : `${total} participantes`;
+                                  : `${total} ${t('participants_count')}`;
                               return (
                                 <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
                                   <Feather name="users" size={lv(10)} color="rgba(255,255,255,0.70)" />
@@ -23196,77 +23209,26 @@ function HomeScreenContent() {
                       {/* DERECHA: estado + badge — separación vertical clara entre ellos */}
                       <View style={{ flexDirection: "column", alignItems: "flex-end", gap: lv(6), flexShrink: 0 }}>
                         {/* Estado pill */}
-                        <TouchableOpacity
-                          activeOpacity={1}
-                          hitSlop={6}
-                          onPress={(e) => {
-                            if ((e as any)?.stopPropagation) (e as any).stopPropagation();
-                            Haptics.selectionAsync().catch(() => {});
-                            setExpandedId((prev) => (prev === g.id ? null : g.id));
-                          }}
-                          style={{
-                            paddingHorizontal: lv(7),
-                            paddingVertical: isProposalEstado ? lv(4) : lv(3),
-                            borderRadius: lv(7),
-                            backgroundColor: "#000000",
-                            borderWidth: 1.5,
-                            borderColor:
-                              g.estado === "aceptado"
-                                ? `${stateColor}99`
-                                : isProposalEstado
-                                  ? "rgba(249,115,22,0.80)"
-                                  : g.estado === "rechazado"
-                                    ? "rgba(220,38,38,0.80)"
-                                    : "rgba(234,179,8,0.80)",
-                            alignItems: "center",
-                          }}
-                        >
-                          {isProposalEstado ? (
-                            <>
-                              <Text style={{ color: "#f97316", fontSize: lv(9), fontFamily: "Inter_700Bold", fontWeight: "800", letterSpacing: 0.6, textAlign: "center" }}>
-                                CAMBIO
-                              </Text>
-                              <Text style={{ color: "#f97316", fontSize: lv(9), fontFamily: "Inter_700Bold", fontWeight: "800", letterSpacing: 0.6, textAlign: "center" }}>
-                                {g.estado === "propuesta_pendiente" ? "PROPUESTO" : "RECIBIDO"}
-                              </Text>
-                            </>
-                          ) : (
-                            <Text
-                              style={{
-                                color:
-                                  g.estado === "aceptado"
-                                    ? stateColor
-                                    : g.estado === "rechazado"
-                                      ? "#dc2626"
-                                      : "#eab308",
-                                fontSize: lv(9),
-                                fontFamily: "Inter_700Bold", fontWeight: "800",
-                                letterSpacing: 0.6,
-                              }}
-                            >
-                              {statusLabel.toUpperCase()}
-                            </Text>
-                          )}
-                        </TouchableOpacity>
+                        {!isProposalEstado && statusPill}
                         {/* Badge con EXACTO mismo color que filtro inferior correspondiente */}
                         {(() => {
-                          const t = (g as any).type || "";
+                          const entryType = (g as any).type || "";
                           const lbl =
-                            t === "GO_BOOKING"      ? "RESERVA"
-                            : t === "GO_INTERNO"    ? "GO INT"
-                            : t === "TAREA_INTERNA" ? "TASK INT"
-                            : t === "TAREA"         ? "TASK EXT"
-                            : t === "LLAMADA"       ? "CALL"
-                            : t === "WHATSAPP"      ? "WHATSAPP"
-                            : g.isGeneric           ? "TASK"
-                            : g.kind === "received" ? "GO EXT"
-                            : "GO EXT";
+                            entryType === "GO_BOOKING"      ? t('biz_booking_intent_label').toUpperCase()
+                            : entryType === "GO_INTERNO"    ? t('tasks_badge_go_internal')
+                            : entryType === "TAREA_INTERNA" ? t('tasks_badge_task_internal')
+                            : entryType === "TAREA"         ? t('tasks_badge_task_external')
+                            : entryType === "LLAMADA"       ? t('tasks_call').toUpperCase()
+                            : entryType === "WHATSAPP"      ? "WHATSAPP"
+                            : g.isGeneric           ? t('tasks_task').toUpperCase()
+                            : g.kind === "received" ? t('tasks_badge_go_external')
+                            : t('tasks_badge_go_external');
                           const badgeColor =
-                            t === "GO_BOOKING"      ? "#818cf8"
-                            : t === "GO_INTERNO"    ? "#16a34a"
-                            : t === "TAREA_INTERNA" ? "#d97706"
-                            : t === "TAREA"         ? "#f59e0b"
-                            : t === "LLAMADA"       ? "#3b82f6"
+                            entryType === "GO_BOOKING"      ? "#818cf8"
+                            : entryType === "GO_INTERNO"    ? "#16a34a"
+                            : entryType === "TAREA_INTERNA" ? "#d97706"
+                            : entryType === "TAREA"         ? "#f59e0b"
+                            : entryType === "LLAMADA"       ? "#3b82f6"
                             : g.isGeneric           ? "#a78bfa"
                             : "#6ee7b7";
                           return (
@@ -23288,11 +23250,11 @@ function HomeScreenContent() {
                         {(g as any).type === "GO_BOOKING" && (() => {
                           const bs: ReservationStatus = (g as any).bookingStatus ?? "confirmada";
                           const bsConfig: Record<ReservationStatus, { label: string; color: string }> = {
-                            pendiente:        { label: "PENDIENTE",        color: "#eab308" },
-                            confirmada:       { label: "CONFIRMADA",       color: "#22c55e" },
-                            cancelada:        { label: "CANCELADA",        color: "#ef4444" },
-                            cambio_pendiente: { label: "CAMBIO PENDIENTE", color: "#f97316" },
-                            completada:       { label: "COMPLETADA",       color: "#94a3b8" },
+                            pendiente:        { label: t('status_pending_label').toUpperCase(),        color: "#eab308" },
+                            confirmada:       { label: t('status_confirmed').toUpperCase(),       color: "#22c55e" },
+                            cancelada:        { label: t('label_visit_cancelled_tag').toUpperCase(),        color: "#ef4444" },
+                            cambio_pendiente: { label: t('floor_reservation_cambio_pendiente').toUpperCase(), color: "#f97316" },
+                            completada:       { label: t('floor_reservation_completada').toUpperCase(),       color: "#94a3b8" },
                           };
                           const { label: bsLabel, color: bsColor } = bsConfig[bs] ?? bsConfig.confirmada;
                           return (
@@ -23316,19 +23278,19 @@ function HomeScreenContent() {
                     {/* ── PROPUESTA DE CAMBIO: siempre visible cuando existe ── */}
                     {!isPapelaraView && isProposalEstado && !!(g as any).changeProposal && (
                       <View style={{
-                        marginTop: lv(10),
+                        marginTop: lv(6),
                         borderRadius: lv(10),
                         borderWidth: 1.5,
                         borderColor: "rgba(249,115,22,0.65)",
                         backgroundColor: "rgba(249,115,22,0.13)",
                         overflow: "hidden",
-                        padding: lv(10),
-                        gap: lv(7),
+                        padding: lv(8),
+                        gap: lv(5),
                       }}>
                         {/* Reserva actual */}
                         <View style={{ gap: lv(2) }}>
                           <Text style={{ color: "rgba(255,255,255,0.45)", fontSize: lv(8), fontWeight: "700", letterSpacing: 0.6 }}>
-                            RESERVA ACTUAL
+                            {t('tasks_current_booking').toUpperCase()}
                           </Text>
                           <Text
                             numberOfLines={1}
@@ -23342,7 +23304,7 @@ function HomeScreenContent() {
                         {/* Propuesta cambio */}
                         <View style={{ gap: lv(2) }}>
                           <Text style={{ color: "#f97316", fontSize: lv(8), fontWeight: "700", letterSpacing: 0.6 }}>
-                            PROPUESTA CAMBIO
+                            {t('tasks_change_proposal').toUpperCase()}
                           </Text>
                           <Text
                             numberOfLines={1}
@@ -23362,7 +23324,7 @@ function HomeScreenContent() {
                           <View style={{ flexDirection: "row", alignItems: "center", gap: lv(5), paddingTop: lv(2) }}>
                             <Feather name="clock" size={lv(11)} color="#f97316" />
                             <Text numberOfLines={1} style={{ color: "#f97316", fontSize: lv(10), fontWeight: "700", flexShrink: 1 }}>
-                              Esperando respuesta
+                              {t('biz_booking_awaiting')}
                             </Text>
                           </View>
                         ) : (
@@ -23370,7 +23332,7 @@ function HomeScreenContent() {
                             <View style={{ flexDirection: "row", alignItems: "center", gap: lv(5) }}>
                               <Feather name="refresh-cw" size={lv(11)} color="#f97316" />
                               <Text numberOfLines={1} style={{ color: "#f97316", fontSize: lv(10), fontFamily: "Inter_700Bold", fontWeight: "800", letterSpacing: 0.3, flexShrink: 1 }}>
-                                CAMBIO RECIBIDO
+                                {t('biz_change_received')}
                               </Text>
                             </View>
                             <View style={{ flexDirection: "row", gap: lv(8) }}>
@@ -23380,7 +23342,7 @@ function HomeScreenContent() {
                                 style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: lv(4), paddingVertical: lv(9), borderRadius: lv(8), backgroundColor: "#16a34a" }}
                               >
                                 <Feather name="check" size={lv(13)} color="#fff" />
-                                <Text style={{ color: "#fff", fontSize: lv(10), fontFamily: "Inter_900Black", fontWeight: "900", letterSpacing: 0.3 }}>🟢 Aceptar</Text>
+                                <Text style={{ color: "#fff", fontSize: lv(10), fontFamily: "Inter_900Black", fontWeight: "900", letterSpacing: 0.3 }}>{'🟢 ' + t('accept')}</Text>
                               </TouchableOpacity>
                               <TouchableOpacity
                                 onPress={(e) => { if ((e as any)?.stopPropagation) (e as any).stopPropagation(); Haptics.selectionAsync().catch(() => {}); rejectProposal(g.id); }}
@@ -23388,7 +23350,7 @@ function HomeScreenContent() {
                                 style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: lv(4), paddingVertical: lv(9), borderRadius: lv(8), backgroundColor: "#dc2626" }}
                               >
                                 <Feather name="x" size={lv(13)} color="#fff" />
-                                <Text style={{ color: "#fff", fontSize: lv(10), fontFamily: "Inter_900Black", fontWeight: "900", letterSpacing: 0.3 }}>🔴 Rechazar</Text>
+                                <Text style={{ color: "#fff", fontSize: lv(10), fontFamily: "Inter_900Black", fontWeight: "900", letterSpacing: 0.3 }}>{'🔴 ' + t('reject')}</Text>
                               </TouchableOpacity>
                             </View>
                             <TouchableOpacity
@@ -23396,7 +23358,7 @@ function HomeScreenContent() {
                               activeOpacity={0.7}
                               style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: lv(4), paddingVertical: lv(9), borderRadius: lv(8), backgroundColor: "rgba(249,115,22,0.15)", borderWidth: 1, borderColor: "rgba(249,115,22,0.45)" }}
                             >
-                              <Text style={{ color: "#f97316", fontSize: lv(10), fontFamily: "Inter_900Black", fontWeight: "900", letterSpacing: 0.3 }}>🟠 Proponer</Text>
+                              <Text style={{ color: "#f97316", fontSize: lv(10), fontFamily: "Inter_900Black", fontWeight: "900", letterSpacing: 0.3 }}>{'🟠 ' + t('tasks_propose')}</Text>
                             </TouchableOpacity>
                           </View>
                         )}
@@ -23407,7 +23369,7 @@ function HomeScreenContent() {
                       <View style={{ marginTop: lv(8), borderRadius: lv(10), borderWidth: 1.5, borderColor: "rgba(74,128,189,0.40)", backgroundColor: "rgba(74,128,189,0.07)", padding: lv(10), gap: lv(6) }}>
                         <View style={{ flexDirection: "row", alignItems: "center", gap: lv(6) }}>
                           <Feather name="calendar" size={lv(12)} color="#4A80BD" />
-                          <Text style={{ color: "#4A80BD", fontSize: lv(10), fontFamily: "Inter_700Bold", fontWeight: "800", letterSpacing: 0.5 }}>HUECOS DISPONIBLES</Text>
+                          <Text style={{ color: "#4A80BD", fontSize: lv(10), fontFamily: "Inter_700Bold", fontWeight: "800", letterSpacing: 0.5 }}>{t('tasks_available_slots').toUpperCase()}</Text>
                         </View>
                         {altSlotsEntry.slots.map((slot) => (
                           <TouchableOpacity
@@ -23424,7 +23386,7 @@ function HomeScreenContent() {
                           onPress={(e) => { if ((e as any)?.stopPropagation) (e as any).stopPropagation(); setAltSlotsEntry(null); }}
                           style={{ alignItems: "center", paddingVertical: lv(4) }}
                         >
-                          <Text style={{ color: "rgba(255,255,255,0.35)", fontSize: lv(9), letterSpacing: 0.3 }}>Cerrar sugerencias</Text>
+                          <Text style={{ color: "rgba(255,255,255,0.35)", fontSize: lv(9), letterSpacing: 0.3 }}>{t('tasks_close_suggestions')}</Text>
                         </TouchableOpacity>
                       </View>
                     )}
@@ -23434,7 +23396,7 @@ function HomeScreenContent() {
                         {[
                           {
                             k: "accept",
-                            label: "ACCEPT",
+                            label: t('accept').toUpperCase(),
                             icon: "check" as const,
                             bg: "#16a34a",
                             textColor: "#ffffff",
@@ -23448,7 +23410,7 @@ function HomeScreenContent() {
                           },
                           {
                             k: "reject",
-                            label: "REJECT",
+                            label: t('reject').toUpperCase(),
                             icon: "x" as const,
                             bg: "#dc2626",
                             textColor: "#ffffff",
@@ -23462,7 +23424,7 @@ function HomeScreenContent() {
                           },
                           {
                             k: "propose",
-                            label: "PROPONER CAMBIO",
+                            label: t('tasks_propose_change').toUpperCase(),
                             icon: "edit-3" as const,
                             bg: "#d97706",
                             textColor: "#ffffff",
@@ -23513,12 +23475,12 @@ function HomeScreenContent() {
                             {(act as any).twoLine ? (
                               <View style={{ alignItems: "center", gap: lv(1) }}>
                                 <Text style={{ color: act.textColor, fontSize: (act as any).fontSize, fontFamily: "Inter_900Black", fontWeight: "900", letterSpacing: 0.3 }}>
-                                  PROPOSE
+                                  {t('tasks_propose').toUpperCase()}
                                 </Text>
                                 <View style={{ flexDirection: "row", alignItems: "center", gap: lv(3) }}>
                                   <Feather name="edit-3" size={lv(10)} color={act.textColor} />
                                   <Text style={{ color: act.textColor, fontSize: (act as any).fontSize, fontFamily: "Inter_900Black", fontWeight: "900", letterSpacing: 0.3 }}>
-                                    CAMBIO
+                                    {t('tasks_change_noun').toUpperCase()}
                                   </Text>
                                 </View>
                               </View>
@@ -23558,7 +23520,7 @@ function HomeScreenContent() {
                         <View style={{ flexDirection: "row", alignItems: "center", gap: lv(6), marginBottom: lv(6) }}>
                           <Feather name="lock" size={lv(11)} color="#a78bfa" />
                           <Text style={{ color: "#a78bfa", fontSize: lv(10), fontFamily: "Inter_700Bold", fontWeight: "800", letterSpacing: 0.5 }}>
-                            TAREA INTERNA
+                            {t('label_task_internal').toUpperCase()}
                           </Text>
                         </View>
                         <Text style={{ color: "#e5e7eb", fontSize: lv(13), lineHeight: lv(19) }}>
@@ -23604,7 +23566,7 @@ function HomeScreenContent() {
                               <View style={{ flexDirection: "row", alignItems: "center", gap: lv(5), marginBottom: lv(8) }}>
                                 <Feather name="message-square" size={lv(10)} color="rgba(255,255,255,0.45)" />
                                 <Text style={{ color: "rgba(255,255,255,0.45)", fontSize: lv(10), fontWeight: "700", letterSpacing: 0.5 }}>
-                                  CHAT
+                                  {t('tasks_chat').toUpperCase()}
                                 </Text>
                               </View>
                               {chatMessages.map((m) => {
@@ -23693,7 +23655,7 @@ function HomeScreenContent() {
                                         <View style={{ flexDirection: "row", alignItems: "center", gap: lv(5), marginTop: lv(4), justifyContent: isOnRight ? "flex-end" : "flex-start" }}>
                                           <Text style={{ color: "rgba(255,255,255,0.40)", fontSize: lv(10) }}>{timeStr}</Text>
                                           <Feather name="lock" size={lv(9)} color="rgba(255,255,255,0.40)" />
-                                          <Text style={{ color: "rgba(255,255,255,0.40)", fontSize: lv(10) }}>interna</Text>
+                                          <Text style={{ color: "rgba(255,255,255,0.40)", fontSize: lv(10) }}>{t('tasks_internal_short')}</Text>
                                         </View>
                                       </TouchableOpacity>
 
@@ -23735,7 +23697,7 @@ function HomeScreenContent() {
                           <View style={{ flexDirection: "row", alignItems: "center", gap: lv(5) }}>
                             <Feather name="edit-3" size={lv(10)} color="rgba(255,255,255,0.40)" />
                             <Text style={{ color: "rgba(255,255,255,0.40)", fontSize: lv(10), fontWeight: "700", letterSpacing: 0.4 }}>
-                              NOTA / MENSAJE DEL GO
+                              {t('tasks_note_message').toUpperCase()}
                             </Text>
                           </View>
                           {/* TextInput — siempre interactivo */}
@@ -23868,19 +23830,19 @@ function HomeScreenContent() {
                       };
                       const PLACES: Record<string, PC[]> = {
                         cafe: [
-                          { nombre: "Café Central",   tipo: "Cafetería",    distancia: "120 m", direccion: "Calle Mayor 12",       abiertoCerrado: true,  rating: 4.5, lat: 40.4168, lng: -3.7038, placeId: "mock_cafe_001", icon: "coffee"       },
-                          { nombre: "Bakery & Co.",   tipo: "Panadería",    distancia: "200 m", direccion: "Av. del Sol 5",        abiertoCerrado: true,  rating: 4.2, lat: 40.4172, lng: -3.7045, placeId: "mock_cafe_002", icon: "sun"          },
-                          { nombre: "The Coffee Lab", tipo: "Especialidad", distancia: "350 m", direccion: "Calle Serrano 88",     abiertoCerrado: false, rating: 4.8, lat: 40.4185, lng: -3.7052, placeId: "mock_cafe_003", icon: "star"         },
+                          { nombre: "Café Central",   tipo: t('tasks_place_cafe'),    distancia: "120 m", direccion: "Calle Mayor 12",       abiertoCerrado: true,  rating: 4.5, lat: 40.4168, lng: -3.7038, placeId: "mock_cafe_001", icon: "coffee"       },
+                          { nombre: "Bakery & Co.",   tipo: t('tasks_place_bakery'),    distancia: "200 m", direccion: "Av. del Sol 5",        abiertoCerrado: true,  rating: 4.2, lat: 40.4172, lng: -3.7045, placeId: "mock_cafe_002", icon: "sun"          },
+                          { nombre: "The Coffee Lab", tipo: t('tasks_place_specialty'), distancia: "350 m", direccion: "Calle Serrano 88",     abiertoCerrado: false, rating: 4.8, lat: 40.4185, lng: -3.7052, placeId: "mock_cafe_003", icon: "star"         },
                         ],
                         comida: [
-                          { nombre: "Rest. Plaza",    tipo: "Restaurante",  distancia: "300 m", direccion: "Plaza España 3",      abiertoCerrado: true,  rating: 4.3, lat: 40.4190, lng: -3.7060, placeId: "mock_comida_001", icon: "award"       },
-                          { nombre: "Bistro Local",   tipo: "Bistró",       distancia: "450 m", direccion: "C/ Fuencarral 22",    abiertoCerrado: true,  rating: 3.9, lat: 40.4200, lng: -3.7070, placeId: "mock_comida_002", icon: "map-pin"     },
-                          { nombre: "Taberna Central",tipo: "Taberna",      distancia: "600 m", direccion: "C/ Corredera 10",     abiertoCerrado: false, rating: 4.1, lat: 40.4210, lng: -3.7080, placeId: "mock_comida_003", icon: "feather"     },
+                          { nombre: "Rest. Plaza",    tipo: t('tasks_place_restaurant'),  distancia: "300 m", direccion: "Plaza España 3",      abiertoCerrado: true,  rating: 4.3, lat: 40.4190, lng: -3.7060, placeId: "mock_comida_001", icon: "award"       },
+                          { nombre: "Bistro Local",   tipo: t('tasks_place_bistro'),       distancia: "450 m", direccion: "C/ Fuencarral 22",    abiertoCerrado: true,  rating: 3.9, lat: 40.4200, lng: -3.7070, placeId: "mock_comida_002", icon: "map-pin"     },
+                          { nombre: "Taberna Central",tipo: t('tasks_place_tavern'),      distancia: "600 m", direccion: "C/ Corredera 10",     abiertoCerrado: false, rating: 4.1, lat: 40.4210, lng: -3.7080, placeId: "mock_comida_003", icon: "feather"     },
                         ],
                         shopping: [
-                          { nombre: "Zara",            tipo: "Moda",         distancia: "200 m", direccion: "Gran Vía 32",         abiertoCerrado: true,  rating: 4.0, lat: 40.4178, lng: -3.7042, placeId: "mock_shop_001", icon: "shopping-bag" },
-                          { nombre: "El Corte Inglés", tipo: "Grandes Alm.", distancia: "450 m", direccion: "Pso. Castellana 1",  abiertoCerrado: true,  rating: 4.4, lat: 40.4195, lng: -3.7065, placeId: "mock_shop_002", icon: "tag"          },
-                          { nombre: "Tienda Local",    tipo: "Boutique",     distancia: "600 m", direccion: "C/ Princesa 8",      abiertoCerrado: false, rating: 3.7, lat: 40.4205, lng: -3.7075, placeId: "mock_shop_003", icon: "package"      },
+                          { nombre: "Zara",            tipo: t('tasks_place_fashion'),         distancia: "200 m", direccion: "Gran Vía 32",         abiertoCerrado: true,  rating: 4.0, lat: 40.4178, lng: -3.7042, placeId: "mock_shop_001", icon: "shopping-bag" },
+                          { nombre: "El Corte Inglés", tipo: t('tasks_place_department_store'), distancia: "450 m", direccion: "Pso. Castellana 1",  abiertoCerrado: true,  rating: 4.4, lat: 40.4195, lng: -3.7065, placeId: "mock_shop_002", icon: "tag"          },
+                          { nombre: "Tienda Local",    tipo: t('tasks_place_boutique'),     distancia: "600 m", direccion: "C/ Princesa 8",      abiertoCerrado: false, rating: 3.7, lat: 40.4205, lng: -3.7075, placeId: "mock_shop_003", icon: "package"      },
                         ],
                       };
 
@@ -24010,7 +23972,7 @@ function HomeScreenContent() {
                         }}
                       >
                         <Text style={{ color: "rgba(255,255,255,0.75)", fontSize: lv(10), fontWeight: "600" }}>
-                          {"Se enviará en "}
+                          {t('tasks_send_in')}
                           {Math.max(0, Math.ceil((pendingUndos[g.id].expiresAt - Date.now()) / 1000))}
                           {" s"}
                         </Text>
@@ -24028,7 +23990,7 @@ function HomeScreenContent() {
                           }}
                         >
                           <Text style={{ color: "#fbbf24", fontSize: lv(10), fontFamily: "Inter_700Bold", fontWeight: "800", letterSpacing: 0.5 }}>
-                            DESHACER
+                            {t('undo').toUpperCase()}
                           </Text>
                         </TouchableOpacity>
                       </View>
