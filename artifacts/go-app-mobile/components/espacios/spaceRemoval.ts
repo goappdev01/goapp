@@ -1,4 +1,4 @@
-export type SpaceTrashItem = { kind: 'space' | 'video'; id: string; spaceId: string; name: string; at: string };
+export type SpaceTrashItem = { kind: 'space' | 'video' | 'model'; id: string; spaceId: string; name: string; at: string };
 export type RemovalTarget = Pick<SpaceTrashItem, 'kind' | 'id' | 'spaceId' | 'name'>;
 export type SpaceRemovalSnapshot = {
   captures: { id: string }[]; pending: { id: string }[];
@@ -12,6 +12,7 @@ export function isSpaceTrashed(trash: readonly SpaceTrashItem[], kind: SpaceTras
 }
 /** Fail closed: an existing local model has sources not yet exposed by the mobile catalogue. */
 export function spaceRemovalBlockers(target: RemovalTarget, snapshot: SpaceRemovalSnapshot): string[] {
+  if (target.kind === 'model') throw Error('Las versiones se retiran de la lista sin eliminar sus archivos ni vínculos.');
   const space = target.kind === 'space', reasons = new Set<string>();
   if (!space && ![...snapshot.captures, ...snapshot.pending].some(item => item.id === target.id))
     throw Error('El vídeo ya no figura en este espacio. Vuelve a abrir la lista.');

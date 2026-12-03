@@ -39,7 +39,7 @@ import { SpaceTrashRow } from './SpaceTrashRow';
 import { isSpaceTrashed, requestSpaceRemoval, spaceRemovalBlockers, type SpaceTrashItem, type RemovalTarget } from './spaceRemoval';
 import { registerSpaceNavigation } from './spaceNavigationBridge';
 import { createSpaceWorkspaceStore, accessibleActiveSpace, preferredSpaceModel, pushWorkspacePage,
-  backWorkspacePage, type WorkspacePage, type WorkspacePreferences } from './spaceWorkspace';
+  backWorkspacePage, applyModelReviewDispositions, type WorkspacePage, type WorkspacePreferences } from './spaceWorkspace';
 import { canRecoverCapturesOnPc1, recoverCapturesOnPc1 } from './localCaptureRecovery';
 import { SPACE_CAPTURE_NAV_CLEARANCE, SPACE_CAPTURE_ORBIT_ACTIONS, SPACE_ORBIT_ACTIONS } from "./spaceOrbit";
 
@@ -158,6 +158,8 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
   const listedSpaces = spaces.filter(space => !isSpaceTrashed(trash, 'space', space.id));
   const listedRemote = remote.filter(item => !isSpaceTrashed(trash, 'video', selectedId ?? '', item.id));
   const listedPending = pending.filter(item => !isSpaceTrashed(trash, 'video', selectedId ?? '', item.id));
+  const listedModels = localModels.filter(model => !isSpaceTrashed(trash, 'model', model.spaceId, model.id));
+  const listedJobs = jobs.filter(job => !isSpaceTrashed(trash, 'model', job.space_id, job.id));
   activeScope.current = `${userId}:${selectedId ?? ""}`;
   const isActive = (accountId: string, spaceId: string) => activeScope.current === `${accountId}:${spaceId}`;
 
@@ -173,12 +175,15 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
     preferences.current = { activeSpaceId: null, models: {} };
     incidentRequest.current = null;
     void Promise.all([loadPrivateCaptureSpaces(userId), loadLocalReconstructions(userId), workspaceStore.load(userId)]).then(async ([rows, local, saved]) => {
-      if (live) setLocalModels(local);
       if (!live) return;
+      const reviewed = applyModelReviewDispositions(saved, local.filter(model => rows.some(space => space.id === model.spaceId)), new Date().toISOString());
+      if (reviewed !== saved) await workspaceStore.save(userId, reviewed);
+      if (!live) return;
+      setLocalModels(local);
       initializedAccount.current = userId;
-      preferences.current = saved;
-      setTrash(saved.trash ?? []);
-      const active = accessibleActiveSpace(rows.filter(row => !isSpaceTrashed(saved.trash ?? [], 'space', row.id)), initialLocation?.spaceId ?? saved.activeSpaceId);
+      preferences.current = reviewed;
+      setTrash(reviewed.trash ?? []);
+      const active = accessibleActiveSpace(rows.filter(row => !isSpaceTrashed(reviewed.trash ?? [], 'space', row.id)), initialLocation?.spaceId ?? reviewed.activeSpaceId);
       setSpaces(rows); setSelectedId(active?.id ?? null);
       setHistory(active ? ['workspace'] : ['spaces']);
     }).catch(cause => { if (live) setError(errorText(cause)); })
@@ -840,6 +845,15 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
   const inspectRemoval = async (target: RemovalTarget) => {
     const catalogue = await loadPrivateCaptureSpaces(userId);
     if (!catalogue.some(space => space.id === target.spaceId)) throw Error('No se pudo verificar el acceso al espacio.');
+    if (target.kind === 'model') {
+      const models = await loadLocalReconstructions(userId);
+      if (models.some(model => model.id === target.id && model.spaceId === target.spaceId)) return [];
+      const versions = await loadSpaceReconstructionJobs(userId, target.spaceId);
+      if (!versions.some(job => job.id === target.id && job.space_id === target.spaceId && job.state === 'review' && job.result_media_id))
+        throw Error('No se pudo verificar esta versión. Los datos se conservan.');
+      // Only a presentation tombstone is written. Linked incidents and source files stay intact.
+      return [];
+    }
     const pendingReferences = createSpaceReferenceStore({
       getItem: key => AsyncStorage.getItem(`go_spaces_reference_pending:${target.spaceId}:${key}`),
       setItem: (key, value) => AsyncStorage.setItem(`go_spaces_reference_pending:${target.spaceId}:${key}`, value),
@@ -860,7 +874,9 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
     try {
       const result = await requestSpaceRemoval({ active, inspect: () => inspectRemoval(target),
         confirm: () => new Promise<boolean>(resolve => Alert.alert('Eliminar',
-          `¿Mover «${target.name}» a la papelera de este dispositivo? Puedes recuperarlo. Los archivos originales se conservan.`, [
+          target.kind === 'model'
+            ? `¿Retirar «${target.name}» de la lista? Podrás recuperarla. Los archivos y las incidencias se conservan.`
+            : `¿Mover «${target.name}» a la papelera de este dispositivo? Puedes recuperarlo. Los archivos originales se conservan.`, [
             { text: 'Cancelar', style: 'cancel', onPress: () => resolve(false) },
             { text: 'Eliminar', style: 'destructive', onPress: () => resolve(true) },
           ], { cancelable: true, onDismiss: () => resolve(false) })),
@@ -868,7 +884,10 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
           const nextTrash = [...(preferences.current.trash ?? []).filter(row => !(row.kind === target.kind && row.spaceId === target.spaceId && row.id === target.id)),
             { ...target, at: new Date().toISOString() }];
           const removingActive = target.kind === 'space' && target.id === selectedId;
-          const next = { ...preferences.current, trash: nextTrash, ...(removingActive ? { activeSpaceId: null } : {}) };
+          const models = { ...preferences.current.models };
+          const versionId = localModels.find(model => model.id === target.id && model.spaceId === target.spaceId)?.versionId ?? target.id;
+          if (target.kind === 'model' && models[target.spaceId] === versionId) delete models[target.spaceId];
+          const next = { ...preferences.current, models, trash: nextTrash, ...(removingActive ? { activeSpaceId: null } : {}) };
           await workspaceStore.save(userId, next);
           if (!active()) return;
           preferences.current = next; setTrash(nextTrash);
@@ -886,6 +905,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
     try {
       const catalogue = await loadPrivateCaptureSpaces(userId);
       if (!catalogue.some(space => space.id === item.spaceId)) throw Error('Espacio no disponible.');
+      if (item.kind === 'model') await inspectRemoval(item);
       if (account.current !== userId || origin !== activeScope.current) return;
       const next = { ...preferences.current, trash: (preferences.current.trash ?? []).filter(row => !(row.kind === item.kind && row.spaceId === item.spaceId && row.id === item.id)) };
       await workspaceStore.save(userId, next);
@@ -893,7 +913,8 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
     } catch { if (account.current === userId) setError('No se pudo recuperar el elemento. La papelera se conserva.'); }
     finally { removalInFlight.current = false; if (account.current === userId) setBusy(false); }
   };
-  const trashForPage = trash.filter(item => capturePage === 'spaces' ? item.kind === 'space' : item.kind === 'video' && item.spaceId === selectedId);
+  const trashForPage = trash.filter(item => capturePage === 'spaces' ? item.kind === 'space'
+    : item.spaceId === selectedId && (capturePage === 'visit' ? item.kind === 'model' : item.kind === 'video' || item.kind === 'model'));
   const trashControls = trashForPage.length ? <View style={{ gap: 8 }}>
     <Pressable testID="space-trash-toggle" disabled={busy} onPress={() => setShowTrash(value => !value)} style={styles.retryAction}>
       <Feather name="trash-2" size={19} color="#17365f" /><Text style={styles.retryText}>{showTrash ? 'Volver a la lista' : `Papelera · ${trashForPage.length}`}</Text></Pressable>
@@ -922,25 +943,27 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
     if (action === "record") return pick(true);
   };
 
-  const localModelCards = localModels.filter(model => model.spaceId === selectedId).map((model, index) =>
-    <Pressable key={model.id} accessibilityRole="button" disabled={busy} busy={openingJobId === model.id}
+  const localModelCards = listedModels.filter(model => model.spaceId === selectedId).map(model =>
+    <SpaceTrashRow key={model.id} hand={hand} solidDelete name={model.name} disabled={busy}
+      testID={`space-model-row-${model.id}`} onRemove={() => remove({ kind: 'model', id: model.id, spaceId: model.spaceId, name: model.name })}>
+    <Pressable accessibilityRole="button" disabled={busy} busy={openingJobId === model.id}
       accessibilityLabel={`Visitar ${model.name}`} onPress={() => openLocalModel(model)} style={styles.file}>
       <Feather name="box" size={25} color="#17365f" />
       <View style={{ flex: 1 }}><Text style={styles.fileText}>{(() => {
         const suffix = selected && model.name.toLocaleLowerCase('es').startsWith(selected.name.toLocaleLowerCase('es'))
           ? model.name.slice(selected.name.length).replace(/^[\s·—-]+/, '') : model.name;
-        return suffix || `Versión ${index + 1}`;
+        return suffix || `Versión ${localModels.filter(row => row.spaceId === selectedId).findIndex(row => row.id === model.id) + 1}`;
       })()}</Text>
         <Text style={styles.note}>{model.partial ? 'Parcial' : 'Disponible'}
           {preferences.current.models[selectedId ?? ''] === model.versionId ? ' · Elegida' : ''}</Text></View>
-    </Pressable>);
+    </Pressable></SpaceTrashRow>);
   const visit = async () => {
     const candidates = [
-      ...localModels.filter(model => model.spaceId === selectedId).map(model => ({ versionId: model.versionId, model })),
-      ...jobs.filter(job => job.state === 'review' && !!job.result_media_id).map(job => ({ versionId: job.id, job })),
+      ...listedModels.filter(model => model.spaceId === selectedId).map(model => ({ versionId: model.versionId, model })),
+      ...listedJobs.filter(job => job.state === 'review' && !!job.result_media_id).map(job => ({ versionId: job.id, job })),
     ];
     // Keep every preserved version reachable through the existing version list.
-    if (candidates.length > 1) { setCapturePage('visit'); return; }
+    if (candidates.length > 1 || trash.some(item => item.kind === 'model' && item.spaceId === selectedId)) { setCapturePage('visit'); return; }
     const chosen = preferredSpaceModel(candidates, preferences.current.models[selectedId ?? '']);
     if (chosen && review && modelState !== 'error' && ('model' in chosen
       ? chosen.model.versionId === review.versionId : chosen.job.id === review.jobId)) {
@@ -1319,10 +1342,8 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
               </View>
             </View></SpaceTrashRow>)}
           {(!!jobs.length || localModels.some(model => model.spaceId === selectedId)) && <Text style={styles.heading}>Reconstrucciones</Text>}
-          {localModels.filter(model => model.spaceId === selectedId).map(model => <View key={model.id} style={styles.videoCard}>
-            <Text style={styles.fileText}>{model.name}</Text><Text style={styles.note}>{model.partial ? 'Parcial' : 'Disponible'}</Text>
-          </View>)}
-          {jobs.map(job => <View key={job.id} style={styles.videoCard}>
+          {localModelCards}
+          {listedJobs.map(job => { const card = <View key={job.id} style={styles.videoCard}>
             <View style={styles.videoIdentity}>
             <View style={[styles.captureItemIcon, (job.state === "failed" || job.state === "expired") && styles.captureItemError]}>
               <Feather name={job.state === "review" ? "check-circle" : job.state === "failed" || job.state === "expired"
@@ -1349,7 +1370,9 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
               {openingJobId === job.id && <ActivityIndicator size="small" color="#fff" />}
               <Text style={styles.buttonText}>{openingJobId === job.id ? "Abriendo…" : "Ver modelo"}</Text></Pressable>}
             </View>
-          </View>)}
+          </View>; return job.state === 'review' && job.result_media_id ? <SpaceTrashRow key={job.id} hand={hand} solidDelete
+            name="Reconstrucción privada" disabled={busy} testID={`space-model-row-${job.id}`}
+            onRemove={() => remove({ kind: 'model', id: job.id, spaceId: job.space_id, name: 'Reconstrucción privada' })}>{card}</SpaceTrashRow> : card; })}
           {!jobsLoading && !listedRemote.length && !listedPending.length && !jobs.length &&
             <Text style={styles.emptyState}>Aún no hay vídeos guardados.</Text>}
         </>}
@@ -1359,15 +1382,18 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
       </View> : selected && capturePage === 'visit' ? <ScrollView style={{ flex: 1 }}
         contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', gap: 12, paddingBottom: 12, ...actionDock }}>
         {localModelCards}
+        {trashControls}
         {jobsLoading && <ActivityIndicator color="#087def" accessibilityLabel="Buscando espacios realistas" />}
-        {!jobsLoading && jobs.filter(job => job.state === "review" && !!job.result_media_id)
-          .map(job => <Pressable key={job.id} accessibilityRole="button" disabled={busy}
+        {!jobsLoading && listedJobs.filter(job => job.state === "review" && !!job.result_media_id)
+          .map(job => <SpaceTrashRow key={job.id} hand={hand} solidDelete name="Reconstrucción privada" disabled={busy}
+            testID={`space-model-row-${job.id}`} onRemove={() => remove({ kind: 'model', id: job.id, spaceId: job.space_id, name: 'Reconstrucción privada' })}>
+            <Pressable accessibilityRole="button" disabled={busy}
             onPress={() => openModel(job)} style={styles.file}>
             <View style={{ flex: 1 }}><Text style={styles.fileText}>Ver reconstrucción privada</Text>
               <Text style={styles.note}>{new Date(job.created_at).toLocaleDateString('es-ES')}
                 {preferences.current.models[selectedId ?? ''] === job.id ? ' · Elegida' : ''}</Text></View>
-          </Pressable>)}
-        {!jobsLoading && !localModelCards.length && !jobs.some(job => job.state === "review" && !!job.result_media_id)
+          </Pressable></SpaceTrashRow>)}
+        {!jobsLoading && !localModelCards.length && !listedJobs.some(job => job.state === "review" && !!job.result_media_id)
           && <Text style={styles.note}>Todavía no hay una visita disponible.</Text>}
       </ScrollView>
         : <View style={styles.actionPage} />}

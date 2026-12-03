@@ -25,6 +25,11 @@ const hash = value => createHash('sha256').update(value).digest('hex');
 const read = async file => JSON.parse(await fs.readFile(file, 'utf8'));
 const original = await read(path.join(modelDir, 'manifest.json')), originalBytes = await fs.readFile(path.join(modelDir, 'model.glb'));
 const profile = JSON.parse((await fs.readFile(path.resolve(profileArg),'utf8')).replace(/^\uFEFF/,''));
+const variants = process.argv.includes('--rapid-only') ? ['rapid'] : ['hybrid'];
+if(variants.includes('rapid') && (profile.layoutEvidenceStatus!=='verified-multiview'
+  || [...(profile.furniture||[]),...(profile.boxes||[]),...(profile.chairs||[])].some(item=>item.positionVerified!==true
+    || item.orientationVerified!==true || !Array.isArray(item.observations) || new Set(item.observations.map(row=>row.image)).size<2)))
+  throw Error('Rapid layout is not verified: preserve furniture and openings until their position and orientation have multi-view evidence.');
 if (hash(originalBytes) !== original.sha256 || profile.sourceModelSha256 !== original.sha256 || profile.spaceId !== original.spaceId
   || profile.coordinateFrame !== original.versionId || profile.calibratedMeters !== false || !Array.isArray(profile.furniture)
   || profile.furniture.length>100 || !profile.floorPlane || !profile.bounds) throw Error('Wrong or unreviewed private profile/source');
@@ -189,7 +194,7 @@ function furnitureInto(doc,scene){
  for(const b of profile.boxes||[])box(b.id,b.u,b.y,b.v,b.width,b.height,b.depth,b.color,b.yaw||0,b.round??.05);
 }
 const products=[];
-for(const kind of process.argv.includes('--rapid-only')?['rapid']:['hybrid','rapid']){
+for(const kind of variants){
  const ready=[];for(const entry of await fs.readdir(out,{withFileTypes:true})){if(!entry.isDirectory())continue;const dir=path.join(out,entry.name);let m;try{m=await read(path.join(dir,'manifest.json'));}catch(error){if(error.code==='ENOENT')continue;throw error;}
   if(m.provenance.sourceModelSha256===original.sha256&&m.provenance.representation===(kind==='hybrid'?'hybrid-photo-mesh-and-estimated-shell':'photo-referenced-procedural-room')){if(hash(await fs.readFile(path.join(dir,'model.glb')))!==m.sha256)throw Error('Changed prepared candidate');ready.push({kind,id:m.id,versionId:m.versionId,directory:dir,sha256:m.sha256,bytes:m.bytes});}}
  if(ready.length>1)throw Error('Ambiguous prepared candidates');if(ready.length){products.push(ready[0]);console.log(JSON.stringify({...ready[0],reused:true}));continue;}

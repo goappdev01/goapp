@@ -5,8 +5,8 @@ import { SwipeableRow } from '@/components/ui/SwipeableRow';
 import { GoPressable } from '@/components/ui/GoPressable';
 
 /** Existing GO swipe recognizer only reveals the action. It never removes a record. */
-export function SpaceTrashRow({ children, name, onRemove, disabled = false, testID, hand = 'right' }: {
-  children: React.ReactNode; name: string; onRemove: () => Promise<unknown>; disabled?: boolean; testID: string; hand?: 'left' | 'right';
+export function SpaceTrashRow({ children, name, onRemove, disabled = false, testID, hand = 'right', solidDelete = false }: {
+  children: React.ReactNode; name: string; onRemove: () => Promise<unknown>; disabled?: boolean; testID: string; hand?: 'left' | 'right'; solidDelete?: boolean;
 }) {
   const [revealed, setRevealed] = useState(false);
   return <SwipeableRow testID={testID} disabled={disabled} onSwipeLeft={() => setRevealed(true)}
@@ -21,8 +21,8 @@ export function SpaceTrashRow({ children, name, onRemove, disabled = false, test
         </GoPressable>
       </View>
       {revealed && <GoPressable testID={`${testID}-confirm-action`} accessibilityLabel={`Eliminar ${name}`} disabled={disabled}
-        onPress={onRemove} style={{ minHeight: 44, padding: 10, borderRadius: 10, backgroundColor: '#fff0f1' }}>
-        <Text style={{ color: '#a32932', textAlign: 'center', fontWeight: '700' }}>Eliminar</Text>
+        onPress={onRemove} style={{ minHeight: 44, padding: 10, borderRadius: 10, backgroundColor: solidDelete ? '#a32932' : '#fff0f1' }}>
+        <Text style={{ color: solidDelete ? '#fff' : '#a32932', textAlign: 'center', fontWeight: '700' }}>Eliminar</Text>
       </GoPressable>}
     </View>
   </SwipeableRow>;

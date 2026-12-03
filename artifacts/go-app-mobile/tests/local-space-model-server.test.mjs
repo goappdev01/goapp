@@ -40,6 +40,7 @@ for (const provider of ['colmap-openmvs', 'go-hybrid']) test(`private ${provider
   await mkdir(join(root, id)); await writeFile(join(root, id, 'model.glb'), bytes);
   const manifest = { id, spaceId, versionId, modelVersion: (provider === 'go-hybrid' ? 'hybrid-' : 'colmap-') + 'a'.repeat(32),
     provider, provenance: { simulated: provider === 'go-hybrid' }, name: 'Private fixture', calibratedMeters: false, partial: true, bytes: bytes.length,
+    reviewDisposition: { decisionId: '44444444-4444-4444-8444-444444444444', hidden: true },
     sha256: createHash('sha256').update(bytes).digest('hex') };
   await writeFile(join(root, id, 'manifest.json'), JSON.stringify(manifest));
   let time = 0, calls = 0;
@@ -59,6 +60,7 @@ for (const provider of ['colmap-openmvs', 'go-hybrid']) test(`private ${provider
     assert.equal((await post('access', 'other', { id })).status, 404);
     const catalogue = await (await post('catalog', 'owner')).json();
     assert.equal(catalogue.models[0].id, id); assert.equal(JSON.stringify(catalogue).includes(root), false);
+    assert.deepEqual(catalogue.models[0].reviewDisposition,manifest.reviewDisposition,'retired geometry is retained for original incident links');
     assert.equal((await fetch(base + '/_go-spaces-local/file/unknown')).status, 403);
     const receipt = await (await post('access', 'owner', { id })).json();
     assert.equal(receipt.expiresIn, 300);

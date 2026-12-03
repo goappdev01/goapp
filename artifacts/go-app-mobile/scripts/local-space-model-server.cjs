@@ -28,13 +28,16 @@ function createLocalSpaceModelMiddleware(options = {}) {
             && model.provenance?.simulated === true)) || model.calibratedMeters !== false
         || !/^[a-f0-9]{64}$/.test(model.sha256) || !Number.isSafeInteger(model.bytes)
         || model.bytes < 20 || model.bytes > 40_000_000) throw Error('Invalid local model manifest');
+      if (model.reviewDisposition !== undefined && (!uuid.test(model.reviewDisposition.decisionId)
+        || typeof model.reviewDisposition.hidden !== 'boolean')) throw Error('Invalid model presentation review');
       const file = join(directory, 'model.glb'), bytes = await fs.readFile(file);
       if (bytes.length !== model.bytes || bytes.subarray(0, 4).toString('ascii') !== 'glTF'
         || createHash('sha256').update(bytes).digest('hex') !== model.sha256) throw Error('Invalid private model file');
       models.push({ file, descriptor: { id: model.id, spaceId: model.spaceId, versionId: model.versionId,
         modelVersion: model.modelVersion, name: String(model.name).slice(0, 120), bytes: model.bytes,
         provider: model.provider, calibratedMeters: false, partial: model.partial === true, sha256: model.sha256,
-        initialCamera: model.initialCamera } });
+        initialCamera: model.initialCamera, ...(model.reviewDisposition ? { reviewDisposition: {
+          decisionId: model.reviewDisposition.decisionId, hidden: model.reviewDisposition.hidden } } : {}) } });
     }
     return models;
   }

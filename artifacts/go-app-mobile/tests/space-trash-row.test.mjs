@@ -14,5 +14,8 @@ test('swiping only reveals Delete; trash icon and revealed action return the sam
  await React.act(async()=>registry.get('row').onSwipeRight());assert.equal(calls,2);
  await React.act(async()=>root.render(React.createElement(SpaceTrashRow,{testID:'row',hand:'left',name:'Fixture',onRemove:()=>promise},'Only fixture')));
  assert.equal(registry.get('row-body').style.flexDirection,'row-reverse','the trash icon follows the configured hand');
+  await React.act(async()=>root.render(React.createElement(SpaceTrashRow,{testID:'row',solidDelete:true,name:'Version',onRemove:()=>promise},'Retained geometry')));
+  await React.act(async()=>registry.get('row').onSwipeLeft());
+  assert.equal(registry.get('row-confirm-action').style.backgroundColor,'#a32932','version action is a red button');
  await React.act(async()=>root.unmount());
 });

@@ -13,3 +13,7 @@ Información arriba, acciones abajo y controles cerca del pulgar, respetando la 
 Los flotantes ocupan únicamente una zona lateral semitransparente, nunca una franja horizontal de exclusión. Aprovechar el espacio inferior contiguo en ambos modos de lateralidad; no elevar todo el conjunto orbital para evitar un solapamiento periférico leve autorizado, siempre que el texto continúe legible y quede superficie suficiente para pulsar la órbita. Las fichas se desplazan por encima de los filtros inferiores, que deben seguir accesibles.
 
 Los listados interactivos cortos se agrupan desde abajo, inmediatamente encima de sus controles, y crecen hacia arriba al añadir elementos. Mantener el título arriba y permitir desplazamiento cuando no quepan. No invertir los datos ni el criterio de ordenación para cambiar el origen visual del listado.
+
+# Fidelidad espacial de GO Espacios
+
+Se pueden estimar superficies incompletas, identificándolas como estimadas y sin atribuirles precisión métrica. No alterar la distribución observada, la posición u orientación del mobiliario, puertas ni ventanas. Vincular cualquier elemento modelado a evidencia visual localizada; si la ubicación no está comprobada, conservarla pendiente en vez de inventarla. Las versiones retiradas de la presentación se ocultan de forma recuperable: conservar sus originales, modelos, datos técnicos e incidencias y el acceso a la versión exacta desde una incidencia.
