@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Animated, Easing, Image, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet,
+import { Alert, Image, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet,
   Text, TextInput, View } from "react-native";
 import { GoPressable as Pressable } from "@/components/ui/GoPressable";
 import { Feather } from "@expo/vector-icons";
@@ -17,6 +17,7 @@ import { SpacePlan2D } from "./SpacePlan2D";
 import { SpaceDateControl } from "./SpaceDateControl";
 import { SpaceEntryPanel } from "./SpaceEntryPanel";
 import { SpaceFloatingNavigation } from "./SpaceFloatingNavigation";
+import { SpaceLoadingState } from "./SpaceLoadingState";
 import { SpaceChoicePicker } from "./SpaceChoicePicker";
 import { type SpaceViewMode } from "./spaceOrbit";
 import { CommercialDemoPanel } from "./CommercialDemoPanel";
@@ -57,6 +58,7 @@ export function GoEspaciosScreen() {
   const openedCalendarIncident = useRef<string | null>(null);
   const [verified, setVerified] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [openingFailed, setOpeningFailed] = useState(false);
   const [incidents, setIncidents] = useState<SpaceIncident[]>([]);
   const [hostedSpaceId, setHostedSpaceId] = useState<string | null>(null);
   const [hostedError, setHostedError] = useState("");
@@ -125,7 +127,6 @@ export function GoEspaciosScreen() {
   const [selectedReferenceId, setSelectedReferenceId] = useState<string | null>(null);
   const [referenceBusy, setReferenceBusy] = useState(false);
   const [sceneError, setSceneError] = useState("");
-  const loadingSpin = useRef(new Animated.Value(0)).current;
   const sceneKeyRef = useRef(sceneKey); sceneKeyRef.current = sceneKey;
   const accountRef = useRef(access.userId); accountRef.current = access.userId;
   const countedVisit = useRef<string | null>(null);
@@ -134,13 +135,6 @@ export function GoEspaciosScreen() {
     const timer = setInterval(() => setToday(todayLocal()), 60_000);
     return () => clearInterval(timer);
   }, []);
-  useEffect(() => {
-    if (viewMode !== "model" || sceneStatus !== "loading") return;
-    const motion = Animated.loop(Animated.timing(loadingSpin,
-      { toValue: 1, duration: 8500, easing: Easing.linear, useNativeDriver: true }));
-    motion.start();
-    return () => { motion.stop(); loadingSpin.setValue(0); };
-  }, [viewMode, sceneStatus, loadingSpin]);
   useEffect(() => {
     if (hostedError) console.info("GO_ESPACIOS_SYNC_ATTENTION", hostedSpaceId ? "hosted" : "offline");
   }, [hostedError, hostedSpaceId]);
@@ -159,7 +153,7 @@ export function GoEspaciosScreen() {
   }, [access.userId]);
 
   useEffect(() => {
-    let current = true; setVerified(false); setLoaded(false); setIncidents([]); setReadNoticeIds([]);
+    let current = true; setVerified(false); setLoaded(false); setOpeningFailed(false); setIncidents([]); setReadNoticeIds([]);
     setTemplateState(emptyTemplateState());
     if (!access.userId || !access.allowed || access.checking || !view.isAdminView) return () => { current = false; };
     const userId = access.userId;
@@ -244,7 +238,7 @@ export function GoEspaciosScreen() {
         setReferences(effectiveReferences);
         setLoaded(true); setVerified(true);
       }
-    })().catch(() => { if (current) setVerified(false); });
+    })().catch(() => { if (current) { setVerified(false); setOpeningFailed(true); } });
     return () => { current = false; };
   }, [access.userId, access.allowed, access.checking, view.isAdminView]);
 
@@ -621,10 +615,15 @@ export function GoEspaciosScreen() {
     navigateIllustration("model"); setOverviewToken(value => value + 1);
   };
 
+  if (!allowed && (access.checking || access.allowed && !access.unavailable && view.isAdminView && !loaded && !openingFailed))
+    return <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+      <SpaceLoadingState active={focused} />
+      <SpaceFloatingNavigation screenKey="opening" backLabel="Volver a GO" onBack={goBack} onExit={exitModule} />
+    </View>;
   if (!allowed) return <View style={[styles.denied, { paddingTop: insets.top + 24 }]}>
     <Text style={styles.title}>GO Espacios</Text>
-    <Text style={styles.detail}>{access.checking || !loaded && access.allowed
-      ? "Abriendo GO Espacios…"
+    <Text style={styles.detail}>{openingFailed
+      ? "No se pudo abrir GO Espacios. Vuelve a intentarlo."
       : "No tienes acceso a GO Espacios con esta sesión."}</Text>
     <Pressable accessibilityRole="button" onPress={goBack} style={styles.primary}><Text style={styles.primaryText}>Volver a GO</Text></Pressable>
   </View>;
@@ -682,14 +681,12 @@ export function GoEspaciosScreen() {
         {hostedSpaceId && <Pressable accessibilityRole="button" onPress={() => openCapture("manage")} style={styles.referenceButton}>
           <Text style={styles.primaryText}>Capturar otro espacio privado</Text></Pressable>}
       </View>}
-      {viewMode === "model" && sceneStatus !== "ready" && <View style={styles.sceneOverlay}>
+      {viewMode === "model" && sceneStatus === "loading" && <View style={StyleSheet.absoluteFill}>
+        <SpaceLoadingState active={focused && !captureOpen} />
+      </View>}
+      {viewMode === "model" && sceneStatus === "error" && <View style={styles.sceneOverlay}>
         <View style={styles.sceneStatusCard}>
-          {sceneStatus === "loading" ? <View style={styles.loadingGlobe}>
-            <Animated.Image source={require("@/assets/images/humanity_globe.png")}
-              style={{ width: 104, height: 104, borderRadius: 52,
-                transform: [{ rotate: loadingSpin.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] }) }] }} />
-            <Text style={styles.loadingGo}>GO</Text>
-          </View> : <Text style={styles.sceneStatusText}>{sceneError}</Text>}
+          <Text style={styles.sceneStatusText}>{sceneError}</Text>
           {sceneStatus === "error" && <Pressable accessibilityRole="button" onPress={() => {
             setSceneError(""); setSceneStatus("loading"); setSceneKey(value => value + 1);
           }} style={styles.secondary}><Text style={styles.primaryText}>Reintentar visor</Text></Pressable>}
@@ -1010,9 +1007,6 @@ const styles = StyleSheet.create({
   sceneStatusCard: { maxWidth: 330, alignItems: "center", gap: 14, padding: 20,
     borderRadius: 16, borderWidth: 1, borderColor: "#547faf", backgroundColor: "#17243a" },
   sceneStatusText: { color: "#FFFFFF", fontSize: 14, lineHeight: 21, textAlign: "center" },
-  loadingGlobe: { width: 104, height: 104, alignItems: "center", justifyContent: "center" },
-  loadingGo: { position: "absolute", color: "#fff", fontSize: 30, fontWeight: "900",
-    textShadowColor: "#07111f", textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 5 },
   footer: { minHeight: 80, justifyContent: "flex-start", paddingHorizontal: 12, paddingTop: 4 },
   footerText: { color: "#b4c7d9", fontSize: 11, textAlign: "center" },
   modalBackdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.68)" },

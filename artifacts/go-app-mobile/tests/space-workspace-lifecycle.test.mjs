@@ -28,9 +28,10 @@ let availableModels = [model];
 const anchor = { spaceId: salon, versionId: version, location: { mode: 'mesh3d', calibratedMeters: false, point: { x: 1, y: 2, z: 3 } } };
 const incident = { id: 'incident', space_id: salon, revision: 0, record: { id: 'incident', number: 1, title: 'Grieta', description: 'Pared', status: 'pendiente', priority: 'media', anchor: { modelVersion: model.modelVersion }, spatialAnchor: anchor } };
 let incidentRows = [incident];
+let loadSpaces = async () => spaces;
 const gateway = {
   reconstructionRetryAvailable: async () => false,
-  loadPrivateCaptureSpaces: async () => spaces,
+  loadPrivateCaptureSpaces: (...args) => loadSpaces(...args),
   loadHostedCaptureMedia: async (_user, id) => { calls.push(['media', id]); return id === salon ? [item] : []; },
   loadSpaceReconstructionJobs: async () => [],
   loadHostedReferences: async () => [], loadHostedSpaceCalendar: async () => [],
@@ -58,6 +59,7 @@ const imports = {
   './spaceCaptureDraftStore': { spaceCaptureDraftStore: { load: async () => [], save: async () => {} } },
   './spaceCaptureQueue': { pendingCaptureItems: local => local, DEFAULT_CAPTURE_ORIGINAL_BYTES: 120000000, PC1_REVIEW_ORIGINAL_BYTES: 1000000000 },
   './SpaceFloatingNavigation': { SpaceFloatingNavigation: props => React.createElement(rn.View, { testID: 'navigation', ...props }) },
+  './SpaceLoadingState': { SpaceLoadingState: props => React.createElement(rn.View, { testID: 'space-opening-state', ...props }) },
   './GuidedRoomCapture': { GuidedRoomCapture: () => null }, './videoCaptureReview': {},
   './SpaceOrbitWheel': { SpaceOrbitWheel: props => React.createElement(rn.View, { testID: props.testPrefix, ...props }) },
   './SpaceVideoPlayer': { SpaceVideoPlayer: props => React.createElement(rn.View, { testID: 'player', ...props }) },
@@ -232,4 +234,25 @@ test('real workspace routes preserve account, player/library, model and incident
   await flush(()=>get('space-restore-'+cocina).onPress());
   assert.ok(element.textContent.includes('COCINA'),'restore returns the existing authorized record');
   await flush(() => root.unmount());
+});
+
+test('opening globe lasts for real workspace I/O, permits return to GO, and stops on completion or failure',async()=>{
+ let resolve, reject;
+ const element=document.createElement('div');let root=createRoot(element);
+ const render=userId=>root.render(React.createElement(SpaceCapturePanel,{visible:true,userId,onClose:()=>{},onExit:()=>calls.push(['exit-during-opening']),onGoAi:()=>{}}));
+ try{
+  loadSpaces=()=>new Promise(ok=>{resolve=ok;});
+  await flush(()=>render('opening-success'));
+  assert.ok(registry.has('space-opening-state'));assert.equal(registry.has('space-active-orbit'),false);
+  await flush(()=>get('navigation').onBack());assert.ok(calls.some(row=>row[0]==='exit-during-opening'));
+  await flush(()=>resolve(spaces));
+  assert.equal(registry.has('space-opening-state'),false,'no minimum animation time after the actual load');
+  assert.ok(element.textContent.includes('Mis espacios'));
+  await flush(()=>root.unmount());root=createRoot(element);
+  loadSpaces=()=>new Promise((_ok,no)=>{reject=no;});
+  await flush(()=>render('opening-failure'));assert.ok(registry.has('space-opening-state'));
+  await flush(()=>reject(Error('Fixture connection failure')));
+  assert.equal(registry.has('space-opening-state'),false,'a failed request must not leave an endless loader');
+  assert.ok(element.textContent.includes('No se pudo'),'failure remains visible instead of a misleading loading animation');
+ }finally{loadSpaces=async()=>spaces;await flush(()=>root.unmount());}
 });

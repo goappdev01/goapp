@@ -27,6 +27,7 @@ import { spaceCaptureDraftStore } from "./spaceCaptureDraftStore";
 import { captureVideoMime, pendingCaptureItems, DEFAULT_CAPTURE_ORIGINAL_BYTES, PC1_REVIEW_ORIGINAL_BYTES } from "./spaceCaptureQueue";
 import type { SpaceAttachment, CameraPose } from "./spatialTypes";
 import { SpaceFloatingNavigation } from "./SpaceFloatingNavigation";
+import { SpaceLoadingState } from "./SpaceLoadingState";
 import { GuidedRoomCapture, type GuidedVideoContext } from "./GuidedRoomCapture";
 import { describeVideoReview, inspectVideoFrames, type CapturedVideoReview } from "./videoCaptureReview";
 import { SpaceOrbitWheel } from "./SpaceOrbitWheel";
@@ -1105,9 +1106,9 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
         style={[styles.viewSwitch, { top: 60 }]}><Text style={styles.buttonText}>{visualMode === 'splat' ? 'Superficies' : 'Vista fotográfica'}</Text></Pressable>}
       {visualMode === 'splat' && <View pointerEvents="none" style={styles.visualOnlyNote}><Text style={{ color: '#fff', fontSize: 12 }}>
         Para señalar un punto, abre Superficies.</Text></View>}
-      {modelState === 'loading' && <View pointerEvents="none" style={{ position: 'absolute', alignSelf: 'center', top: '45%', alignItems: 'center', gap: 8 }}>
-        <ActivityIndicator color="#8DC5FF" accessibilityLabel="Abriendo modelo" /><Text style={{ color: '#fff', fontSize: 13 }}>
-          {slowModel ? 'El espacio sigue cargando…' : modelLoadingLabel}</Text></View>}
+      {modelState === 'loading' && <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+        <SpaceLoadingState active={visible} progressLabel={slowModel ? 'El espacio sigue cargando…' : modelLoadingLabel} />
+      </View>}
       {modelState === 'error' && <View style={styles.modelError}><Text accessibilityRole="alert" style={styles.modelErrorText}>No se pudo abrir el espacio.</Text>
         <Pressable disabled={busy} onPress={() => { const model = localModels.find(model => model.id === review.localAssetId);
           if (model) return openLocalModel(model); const job = jobs.find(row => row.id === review.jobId); if (job) return openModel(job); }}
@@ -1129,6 +1130,10 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => { void back(); return true; });
     return () => subscription.remove();
   }, [visible, back]);
+  if (visible && initializedAccount.current !== userId && !error) return <View style={StyleSheet.absoluteFill}>
+    <SpaceLoadingState />
+    <SpaceFloatingNavigation screenKey="opening" backLabel="Volver a GO" onBack={onExit} onExit={onExit} />
+  </View>;
   // One module surface. Route changes hide it without tearing down the selected
   // space, form or native viewer, unlike the former independent capture Modal.
   return <View style={[StyleSheet.absoluteFill, { display: visible ? 'flex' : 'none', backgroundColor: '#fff' }]}>
