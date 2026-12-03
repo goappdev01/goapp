@@ -21,9 +21,18 @@ Los documentos privados conservan el mismo guardado central y su revisión, con 
 - 33 pruebas móviles dirigidas: lectura automática y deduplicación, orden de origen, revisión, productos sin duración, edición de 50 productos, categorías confirmadas, cancelación, concurrencia, campos y asociaciones de servicios existentes.
 - 14 pruebas API/SQL: aislamiento y titularidad, presupuesto central con proveedor simulado, importación atómica, actualización de metadatos sin reescribir datos comerciales, rollback, fotos privadas y contratos de interpretación.
 - TypeScript móvil/API y compilación local del backend.
+- Exportación iOS de Expo completada, con bundle Hermes y tres bundles DOM/WebView.
 - Las pruebas de modelo son simuladas: ninguna inferencia de pago se realiza durante el desarrollo. Las pruebas SQL usan PostgreSQL aislado (PGlite), sin crear usuarios ni empresas en producción.
 
 La comprobación física de importar, revisar, guardar y recuperar desde iPhone sigue correspondiendo al propietario. No se presenta la simulación como validación física.
+
+## Estado de publicación de esta fase
+
+Código validado: `347e83ae9a7460a0191cb7538c7716c30ac1e5d3`, publicado en su rama independiente. MAIN estable permanece en `460030f82f5442926d36410c79ffe87a6a7b5125`.
+
+La revisión automática rechazó aplicar la función en Supabase de producción: exige autorización específica para esa modificación persistente. No ejecutó DDL ni modificó datos. La autorización se ha solicitado al propietario; la aplicación de la migración, la integración MAIN y el despliegue de la nueva funcionalidad quedan pendientes hasta recibirla. No debe publicarse el nuevo backend con su dependencia SQL ausente.
+
+8088 y 8089 de PC2 mantienen el MAIN estable; los manifiestos y bundles iOS responden HTTP 200 por `100.88.150.79`. Se cotejan fuentes y sello SHA, sin intervenir en PC1.
 
 ## Fase independiente pendiente: fotografías ilustrativas
 
