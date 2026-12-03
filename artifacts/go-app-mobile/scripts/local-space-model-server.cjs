@@ -23,8 +23,9 @@ function createLocalSpaceModelMiddleware(options = {}) {
       const directory = join(root, entry.name);
       const model = JSON.parse(await fs.readFile(join(directory, 'manifest.json'), 'utf8'));
       if (model.id !== entry.name || !uuid.test(model.spaceId) || !uuid.test(model.versionId)
-        || model.provider !== 'colmap-openmvs' || model.calibratedMeters !== false
-        || !/^colmap-[a-f0-9]{16,64}$/.test(model.modelVersion)
+        || !((model.provider === 'colmap-openmvs' && /^colmap-[a-f0-9]{16,64}$/.test(model.modelVersion))
+          || (model.provider === 'go-hybrid' && /^hybrid-[a-f0-9]{16,64}$/.test(model.modelVersion)
+            && model.provenance?.simulated === true)) || model.calibratedMeters !== false
         || !/^[a-f0-9]{64}$/.test(model.sha256) || !Number.isSafeInteger(model.bytes)
         || model.bytes < 20 || model.bytes > 40_000_000) throw Error('Invalid local model manifest');
       const file = join(directory, 'model.glb'), bytes = await fs.readFile(file);

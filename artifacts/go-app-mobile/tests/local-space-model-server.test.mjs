@@ -31,16 +31,17 @@ test('official version middleware preserves the private reconstruction guard and
   }
 });
 
-test('private model adapter checks official ownership, never serves public assets, and expires signed access', async () => {
+for (const provider of ['colmap-openmvs', 'go-hybrid']) test(`private ${provider} adapter checks ownership and expires signed access`, async () => {
   const root = await mkdtemp(join(tmpdir(), 'go-private-model-policy-'));
   const id = '11111111-1111-4111-8111-111111111111', spaceId = '22222222-2222-4222-8222-222222222222';
   const versionId = '33333333-3333-4333-8333-333333333333';
   // Byte fixture tests HTTP access policy only, not a reconstruction or a working mesh.
   const bytes = Buffer.from('glTF-access-policy-fixture-only');
   await mkdir(join(root, id)); await writeFile(join(root, id, 'model.glb'), bytes);
-  await writeFile(join(root, id, 'manifest.json'), JSON.stringify({ id, spaceId, versionId, modelVersion: 'colmap-' + 'a'.repeat(32),
-    provider: 'colmap-openmvs', name: 'Private fixture', calibratedMeters: false, partial: true, bytes: bytes.length,
-    sha256: createHash('sha256').update(bytes).digest('hex') }));
+  const manifest = { id, spaceId, versionId, modelVersion: (provider === 'go-hybrid' ? 'hybrid-' : 'colmap-') + 'a'.repeat(32),
+    provider, provenance: { simulated: provider === 'go-hybrid' }, name: 'Private fixture', calibratedMeters: false, partial: true, bytes: bytes.length,
+    sha256: createHash('sha256').update(bytes).digest('hex') };
+  await writeFile(join(root, id, 'manifest.json'), JSON.stringify(manifest));
   let time = 0, calls = 0;
   const middleware = createLocalSpaceModelMiddleware({ root, now: () => time, fetch: async (url, options) => {
     calls++; assert.equal(url, 'https://goapp-api-production.up.railway.app/api/supabase/admin/spaces/private-captures');
@@ -65,6 +66,10 @@ test('private model adapter checks official ownership, never serves public asset
     assert.deepEqual(Buffer.from(await actual.arrayBuffer()), bytes);
     time = 300001;
     assert.equal((await fetch(base + receipt.path)).status, 403);
+    if (provider === 'go-hybrid') {
+      await writeFile(join(root, id, 'manifest.json'), JSON.stringify({ ...manifest, provenance: { simulated: false } }));
+      assert.equal((await post('catalog', 'owner')).status, 503);
+    }
   } finally {
     await new Promise(resolve => server.close(resolve));
     assert.ok(resolve(root).startsWith(resolve(tmpdir()) + sep));

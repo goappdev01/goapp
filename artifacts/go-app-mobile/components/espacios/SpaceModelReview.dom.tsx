@@ -8,6 +8,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { SpatialAnchorV2 } from './spaceAssetContract';
 import { interiorLookAfterDrag, savedCameraDirection, worldSurfaceNormal } from './spaceModelCoordinates';
 import { incidentPinColor } from './modelIncidentHelpers';
+import { modelSurfaceIdentity } from './modelSurfaceIdentity';
 import type { CameraPose } from './spatialTypes';
 
 type Props = { dom?: import('expo/dom').DOMProps; sourceUrl: string; spaceId: string;
@@ -280,7 +281,7 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
           if (node.userData.inspectionGeometry === true) for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
             material.colorWrite = false; material.depthWrite = false;
           }
-          node.userData.surfaceId = `mesh-${index++}`; surfaces.push(node);
+          node.userData.surfaceId = modelSurfaceIdentity(node.userData, index++); surfaces.push(node);
         }
       });
       if (!surfaces.length) throw Error('La malla no contiene superficies seleccionables.');

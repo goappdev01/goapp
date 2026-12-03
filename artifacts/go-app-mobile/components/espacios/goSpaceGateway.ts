@@ -134,11 +134,11 @@ export async function saveModelIncident(userId: string, spaceId: string,
   record: ModelIncidentRecord, requestId: string, expectedRevision = -1) {
   if (!uuid.test(spaceId) || !uuid.test(requestId) || !validSpatialAnchor(record.spatialAnchor)
     || record.spatialAnchor.spaceId !== spaceId || record.anchor.roomId !== "sin_asignar"
-    || !/^(kiri-|colmap-)/.test(record.anchor.modelVersion)
+    || !/^(kiri-|colmap-|hybrid-)/.test(record.anchor.modelVersion)
     || !Number.isSafeInteger(expectedRevision) || expectedRevision < -1
     || record.responsibleId != null && record.responsibleId !== userId)
     throw Error("El punto espacial no se pudo verificar.");
-  if (record.anchor.modelVersion.startsWith('colmap-')) {
+  if (/^(colmap-|hybrid-)/.test(record.anchor.modelVersion)) {
     const model = (await loadLocalReconstructions(userId)).find(item => item.spaceId === spaceId
       && item.versionId === record.spatialAnchor.versionId && item.modelVersion === record.anchor.modelVersion
       && item.homeId === record.anchor.homeId);

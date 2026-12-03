@@ -46,7 +46,7 @@ export function createLocalModelIncidentRepository(storage: LocalStoragePort) {
       if (!uuid.test(requestId) || !Number.isSafeInteger(expectedRevision) || expectedRevision < -1
         || !validSpatialAnchor(record.spatialAnchor) || record.spatialAnchor.spaceId !== spaceId
         || record.spatialAnchor.location.mode !== 'mesh3d' || record.spatialAnchor.location.calibratedMeters
-        || !/^colmap-[a-f0-9]{16,64}$/.test(record.anchor.modelVersion) || !record.title.trim()
+        || !/^(?:colmap|hybrid)-[a-f0-9]{16,64}$/.test(record.anchor.modelVersion) || !record.title.trim()
         || !Number.isSafeInteger(record.number) || record.number < 1
         || !['pendiente', 'asignada', 'en_proceso', 'resuelta', 'reabierta'].includes(record.status)
         || !['baja', 'media', 'alta'].includes(record.priority)

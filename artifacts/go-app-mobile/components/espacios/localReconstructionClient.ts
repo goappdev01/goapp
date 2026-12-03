@@ -3,11 +3,12 @@ import { captureAuthIdentity, ensureAuthSession, isAuthIdentityCurrent } from '@
 import type { CameraPose } from './spatialTypes';
 
 export type LocalReconstruction = { id: string; spaceId: string; versionId: string; modelVersion: string; homeId: string;
-  name: string; bytes: number; provider: 'colmap-openmvs'; calibratedMeters: false; partial: boolean; sha256: string;
+  name: string; bytes: number; provider: 'colmap-openmvs' | 'go-hybrid'; calibratedMeters: false; partial: boolean; sha256: string;
   initialCamera: CameraPose };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const valid = (row: LocalReconstruction) => uuid.test(row.id) && uuid.test(row.spaceId) && uuid.test(row.versionId)
-  && /^colmap-[a-f0-9]{16,64}$/.test(row.modelVersion) && row.provider === 'colmap-openmvs'
+  && ((/^colmap-[a-f0-9]{16,64}$/.test(row.modelVersion) && row.provider === 'colmap-openmvs')
+    || (/^hybrid-[a-f0-9]{16,64}$/.test(row.modelVersion) && row.provider === 'go-hybrid'))
   && /^go-capture-[a-f0-9-]{36}$/.test(row.homeId) && row.calibratedMeters === false && Number.isSafeInteger(row.bytes) && row.bytes > 20
   && /^[a-f0-9]{64}$/.test(row.sha256) && row.initialCamera?.position
   && [row.initialCamera.position.x, row.initialCamera.position.y, row.initialCamera.position.z,

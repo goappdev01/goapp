@@ -924,7 +924,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
 
   const localModelCards = localModels.filter(model => model.spaceId === selectedId).map((model, index) =>
     <Pressable key={model.id} accessibilityRole="button" disabled={busy} busy={openingJobId === model.id}
-      accessibilityLabel={`Visitar reconstrucción real de ${model.name}`} onPress={() => openLocalModel(model)} style={styles.file}>
+      accessibilityLabel={`Visitar ${model.name}`} onPress={() => openLocalModel(model)} style={styles.file}>
       <Feather name="box" size={25} color="#17365f" />
       <View style={{ flex: 1 }}><Text style={styles.fileText}>{(() => {
         const suffix = selected && model.name.toLocaleLowerCase('es').startsWith(selected.name.toLocaleLowerCase('es'))

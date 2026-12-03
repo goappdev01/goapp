@@ -48,3 +48,23 @@ test('revision conflicts cannot overwrite changes or move the anchor/detection d
   await assert.rejects(repo.put(user, space, { ...next, detectedOn: '2026-12-01' }, 1,
     '88888888-8888-4888-8888-888888888888'), /detección/);
 });
+
+test('estimated hybrid surfaces persist their own version without migrating existing reconstructed anchors', async () => {
+  const storage = fixture(), repo = createLocalModelIncidentRepository(storage), previous = record();
+  await repo.put(user, space, previous, -1, request);
+  const hybrid = structuredClone(previous);
+  hybrid.id = 'estimated-incident'; hybrid.number = 2;
+  hybrid.anchor.modelVersion = 'hybrid-' + 'b'.repeat(32);
+  hybrid.anchor.surfaceId = 'estimated:pared-entrada';
+  hybrid.spatialAnchor.versionId = '99999999-9999-4999-8999-999999999999';
+  hybrid.spatialAnchor.location.frameId = hybrid.spatialAnchor.versionId;
+  hybrid.spatialAnchor.location.surfaceId = hybrid.anchor.surfaceId;
+  const id = '66666666-6666-4666-8666-666666666666';
+  const saved = await repo.put(user, space, hybrid, -1, id);
+  assert.deepEqual(await repo.put(user, space, hybrid, -1, id), saved);
+  const restored = await createLocalModelIncidentRepository(storage).load(user, space);
+  assert.deepEqual(restored.find(r => r.id === previous.id).record.spatialAnchor, previous.spatialAnchor);
+  assert.deepEqual(restored.find(r => r.id === hybrid.id).record, hybrid);
+  assert.equal(restored.length, 2);
+  assert.deepEqual(await repo.load(other, space), []);
+});
