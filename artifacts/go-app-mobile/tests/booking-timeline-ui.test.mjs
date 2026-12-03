@@ -41,6 +41,7 @@ function loadPure(file) {
 }
 const timeline = loadPure("data/bookingTimeline.ts");
 const services = loadPure("data/bookingServices.ts");
+const catalogMenu = loadPure("data/catalogMenu.ts");
 function planFor({ date = today, staffId = firstStaff, serviceId = firstService, fold = 1 } = {}) {
   const start = date === today ? `${date}T0${fold}:37:00.000Z` : `${date}T10:37:00.000Z`;
   const minutes = serviceId === firstService ? 13 : 27;
@@ -215,10 +216,13 @@ function fixture(kind = "provider", overrides = {}) {
   ], activeDays: [], daySchedules: {}, staffSchedules: {}, openFrom: "00:00", openTo: "00:01" };
   const timers = new Map(); let timerId = 0;
   const modules = {"@/components/ui/GoNavigationFloating":{GoNavigationFloating:"GoNavigationFloating"},"@/components/ui/GoCloseButton":{GoCloseButton:"GoCloseButton"},
+    "@/components/ui/GoPressable": { GoPressable: "GoPressable" },
     "@/components/ui/GoNavigationHand": { GoNavigationHand: {} },
     "@workspace/api-zod": modulePublicationPolicy,
+    "@/data/catalogMenu": catalogMenu,
     "@/hooks/useBookingModulePublication": loadModulePublicationHook(React),
     "./CatalogComplementSelector": { CatalogComplementSelector: "CatalogComplementSelector", CatalogQuoteBreakdown: "CatalogQuoteBreakdown" },
+    "./BookingDesignPhotos": { BookingDesignPhotos: () => null },
     "./PartialPaymentSummary": { PartialPaymentSummary: "PartialPaymentSummary" },
     "./CatalogPhotoView": { CatalogPhotoToggle: () => null, CatalogItemPhoto: () => null, useCatalogPhotoPreference: () => ({ showPhotos: false, choose() {} }) },
     "@/data/demoCatalogPhotos": { demoCatalogPhotoSource: () => undefined },
@@ -230,6 +234,7 @@ function fixture(kind = "provider", overrides = {}) {
       ImpactFeedbackStyle: { Medium: "medium", Light: "light" }, NotificationFeedbackType: { Success: "success" } },
     "react-native-safe-area-context": { useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) },
     "@/data/bookingChangeAvailability":loadPure("data/bookingChangeAvailability.ts"),
+    "@/data/bookingDesignChoice":loadPure("data/bookingDesignChoice.ts"),
     "@/data/customerBookingProjection":loadPure("data/customerBookingProjection.ts"),
     "@/data/booking": api, "@/data/bookingServices": services, "@/data/bookingTimeline": timeline,
     "@/data/goRecentBusinesses": { getRecentBusinessIds: async () => [business, otherBusiness], recordBusinessVisit: async () => {} },

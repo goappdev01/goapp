@@ -2,7 +2,9 @@ import { useBusinessActivityPresentation } from "@/theme/businessActivityTheme";
 import { GoPressable } from "@/components/ui/GoPressable";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Text, TextInput, TouchableOpacity, View } from "react-native";
-import { createBookableItem, getOwnedBookableItems, isCloudId, saveBookableItem, type BookableItem } from "@/data/booking";
+import { createBookableItem, getOwnedBookableItems, getAuthenticatedUserId, isCloudId, saveBookableItem, type BookableItem } from "@/data/booking";
+import type { CatalogStructureScope } from "@workspace/api-zod";
+import { CatalogUniversalEditor } from "./CatalogUniversalEditor";
 import { manageAssociations, parseEuroSupplement, type CatalogAssociation } from "@/data/catalogAssociations";
 import { createDemoBookingRepository } from "@/data/demoBookingRepository";
 import { useBusinessConfig } from "@/contexts/GoBusinessConfigContext";
@@ -226,8 +228,9 @@ export function ServiceAssociatedProducts({ serviceName, catalog, beforeSave }: 
 
 /** Products use the same catalogue repository and the same compact row as service complements. */
 export function CatalogProductsEditor({catalog,beforeSave}:{catalog:CatalogController;beforeSave:()=>Promise<void>}){
+  const [universal,setUniversal]=useState<{scope:CatalogStructureScope;account:string}|null>(null);
   const [drafts,setDrafts]=useState<string[]>([]);
-  const {demo:photoStore}=useBusinessConfig();
+  const {demo:photoStore,reloadConfig}=useBusinessConfig();
   const ownerScope=photoStore?{document:photoStore.documentKey,ownerUserId:photoStore.ownerUserId}:undefined;
   type ProposalRow=CatalogOrganizationRow;
   const [proposal,setProposal]=useState<ProposalRow[]>([]),[proposalOpen,setProposalOpen]=useState(false),[organizing,setOrganizing]=useState(false),[organizationError,setOrganizationError]=useState("");
@@ -235,7 +238,8 @@ export function CatalogProductsEditor({catalog,beforeSave}:{catalog:CatalogContr
   const organizationInFlight=useRef(false);
   const proposalEpoch=useRef(0);
   useEffect(()=>{proposalEpoch.current++;setProposalOpen(false);setProposal([]);setOrganizationError("");organizationJobs.current.clear();
-    return onSessionChanged(()=>{proposalEpoch.current++;setProposalOpen(false);setProposal([]);organizationJobs.current.clear();});
+    setUniversal(null);
+    return onSessionChanged(()=>{proposalEpoch.current++;setProposalOpen(false);setProposal([]);setUniversal(null);organizationJobs.current.clear();});
   },[catalog.businessId]);
   const products=catalog.items.filter(item=>item.catalogKind==="product"&&item.active!==false);
   const save=(item:BookableItem|undefined,id:string)=>(name:string,price:string,photoUri?:string,photoUris?:string[],category="",description="")=>catalog.mutate(async fresh=>{
@@ -331,6 +335,15 @@ export function CatalogProductsEditor({catalog,beforeSave}:{catalog:CatalogContr
     setProposalOpen(false);setProposal([]);setOrganizationError("");
   };
   return <View style={{gap:6,paddingTop:10}}><Text style={{fontWeight:"700",color:"#111827"}}>Productos y carta</Text>
+    {process.env.EXPO_PUBLIC_GO_CATALOG_STRUCTURE_EDITOR_ENABLED === "true" && <GoPressable testID="catalog-universal-open" disabled={catalog.busy||catalog.loading} onPress={async()=>{
+      await beforeSave();const account=await getAuthenticatedUserId();if(!account||!catalog.businessId)throw Error("Inicia sesión y selecciona tu empresa.");
+      const scope:CatalogStructureScope=catalog.demo&&photoStore?{kind:"owner-document",businessId:catalog.businessId,ownerUserId:photoStore.ownerUserId,documentKey:photoStore.documentKey}
+        :{kind:"business",businessId:catalog.businessId};
+      if(scope.kind==="owner-document"&&scope.ownerUserId!==account)throw Error("La cuenta empresarial ha cambiado.");
+      setUniversal({scope,account});
+    }} onActionError={failure=>setOrganizationError((failure as Error).message)} style={{minHeight:48,justifyContent:"center"}}>
+      <Text style={{fontWeight:"800",color:"#111827"}}>Grupos, subgrupos y fichas</Text>
+    </GoPressable>}
     {products.map(item=><ProductRow key={item.id} id={item.id} serviceName="catálogo" initialName={item.title} initialPrice={item.price} initialPhotoUri={item.photoUri} initialPhotoUris={item.photoUris}
       initialCategory={String(item.catalogMetadata?.category??"")} initialDescription={item.description} showCategory photoBusinessId={catalog.businessId} demo={catalog.demo} onSave={save(item,item.id)}
       onDelete={()=>catalog.mutate(()=>catalog.saveProduct({...item,active:false,visible:false}))}/>)}
@@ -341,5 +354,8 @@ export function CatalogProductsEditor({catalog,beforeSave}:{catalog:CatalogContr
     {catalog.loading&&<Text>Recuperando catálogo…</Text>}{!!catalog.error&&<Text accessibilityRole="alert" style={{color:"#B91C1C"}}>{catalog.error}</Text>}
     {proposalOpen&&<CatalogCategoryOrganizer rows={proposal} busy={catalog.busy}
       onCancel={()=>{if(!catalog.busy&&!organizing)setProposalOpen(false);}} onSave={applyProposal} onOrganize={organize} />}
+    {universal&&<CatalogUniversalEditor scope={universal.scope} account={universal.account} onCancel={()=>setUniversal(null)} onSaved={async()=>{
+      if(photoStore)await photoStore.load();else reloadConfig?.();await catalog.mutate(async()=>{});
+    }}/>}
   </View>;
 }

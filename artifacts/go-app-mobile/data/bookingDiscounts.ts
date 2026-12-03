@@ -25,26 +25,30 @@ export function manageBookingDiscount<T>(businessId: string, action: "list" | "c
   }, true, expectedUserId);
 }
 
-export async function quoteBookingDiscount(base: CatalogQuote, startsAt: string): Promise<CatalogQuote> {
+export async function quoteBookingDiscount(base: CatalogQuote, startsAt: string, staffId?:string, partySize?:number): Promise<CatalogQuote> {
+  const offers = base.editorStructureRevision !== undefined || !!base.editorOfferMembershipIds?.length;
   try {
     const quote = await supabaseApiRequest<CatalogQuote>("/supabase/booking-discounts/quote", {
       method: "POST", body: JSON.stringify({
-        businessId: base.businessId, rootIds: base.rootIds, selectedIds: base.selectedAssociationIds, startsAt,
+        businessId: base.businessId, rootIds: base.rootIds, selectedIds: base.selectedAssociationIds,
+        startsAt,...(offers ? {offerMembershipIds:base.editorOfferMembershipIds??[],staffId:staffId??null,partySize:partySize??null} : {}),
       }),
     }, true);
     return validateCatalogQuote(quote, base.businessId, base.rootIds);
   } catch (error) {
     // Older releases can serve the existing catalogue before the atomic SQL
     // migration. Its booking guard rejects stale prices once promotions exist.
-    if (error instanceof BookingApiError && (error.status === 404 && !error.code
+    if (!offers && error instanceof BookingApiError && (error.status === 404 && !error.code
       || error.status === 501 && error.code === "BOOKING_DISCOUNTS_UNAVAILABLE")) return base;
     throw error;
   }
 }
 
-export type BookingDiscountPrices = Record<string, {totalPrice: number; discountTotal: number}>;
-export function getBookingDiscountPrices(base: CatalogQuote, startsAt: string[]): Promise<BookingDiscountPrices> {
+export type BookingDiscountPrices = Record<string, {totalPrice: number | null; discountTotal: number; available?: boolean}>;
+export function getBookingDiscountPrices(base: CatalogQuote, startsAt: string[], staffId?:string, partySize?:number): Promise<BookingDiscountPrices> {
+  const offers = base.editorStructureRevision !== undefined || !!base.editorOfferMembershipIds?.length;
   return supabaseApiRequest<BookingDiscountPrices>("/supabase/booking-discounts/prices", {
-    method: "POST", body: JSON.stringify({businessId:base.businessId,rootIds:base.rootIds,selectedIds:base.selectedAssociationIds,startsAt}),
+    method: "POST", body: JSON.stringify({businessId:base.businessId,rootIds:base.rootIds,selectedIds:base.selectedAssociationIds,
+      startsAt,...(offers ? {offerMembershipIds:base.editorOfferMembershipIds??[],staffId:staffId??null,partySize:partySize??null} : {})}),
   }, true);
 }

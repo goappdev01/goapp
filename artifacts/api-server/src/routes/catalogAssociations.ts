@@ -2,11 +2,18 @@ import { prepareBookingDesignNotes } from "../lib/bookingDesignSelections";
 import {requireBookingGapPolicy} from "../lib/bookingGapPolicy";
 import { Router, type Request, type Response } from "express";
 import { bearerHeader, supabaseRequest } from "../lib/supabase";
+import { catalogStructureEditorEnabled } from "../lib/catalogStructureActivation";
 
 const router = Router();
 const id = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
 const ids = (v: unknown, min = 0): v is string[] => Array.isArray(v) && v.length >= min && v.length <= 64 && v.every(id) && new Set(v).size === v.length;
+const opaqueIds = (v: unknown): v is string[] => Array.isArray(v) && v.length <= 64 && v.every(x => typeof x === "string" && x.length > 0 && x.length <= 1024 && x.trim() === x && !/[\u0000-\u001f]/.test(x)) && new Set(v).size === v.length;
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+function allowOfferSelection(res: Response, selection: unknown): boolean {
+  if (catalogStructureEditorEnabled() || !Array.isArray(selection) || !selection.length) return true;
+  res.status(503).json({code:"CATALOG_EDITOR_NOT_ACTIVE",error:"Las ofertas de grupos aún no están activadas. No se ha cambiado ninguna reserva."});
+  return false;
+}
 async function call(req: Request, res: Response, rpc: string, args: object, created = false) {
   res.setHeader("Cache-Control", "no-store");
   if (!/^Bearer \S+$/.test(req.header("authorization") ?? "")) { res.status(401).json({ error: "Inicia sesión." }); return; }
@@ -19,14 +26,19 @@ async function call(req: Request, res: Response, rpc: string, args: object, crea
     const status = missing ? 501 : response.status === 401 ? 401 : value?.code === "42501" ? 403 : ["23505", "23P01", "40001", "40P01"].includes(value?.code ?? "") ? 409
       : /^PT(400|403|404|409|422)$/.test(value?.code ?? "") ? Number(value!.code!.slice(2)) : response.status >= 500 ? 503 : 400;
     const discounts = rpc.startsWith("go_booking_discount");
+    const offerPricing = rpc.startsWith("go_catalog_editor_discount_");
     const reason = value?.message ?? "";
-    res.status(status).json({ code: missing ? (rpc.startsWith("go_create_restaurant") ? "RESTAURANT_BOOKING_UNAVAILABLE" : discounts ? "BOOKING_DISCOUNTS_UNAVAILABLE" : "CATALOG_ASSOCIATIONS_UNAVAILABLE")
+    res.status(status).json({ code: missing ? (rpc.startsWith("go_create_restaurant") ? "RESTAURANT_BOOKING_UNAVAILABLE" : offerPricing ? "CATALOG_OFFER_PRICING_UNAVAILABLE" : discounts ? "BOOKING_DISCOUNTS_UNAVAILABLE" : "CATALOG_ASSOCIATIONS_UNAVAILABLE")
       : /^(CATALOG|BOOKING_DISCOUNT|RESTAURANT)_[A-Z_]+$/.test(reason) ? reason : "CATALOG_OPERATION_FAILED",
       error: reason === "BOOKING_DISCOUNT_OVERLAP" ? "Ya hay una promoción activa para alguno de esos servicios en esta franja."
         : reason === "RESTAURANT_TABLES_UNCONFIGURED" ? "El restaurante todavía no ha configurado sus mesas para reservas reales."
         : reason === "RESTAURANT_CAPACITY_UNAVAILABLE" ? "No hay mesa ni aforo disponible para ese número de comensales."
         : reason === "RESTAURANT_PARTY_REQUIRED" ? "Indica el número de comensales antes de reservar."
         : reason === "CATALOG_QUOTE_STALE" ? "El precio ha cambiado. Vuelve a elegir el horario y revisa el nuevo total."
+        : reason === "CATALOG_OFFER_SELECTION_REQUIRED" ? "Elige la categoría/oferta para cada ficha compartida antes de continuar."
+        : reason === "CATALOG_OFFER_RESTRICTED" ? "Esta oferta no está disponible para el horario, profesional o condiciones elegidas."
+        : reason === "CATALOG_OFFER_STALE" ? "La oferta ha cambiado. Actualiza la selección y revisa el precio."
+        : missing && offerPricing ? "La consulta de precios de oferta aún no está disponible en el servidor."
         : missing && discounts ? "Los descuentos aún no están disponibles en el servidor."
         : reason === "BOOKING_DISCOUNT_ACTIVITY_FORBIDDEN" ? "Esta actividad no admite promociones de GO Peluquerías."
         : discounts ? "No se pudo comprobar la promoción en el servidor."
@@ -49,8 +61,11 @@ router.post("/catalog/associations", async (req, res) => {
 router.post("/catalog/quote", async (req, res) => {
   const b = req.body;
   if (!object(b) || !id(b.businessId) || !ids(b.rootIds, 1) || b.rootIds.length > 32 || !ids(b.selectedIds ?? [])
-    || Object.keys(b).some(k => !["businessId", "rootIds", "selectedIds"].includes(k))) { res.status(400).json({ error: "Selección inválida." }); return; }
-  await call(req, res, "go_catalog_quote", { p_business_id: b.businessId, p_root_ids: b.rootIds, p_selected_ids: b.selectedIds ?? [] });
+    || b.offerMembershipIds !== undefined && !opaqueIds(b.offerMembershipIds)
+    || Object.keys(b).some(k => !["businessId", "rootIds", "selectedIds", "offerMembershipIds"].includes(k))) { res.status(400).json({ error: "Selección inválida." }); return; }
+  if (!allowOfferSelection(res,b.offerMembershipIds)) return;
+  const active = catalogStructureEditorEnabled();
+  await call(req, res, active ? "go_catalog_editor_quote" : "go_catalog_quote", { p_business_id: b.businessId, p_root_ids: b.rootIds, p_selected_ids: b.selectedIds ?? [], ...(active ? {p_offer_membership_ids: b.offerMembershipIds ?? []} : {}) });
 });
 router.post("/booking-discounts", async (req, res) => {
   const b = req.body;
@@ -63,24 +78,36 @@ router.post("/booking-discounts", async (req, res) => {
 router.post("/booking-discounts/prices", async (req, res) => {
   const b = req.body;
   if (!object(b) || !id(b.businessId) || !ids(b.rootIds, 1) || b.rootIds.length > 32 || !ids(b.selectedIds)
+    || b.offerMembershipIds !== undefined && !opaqueIds(b.offerMembershipIds)
+    || b.staffId != null && !id(b.staffId)
+    || b.partySize != null && (!Number.isInteger(b.partySize) || Number(b.partySize) < 1 || Number(b.partySize) > 40)
     || !Array.isArray(b.startsAt) || b.startsAt.length < 1 || b.startsAt.length > 112
     || !b.startsAt.every(value => typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:00\.000Z$/.test(value) && Number.isFinite(Date.parse(value)))
-    || Object.keys(b).some(key => !["businessId", "rootIds", "selectedIds", "startsAt"].includes(key))) {
+    || Object.keys(b).some(key => !["businessId", "rootIds", "selectedIds", "offerMembershipIds", "startsAt", "staffId", "partySize"].includes(key))) {
     res.status(400).json({ error: "Horarios inválidos." }); return;
   }
-  await call(req, res, "go_booking_discount_prices", {
+  if (!allowOfferSelection(res,b.offerMembershipIds)) return;
+  const active = catalogStructureEditorEnabled();
+  await call(req, res, active ? "go_catalog_editor_discount_prices" : "go_booking_discount_prices", {
     p_business_id: b.businessId, p_root_ids: b.rootIds, p_selected_ids: b.selectedIds, p_starts_at: b.startsAt,
+    ...(active ? {p_offer_membership_ids: b.offerMembershipIds ?? [],p_staff_id: b.staffId ?? null, p_party_size: b.partySize ?? null} : {}),
   });
 });
 router.post("/booking-discounts/quote", async (req, res) => {
   const b = req.body;
   if (!object(b) || !id(b.businessId) || !ids(b.rootIds, 1) || b.rootIds.length > 32 || !ids(b.selectedIds)
+    || b.offerMembershipIds !== undefined && !opaqueIds(b.offerMembershipIds)
     || typeof b.startsAt !== "string" || !/(Z|[+-]\d{2}:\d{2})$/.test(b.startsAt) || !Number.isFinite(Date.parse(b.startsAt))
-    || Date.parse(b.startsAt) % 60000 !== 0 || Object.keys(b).some(key => !["businessId", "rootIds", "selectedIds", "startsAt"].includes(key))) {
+    || Date.parse(b.startsAt) % 60000 !== 0 || b.staffId != null && !id(b.staffId)
+    || b.partySize != null && (!Number.isInteger(b.partySize) || Number(b.partySize) < 1 || Number(b.partySize) > 40)
+    || Object.keys(b).some(key => !["businessId", "rootIds", "selectedIds", "offerMembershipIds", "startsAt", "staffId", "partySize"].includes(key))) {
     res.status(400).json({ error: "Horario o selección inválidos." }); return;
   }
-  await call(req, res, "go_booking_discount_quote", {
+  if (!allowOfferSelection(res,b.offerMembershipIds)) return;
+  const active = catalogStructureEditorEnabled();
+  await call(req, res, active ? "go_catalog_editor_discount_quote" : "go_booking_discount_quote", {
     p_business_id: b.businessId, p_root_ids: b.rootIds, p_selected_ids: b.selectedIds, p_starts_at: b.startsAt,
+    ...(active ? {p_offer_membership_ids: b.offerMembershipIds ?? [],p_staff_id: b.staffId ?? null,p_party_size: b.partySize ?? null} : {}),
   });
 });
 router.post("/bookings/catalog", async (req, res) => {
@@ -97,6 +124,7 @@ router.post("/bookings/catalog", async (req, res) => {
     || Object.keys(b).some(k => !["business_id", "root_ids", "selected_ids", "starts_at", "staff_id", "customer_id", "request_key", "expected_quote", "expected_plan", "ends_at", "notes", "party_size", "design_selections"].includes(k))) {
     res.status(400).json({ error: "Reserva inválida." }); return;
   }
+  if (!allowOfferSelection(res,b.expected_quote.editorOfferMembershipIds)) return;
   const design = await prepareBookingDesignNotes(req, res, b.business_id, b.expected_quote.serviceIds, b.notes, b.design_selections);
   if (!design.ok) return;
   await call(req, res, restaurant ? "go_create_restaurant_catalog_booking" : "go_create_catalog_booking", { p_business_id: b.business_id, p_root_ids: b.root_ids, p_selected_ids: b.selected_ids,

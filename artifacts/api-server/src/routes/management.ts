@@ -5,6 +5,7 @@ import { CatalogImportError, extractCatalogHtml, fetchPublicCatalog } from "../l
 import { catalogDocumentCapabilities, extractCatalogDocument } from "../lib/catalogDocument";
 import { catalogCapabilities, catalogExtraction } from "../lib/catalogPipeline";
 import { organizeCatalogCategories } from "../lib/catalogAi";
+import { catalogEditorAction } from "../lib/catalogEditor";
 
 const router = Router();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -104,6 +105,14 @@ async function ownsBusiness(req: Request, res: Response): Promise<boolean> {
   return true;
 }
 const catalogReads = new Map<string, number>();
+for(const action of ["read","save","organize"] as const) {
+  const route="/businesses/:businessId/catalog-editor"+(action==="read"?"":"/"+action);
+  const handler=async(req:Request,res:Response)=>{
+    if(!await ownsBusiness(req,res))return;
+    await catalogEditorAction(req,res,{kind:"business",businessId:String(req.params.businessId)},action);
+  };
+  if(action==="read")router.get(route,handler);else router.post(route,handler);
+}
 async function recordCatalogUse(req: Request, method: string, outcome: "success" | "insufficient" | "error"): Promise<void> {
   try { await request(req, "rpc/go_catalog_import_record", "POST", {
     p_business_id: req.params.businessId, p_method: method, p_outcome: outcome,

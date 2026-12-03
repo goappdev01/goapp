@@ -29,18 +29,27 @@ const messageOf = (failure: unknown, fallback: string) => failure && typeof fail
   ? failure.message.slice(0, 240) : fallback;
 
 /** Native long-press gesture; ordinary scroll wins when the finger moves before activation. */
-function DragPiece({ id, kind, disabled, start, move, end, children }: {
+function DragPiece({ id, kind, disabled, start, move, end, children, onTap }: {
   id: string; kind: Kind; disabled: boolean; children: React.ReactElement;
   start: (kind: Kind, id: string, x: number, y: number) => void; move: (x: number, y: number) => void; end: (success: boolean) => void;
+  onTap?:()=>void;
 }) {
-  const live = useRef({ start, move, end }); live.current = { start, move, end };
-  const gesture = useMemo(() => Gesture.Pan().enabled(!disabled).activateAfterLongPress(400).minDistance(0).runOnJS(true)
+  const live = useRef({ start, move, end, onTap }); live.current = { start, move, end, onTap };
+  const gesture = useMemo(() => {
+    const pan=Gesture.Pan().enabled(!disabled).activateAfterLongPress(400).runOnJS(true)
     .onStart(event => live.current.start(kind, id, event.absoluteX, event.absoluteY))
     .onUpdate(event => live.current.move(event.absoluteX, event.absoluteY))
     .onEnd((_event, success) => live.current.end(success))
-    .onFinalize(() => live.current.end(false)), [id, kind, disabled]);
+    .onFinalize(() => live.current.end(false));
+    // Explicit native tap recognizer avoids RN Pressable losing a short tap to a nested Pan.
+    // Existing organizer keeps its unchanged contract when onTap is absent.
+    return onTap?Gesture.Exclusive(pan,Gesture.Tap().enabled(!disabled).maxDuration(350).maxDistance(8).runOnJS(true)
+      .onEnd((_event,success)=>{if(success)live.current.onTap?.();})):pan;
+  }, [id, kind, disabled, !!onTap]);
   return <GestureDetector gesture={gesture}>{children}</GestureDetector>;
 }
+// Reuse the same native activation/release contract for the nested universal view.
+export { DragPiece as CatalogDragPiece };
 
 /** Full-screen review only. No product, photo, price or association is written until Save. */
 export function CatalogCategoryOrganizer({ rows, busy, onCancel, onSave, onOrganize }: Props) {

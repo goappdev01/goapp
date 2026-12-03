@@ -14,6 +14,8 @@ export * from "./financial-projections";
 export * from "./central-assistant";
 export * from "./privacy-controls";
 export * from "./catalog-classification";
+export * from "./catalog-structure";
+export * from "./catalog-editor";
 
 export * from "./admin-module-catalogue";
 export * from "./admin-module-progress";
