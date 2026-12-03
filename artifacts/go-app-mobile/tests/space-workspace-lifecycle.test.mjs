@@ -24,6 +24,7 @@ const navigationHand = evaluate('components/ui/GoNavigationHand.tsx');
 const spaces = [{ id: salon, name: 'SALÓN', import_key: `go-capture-${salon}` }, { id: cocina, name: 'COCINA', import_key: `go-capture-${cocina}` }];
 const item = { id: 'video-one', kind: 'video', mimeType: 'video/mp4', name: 'original.mp4', bytes: 26000000, durationSeconds: 77 };
 const model = { id: 'model', spaceId: salon, versionId: version, modelVersion: 'colmap-1234567890123456', name: 'SALÓN · texturas', partial: true };
+let availableModels = [model];
 const anchor = { spaceId: salon, versionId: version, location: { mode: 'mesh3d', calibratedMeters: false, point: { x: 1, y: 2, z: 3 } } };
 const incident = { id: 'incident', space_id: salon, revision: 0, record: { id: 'incident', number: 1, title: 'Grieta', description: 'Pared', status: 'pendiente', priority: 'media', anchor: { modelVersion: model.modelVersion }, spatialAnchor: anchor } };
 let incidentRows = [incident];
@@ -50,8 +51,8 @@ const imports = {
   './SpaceChoicePicker': { SpaceChoicePicker: props => React.createElement(rn.View, { testID: 'choice-'+props.label, ...props }) },
   './incidentWorkflow': { INCIDENT_STATUSES: ['pendiente','resuelta'], STATUS_LABELS: { pendiente: 'Pendiente', resuelta: 'Resuelta' } },
   './modelIncidentHelpers': { sameModelIncident: () => true, projectModelIncidentCalendar: () => [] },
-  './localReconstructionClient': { loadLocalReconstructions: async () => [model],
-    openLocalReconstruction: async () => { calls.push(['model-open']); return { ...model, modelUrl: 'http://private/model.glb' }; } },
+  './localReconstructionClient': { loadLocalReconstructions: async () => availableModels,
+    openLocalReconstruction: async (_user, id) => { calls.push(['model-open']); return { ...availableModels.find(row => row.id === id), modelUrl: 'http://private/model.glb' }; } },
   './spaceAssetContract': { validSpatialAnchor: () => true },
   './localMediaStore': { spaceMediaExists: async () => true, spaceMediaUri: () => 'file:///private/original.mp4' },
   './spaceCaptureDraftStore': { spaceCaptureDraftStore: { load: async () => [], save: async () => {} } },
@@ -163,6 +164,22 @@ test('real workspace routes preserve account, player/library, model and incident
   assert.equal(get('real-model-proxy').focusRequest.anchor.versionId, version);
   assert.equal(calls.filter(call => call[0] === 'model-open').length, opened, 'same model stays loaded when returning to its incident');
   await flush(() => get('navigation').onBack()); assert.ok(element.textContent.includes('Grieta'));
+  // Adding a candidate must not trap the owner in the previously chosen version.
+  const complement = { ...model, id: 'complement', versionId: 'b9071763-dbb9-43e1-8800-bce0522e89ce', name: 'SALÓN · captura complementaria' };
+  availableModels = [model, complement];
+  await flush(() => root.unmount()); root = createRoot(element);
+  await flush(() => render('raul'));
+  const previousOpens = calls.filter(call => call[0] === 'model-open').length;
+  await flush(() => get('space-active-orbit').onAction('visit'));
+  assert.equal(get('navigation').screenKey, 'visit');
+  assert.equal(calls.filter(call => call[0] === 'model-open').length, previousOpens, 'listing versions never silently opens/replaces a model');
+  await flush(() => get('Visitar reconstrucción real de '+complement.name).onPress());
+  assert.equal(get('real-model-proxy').versionId, complement.versionId);
+  await flush(() => get('navigation').onBack());
+  assert.equal(get('navigation').screenKey, 'visit');
+  await flush(() => get('Visitar reconstrucción real de '+model.name).onPress());
+  assert.equal(get('real-model-proxy').versionId, version, 'the previous version remains selectable');
+  assert.deepEqual(incident.record.spatialAnchor, anchor, 'version selection never migrates an existing incident');
   // A new account starts with its own picker and no inherited selected model/media.
   await flush(() => render('other'));
   assert.ok(element.textContent.includes('Mis espacios'));

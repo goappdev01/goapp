@@ -5,17 +5,24 @@ import { Document, NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, KHRMaterialsUnlit, KHRMeshQuantization } from '@gltf-transform/extensions';
 import { createRequire } from 'node:module';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { createInterface } from 'node:readline';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { colmapCameraAlignment } from './space-colmap-camera.mjs';
 import { isOpenMvsPlaceholderFace } from './openmvs-texture-evidence.mjs';
-import { encodeVerifiedMeshopt, registerMeshopt } from './space-model-meshopt.mjs';
+import { encodeVerifiedMeshopt, registerMeshopt, reorderVerifiedMesh } from './space-model-meshopt.mjs';
 const requireMobile = createRequire(new URL('../../go-app-mobile/package.json', import.meta.url));
 const jpeg = requireMobile('jpeg-js');
 const folder = resolve(process.argv[2] || ''), previous = resolve(process.argv[3] || '');
 const newScene = process.argv.includes('--new-scene');
 if (process.argv.length !== (newScene ? 5 : 4)) throw Error('Usage: OBJ-directory previous-model-directory | prepared-scene-directory --new-scene');
 const hash = data => createHash('sha256').update(data).digest('hex');
+async function hashFile(file) {
+  const digest = createHash('sha256');
+  for await (const chunk of createReadStream(file)) digest.update(chunk);
+  return digest.digest('hex');
+}
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 await registerMeshopt(io);
 let metadata, alignment;
@@ -45,10 +52,12 @@ if (newScene) {
   if (hash(previousBytes) !== metadata.sha256) throw Error('Previous model changed.');
   alignment = (await io.readBinary(previousBytes)).getRoot().listScenes()[0].listChildren()[0].getRotation();
 }
-const source = await readFile(join(folder, 'salon-reference.obj'), 'utf8');
+// Full-resolution rooms can exceed V8's maximum string length. Stream the OBJ
+// without changing its vertices, UVs, face ordering or source hash.
+const sourceFile = join(folder, 'salon-reference.obj'), sourceHash = await hashFile(sourceFile);
 let texturePreparation=null;
 try{texturePreparation=JSON.parse(await readFile(join(folder,'texture-preparation.json'),'utf8'));
- if(texturePreparation.version!==1||texturePreparation.objSha256!==hash(source))throw Error('Different source geometry.');
+ if(texturePreparation.version!==1||texturePreparation.objSha256!==sourceHash)throw Error('Different source geometry.');
 }catch(error){if(error.code!=='ENOENT')throw error;}
 const materials = new Map(); let currentMaterial;
 for (const line of (await readFile(join(folder,'salon-reference.mtl'),'utf8')).split(/\r?\n/)) {
@@ -70,7 +79,7 @@ for (const line of (await readFile(join(folder,'salon-reference.mtl'),'utf8')).s
 }
 const v = [], vt = [], groups = new Map();
 let faces = 0, dark = 0, measured = 0, excludedUntexturedFaces=0;
-for (const line of source.split('\n')) {
+for await (const line of createInterface({ input: createReadStream(sourceFile), crlfDelay: Infinity })) {
   if (line.startsWith('v ')) v.push(line.trim().split(/\s+/).slice(1).map(Number));
   else if (line.startsWith('vt ')) vt.push(line.trim().split(/\s+/).slice(1).map(Number));
   else if (line.startsWith('usemtl ')) currentMaterial = line.slice(7).trim();
@@ -112,6 +121,7 @@ for (const line of source.split('\n')) {
     }
   }
 }
+if (await hashFile(sourceFile) !== sourceHash) throw Error('Source OBJ changed during packaging.');
 const doc = new Document(), buffer = doc.createBuffer();
 const accessor = (type, array) => doc.createAccessor().setBuffer(buffer).setType(type).setArray(array);
 const mesh = doc.createMesh('SALÓN'), textureHashes=[]; let uniqueCorners=0;
@@ -157,6 +167,10 @@ if (bytes.length > 40000000) {
 }
 let compression=null;
 if(bytes.length>40000000){const result=await encodeVerifiedMeshopt(io,doc);bytes=result.bytes;compression=result.proof;}
+if(bytes.length>40000000){
+  const storageReorder=await reorderVerifiedMesh(doc),result=await encodeVerifiedMeshopt(io,doc);
+  bytes=result.bytes;compression={...result.proof,storageReorder};
+}
 if (bytes.length > 40000000 || !newScene && faces !== metadata.provenance.triangleCount) throw Error(`Unsafe size or geometry mismatch: ${bytes.length} bytes, ${faces} triangles.`);
 const digest = hash(bytes), uuid = digest => `${digest.slice(0, 8)}-${digest.slice(8, 12)}-4${digest.slice(13, 16)}-8${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
 const id = uuid(hash('OBJ-asset-' + digest)), versionId = uuid(hash('OBJ-version-' + digest));
@@ -166,7 +180,7 @@ await mkdir(outputDir, { recursive: true });
 const result = { ...metadata, id, versionId, modelVersion: 'colmap-' + digest.slice(0, 32), name: newScene ? 'SALÓN · nueva reconstrucción' : 'SALÓN · texturas',
   bytes: bytes.length, sha256: digest, createdAt: new Date().toISOString(), provenance: {
     ...metadata.provenance, representation: 'phototextured-mesh-obj-reference',
-    objSha256: hash(source), photographicAtlasSha256: textureHashes, measuredPoints: undefined,
+    objSha256: sourceHash, photographicAtlasSha256: textureHashes, measuredPoints: undefined,
     coordinateAlignment: newScene ? 'new COLMAP coordinate frame; previous anchors stay in their original versions'
       : 'same COLMAP geometry and identical orientation; no anchor migration', triangleCount: faces,
     vertices: uniqueCorners, uvCentroidBlackFraction: dark / measured,

@@ -939,6 +939,8 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
       ...localModels.filter(model => model.spaceId === selectedId).map(model => ({ versionId: model.versionId, model })),
       ...jobs.filter(job => job.state === 'review' && !!job.result_media_id).map(job => ({ versionId: job.id, job })),
     ];
+    // Keep every preserved version reachable through the existing version list.
+    if (candidates.length > 1) { setCapturePage('visit'); return; }
     const chosen = preferredSpaceModel(candidates, preferences.current.models[selectedId ?? '']);
     if (chosen && review && modelState !== 'error' && ('model' in chosen
       ? chosen.model.versionId === review.versionId : chosen.job.id === review.jobId)) {
