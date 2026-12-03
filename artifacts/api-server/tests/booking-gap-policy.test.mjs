@@ -11,7 +11,7 @@ const compile=source=>transformSync(source,{loader:'ts',format:'cjs',target:'nod
 const plain=value=>JSON.parse(JSON.stringify(value));
 const id='11111111-1111-4111-8111-111111111111';
 function fixture(version=1){
-  const calls=[],state={version,outage:false,phaseVersion:1,offerSchemaMissing:false};
+  const calls=[],state={version,outage:false,phaseVersion:1,offerSchemaMissing:false,structureActive:false};
  const upstream={bearerHeader:auth=>/^Bearer \S+$/.test(auth??'')?{Authorization:auth}:{},supabaseRequest:async(url,init)=>{
   calls.push({url,init});
   if(url.endsWith('go_booking_gap_policy_version')){if(state.outage)throw new Error('Offline');return Response.json(state.version);}
@@ -29,7 +29,8 @@ function fixture(version=1){
  function route(file,method,route){
   const routes=new Map(),router={};for(const m of ['get','post','patch','delete','use'])router[m]=(...args)=>routes.set(m+':'+args[0],args.at(-1));
   load('src/routes/'+file+'.ts',{'express':{Router:()=>router},'../lib/supabase':upstream,'../lib/bookingGapPolicy':policy,
-    '../lib/bookingDesignSelections':{prepareBookingDesignNotes:async(_req,_res,_business,_services,notes)=>({ok:true,notes})}});
+    '../lib/bookingDesignSelections':{prepareBookingDesignNotes:async(_req,_res,_business,_services,notes)=>({ok:true,notes})},
+    '../lib/catalogStructureActivation':{catalogStructureEditorEnabled:()=>state.structureActive}});
   return routes.get(method+':'+route);
  }
  const request=(body={},auth='Bearer isolated-caller')=>({body,query:{},params:{bookingId:id},header:key=>key==='authorization'?auth:undefined});
@@ -80,6 +81,7 @@ test('offer quote and price routes forward validated conditions to the shared se
  const business='11111111-1111-4111-8111-111111111111',item='22222222-2222-4222-8222-222222222222',staff='33333333-3333-4333-8333-333333333333';
  const startsAt='2035-01-08T10:00:00.000Z',offerMembershipIds=['deal-2026'];
  const f=fixture(),quote={businessId:business,rootIds:[item],selectedIds:[],offerMembershipIds,startsAt:'2035-01-08T10:00:00Z',staffId:staff,partySize:4};
+ f.state.structureActive=true;
  let res=f.response();await f.route('catalogAssociations','post','/booking-discounts/quote')(f.request(quote),res);
  assert.equal(res.statusCode,200);assert.equal(f.calls.at(-1).init.headers.Authorization,'Bearer isolated-caller');
  assert.deepEqual(JSON.parse(f.calls.at(-1).init.body),{p_business_id:business,p_root_ids:[item],p_selected_ids:[],p_offer_membership_ids:offerMembershipIds,p_starts_at:quote.startsAt,p_staff_id:staff,p_party_size:4});
@@ -89,6 +91,30 @@ test('offer quote and price routes forward validated conditions to the shared se
  assert.equal(res.statusCode,400);assert.equal(f.calls.length,before);
  f.state.offerSchemaMissing=true;res=f.response();await f.route('catalogAssociations','post','/booking-discounts/quote')(f.request(quote),res);
  assert.equal(res.statusCode,501);assert.equal(res.value.code,'CATALOG_OFFER_PRICING_UNAVAILABLE');assert.match(res.value.error,/precios de oferta/);
+});
+test('without structure activation existing catalogue, discounts and booking routes use only the installed legacy RPCs',async()=>{
+ const f=fixture(),base={businessId:id,rootIds:[id],selectedIds:[],offerMembershipIds:[]},startsAt='2035-01-08T10:00:00.000Z';
+ for(const [route,body,rpc,extra] of [
+  ['/catalog/quote',base,'go_catalog_quote',{}],
+  ['/booking-discounts/quote',{...base,startsAt,staffId:id,partySize:4},'go_booking_discount_quote',{p_starts_at:startsAt}],
+  ['/booking-discounts/prices',{...base,startsAt:[startsAt],staffId:id,partySize:4},'go_booking_discount_prices',{p_starts_at:[startsAt]}],
+ ]){
+  const res=f.response();await f.route('catalogAssociations','post',route)(f.request(body),res);
+  assert.equal(res.statusCode,200);assert.ok(f.calls.at(-1).url.endsWith('/'+rpc));
+  assert.deepEqual(JSON.parse(f.calls.at(-1).init.body),{p_business_id:id,p_root_ids:[id],p_selected_ids:[],...extra});
+ }
+ const res=f.response();await f.route('catalogAssociations','post','/bookings/catalog')(f.request({business_id:id,root_ids:[id],selected_ids:[],starts_at:startsAt,request_key:'legacy-no-migration',expected_quote:{serviceIds:[id]}}),res);
+ assert.equal(res.statusCode,201);assert.ok(f.calls.at(-1).url.endsWith('/go_create_catalog_booking'));
+ assert.ok(f.calls.every(call=>!call.url.includes('go_catalog_editor_')),'no dependency on uninstalled SQL');
+});
+test('inactive structure rejects explicit offer selection and creation without downgrading the requested conditions',async()=>{
+ const f=fixture(),base={businessId:id,rootIds:[id],selectedIds:[],offerMembershipIds:['offer-v1']},startsAt='2035-01-08T10:00:00.000Z';
+ for(const [route,body] of [['/catalog/quote',base],['/booking-discounts/quote',{...base,startsAt}],['/booking-discounts/prices',{...base,startsAt:[startsAt]}],
+  ['/bookings/catalog',{business_id:id,root_ids:[id],selected_ids:[],starts_at:startsAt,request_key:'offered',expected_quote:{editorOfferMembershipIds:['offer-v1']}}]]){
+  const res=f.response();await f.route('catalogAssociations','post',route)(f.request(body),res);
+  assert.equal(res.statusCode,503);assert.equal(res.value.code,'CATALOG_EDITOR_NOT_ACTIVE');
+ }
+ assert.equal(f.calls.length,0,'no pricing downgrade and no write');
 });
 test('negotiation requires gap authority for all time-changing decisions, while cancel/reject remain available',async()=>{
  for(const operation of ['propose','counter','accept','confirm','cancel','reject']){

@@ -803,7 +803,7 @@ export function BookingSearchOverlay({
     goToStep("slots", "forward");
   };
 
-  const useCatalogOfferPricing = !demoRepository;
+  const useCatalogOfferPricing = !demoRepository && (canonicalBookingActivity(selectedBusiness?.category) === "peluqueria" || catalogQuote?.editorStructureRevision !== undefined);
   const [comparison, setComparison] = useState<{ scope: string; prices: BookingDiscountPrices }>();
   useEffect(() => {
     let active = true;
@@ -852,7 +852,7 @@ export function BookingSearchOverlay({
           && candidate.staffId===slot.staffId && candidate.endDatetime===slot.endDatetime);
         if(!selected){setSlotError(lang==="en"?"That slot is no longer available. Choose another.":"Esta franja ya no está disponible. Elige otra.");return;}
         if(!catalogQuote?.ready)throw Error("Revisa los servicios y el precio antes de proponer.");
-        const quote=!demoRepository&&selected.startInstant?await quoteBookingDiscount(catalogQuote,selected.startInstant,staffId,restaurantBooking?partySize:undefined):catalogQuote;
+        const quote=useCatalogOfferPricing&&selected.startInstant?await quoteBookingDiscount(catalogQuote,selected.startInstant,staffId,restaurantBooking?partySize:undefined):catalogQuote;
         if(scope!==currentSlotScope.current)return;
         setProposalReview({slot:selected,selection:{serviceIds:selectedServices.map(service=>service.id),staffId,
           professionalName:staffList.find(person=>person.id===staffId)?.name ?? (selectedStaff && selectedStaff!=="none"?selectedStaff.name:undefined),
@@ -874,7 +874,7 @@ export function BookingSearchOverlay({
       setSlotTakenError(false);
       // createHold llama a claimSlotOrReject internamente — READ→CHECK→WRITE atómico.
       // No hay pre-check por UI: el bloqueo vive en la capa de storage.
-      const timedQuote = !demoRepository && catalogQuote && slot.startInstant
+      const timedQuote = useCatalogOfferPricing && catalogQuote && slot.startInstant
         ? await quoteBookingDiscount(catalogQuote, slot.startInstant, staffId, restaurantBooking?partySize:undefined)
         : catalogQuote;
       if (scope !== currentSlotScope.current) return;

@@ -2,12 +2,18 @@ import { prepareBookingDesignNotes } from "../lib/bookingDesignSelections";
 import {requireBookingGapPolicy} from "../lib/bookingGapPolicy";
 import { Router, type Request, type Response } from "express";
 import { bearerHeader, supabaseRequest } from "../lib/supabase";
+import { catalogStructureEditorEnabled } from "../lib/catalogStructureActivation";
 
 const router = Router();
 const id = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
 const ids = (v: unknown, min = 0): v is string[] => Array.isArray(v) && v.length >= min && v.length <= 64 && v.every(id) && new Set(v).size === v.length;
 const opaqueIds = (v: unknown): v is string[] => Array.isArray(v) && v.length <= 64 && v.every(x => typeof x === "string" && x.length > 0 && x.length <= 1024 && x.trim() === x && !/[\u0000-\u001f]/.test(x)) && new Set(v).size === v.length;
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+function allowOfferSelection(res: Response, selection: unknown): boolean {
+  if (catalogStructureEditorEnabled() || !Array.isArray(selection) || !selection.length) return true;
+  res.status(503).json({code:"CATALOG_EDITOR_NOT_ACTIVE",error:"Las ofertas de grupos aún no están activadas. No se ha cambiado ninguna reserva."});
+  return false;
+}
 async function call(req: Request, res: Response, rpc: string, args: object, created = false) {
   res.setHeader("Cache-Control", "no-store");
   if (!/^Bearer \S+$/.test(req.header("authorization") ?? "")) { res.status(401).json({ error: "Inicia sesión." }); return; }
@@ -57,7 +63,9 @@ router.post("/catalog/quote", async (req, res) => {
   if (!object(b) || !id(b.businessId) || !ids(b.rootIds, 1) || b.rootIds.length > 32 || !ids(b.selectedIds ?? [])
     || b.offerMembershipIds !== undefined && !opaqueIds(b.offerMembershipIds)
     || Object.keys(b).some(k => !["businessId", "rootIds", "selectedIds", "offerMembershipIds"].includes(k))) { res.status(400).json({ error: "Selección inválida." }); return; }
-  await call(req, res, "go_catalog_editor_quote", { p_business_id: b.businessId, p_root_ids: b.rootIds, p_selected_ids: b.selectedIds ?? [], p_offer_membership_ids: b.offerMembershipIds ?? [] });
+  if (!allowOfferSelection(res,b.offerMembershipIds)) return;
+  const active = catalogStructureEditorEnabled();
+  await call(req, res, active ? "go_catalog_editor_quote" : "go_catalog_quote", { p_business_id: b.businessId, p_root_ids: b.rootIds, p_selected_ids: b.selectedIds ?? [], ...(active ? {p_offer_membership_ids: b.offerMembershipIds ?? []} : {}) });
 });
 router.post("/booking-discounts", async (req, res) => {
   const b = req.body;
@@ -78,9 +86,11 @@ router.post("/booking-discounts/prices", async (req, res) => {
     || Object.keys(b).some(key => !["businessId", "rootIds", "selectedIds", "offerMembershipIds", "startsAt", "staffId", "partySize"].includes(key))) {
     res.status(400).json({ error: "Horarios inválidos." }); return;
   }
-  await call(req, res, "go_catalog_editor_discount_prices", {
-    p_business_id: b.businessId, p_root_ids: b.rootIds, p_selected_ids: b.selectedIds, p_offer_membership_ids: b.offerMembershipIds ?? [], p_starts_at: b.startsAt,
-    p_staff_id: b.staffId ?? null, p_party_size: b.partySize ?? null,
+  if (!allowOfferSelection(res,b.offerMembershipIds)) return;
+  const active = catalogStructureEditorEnabled();
+  await call(req, res, active ? "go_catalog_editor_discount_prices" : "go_booking_discount_prices", {
+    p_business_id: b.businessId, p_root_ids: b.rootIds, p_selected_ids: b.selectedIds, p_starts_at: b.startsAt,
+    ...(active ? {p_offer_membership_ids: b.offerMembershipIds ?? [],p_staff_id: b.staffId ?? null, p_party_size: b.partySize ?? null} : {}),
   });
 });
 router.post("/booking-discounts/quote", async (req, res) => {
@@ -93,9 +103,11 @@ router.post("/booking-discounts/quote", async (req, res) => {
     || Object.keys(b).some(key => !["businessId", "rootIds", "selectedIds", "offerMembershipIds", "startsAt", "staffId", "partySize"].includes(key))) {
     res.status(400).json({ error: "Horario o selección inválidos." }); return;
   }
-  await call(req, res, "go_catalog_editor_discount_quote", {
-    p_business_id: b.businessId, p_root_ids: b.rootIds, p_selected_ids: b.selectedIds, p_offer_membership_ids: b.offerMembershipIds ?? [],
-    p_starts_at: b.startsAt, p_staff_id: b.staffId ?? null, p_party_size: b.partySize ?? null,
+  if (!allowOfferSelection(res,b.offerMembershipIds)) return;
+  const active = catalogStructureEditorEnabled();
+  await call(req, res, active ? "go_catalog_editor_discount_quote" : "go_booking_discount_quote", {
+    p_business_id: b.businessId, p_root_ids: b.rootIds, p_selected_ids: b.selectedIds, p_starts_at: b.startsAt,
+    ...(active ? {p_offer_membership_ids: b.offerMembershipIds ?? [],p_staff_id: b.staffId ?? null,p_party_size: b.partySize ?? null} : {}),
   });
 });
 router.post("/bookings/catalog", async (req, res) => {
@@ -112,6 +124,7 @@ router.post("/bookings/catalog", async (req, res) => {
     || Object.keys(b).some(k => !["business_id", "root_ids", "selected_ids", "starts_at", "staff_id", "customer_id", "request_key", "expected_quote", "expected_plan", "ends_at", "notes", "party_size", "design_selections"].includes(k))) {
     res.status(400).json({ error: "Reserva inválida." }); return;
   }
+  if (!allowOfferSelection(res,b.expected_quote.editorOfferMembershipIds)) return;
   const design = await prepareBookingDesignNotes(req, res, b.business_id, b.expected_quote.serviceIds, b.notes, b.design_selections);
   if (!design.ok) return;
   await call(req, res, restaurant ? "go_create_restaurant_catalog_booking" : "go_create_catalog_booking", { p_business_id: b.business_id, p_root_ids: b.root_ids, p_selected_ids: b.selected_ids,

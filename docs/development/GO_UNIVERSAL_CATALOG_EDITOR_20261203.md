@@ -4,6 +4,27 @@
 
 Se continúa **en la misma rama** `codex/pc2-universal-catalog-editor-20261203`. `origin/main` se comprobó mediante fetch y sigue en `41dcc17671026d4e34deec0bb7e9a9cf8486b675`. No se han integrado estos cambios en MAIN ni se ha modificado el código servido de producción.
 
+## Revisión PR #65: integración de código sin activar SQL
+
+El SHA inicial de la PR, `5102e98117bd0b60ab31bf5722b960b5f88a90e0`, **no era seguro para integrar sin la migración**: las tres rutas habituales `/catalog/quote`, `/booking-discounts/quote` y `/booking-discounts/prices` llamaban directamente a las RPC nuevas. También el móvil enviaba campos nuevos a un backend antiguo que valida claves cerradas. Esta revisión corrige ambos problemas sin aplicar DDL.
+
+| Situación | Comportamiento verificado |
+|---|---|
+| `GO_CATALOG_STRUCTURE_EDITOR_ENABLED` ausente o distinto de `true` | El servidor mantiene exactamente las RPC y argumentos anteriores: `go_catalog_quote`, `go_booking_discount_quote`, `go_booking_discount_prices`; creación por `go_create_catalog_booking`/restaurante sin motor duplicado. Ninguna de estas operaciones consulta las tablas nuevas. |
+| Petición explícita con oferta cuando está desactivado | Error `CATALOG_EDITOR_NOT_ACTIVE`, sin convertirla silenciosamente en precio base ni escribir reserva. |
+| Rutas de leer/guardar/organizar el editor desactivadas | La autenticación y titularidad existentes siguen primero. Después se devuelve un impedimento claro sin acceder a SQL nuevo ni invocar GO IA. |
+| `EXPO_PUBLIC_GO_CATALOG_STRUCTURE_EDITOR_ENABLED` ausente o distinto de `true` | No aparece el acceso nuevo al editor universal; edición de productos, fotografías, categorías existentes e importación conservan sus controles y almacenamiento actuales. |
+| Móvil nuevo con servidor anterior | Sin oferta activa se envían los cuerpos de petición originales. Los campos nuevos solo se envían cuando la cotización del servidor acredita una estructura/oferta. Una oferta nunca usa el fallback antiguo de precios. |
+| SQL ausente en PostgreSQL aislado | Cotización, promoción, reserva, recibo, reintento y permisos anteriores funcionan con `editor_structures` inexistente. La misma suite pasa también con la propuesta instalada en aislamiento. |
+
+Los dos interruptores quedan **apagados por defecto**; esta misión no modifica variables de entorno oficiales. Publicar/compilar código no ejecuta el SQL de `supabase/drafts`: `Dockerfile.api` y el build solo instalan dependencias y generan el servidor. No hay migración nueva en `supabase/migrations`.
+
+**Dictamen técnico:** el código corregido puede integrarse con ambos interruptores apagados, una vez comprobados los checks del SHA final del PR. Esto no hace operativo el editor central. Su activación sigue bloqueada por la autorización independiente de migración, las comprobaciones del esquema real y la recuperación, y después requiere habilitar servidor/móvil compatibles. No se debe activar solo el cliente o solo el servidor ni presentar pruebas aisladas como persistencia central verificada.
+
+Comprobaciones de esta revisión: 54 pruebas de móvil (incluye 6 de activación/compatibilidad), 17 de rutas y reservas con/sin SQL, 12 de persistencia/Express aislados, 17 de privacidad/CI, 9 del organizador anterior/cuadrícula y 1 del adaptador GO IA sin proveedor real; TypeScript móvil/servidor y `git diff --check`. Son verificaciones técnicas con fixtures aislados; no se modificaron empresas reales ni se validó físicamente el iPhone.
+
+La consulta oficial de GitHub al SHA inicial mostró PR abierta, base `41dcc176…`, `mergeable: true` y job `safeguards` terminado en `success`. No sustituye la comprobación del SHA final después de publicar esta corrección. La PR se conserva sin merge y no se actualizan los Metros hasta que exista una integración validada.
+
 La lectura de metadatos de Supabase confirmó que `public.go_catalog_editor_read(jsonb)`, `public.go_catalog_editor_save(jsonb,bigint,text,uuid,jsonb,jsonb)` y `go_catalog_private.editor_structures` **no existen todavía**. No se consultaron empresas reales en esa comprobación. El SQL concreto está en `artifacts/api-server/supabase/drafts/catalog_structure_editor_v1.sql`: es una **propuesta no aplicada**, pendiente de autorización independiente y conversión a migración versionada por el procedimiento del repositorio. La CLI de Supabase no está disponible en este entorno; no se ha instalado otra herramienta ni usado esa ausencia para aplicar DDL por otra vía.
 
 | Área | Código y evidencia disponibles | Límite de activación |

@@ -125,7 +125,7 @@ test('universal editor transaction on canonical sources, isolated PostgreSQL',as
     await assert.rejects(read(ownerScope),/CATALOG_SCOPE_DENIED/);await db.exec('reset role');await db.query('update admin_memberships set active=true where user_id=$1',[owner]);await as(owner);
   });
   await t.test('real Express management routes reach the transaction, reject expired/foreign sessions and report schema absence',async()=>{
-    const dir=await mkdtemp(path.join(process.cwd(),'.go-editor-http-')),original=globalThis.fetch,env={SUPABASE_URL:process.env.SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY:process.env.SUPABASE_PUBLISHABLE_KEY};
+    const dir=await mkdtemp(path.join(process.cwd(),'.go-editor-http-')),original=globalThis.fetch,env={SUPABASE_URL:process.env.SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY:process.env.SUPABASE_PUBLISHABLE_KEY,GO_CATALOG_STRUCTURE_EDITOR_ENABLED:process.env.GO_CATALOG_STRUCTURE_EDITOR_ENABLED};
     let server,missing=false,rpcCalls=0;
     try{
       const serverRoot=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -159,6 +159,13 @@ test('universal editor transaction on canonical sources, isolated PostgreSQL',as
       server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
       const url=`http://127.0.0.1:${server.address().port}/businesses/${business}/catalog-editor`;
       const http=(suffix='',body,token='owner')=>original(url+suffix,{method:body?'POST':'GET',headers:{authorization:'Bearer '+token,'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+      delete process.env.GO_CATALOG_STRUCTURE_EDITOR_ENABLED;
+      for(const [suffix,body]of [['',undefined],['/save',{}],['/organize',{consent:true}]]){
+        const inactive=await http(suffix,body);assert.equal(inactive.status,503);assert.equal((await inactive.json()).code,'CATALOG_EDITOR_NOT_ACTIVE');
+      }
+      assert.equal(rpcCalls,0,'off by default: no new SQL and no paid AI calls');
+      assert.equal((await http('',undefined,'expired')).status,401);assert.equal((await http('',undefined,'other')).status,404);
+      process.env.GO_CATALOG_STRUCTURE_EDITOR_ENABLED='true';
       assert.equal((await http()).status,200);assert.equal((await http('',undefined,'expired')).status,401);assert.equal((await http('',undefined,'other')).status,404);
       const current=await(await http()).json(),command={expectedRevision:current.graph.revision,catalogToken:current.catalogToken,requestId:randomUUID(),graph:current.graph,changes:[]};
       const saved=await http('/save',command);assert.equal(saved.status,200);const result=await saved.json();assert.equal(result.graph.revision,current.graph.revision+1);

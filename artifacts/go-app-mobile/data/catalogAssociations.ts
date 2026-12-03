@@ -22,7 +22,7 @@ export async function manageAssociations<T = CatalogAssociation[]>(businessId: s
   return supabaseApiRequest<T>("/supabase/catalog/associations", { method: "POST", body: JSON.stringify({ businessId, operation, input }) }, true);
 }
 export async function quoteCatalog(businessId: string, rootIds: string[], selectedIds: string[] = [], registeredSourceId?:string, offerMembershipIds:string[]=[]): Promise<CatalogQuote> {
-  const quote = await supabaseApiRequest<CatalogQuote>("/supabase/catalog/quote", { method: "POST", ...(registeredSourceId ? {headers:{"x-go-booking-source":registeredSourceId}} : {}), body: JSON.stringify({ businessId, rootIds, selectedIds, offerMembershipIds }) }, true);
+  const quote = await supabaseApiRequest<CatalogQuote>("/supabase/catalog/quote", { method: "POST", ...(registeredSourceId ? {headers:{"x-go-booking-source":registeredSourceId}} : {}), body: JSON.stringify({ businessId, rootIds, selectedIds, ...(offerMembershipIds.length ? {offerMembershipIds} : {}) }) }, true);
   return validateCatalogQuote(quote, businessId, rootIds);
 }
 export function validateCatalogQuote(quote: CatalogQuote, businessId: string, rootIds: string[]): CatalogQuote {

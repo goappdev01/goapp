@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import { catalogEditorSnapshotSchema, catalogStructureScopeSchema, catalogHierarchyRequestSchema, validateCatalogEditorSave, type CatalogEditorSnapshot, type CatalogStructureScope } from "@workspace/api-zod";
 import { bearerHeader, supabaseRequest } from "./supabase";
 import { organizeCatalogHierarchy } from "./catalogAi";
+import { catalogStructureEditorEnabled } from "./catalogStructureActivation";
 
 export class CatalogEditorError extends Error {
   constructor(public code: string, message: string, public status = 400) { super(message); }
@@ -31,6 +32,10 @@ export async function readCatalogEditor(req: Request, scope: CatalogStructureSco
 }
 export async function catalogEditorAction(req: Request,res: Response,scope: CatalogStructureScope, action:"read"|"save"|"organize") {
   res.setHeader("Cache-Control","no-store");
+  if (!catalogStructureEditorEnabled()) {
+    res.status(503).json({code:"CATALOG_EDITOR_NOT_ACTIVE",error:"El editor de grupos aún no está activado. El catálogo actual sigue disponible."});
+    return;
+  }
   try {
     const snapshot=await readCatalogEditor(req,scope);
     if(scope.kind==="owner-document") {

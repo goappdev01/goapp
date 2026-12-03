@@ -18,7 +18,7 @@ const files=['booking_multi_service_v2.sql','booking_negotiation_v1.sql','bookin
 const migrations=['0001_initial_go_schema.sql','20260918142240_booking_owner_security.sql','20260918142416_booking_generated_resource_guard.sql',
  '20260918142534_isolate_booking_extension.sql','20260918145823_mobile_booking_fields.sql','20261006064253_business_verification_access.sql'];
 
-test('dated discounts exercise the actual catalogue, scheduling, stored receipts and owner permissions in isolated PostgreSQL',async(t)=>{
+for(const structureInstalled of [false,true])test('dated discounts exercise the actual catalogue, scheduling, stored receipts and owner permissions in isolated PostgreSQL, structure SQL '+(structureInstalled?'installed':'absent'),async(t)=>{
  const db=new PGlite({extensions:{btree_gist,pgcrypto}});
  try {
   await db.exec("create role anon;create role authenticated;create role service_role;create schema auth;create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,raw_user_meta_data jsonb default '{}');create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;grant usage on schema auth to authenticated,anon;create table public.admin_memberships(user_id uuid primary key,level text,active boolean default true,permissions text[] default '{}',created_at timestamptz default now());create schema storage;create table storage.buckets(id text primary key,name text not null,public boolean,file_size_limit bigint,allowed_mime_types text[]);create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text,owner uuid,metadata jsonb default '{}',created_at timestamptz default now(),updated_at timestamptz default now());create function storage.foldername(text) returns text[] language sql immutable as $$select string_to_array($1,'/')$$;");
@@ -26,8 +26,10 @@ test('dated discounts exercise the actual catalogue, scheduling, stored receipts
    try { await db.exec(await readFile('supabase/migrations/'+filename,'utf8')); } catch(error) { throw Error(filename+": "+error.message); }
   }
   for(const filename of files) {
+   if(!structureInstalled&&filename==='catalog_structure_editor_v1.sql')continue;
    try { await db.exec(await readFile('supabase/drafts/'+filename,'utf8')); } catch(error) { throw Error(filename+": "+error.message); }
   }
+  if(!structureInstalled)assert.equal((await db.query("select to_regclass('go_catalog_private.editor_structures') as structure")).rows[0].structure,null);
   for(const filename of ['20261126105540_go_restaurant_bookings_v1.sql','20261201121733_go_owner_business_documents.sql']) {
    try { await db.exec(await readFile('supabase/migrations/'+filename,'utf8')); } catch(error) { throw Error(filename+": "+error.message); }
   }
@@ -103,7 +105,7 @@ test('dated discounts exercise the actual catalogue, scheduling, stored receipts
   const closed=await quote(at('16:00',second),[style]);
   await assert.rejects(()=>book(at('16:00',second),closed,'discount-test-closed'),/BOOKING_CONFLICT|BOOKING_OUTSIDE_AVAILABILITY|BOOKING_STAFF_UNAVAILABLE/);
   await manage(owner,'create',slot(day,540,780,1000));
-  await t.test('offer conditions/prices use the existing quote and booking transaction',async()=>{
+  if(structureInstalled)await t.test('offer conditions/prices use the existing quote and booking transaction',async()=>{
    const base=await editorRead(),weekday=new Date(day+'T12:00:00Z').getUTCDay();
    const window=(await db.query('select id from public.availability where business_id=$1 and active and weekday=$2 order by start_time,id limit 1',[company,weekday])).rows[0].id;
    const graph={version:1,revision:0,scope:{kind:'business',businessId:company},

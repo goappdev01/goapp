@@ -335,7 +335,7 @@ export function CatalogProductsEditor({catalog,beforeSave}:{catalog:CatalogContr
     setProposalOpen(false);setProposal([]);setOrganizationError("");
   };
   return <View style={{gap:6,paddingTop:10}}><Text style={{fontWeight:"700",color:"#111827"}}>Productos y carta</Text>
-    <GoPressable testID="catalog-universal-open" disabled={catalog.busy||catalog.loading} onPress={async()=>{
+    {process.env.EXPO_PUBLIC_GO_CATALOG_STRUCTURE_EDITOR_ENABLED === "true" && <GoPressable testID="catalog-universal-open" disabled={catalog.busy||catalog.loading} onPress={async()=>{
       await beforeSave();const account=await getAuthenticatedUserId();if(!account||!catalog.businessId)throw Error("Inicia sesión y selecciona tu empresa.");
       const scope:CatalogStructureScope=catalog.demo&&photoStore?{kind:"owner-document",businessId:catalog.businessId,ownerUserId:photoStore.ownerUserId,documentKey:photoStore.documentKey}
         :{kind:"business",businessId:catalog.businessId};
@@ -343,7 +343,7 @@ export function CatalogProductsEditor({catalog,beforeSave}:{catalog:CatalogContr
       setUniversal({scope,account});
     }} onActionError={failure=>setOrganizationError((failure as Error).message)} style={{minHeight:48,justifyContent:"center"}}>
       <Text style={{fontWeight:"800",color:"#111827"}}>Grupos, subgrupos y fichas</Text>
-    </GoPressable>
+    </GoPressable>}
     {products.map(item=><ProductRow key={item.id} id={item.id} serviceName="catálogo" initialName={item.title} initialPrice={item.price} initialPhotoUri={item.photoUri} initialPhotoUris={item.photoUris}
       initialCategory={String(item.catalogMetadata?.category??"")} initialDescription={item.description} showCategory photoBusinessId={catalog.businessId} demo={catalog.demo} onSave={save(item,item.id)}
       onDelete={()=>catalog.mutate(()=>catalog.saveProduct({...item,active:false,visible:false}))}/>)}
