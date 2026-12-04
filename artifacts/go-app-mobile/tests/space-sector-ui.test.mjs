@@ -389,6 +389,12 @@ test("workspace mounts from isolated persistence, opens a sector action, saves a
     .find((p) => p.label === "Perfil de prueba");
   await m.settle(() => profile.onChange("builder"));
   assert.ok(find("Aceptar encargo"));
+  const profileNow=()=>h.props(m.container).find(p=>p.label==='Perfil de prueba');
+  const unitNow=()=>h.props(m.container).find(p=>p.label==='Vivienda');
+  await m.settle(()=>profileNow().onChange('buyer'));
+  assert.equal(unitNow().value,'A01');
+  await m.settle(()=>profileNow().onChange('promoter'));
+  assert.equal(unitNow().value,'A01');
   await m.close();
 });
 

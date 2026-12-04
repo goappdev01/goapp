@@ -42,6 +42,7 @@ import { spaceOperationRepository as repository } from "./operationStore";
 import { createHorizonWorkspace } from "./horizonData";
 import {
   visibleWorkspace,
+  canSeeNode,
   operationEventLabel,
   type OperationScope,
 } from "./spaceOperations";
@@ -628,15 +629,24 @@ export default function SectorWorkspace({
                       }
                       onChange={(id) => {
                         if (busy) return;
+                        const nextActor = raw.actors.find((x) => x.id === id);
+                        if (!nextActor) return;
                         setActorId(id);
-                        setNodeId(
-                          raw.nodes.find((n) => n.parentId === null)?.id ?? "",
-                        );
-                        setUnitId(
-                          raw.actors.find((x) => x.id === id)?.unitIds[0] ??
-                            raw.nodes.find((n) => n.kind === "unit")?.id ??
-                            "",
-                        );
+                        if (!canSeeNode(raw, nextActor, nodeId))
+                          setNodeId(
+                            raw.nodes.find((n) => n.parentId === null)?.id ??
+                              "",
+                          );
+                        if (!canSeeNode(raw, nextActor, unitId))
+                          setUnitId(
+                            nextActor.unitIds[0] ??
+                              raw.nodes.find(
+                                (n) =>
+                                  n.kind === "unit" &&
+                                  canSeeNode(raw, nextActor, n.id),
+                              )?.id ??
+                              "",
+                          );
                         setEditor(null);
                         setSpatial(null);
                       }}
