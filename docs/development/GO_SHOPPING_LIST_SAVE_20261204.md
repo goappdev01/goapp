@@ -1,6 +1,6 @@
 # PC2 — #933: guardar sin lista y acciones orbitales
 
-Base: `origin/desarrollo`, `f5f1df48abcc14bc4e3a83ab0489d1ec760074ee`.
+Base: `origin/desarrollo`, `f5f1df48abcc14bc4e3a83ab0489d1ec760074ee`. Se conserva el checkpoint funcional `1b756905dbaf60056917b58fde4796c3c6781a04` y se incorpora sin duplicarlo el soporte DEV común publicado por PC1 en `d7f1c8873cf6cecb4f47cc27e5fcb664cebb4cd5`.
 
 Al pulsar GUARDAR sin destino activo, Compras conserva categoría, productos y cantidades y pide únicamente el nombre de la lista dentro de la misma pantalla. Cancelar ese formulario no escribe nada. Crear y guardar utiliza una única actualización serializada de `updateShoppingLog`; la lista y la selección se guardan juntas mediante la operación canónica existente. No se crea una lista vacía si la selección no es válida.
 
@@ -35,7 +35,7 @@ La geometría comprueba tamaños de móvil/tablet, límites, diámetro uniforme,
 7. Cerrar y volver a entrar, comprobar persistencia con la API DEV y desde otro dispositivo autorizado.
 8. Repetir con lateralidad izquierda, teclado y tamaños de texto habituales en iPhone/tablet.
 
-Publicar la rama y PR contra desarrollo. No integrar automáticamente: la rama desarrollo alimenta Railway DEV y esta tarjeta no autoriza despliegues. Coordinar con el parche común del sincronizador de PC1 antes de la integración; no sustituir los checkouts en servicio ni el visor PC3 para mostrar una PR aún no integrada.
+Publicar la rama y PR contra desarrollo. No integrar automáticamente: la rama desarrollo alimenta Railway DEV y esta tarjeta no autoriza despliegues. Coordinar con el parche común del sincronizador de PC1 antes de la integración; para QA puede servirse la rama publicada en 8089, manteniendo 8088 estable y 8090 reservado para PC3. Conservar API DEV, sesión y configuración de puertos. Esta previsualización no equivale a integrar la PR ni a desplegar el backend.
 
 ## Recuperación
 
