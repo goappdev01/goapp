@@ -32,6 +32,43 @@ const selectionSchema = z.object({ documentId: id, revision: z.number().int().no
   zones: z.array(z.object({ zoneId: id, offerMembershipIds: ids }).strict()).max(10000) }).strict();
 const fail = (code: string): never => { throw Error(code); };
 
+const zoneGeometryCommandSchema = z.discriminatedUnion("operation", [
+  z.object({ operation: z.literal("add"), id, name: z.string().trim().min(1).max(120), box,
+    shape: z.enum(["rectangle", "ellipse"]), groupIds: ids }).strict(),
+  z.object({ operation: z.literal("geometry"), zoneId: id, box }).strict(),
+  z.object({ operation: z.literal("rename"), zoneId: id, name: z.string().trim().min(1).max(120) }).strict(),
+  z.object({ operation: z.literal("duplicate"), zoneId: id, newId: id, name: z.string().trim().min(1).max(120), box }).strict(),
+  z.object({ operation: z.literal("remove"), zoneIds: ids.refine(v => v.length > 0) }).strict(),
+]);
+export type GoVisualGeometryCommand = z.infer<typeof zoneGeometryCommandSchema>;
+
+/** Draft geometry only. Host validates permissions/catalogue and confirms removals before invoking.
+ * Does not edit products, resources, confirmed selections, published revisions or bookings. */
+export function editGoVisualGeometry(input: GoVisualDocument, command: GoVisualGeometryCommand): GoVisualDocument {
+  const doc = goVisualDocumentSchema.parse(input), edit = zoneGeometryCommandSchema.parse(command);
+  if (doc.state !== "draft") fail("VISUAL_PUBLISHED_IMMUTABLE");
+  const used = new Set([...doc.zones, ...doc.groups].map(v => v.id));
+  if (used.size !== doc.zones.length + doc.groups.length) fail("VISUAL_ID_DUPLICATE");
+  if (edit.operation === "add") {
+    if (used.has(edit.id)) fail("VISUAL_ID_DUPLICATE");
+    if (edit.groupIds.some(id => !doc.groups.some(g => g.id === id))) fail("VISUAL_GROUP_MISSING");
+    doc.zones.push({ id: edit.id, name: edit.name, box: edit.box, shape: edit.shape, groupIds: edit.groupIds });
+  } else if (edit.operation === "remove") {
+    if (edit.zoneIds.some(id => !doc.zones.some(z => z.id === id))) fail("VISUAL_ZONE_MISSING");
+    doc.zones = doc.zones.filter(z => !edit.zoneIds.includes(z.id));
+  } else {
+    const zone = doc.zones.find(z => z.id === edit.zoneId); if (!zone) fail("VISUAL_ZONE_MISSING");
+    if (edit.operation === "geometry") zone!.box = edit.box;
+    else if (edit.operation === "rename") zone!.name = edit.name;
+    else {
+      if (used.has(edit.newId)) fail("VISUAL_ID_DUPLICATE");
+      doc.zones.push({ ...zone!, id: edit.newId, name: edit.name, box: edit.box });
+    }
+  }
+  // Independent objects: later editing the returned draft must not mutate originals or siblings.
+  return goVisualDocumentSchema.parse(doc);
+}
+
 /** Caller must resolve scope, catalogue and resources from its authorized repository. */
 export function validateGoVisualDocument(value: unknown, scope: CatalogStructureScope, catalog: CatalogStructure,
   items: readonly CatalogItemIdentity[], resources: ReadonlySet<string> = new Set()): GoVisualDocument {
