@@ -1,0 +1,154 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Image, PanResponder, ScrollView, Text, View, type ImageSourcePropType } from "react-native";
+import Svg, { Ellipse, Polygon, Rect } from "react-native-svg";
+import { GoPressable } from "@/components/ui/GoPressable";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { cloneGoVisualSelection, goVisualQuoteIntent, hitGoVisualZone, inspectGoVisualSelection,
+  setGoVisualOffer, visualGroupOffers, visualSurfaceLayout,
+  type CatalogEditorItem, type CatalogStructure, type GoVisualDocument, type GoVisualSelection } from "@workspace/api-zod";
+
+export type GoVisualCanvasProps = {
+  document: GoVisualDocument; catalog: CatalogStructure; items: readonly CatalogEditorItem[];
+  selection: GoVisualSelection; imageSource?: ImageSourcePropType; height?: number;
+  /** Acknowledge the applied draft. Resolving does not imply a remote save or booking. */
+  onSelectionChange: (selection: GoVisualSelection) => Promise<GoVisualSelection>;
+  onReview?: (intent: ReturnType<typeof goVisualQuoteIntent>) => Promise<void>;
+  mode?: "client" | "editor";
+  /** Only provided by an authorized editor host. This component grants no editing permission. */
+  onDocumentChange?: (document: GoVisualDocument) => Promise<void>;
+};
+const ink = "#172B4D", gold = "#F4CA52";
+const labelStyle = { color: ink, fontSize: 15 } as const;
+const button = { minHeight: 48, minWidth: 48, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: "#CBD5E1", justifyContent: "center" as const };
+
+/** Shared image/plan canvas. Uses the same selection/clone rules for every sector and editor. */
+export function GoVisualCanvas({ document: doc, catalog, items, selection, imageSource, height = 340,
+  onSelectionChange, onDocumentChange, onReview, mode = "client" }: GoVisualCanvasProps) {
+  const { lang } = useLanguage(), label = (es: string, en: string) => lang === "en" ? en : es;
+  const [width, setWidth] = useState(0), [targets, setTargets] = useState<string[]>([]), [multiple, setMultiple] = useState(false);
+  const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const [preview, setPreview] = useState<{ zoneId: string; x: number; y: number } | null>(null);
+  const previewRef = useRef<typeof preview>(null);
+  const pending = useRef(false), epoch = useRef(0), history = useRef<GoVisualSelection[]>([]);
+  const drag = useRef<{ zoneId: string; x: number; y: number; moved: boolean } | null>(null);
+  const cancelled = useRef(false);
+  const scope = JSON.stringify([doc.scope, doc.id, doc.revision]);
+  useEffect(() => { epoch.current++; pending.current = false; history.current = []; drag.current = null; previewRef.current = null; cancelled.current = false;
+    setTargets([]); setPreview(null); setBusy(false); setError(""); }, [scope]);
+  useEffect(() => () => { epoch.current++; }, []);
+  const layout = useMemo(() => width > 0 ? visualSurfaceLayout(width, height, doc.surface.aspectRatio) : null, [width, height, doc.surface.aspectRatio]);
+  const inspection = useMemo(() => {
+    try { return { ...inspectGoVisualSelection(doc, selection, catalog), invalid: false }; }
+    catch { return { readyForQuote: false, issues: [], invalid: true }; }
+  }, [doc, selection, catalog]);
+  const selectedZones = doc.zones.filter(z => targets.includes(z.id));
+  const offers = selectedZones.length ? visualGroupOffers(doc, selectedZones[0].groupIds)
+    .filter(id => selectedZones.every(z => visualGroupOffers(doc, z.groupIds).includes(id))) : [];
+  const fail = () => setError(label("No se pudo aplicar el cambio. Tu selección se conserva; vuelve a intentarlo.", "The change could not be applied. Your selection is retained; try again."));
+  const execute = async (work: () => Promise<void>) => {
+    if (pending.current) return;
+    const ticket = epoch.current; pending.current = true; setBusy(true); setError("");
+    try { await work(); } catch { if (ticket === epoch.current) fail(); }
+    finally { if (ticket === epoch.current) { pending.current = false; setBusy(false); } }
+  };
+  const apply = (next: GoVisualSelection, undo = false) => execute(async () => {
+    const previous = selection, ticket = epoch.current;
+    const acknowledgement = await onSelectionChange(next);
+    if (ticket !== epoch.current) return;
+    if (JSON.stringify(acknowledgement) !== JSON.stringify(next)) throw Error("VISUAL_DRAFT_NOT_ACKNOWLEDGED");
+    if (undo) history.current.pop(); else history.current.push(previous);
+  });
+  const choose = (zoneId: string) => {
+    if (busy) return;
+    setTargets(previous => multiple ? previous.includes(zoneId) ? previous.filter(id => id !== zoneId) : [...previous, zoneId] : [zoneId]);
+  };
+  const handlers = PanResponder.create({
+    onMoveShouldSetPanResponder: (event, gesture) => mode === "editor" && !!onDocumentChange && !busy
+      && targets.length === 1 && event.nativeEvent.touches.length === 1 && Math.abs(gesture.dx) + Math.abs(gesture.dy) > 6,
+    onPanResponderGrant: () => {
+      const z = selectedZones[0]; cancelled.current = false;
+      drag.current = z ? { zoneId: z.id, x: z.box.x, y: z.box.y, moved: false } : null;
+    },
+    onPanResponderMove: (event, gesture) => {
+      const start = drag.current; if (!start || !layout) return;
+      if (event.nativeEvent.touches.length !== 1) { cancelled.current = true; previewRef.current = null; setPreview(null); return; }
+      if (cancelled.current) return;
+      const z = doc.zones.find(z => z.id === start.zoneId)!; start.moved = true;
+      previewRef.current = { zoneId: z.id, x: Math.max(0, Math.min(1 - z.box.width, start.x + gesture.dx / layout.width)),
+        y: Math.max(0, Math.min(1 - z.box.height, start.y + gesture.dy / layout.height)) };
+      setPreview(previewRef.current);
+    },
+    onPanResponderRelease: () => {
+      const start = drag.current; drag.current = null;
+      const position = previewRef.current; previewRef.current = null;
+      if (start?.moved && position && !cancelled.current && onDocumentChange) {
+        const next = { ...doc, zones: doc.zones.map(z => z.id === position.zoneId ? { ...z, box: { ...z.box, x: position.x, y: position.y } } : z) };
+        void execute(() => onDocumentChange(next));
+      }
+      setPreview(null);
+    },
+    onPanResponderTerminate: () => { drag.current = null; cancelled.current = true; previewRef.current = null; setPreview(null); },
+  });
+  return <View testID="go-visual-canvas" style={{ gap: 10 }}>
+    <Text accessibilityRole="header" style={[labelStyle, { fontSize: 20, fontWeight: "800" }]}>{doc.surface.name}</Text>
+    <View testID="go-visual-surface" onLayout={event => setWidth(event.nativeEvent.layout.width)}
+      style={{ height, backgroundColor: "#F1F5F9", overflow: "hidden", borderRadius: 16 }} {...handlers.panHandlers}>
+      {imageSource && <Image source={imageSource} resizeMode="contain" pointerEvents="none" style={{ width: "100%", height: "100%" }} />}
+      {layout && doc.zones.map(zone => {
+        const box = preview?.zoneId === zone.id ? { ...zone.box, x: preview.x, y: preview.y } : zone.box;
+        const left = layout.x + box.x * layout.width, top = layout.y + box.y * layout.height;
+        const w = box.width * layout.width, h = box.height * layout.height, active = targets.includes(zone.id);
+        return <GoPressable key={zone.id} testID={"visual-zone-" + zone.id} accessibilityRole="button" accessibilityLabel={zone.name}
+          accessibilityState={{ selected: active }} disabled={busy || inspection.invalid}
+          onTouchStart={() => { if (!drag.current) cancelled.current = false; }}
+          onPress={event => {
+            if (drag.current?.moved || cancelled.current) { cancelled.current = false; return; }
+            const { locationX: x, locationY: y } = event.nativeEvent;
+            if (typeof x !== "number" || typeof y !== "number" || hitGoVisualZone(doc, layout, left + x, top + y) === zone.id) choose(zone.id);
+          }} style={{ position: "absolute", left, top, width: w, height: h }}>
+          <Svg width={w} height={h} pointerEvents="none" viewBox="0 0 1 1" preserveAspectRatio="none">
+            {zone.shape === "ellipse" ? <Ellipse cx=".5" cy=".5" rx=".48" ry=".48" fill={active ? gold : "rgba(255,255,255,.25)"} stroke={ink} strokeWidth=".02" />
+              : zone.shape === "polygon" ? <Polygon points={zone.polygon!.map(p => p.x + "," + p.y).join(" ")} fill={active ? gold : "rgba(255,255,255,.25)"} stroke={ink} strokeWidth=".02" />
+                : <Rect x=".01" y=".01" width=".98" height=".98" fill={active ? gold : "rgba(255,255,255,.25)"} stroke={ink} strokeWidth=".02" />}
+          </Svg>
+        </GoPressable>;
+      })}
+    </View>
+    {!!error && <Text testID="visual-action-error" accessibilityRole="alert" style={{ color: "#A32323" }}>{error}</Text>}
+    {inspection.invalid && <Text accessibilityRole="alert" style={{ color: "#A32323" }}>{label("El catálogo ha cambiado. Conserva tu selección y vuelve a abrirlo.", "The catalogue changed. Keep your selection and reopen it.")}</Text>}
+    <Text style={labelStyle}>{selectedZones.length ? selectedZones.map(z => z.name).join(" · ") : label("Selecciona una zona", "Choose a target")}</Text>
+    <ScrollView horizontal contentContainerStyle={{ gap: 6 }}>
+      {doc.zones.map(z => <GoPressable key={z.id} testID={"visual-target-" + z.id} accessibilityRole="button" accessibilityState={{ selected: targets.includes(z.id) }}
+        disabled={busy || inspection.invalid} onPress={() => choose(z.id)} style={[button, { backgroundColor: targets.includes(z.id) ? gold : "#FFFFFF" }]}><Text style={labelStyle}>{z.name}</Text></GoPressable>)}
+    </ScrollView>
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+      <GoPressable testID="visual-multiple" accessibilityRole="checkbox" accessibilityState={{ checked: multiple }} disabled={busy}
+        onPress={() => { setMultiple(v => !v); setTargets([]); }} style={button}><Text style={labelStyle}>{label("Seleccionar varias", "Select several")}</Text></GoPressable>
+      {history.current.length > 0 && <GoPressable testID="visual-undo" disabled={busy} onPress={() => apply(history.current.at(-1)!, true)} style={button}><Text style={labelStyle}>{label("Deshacer", "Undo")}</Text></GoPressable>}
+      {targets.length > 1 && <GoPressable testID="visual-clone" disabled={busy} onPress={() => {
+        try { return apply(cloneGoVisualSelection(doc, selection, catalog, targets[0], targets.slice(1))); }
+        catch { fail(); }
+      }} style={button}><Text style={labelStyle}>{label("Copiar primera a las demás", "Copy first to the others")}</Text></GoPressable>}
+    </View>
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+      {offers.map(offer => {
+        const member = catalog.memberships.find(m => m.id === offer), item = items.find(i => i.id === member?.itemId);
+        if (!item) return null;
+        const checked = targets.every(id => selection.zones.find(z => z.zoneId === id)?.offerMembershipIds.includes(offer));
+        return <GoPressable key={offer} testID={"visual-offer-" + offer} accessibilityRole="checkbox" accessibilityState={{ checked }} disabled={busy || inspection.invalid}
+          onPress={() => { try { return apply(setGoVisualOffer(doc, selection, catalog, targets, offer, !checked)); } catch { fail(); } }}
+          style={[button, { flexBasis: "45%", flexGrow: 1, backgroundColor: checked ? gold : "#FFFFFF" }]}>
+          {item.photos[0] && <Image source={{ uri: item.photos[0] }} style={{ height: 72, width: "100%", marginBottom: 6 }} resizeMode="contain" />}
+          <Text style={[labelStyle, { fontWeight: "700" }]}>{item.name}</Text>
+          {item.price !== null && <Text style={labelStyle}>{new Intl.NumberFormat(lang, { style: "currency", currency: item.currency }).format(member?.priceOverride ? member.priceOverride.amountCents / 100 : item.price)}</Text>}
+        </GoPressable>;
+      })}
+    </View>
+    {inspection.issues.length > 0 && !inspection.invalid && <Text accessibilityLiveRegion="polite" style={labelStyle}>
+      {label("Completa o revisa las opciones antes de pedir el presupuesto.", "Complete or review the options before requesting a quote.")}</Text>}
+    {onReview && <GoPressable testID="visual-review" accessibilityRole="button" disabled={busy || !inspection.readyForQuote || !selection.zones.some(z => z.offerMembershipIds.length)}
+      onPress={() => execute(() => onReview(goVisualQuoteIntent(doc, selection, catalog)))} style={[button, { backgroundColor: gold }]}>
+      <Text style={[labelStyle, { fontWeight: "800" }]}>{label("Revisar selección", "Review selection")}</Text>
+    </GoPressable>}
+  </View>;
+}
