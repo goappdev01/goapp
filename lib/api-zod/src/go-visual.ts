@@ -154,6 +154,35 @@ export function goVisualQuoteIntent(doc: GoVisualDocument, input: GoVisualSelect
     scope: doc.scope, targets: check.selection.zones, requiresCanonicalQuote: true as const };
 }
 
+/** One option operation for every client/editor. Single-choice groups replace their previous option. */
+export function setGoVisualOffer(doc: GoVisualDocument, input: GoVisualSelection, catalog: CatalogStructure,
+  zoneIds: readonly string[], offerId: string, enabled: boolean): GoVisualSelection {
+  inspectGoVisualSelection(doc, input, catalog);
+  if (!zoneIds.length || new Set(zoneIds).size !== zoneIds.length) fail("VISUAL_ZONE_SELECTION_INVALID");
+  const rows = new Map(input.zones.map(z => [z.zoneId, [...z.offerMembershipIds]]));
+  for (const zoneId of zoneIds) {
+    const zone = doc.zones.find(z => z.id === zoneId); if (!zone) fail("VISUAL_ZONE_MISSING");
+    if (!visualGroupOffers(doc, zone!.groupIds).includes(offerId)) fail("VISUAL_OFFER_NOT_ALLOWED");
+    const next = new Set(rows.get(zoneId) ?? []);
+    if (enabled) {
+      const visited = new Set<string>(), pending = [...zone!.groupIds];
+      while (pending.length) {
+        const groupId = pending.pop()!; if (visited.has(groupId)) continue; visited.add(groupId);
+        const group = doc.groups.find(g => g.id === groupId)!;
+        const allowed = visualGroupOffers(doc, [groupId]);
+        if (group.max === 1 && allowed.includes(offerId)) allowed.forEach(id => next.delete(id));
+        pending.push(...group.childGroupIds);
+      }
+      next.add(offerId);
+    } else next.delete(offerId);
+    rows.set(zoneId, [...next]);
+  }
+  const selection = { ...input, zones: [...rows].map(([zoneId, offerMembershipIds]) => ({ zoneId, offerMembershipIds })) };
+  const check = inspectGoVisualSelection(doc, selection, catalog);
+  if (check.issues.some(i => zoneIds.includes(i.zoneId) && i.code === "TOO_MANY_CHOICES")) fail("VISUAL_SELECTION_LIMIT_REACHED");
+  return selection;
+}
+
 /** Aspect-fit image transform. Coordinates refer to the image, never letterbox margins or metres. */
 export function visualSurfaceLayout(width: number, height: number, aspectRatio: number) {
   if (![width, height, aspectRatio].every(v => Number.isFinite(v) && v > 0)) fail("VISUAL_VIEWPORT_INVALID");
