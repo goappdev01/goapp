@@ -38,7 +38,7 @@ export function centralConversationFor(userId:string,locale="es-ES"){
     confirmBoard:id=>centralAssistantApi(userId,"/boards/proposal/confirm",{id,confirmed:true,consent:true}),
     cancelBoard:()=>centralAssistantApi(userId,"/boards/proposal/cancel",{consent:true}),
     cloud:{read:()=>centralAssistantApi(userId,"/history"),write:(revision,messages)=>centralAssistantApi(userId,"/history",{consent:true,revision,messages},undefined,"PUT")},
-    speak:(text,onStart,onDone,onError,onPlayback)=>{const prefs={...state.model.speech},epoch=++state.speechEpoch;
+    speak:(text,onStart,onDone,onError,onPlayback,onReading,startAt=0)=>{const prefs={...state.model.speech},epoch=++state.speechEpoch;
       if (speechOwner && speechOwner !== userId) conversations.get(speechOwner)?.model.stopSpeech();
       speechOwner = userId;
       const current = () => speechOwner === userId && epoch === state.speechEpoch;
@@ -56,7 +56,20 @@ export function centralConversationFor(userId:string,locale="es-ES"){
           await Speech.stop();
           if(!current())return;
           if(timed){timed.start(spoken,{...options,rate:state.model.speech.rate},{onStart:()=>{if(current())onStart();},onDone:()=>{if(current())onDone();},onError:()=>finish(onError),onPlayback:status=>{if(current())onPlayback?.(status);}});return;}
-          Speech.speak(spoken,{...options,onStart:()=>{if(current())onStart();},
+          const phrases = typeof Intl.Segmenter === "function"
+            ? Array.from(new Intl.Segmenter(options.language, {granularity:"sentence"}).segment(spoken), part => ({
+              offset: part.index,
+              text: part.segment.trim(),
+            })).filter(part => part.text)
+            : [];
+          Speech.speak(spoken.slice(startAt),{...options,onStart:()=>{if(current())onStart();},
+            onBoundary:(event:unknown)=>{
+              if (!current() || !onReading || !event || typeof event !== "object" || !("charIndex" in event)) return;
+              const { charIndex } = event;
+              if (typeof charIndex !== "number" || !Number.isInteger(charIndex) || charIndex < 0) return;
+              const active = phrases.findLastIndex(phrase => phrase.offset <= startAt + charIndex);
+              if (active >= 0) onReading({phrases,active});
+            },
             onDone:()=>finish(onDone),onStopped:()=>finish(onDone),onError:()=>finish(onError)});
         })).catch(()=>finish(onError));
     },

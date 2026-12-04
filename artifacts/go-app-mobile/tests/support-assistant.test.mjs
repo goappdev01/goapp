@@ -136,6 +136,52 @@ test('contextual GO reviews dictated text before sending it to the action', asyn
  assert.deepEqual(requests,['Apunta una nota corregida']);
 });
 
+test('iPhone keyboard dictation focuses the existing composer once and sends only the edited draft', async () => {
+ const requests=[];
+ const f=fixture(async text=>{requests.push(text);return {answer:'Respuesta de GO'};});
+ f.props.consultation={...f.props.consultation,compactConversation:true,voiceEnabled:false,keyboardDictation:true,reviewVoiceText:true};
+ let tree=f.render();
+ let focusCount=0;
+ input(tree).props.ref.current={focus:()=>{focusCount++;}};
+ tree.props.onShow();
+ assert.equal(focusCount,0,'opening without the voice action leaves the keyboard closed');
+ f.props.listenRequest=42;
+ tree=f.render();
+ tree.props.onShow();
+ tree.props.onShow();
+ assert.equal(focusCount,1);
+ assert.equal(f.voiceStarts,0);
+ const dictate=nodes(tree).find(node=>node.props.accessibilityLabel==='Dictar con el teclado');
+ dictate.props.onPress();
+ assert.equal(focusCount,2);
+ input(tree).props.onChangeText('Borrador dictado');
+ tree=f.render();
+ input(tree).props.onChangeText('Borrador corregido');
+ assert.deepEqual(requests,[]);
+ send(f.render()).props.onPress();
+ await tick();
+ assert.deepEqual(requests,['Borrador corregido']);
+});
+
+test('the native GO request keeps previous text and only extends the draft on recognition', async () => {
+ const requests=[];
+ const f=fixture(async text=>{requests.push(text);return {answer:'Respuesta de GO'};});
+ f.props.listenRequest=43;
+ f.props.consultation={...f.props.consultation,compactConversation:true,voiceEnabled:true,reviewVoiceText:true};
+ let tree=f.render();
+ tree.props.onShow();
+ assert.equal(f.voiceStarts,1);
+ input(tree).props.onChangeText('Buenos días.');
+ f.render();
+ f.receive('Quiero hacer una consulta.');
+ tree=f.render();
+ assert.equal(input(tree).props.value,'Buenos días. Quiero hacer una consulta.');
+ assert.deepEqual(requests,[]);
+ send(tree).props.onPress();
+ await tick();
+ assert.deepEqual(requests,['Buenos días. Quiero hacer una consulta.']);
+});
+
 test('central landscape and keyboard keep a short mirrored dock, hide the expanded footer inside settings',()=>{
  for(const handedness of ['left','right'])for(const landscape of [false,true]){
   const f=fixture(async()=>({answer:'Respuesta'}));f.props.handedness=handedness;if(landscape){f.dimensions.width=844;f.dimensions.height=390;}

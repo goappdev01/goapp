@@ -56,7 +56,7 @@ export interface BookingAssistantProps {
   /** Reuse the same chat inside a host modal that owns the camera lifecycle. */
   embedded?: boolean;
   /** Read-only consultation; no booking/task dispatcher or automatic draft replacement. */
-  consultation?:{scopeKey:string;title:string;sourceText:string;cancelRequest?:number;controls?:React.ReactNode;conversationActions?:React.ReactNode;settings?:React.ReactNode;compactConversation?:boolean;noticeVisible?:boolean;messages?:{id:string|number;role:string;text:string}[];messageAction?:(message:{id:string|number;role:string;text:string})=>React.ReactNode;voiceOptions?:BookingVoiceOptions;voiceEnabled?:boolean;reviewVoiceText?:boolean;errorMessage?:(error:unknown)=>string;onInterrupt?:()=>void;navigationKey?:string;introduction?:string;respond?:(question:string,source:string)=>Promise<{answer:string;draft?:string}>;onAcceptDraft?:(draft:string,baseline:string)=>void;speaking?:boolean;completed?:boolean;pending?:boolean;composerPrefill?:{key:number;text:string};inputMaxLength?:number};
+  consultation?:{scopeKey:string;title:string;sourceText:string;cancelRequest?:number;controls?:React.ReactNode;conversationActions?:React.ReactNode;settings?:React.ReactNode;compactConversation?:boolean;noticeVisible?:boolean;messages?:{id:string|number;role:string;text:string}[];messageAction?:(message:{id:string|number;role:string;text:string})=>React.ReactNode;voiceOptions?:BookingVoiceOptions;voiceEnabled?:boolean;keyboardDictation?:boolean;reviewVoiceText?:boolean;errorMessage?:(error:unknown)=>string;onInterrupt?:()=>void;navigationKey?:string;introduction?:string;respond?:(question:string,source:string)=>Promise<{answer:string;draft?:string}>;onAcceptDraft?:(draft:string,baseline:string)=>void;speaking?:boolean;completed?:boolean;pending?:boolean;composerPrefill?:{key:number;text:string};inputMaxLength?:number};
   uiScale?: "compacto" | "estandar" | "grande";
   visible: boolean;
   listenRequest?: number;
@@ -100,6 +100,7 @@ export function BookingAssistantScreen({
   const [pendingMessage,setPendingMessage]=useState<string|null>(null),pendingRef=useRef<string|null>(null);
   const consultationCurrent=useRef({visible,key:consultation?.scopeKey});consultationCurrent.current={visible,key:consultation?.scopeKey};
   const [input, setInput] = useState("");
+  const composer = useRef<React.ComponentRef<typeof TextInput>>(null);
   useEffect(()=>{if(consultation?.composerPrefill)setInput(consultation.composerPrefill.text);},[consultation?.composerPrefill?.key]);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [voiceAttempt,setVoiceAttempt]=useState(0);
@@ -113,7 +114,18 @@ export function BookingAssistantScreen({
   const [conversationLayout, setConversationLayout] = useState({ width: 0, height: 0 });
   const [conversationMeasurement, setConversationMeasurement] = useState({ height: 0, messages: -1 });
   const voice = useBookingVoice((text, isZone) => {
-    if(consultation){setInput(text);if(!consultation.reviewVoiceText)void consult(text);}
+    if (consultation?.reviewVoiceText) {
+      const draft = [input.trimEnd(), text].filter(Boolean).join(" ");
+      if (draft.length > (consultation.inputMaxLength ?? 2000)) {
+        a.setNotice("El dictado supera el límite del mensaje. Conservamos tu borrador anterior.");
+        return;
+      }
+      setInput(draft);
+      a.setNotice("Revisa el dictado antes de enviarlo.");
+    } else if (consultation) {
+      setInput(text);
+      void consult(text);
+    }
     else if (isZone) {
       a.setPlaceQuery(text);
       a.setPanel("zone");
@@ -277,26 +289,29 @@ export function BookingAssistantScreen({
       : voice.status === "transcribing"
         ? "Transcribiendo…"
         : "";
+  const keyboardDictation = consultation?.keyboardDictation === true;
   const micDisabled =
-    (consultation?.reviewVoiceText && !!a.busy) ||
+    ((keyboardDictation || (consultation?.reviewVoiceText && !consultation.compactConversation)) && !!a.busy) ||
     (!consultation?.compactConversation&&!listening && ((!!a.busy&&!consultation?.onInterrupt) || voice.status === "preparing" || voice.status === "transcribing"));
   const saving = ["Guardando en GO…", "Confirmando reserva…", "Cancelando reserva…"].includes(a.busy);
   const panelState = { ...a, reset };
-  const dock = consultation?.voiceEnabled === false ? (consultation.compactConversation
+  const dock = consultation?.voiceEnabled === false && !keyboardDictation ? (consultation.compactConversation
     ? <GoAiIdentity testID="central-ai-passive-identity" size={goSize} activity={goActivity}/>
     : null) : (
     <View style={consultation?{flexDirection:"row",alignItems:"center"}:[s.dock,{justifyContent:"center"}]}>
                 <GoPressable
                   accessibilityRole="button"
                   accessibilityLabel={
-                    listening ? consultation?.reviewVoiceText ? "Detener escucha y revisar el texto" : "Detener escucha y enviar" : consultation?.compactConversation&&(voice.status==="preparing"||voice.status==="transcribing")?"Interrumpir escucha":"Escuchar con GO"
+                    keyboardDictation ? "Dictar con el teclado" : listening ? consultation?.reviewVoiceText ? "Detener escucha y revisar el texto" : "Detener escucha y enviar" : consultation?.compactConversation&&(voice.status==="preparing"||voice.status==="transcribing")?"Interrumpir escucha":"Escuchar con GO"
                   }
+                  accessibilityHint={keyboardDictation ? "Usa el micrófono del teclado para dictar." : undefined}
                   accessibilityState={{
                     selected: listening,
                     disabled: micDisabled,
                   }}
                   disabled={micDisabled}
                   onPress={() => {
+                    if (keyboardDictation) { composer.current?.focus(); return; }
                     if(consultation?.compactConversation)Keyboard.dismiss();
                     if(consultation?.compactConversation&&(voice.status==="preparing"||voice.status==="transcribing")){voice.abort();consultation.onInterrupt?.();return;}
                     if (listening) return voice.stop();
@@ -327,8 +342,11 @@ export function BookingAssistantScreen({
     <ScreenSurface
       visible={visible}
       onShow={() => {
-        if (!visible || consultation?.voiceEnabled === false || listenRequest === undefined || consumedListenRequest.current === listenRequest) return;
+        if (!visible || listenRequest === undefined || consumedListenRequest.current === listenRequest) return;
         consumedListenRequest.current = listenRequest;
+        if (keyboardDictation) { composer.current?.focus(); return; }
+        if (consultation?.voiceEnabled === false) return;
+        if (consultation) setVoiceAttempt(value => value + 1);
         void voice.start();
       }}
       animationType="slide"
@@ -763,8 +781,12 @@ export function BookingAssistantScreen({
           )}
           <View style={consultation?.compactConversation&&toolsOpen?{display:"none"}:undefined} onLayout={event => setFooterHeight(event.nativeEvent.layout.height)}>
           {consultation?.conversationActions}
+          {keyboardDictation&&keyboardVisible&&<Text style={[s.caption,{marginHorizontal:16,marginBottom:6}]}>
+            Toca el micrófono del teclado. Revisa el texto antes de enviarlo.
+          </Text>}
           <View testID={consultation?"support-assistant-composer":undefined} style={consultation?{marginHorizontal:16,marginBottom:10,padding:6,gap:6,flexDirection:handedness==="left"?"row-reverse":"row",alignItems:"flex-end",borderWidth:1,borderColor:"#b4bdc6",borderRadius:18,backgroundColor:"#fafbfc"}:s.composer}>
             <TextInput
+              ref={composer}
               accessibilityLabel="Solicitud a GO"
               value={input}
               onChangeText={setInput}

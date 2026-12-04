@@ -5,6 +5,10 @@ export type CentralReply={answer:string;bookingContext?:CentralBookingContext;pr
   actualMicroUsd?:number;estimatedMaximumMicroUsd?:number;chargedMicroUsd?:number;remainingMicroUsd?:number}};
 
 export type CentralSpeechPlayback={position:number;duration:number;playing:boolean;seekable:boolean};
+export type CentralSpeechReading = {
+  phrases: readonly { offset: number; text: string }[];
+  active: number;
+};
 export type CentralConversationDependencies={
   read:(key:string)=>Promise<string|null>;write:(key:string,value:string)=>Promise<void>;remove:(key:string)=>Promise<void>;
   respond:(messages:CentralMessage[],signal:AbortSignal)=>Promise<CentralReply>;
@@ -12,7 +16,7 @@ export type CentralConversationDependencies={
   cancelProposal?:()=>Promise<unknown>;
   confirmBoard?:(id:string)=>Promise<Array<{id:string;version:number}>>;
   cancelBoard?:()=>Promise<unknown>;
-  speak:(text:string,onStart:()=>void,onDone:()=>void,onError:()=>void,onPlayback?:(state:CentralSpeechPlayback)=>void)=>void;stop:()=>void;
+  speak:(text:string,onStart:()=>void,onDone:()=>void,onError:()=>void,onPlayback?:(state:CentralSpeechPlayback)=>void,onReading?:(state:CentralSpeechReading)=>void,startAt?:number)=>void;stop:()=>void;
   timedSpeech?:boolean;pause?:()=>Promise<void|"restart">;resume?:()=>Promise<void>;seek?:(seconds:number)=>Promise<void>;setRate?:(rate:number)=>Promise<void>;
   cloud?:{read:()=>Promise<{revision:number;messages:CentralMessage[]}>;
     write:(revision:number,messages:CentralMessage[])=>Promise<{revision:number}>};
@@ -25,6 +29,7 @@ export class CentralConversation{
   messages:CentralMessage[]=[];consent=false;consentReviewed=false;remember=false;voice=true;busy=false;speaking=false;speechPaused=false;speechRestartRequired=false;speechMessageIndex:number|"demo-result"|null=null;speechError="";completed=false;notice="";ready=false;cloudEnabled=false;
   speech=centralSpeechPreferences(null);
   speechPlayback:CentralSpeechPlayback={position:0,duration:0,playing:false,seekable:false};
+  speechReading: CentralSpeechReading | null = null;
   usage={inputTokens:0,outputTokens:0,lastLatencyMs:0,measuredCalls:0};
   proposal:CentralProposal|null=null;submitting=false;
   bookingContext:CentralBookingContext|undefined;
@@ -106,21 +111,29 @@ export class CentralConversation{
   setRemember(value:boolean){if(!this.ready||this.cloudEnabled&&!value)return;this.remember=value;this.persistPreferences();void this.persist();this.change();}
   setVoice(value:boolean){if(!this.ready)return;this.voice=value;if(!value)this.stopSpeech();this.persistPreferences();this.change();}
   setSpeech(value:Partial<CentralSpeechPreferences>){if(!this.ready)return;this.speech=centralSpeechPreferences({...this.speech,...value});this.persistPreferences();this.change();}
-  private startSpeech(text:string,index:number|"demo-result",epoch=this.epoch){
+  private startSpeech(text:string,index:number|"demo-result",epoch=this.epoch,startAt=0){
     this.stopSpeech();this.speechText=text;const token=++this.speechEpoch;this.speechMessageIndex=index;this.speechError="";this.change();
     const current=()=>epoch===this.epoch&&token===this.speechEpoch;
     const end=(failed:boolean)=>{
       if(!current())return;
       if(!failed&&this.speechPlayback.seekable){this.speaking=false;this.speechPaused=true;this.finish();return;}
-      this.speechEpoch++;this.speaking=false;this.speechPaused=false;this.speechRestartRequired=false;this.speechText="";this.speechMessageIndex=null;
+      this.speechEpoch++;this.speaking=false;this.speechPaused=false;this.speechRestartRequired=false;this.speechText="";this.speechMessageIndex=null;this.speechReading=null;
       if(failed){this.speechError="No se pudo reproducir la respuesta. Puedes leerla en el chat.";this.change();}
       else this.finish();
     };
-    this.deps.speak(text,()=>{if(current()){this.speaking=true;this.speechPaused=false;this.change();}},()=>end(false),()=>end(true),state=>{if(current()){this.speechPlayback=state;this.speaking=state.playing;if(state.seekable)this.speechPaused=!state.playing;this.change();}});
+    this.deps.speak(text,()=>{if(current()){this.speaking=true;this.speechPaused=false;this.change();}},()=>end(false),()=>end(true),state=>{if(current()){this.speechPlayback=state;this.speaking=state.playing;if(state.seekable)this.speechPaused=!state.playing;this.change();}},reading=>{
+      if (!current() || (this.speechReading?.phrases === reading.phrases && this.speechReading.active === reading.active)) return;
+      this.speechReading = reading;
+      this.change();
+    },startAt);
   }
   playResponse(index:number){const message=this.messages[index];if(!message||message.role!=="assistant")return;this.startSpeech(message.text,index);}
   playLocalResponse(text:string){if(this.ready&&text.trim())this.startSpeech(text,"demo-result");}
-  stopSpeech(){this.speechEpoch++;this.speaking=false;this.speechPaused=false;this.speechRestartRequired=false;this.speechText="";this.speechPlayback={position:0,duration:0,playing:false,seekable:false};this.speechMessageIndex=null;this.deps.stop();this.change();}
+  playSpeechFromPhrase(index: number) {
+    const phrase = this.speechReading?.phrases[index];
+    if (phrase && this.speechMessageIndex !== null) this.startSpeech(this.speechText, this.speechMessageIndex, this.epoch, phrase.offset);
+  }
+  stopSpeech(){this.speechEpoch++;this.speaking=false;this.speechPaused=false;this.speechRestartRequired=false;this.speechText="";this.speechPlayback={position:0,duration:0,playing:false,seekable:false};this.speechReading=null;this.speechMessageIndex=null;this.deps.stop();this.change();}
   async pauseSpeech(){if(!this.speaking||this.speechMessageIndex===null||!this.deps.pause)return;const token=this.speechEpoch;
     try{const mode=await this.deps.pause();if(token===this.speechEpoch){if(mode==="restart")this.speechEpoch++;this.speaking=false;this.speechPaused=true;this.speechRestartRequired=mode==="restart";this.change();}}
     catch{if(token===this.speechEpoch){this.speechError="Este dispositivo no permite pausar la lectura.";this.change();}}}
