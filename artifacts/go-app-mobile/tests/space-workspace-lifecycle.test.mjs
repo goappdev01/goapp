@@ -17,6 +17,7 @@ rn.Modal = ({ visible, children }) => visible ? children : null;
 rn.Platform = { OS: 'ios' }; rn.StyleSheet = { create: value => value };
 rn.useWindowDimensions = () => ({ width: 390, height: 844 });
 rn.Alert = { alert: (title, text, options) => { calls.push(['alert', title, text]);
+  if(title==='Confirmar resolución'){options?.find(item=>item.text==='Confirmar')?.onPress();return;}
   options?.find(item => item.style === (title === 'Eliminar' && removalDecision === 'cancel' ? 'cancel' : 'destructive'))?.onPress(); } };
 const press = host('Pressable'); rn.Pressable = press;
 const memory = { getItem: async key => data.get(key) ?? null, setItem: async (key, value) => data.set(key, value) };
@@ -62,6 +63,11 @@ const imports = {
     copySpaceMedia:async(user,_uri,name,mimeType,_phase,metadata)=>{const copy={...item,id:'import-'+(++copyCount),name,mimeType,phase:null,...metadata,fileKey:`go-espacios-demo/${user}/import-${copyCount}.mp4`};copiedFiles.set(copy.id,copy);return copy;} },
   './spaceCaptureDraftStore': { spaceCaptureDraftStore: { load: async (user,space) => pendingQueues.get(user+':'+space)??[], save: async (user,space,rows) => {pendingQueues.set(user+':'+space,rows);} } },
   './spaceCaptureQueue': evaluate('components/espacios/spaceCaptureQueue.ts'),
+  'expo-router':{router:{push:()=>{}}},
+  '@/hooks/useSpaceGoActivity':{useSpaceGoActivity:()=>{}},
+  './incidentPresentation':evaluate('components/espacios/incidentPresentation.ts'),
+  './SpaceIncidentStages':{SpaceIncidentStages:()=>null,incidentStage:status=>status==='resuelta'?'solved':['asignada','en_proceso'].includes(status)?'active':'pending'},
+  '../solutions/IncidentSolutionsPanel':{IncidentSolutionsPanel:props=>React.createElement(rn.View,{...props,testID:'space-solutions-panel'})},
   './SpaceFloatingNavigation': { SpaceFloatingNavigation: props => React.createElement(rn.View, { testID: 'navigation', ...props }) },
   './SpaceLoadingState': { SpaceLoadingState: props => React.createElement(rn.View, { testID: 'space-opening-state', ...props }) },
   './GuidedRoomCapture': { GuidedRoomCapture: () => null }, './videoCaptureReview': {},
@@ -119,12 +125,13 @@ test('real workspace routes preserve account, player/library, model and incident
   await flush(()=>render('raul','left'));
   assert.equal(get('space-incidents-controls').contentContainerStyle.at(-1).paddingLeft,80);
   await flush(()=>get('Buscar incidencias del espacio').onChangeText('no match'));
-  assert.equal(registry.has('space-edit-incident-incident'),false);
+  assert.equal(registry.has('space-solutions-incident'),false);
   assert.ok(get('space-incidents-controls'),'filters remain available with an empty result');
   await flush(()=>get('Buscar incidencias del espacio').onChangeText(''));
   await flush(()=>render('raul','right'));
   assert.equal(get('space-incidents-controls').contentContainerStyle.at(-1).paddingRight,80);
-  await flush(() => get('space-edit-incident-incident').onPress());
+  await flush(() => get('space-solutions-incident').onPress());
+  await flush(()=>get('space-solutions-panel').onEditIncident());
   assert.equal(calls.some(call=>call[0]==='model-open'),false,'editing does not need to load the model');
   await flush(() => get('choice-Estado').onChange('resuelta'));
   await flush(() => get('space-save-point').onPress());
@@ -166,7 +173,8 @@ test('real workspace routes preserve account, player/library, model and incident
   const opened = calls.filter(call => call[0] === 'model-open').length;
   await flush(() => get('navigation').onBack());
   await flush(() => get('space-active-orbit').onAction('incidents'));
-  await flush(() => get('space-incident-incident').onPress());
+  await flush(() => get('space-solutions-incident').onPress());
+  await flush(()=>get('space-solutions-panel').onGoToPoint());
   assert.equal(get('real-model-proxy').focusRequest.anchor.versionId, version);
   assert.equal(calls.filter(call => call[0] === 'model-open').length, opened, 'same model stays loaded when returning to its incident');
   await flush(() => get('navigation').onBack()); assert.ok(element.textContent.includes('Grieta'));
@@ -202,7 +210,8 @@ test('real workspace routes preserve account, player/library, model and incident
   assert.equal(registry.has('Visitar '+model.name),false,'version removal survives a fresh mount');
   await flush(() => get('navigation').onBack());
   await flush(() => get('space-active-orbit').onAction('incidents'));
-  await flush(() => get('space-incident-incident').onPress());
+  await flush(() => get('space-solutions-incident').onPress());
+  await flush(()=>get('space-solutions-panel').onGoToPoint());
   assert.equal(get('real-model-proxy').versionId,version,'an incident can still open its retired original version');
   await flush(() => get('navigation').onBack());
   await flush(() => get('navigation').onBack());

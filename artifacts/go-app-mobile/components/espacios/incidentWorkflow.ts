@@ -3,7 +3,7 @@ import type { DemoResponsibleId, IncidentCategory, IncidentHistoryEntry, Inciden
   IncidentStatus, RoomId, SpaceAttachment, SpaceComment, SpaceIncident, SurfaceAnchor } from "./spatialTypes";
 
 export const DEMO_RESPONSIBLES: { id: Exclude<DemoResponsibleId, null>; name: string }[] = [
-  { id: "ana", name: "Ana" }, { id: "leo", name: "Leo" }, { id: "maria", name: "María" },
+  { id: "ana", name: "Responsable 1" }, { id: "leo", name: "Responsable 2" }, { id: "maria", name: "Responsable 3" },
 ];
 export const STATUS_LABELS: Record<IncidentStatus, string> = {
   pendiente: "Pendiente", asignada: "Asignada", en_proceso: "En proceso",

@@ -79,3 +79,9 @@ export function spaceCaptureOrbitPositions(width: number, count: number = SPACE_
       y: layout.centerY + Math.sin(angle) * layout.radius };
   });
 }
+
+/** Compact circle for contextual actions. Existing landing/capture geometry stays unchanged. */
+export function spaceContextOrbitLayout(width:number,count:number) {
+  const diameter=Math.min(80,Math.max(58,width*.21)),radius=Math.min(115,Math.max(86,(width-diameter-16)/2));
+  return {diameter,radius,goDiameter:Math.min(96,2*(radius-diameter/2-5)),centerX:width/2,centerY:radius+diameter/2+8,minHeight:2*radius+diameter+16};
+}

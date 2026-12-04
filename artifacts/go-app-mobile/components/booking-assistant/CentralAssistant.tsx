@@ -5,6 +5,7 @@ import {requestCentralConsent} from "@/lib/centralConsent";
 import {CentralVoiceSettings} from "./CentralVoiceSettings";
 import {centralAssistantApi} from "@/lib/centralAssistant";
 import {onSessionChanged} from "@/lib/sessionEvents";
+import {takeCentralConsultationDraft,type CentralConsultationPrefill} from "@/lib/centralConsultationDraft";
 import {useLanguage} from "@/contexts/LanguageContext";
 import {createDeviceSpeechRecognition,getDeviceSpeechRecognitionSupport} from "@/lib/deviceSpeechRecognition";
 import {BookingAssistantScreen,type BookingAssistantProps} from "./BookingAssistantScreen";
@@ -34,6 +35,15 @@ export type PersonalGoActions = { key: string; title: string; introduction: stri
 export function CentralAssistant({userId,spaceIncidentId,spaceWorkspace,boardId,onOpenBoard,demoBookings,personal,deviceActions,...props}:BookingAssistantProps&{userId:string;spaceIncidentId?:string|null;spaceWorkspace?:boolean;boardId?:string|null;onOpenBoard?:(id:string)=>void;demoBookings?:CentralDemoBookingContext;personal?:PersonalGoActions;deviceActions?:CentralDeviceActions}){
   const {locale}=useLanguage();
   const [cancelRequest,setCancelRequest]=useState(0);
+  const [composerPrefill,setComposerPrefill]=useState<CentralConsultationPrefill>();
+  const composerScope=useRef<string|null>(null);
+  useEffect(()=>{
+    if(!props.visible||personal||boardId||(!spaceWorkspace&&!spaceIncidentId)){composerScope.current=null;setComposerPrefill(undefined);return;}
+    const scope=JSON.stringify([userId,spaceIncidentId??null,!!spaceWorkspace]);
+    if(composerScope.current!==scope){composerScope.current=scope;setComposerPrefill(undefined);}
+    const draft=takeCentralConsultationDraft(userId,{spaceWorkspace,spaceIncidentId});
+    if(draft)setComposerPrefill(draft);
+  },[userId,props.visible,spaceWorkspace,spaceIncidentId,boardId,personal?.key]);
   const [,render]=useReducer(n=>n+1,0),[cloudError,setCloudError]=useState("");
   const model=useMemo(()=>centralConversationFor(userId,locale),[userId,locale]);
   useEffect(()=>{
@@ -83,7 +93,7 @@ export function CentralAssistant({userId,spaceIncidentId,spaceWorkspace,boardId,
     }).catch(error=>{if(current)setCloudError("No se pudo comprobar la disponibilidad de GO IA. Inténtalo de nuevo.");});
     return()=>{current=false;if(active.current.model===model)active.current.visible=false;model.interrupt();localRecognition.abort();};
   },[model,props.visible,userId,personal?.key]);
-  useEffect(()=>{const stop=()=>{deviceFlight.current?.abort();deviceEpoch.current++;demoFlight.current?.abort();model.interrupt();};const off=onSessionChanged(()=>{if(active.current.model===model)active.current.visible=false;setDemoTurn(null);stop();}),app=AppState.addEventListener("change",state=>{if(state!=="active")stop();});return()=>{off();app.remove();stop();};},[model]);
+  useEffect(()=>{const stop=()=>{deviceFlight.current?.abort();deviceEpoch.current++;demoFlight.current?.abort();model.interrupt();};const off=onSessionChanged(()=>{if(active.current.model===model)active.current.visible=false;setDemoTurn(null);composerScope.current=null;setComposerPrefill(undefined);stop();}),app=AppState.addEventListener("change",state=>{if(state!=="active")stop();});return()=>{off();app.remove();stop();};},[model]);
   const interruptConsultation = () => { deviceFlight.current?.abort();deviceEpoch.current++;setDevicePending(false);demoFlight.current?.abort(); model.interrupt(); };
   const interrupt = () => { interruptConsultation(); setCancelRequest(n => n + 1); };
   function showDemoReply(reply: NonNullable<typeof demoTurn>) {
@@ -193,7 +203,7 @@ export function CentralAssistant({userId,spaceIncidentId,spaceWorkspace,boardId,
       </View>
     </View>}
   </View>;
-  return <BookingAssistantScreen {...props} consultation={{scopeKey:"central:"+userId+(personal?":"+personal.key:""),cancelRequest,title:personal?.title??"Conversa con GO",introduction:personal?.introduction??"Conversa sobre cualquier tema. Las reservas requieren revisar y confirmar su propuesta.",navigationKey:"central-assistant",sourceText:"",controls:personal?undefined:controls,conversationActions,settings,compactConversation:true,speaking:model.speaking,completed:model.completed,noticeVisible,
+  return <BookingAssistantScreen key={JSON.stringify([userId,personal?.key??null,boardId??null,spaceIncidentId??null,!!spaceWorkspace])} {...props} consultation={{scopeKey:"central:"+userId+(personal?":"+personal.key:""),cancelRequest,title:personal?.title??"Conversa con GO",introduction:personal?.introduction??"Conversa sobre cualquier tema. Las reservas requieren revisar y confirmar su propuesta.",navigationKey:"central-assistant",sourceText:"",composerPrefill,inputMaxLength:composerPrefill?4000:undefined,controls:personal?undefined:controls,conversationActions,settings,compactConversation:true,speaking:model.speaking,completed:model.completed,noticeVisible,
     messages:personal?undefined:localDeviceTurn ? [{id:"device-query",role:"user",text:localDeviceTurn.question},{id:"device-result",role:"assistant",text:localDeviceTurn.answer}] : localTurn ? [{id:"demo-query",role:"user",text:localTurn.question},{id:"demo-result",role:"assistant",text:localTurn.answer}] : model.messages.map((m,i)=>({...m,id:i})),
     messageAction:personal?undefined:message=>message.id==="device-result" ? <GoPressable testID="central-ai-replay-device" accessibilityRole="button" accessibilityLabel="Escuchar de nuevo esta respuesta" onPress={replayDevice} style={{minWidth:48,minHeight:48,alignSelf:"flex-start",justifyContent:"center"}}><Feather name="volume-2" size={22} color="#174D3C"/></GoPressable> : message.id==="demo-result" ? <View style={{gap:8}}>{localTurn?.suggestions.map(suggestion=><GoPressable key={suggestion.businessId}
       testID={`central-ai-demo-booking-${suggestion.businessId}`} accessibilityRole="button" disabled={demoPending} onPress={()=>demo?.open(suggestion)} style={{padding:12,borderWidth:1,borderColor:"#a9ceb5",borderRadius:10}}>

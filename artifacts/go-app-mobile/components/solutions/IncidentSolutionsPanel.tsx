@@ -1,7 +1,17 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Linking, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Linking, Modal, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as Clipboard from 'expo-clipboard';
+import { router } from 'expo-router';
+import { KeyboardAwareScrollViewCompat as ScrollView } from '../KeyboardAwareScrollViewCompat';
+import { useGoNoteKeyboard } from '@/hooks/useGoNoteKeyboard';
+import { stageCentralConsultationDraft } from '@/lib/centralConsultationDraft';
+import { configureGoModuleSession, invalidateGoModuleSession, stageGoModuleRequest, type GoModuleActionKind } from '@/lib/goModuleHandoff';
+import { readGoLog, subscribeGoLog, getGoLogSnapshot } from '@/lib/goLogStore';
+import type { GoEntry } from '../AgendaOperativa';
+import { SpaceOrbitWheel } from '../espacios/SpaceOrbitWheel';
+import { GoShoppingNote } from '../notes/GoShoppingNote';
+import { openShoppingView, runShoppingOperation } from '@/lib/shoppingNoteStore';
+import { prepareSolutionShoppingCommand, type SolutionShoppingPreparation } from '@/lib/solutions/goSolutionCommercial';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GoPressable } from '../ui/GoPressable';
 import { GoNavigationHand } from '../ui/GoNavigationHand';
@@ -13,14 +23,16 @@ import { captureAuthIdentity } from '@/lib/authSession';
 import { getAdminAccess } from '@/data/adminAccess';
 import { onSessionChanged } from '@/lib/sessionEvents';
 import { createSolutionRepository } from '@/lib/solutions/solutionRepository';
-import { demonstrationSolution, offerTotal, safeCommercialUrl, solutionAiPrompt, solutionId,
+import { offerTotal, safeCommercialUrl, solutionAiPrompt, solutionId,
   type IncidentSolution, type ProductOffer, type SolutionFile, type SolutionResource, type SolutionScope, type UsualProvider } from '@/lib/solutions/solutionContract';
 
 const repository = createSolutionRepository(AsyncStorage);
-type Incident = { id: string; title: string; description: string; status: string };
+type Incident = { id:string;title:string;description:string;status:string;responsibleId?:string|null;plannedFor?:string|null;dueOn?:string|null;
+  attachments?:{id:string;name:string;mimeType:string;fileKey:string}[];anchor?:{point?:{x:number;y:number;z:number};surfaceId?:string} };
 type Props = { scope: SolutionScope; incident: Incident; onStatus: (status: 'en_proceso' | 'resuelta') => Promise<boolean>;
-  onClose: () => void; onExit: () => void; onGoAi: () => void };
-type Page = 'solutions' | 'proposal' | 'resource' | 'offer' | 'providers' | 'ai';
+  onClose: () => void; onExit: () => void; onGoAi: () => void; aiIncidentId?:string;
+  onExecuteGo?:(token:string)=>void; onGoToPoint?:()=>void; onEditIncident?:()=>void };
+type Page = 'solutions' | 'proposal' | 'resource' | 'offer' | 'providers' | 'ai' | 'materials' | 'execute' | 'tracking';
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
 const confirm = (title: string, message: string) => new Promise<boolean>(resolve => Alert.alert(title, message,
   [{ text: 'Cancelar', style: 'cancel', onPress: () => resolve(false) }, { text: 'Confirmar', onPress: () => resolve(true) }],
@@ -33,8 +45,16 @@ const numeric = (value: string): number | null => {
 };
 
 /** Shared solution UI; incident mutation remains in each module's authenticated existing gateway. */
-export function IncidentSolutionsPanel({ scope, incident, onStatus, onClose, onExit, onGoAi }: Props) {
+export function IncidentSolutionsPanel({ scope, incident, onStatus, onClose, onExit, onGoAi, aiIncidentId, onExecuteGo, onGoToPoint, onEditIncident }: Props) {
   const insets = useSafeAreaInsets(), hand = useContext(GoNavigationHand);
+  const keyboard=useGoNoteKeyboard(true);
+  const [shoppingOpen,setShoppingOpen]=useState(false),[shoppingId,setShoppingId]=useState<string|undefined>();
+  const shoppingPrepared=useRef<SolutionShoppingPreparation|null>(null);
+  const [details,setDetails]=useState(false),[expanded,setExpanded]=useState<string|null>(null);
+  const [actionKind,setActionKind]=useState<GoModuleActionKind>('contact'),[observations,setObservations]=useState(''),[includeLocation,setIncludeLocation]=useState(false);
+  const [actuation,setActuation]=useState(incident.plannedFor??''),[responsible,setResponsible]=useState(''),[reminders,setReminders]=useState<number[]>([]);
+  const [photos,setPhotos]=useState<string[]>([]),[goRows,setGoRows]=useState<GoEntry[]>([]);
+
   const [file, setFile] = useState<SolutionFile | null>(null), [activeId, setActiveId] = useState('');
   const [page, setPage] = useState<Page>('solutions'), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false), [ready, setReady] = useState(false), [providers, setProviders] = useState<UsualProvider[]>([]);
@@ -53,7 +73,7 @@ export function IncidentSolutionsPanel({ scope, incident, onStatus, onClose, onE
   const live = useRef(true), lock = useRef(false);
   useEffect(() => {
     let current = true; live.current = true;
-    const off = onSessionChanged(() => { live.current = false; setReady(false); setFile(null); setProviders([]); onClose(); });
+    const off = onSessionChanged(() => { live.current = false; setReady(false); setFile(null); setProviders([]); invalidateGoModuleSession(); onClose(); });
     void authorized().then(ok => {
       if (!ok) throw Error('La sesión ha cambiado.');
       return Promise.all([repository.load(scope), repository.providers(scope.userId, scope.organizationId)]);
@@ -76,6 +96,44 @@ export function IncidentSolutionsPanel({ scope, incident, onStatus, onClose, onE
     const saved = await repository.save(next, file!.revision, authorized);
     if (live.current) setFile(saved); return saved;
   };
+  useEffect(()=>{let mounted=true;void readGoLog().then(rows=>{if(mounted)setGoRows(rows);}).catch(()=>{if(mounted)setError('No se pudo consultar el seguimiento de GO.');});
+    const off=subscribeGoLog(()=>{if(mounted)setGoRows(getGoLogSnapshot());});return()=>{mounted=false;off();};},[]);
+  const actions=goRows.filter(row=>row.ownerUserId===scope.userId && row.moduleOrigin?.userId===scope.userId
+    && row.moduleOrigin.source?.spaceId===scope.spaceId && row.moduleOrigin.source?.incidentId===scope.incidentId
+    && row.moduleOrigin.source?.versionId===scope.versionId);
+  const askAi=()=>run(async()=>{
+    const context=[solutionAiPrompt(incident.title,incident.description.slice(0,1800)),
+      active?'Propuesta actual: '+active.title+' · '+active.description.slice(0,600):'',
+      'Seguimiento: '+actions.slice(0,3).map(row=>(row.moduleOrigin?.evidence==='channel_opened'?'Canal abierto, envío sin confirmar':row.estado)+' · '+(row.dateISO||'Sin fecha')).join('; '),
+      'Actuación: '+(actuation||'por concretar')+'; plazo: '+(deadline||incident.dueOn||'por concretar')].filter(Boolean).join('\n');
+    stageCentralConsultationDraft(scope.userId,context,aiIncidentId);onGoAi();
+  });
+  const prepareShopping=()=>run(async()=>{
+    const taskScope={userId:scope.userId,context:'live:ADMIN'},isActive=()=>live.current;
+    if(!active?.resources.some(r=>r.kind==='material')){setShoppingOpen(true);return;}
+    let command=shoppingPrepared.current;
+    if(!command){
+      const view=await openShoppingView(taskScope,isActive);
+      if(!view.entry){setShoppingOpen(true);return;}
+      command=prepareSolutionShoppingCommand({source:scope,solutionId:active.id,resources:active.resources,
+        destination:{scope:taskScope,organizationId:scope.organizationId,listId:view.entry.id,revision:view.entry.note!.revision},operationId:solutionId(),preparedOn:today()});
+      shoppingPrepared.current=command;
+    }
+    const saved=await runShoppingOperation(taskScope,isActive,command.command,command.listId);
+    if(!await authorized())throw Error('La sesión ha cambiado.');
+    const link={listId:saved.id,operationId:command.command.operationId,attribution:command.attribution};
+    await store({...file!,shoppingLinks:[...(file!.shoppingLinks??[]).filter(row=>row.operationId!==link.operationId),link]});
+    setShoppingId(saved.id);setShoppingOpen(true);setNotice('Materiales preparados. Compra sin realizar.');
+  });
+  const executeGo=(dispatchPurchase=false)=>actionKind==='purchase'&&!dispatchPurchase?prepareShopping():run(async()=>{
+    configureGoModuleSession(scope.userId);
+    const token=stageGoModuleRequest({userId:scope.userId,origin:{module:'spaces',spaceId:scope.spaceId,incidentId:scope.incidentId,versionId:scope.versionId,...(active?{solutionId:active.id}:{})},
+      kind:actionKind,problem:{title:incident.title,description:incident.description},solution:active?{title:active.title,description:active.description}:undefined,
+      observations,materials:active?.resources.filter(r=>r.kind==='material'),deadline:deadline||incident.dueOn||null,plannedFor:actuation||null,responsibleName:responsible,reminderMinutes:reminders,
+      location:includeLocation?{label:'Punto de la incidencia',surfaceId:incident.anchor?.surfaceId,point:incident.anchor?.point,calibratedMeters:false}:undefined,
+      selectedAttachments:(incident.attachments??[]).filter(p=>photos.includes(p.id)),consent:{location:includeLocation,attachments:photos.length>0}});
+    if(onExecuteGo)onExecuteGo(token);else{onClose();router.push({pathname:'/',params:{goModuleRequest:token}});}
+  });
   const updateProposal = async (next: IncidentSolution) => {
     await store({ ...file!, proposals: file!.proposals.map(p => p.id === next.id ? next : p) });
   };
@@ -86,19 +144,18 @@ export function IncidentSolutionsPanel({ scope, incident, onStatus, onClose, onE
       origin: previous?.origin ?? (fromAi ? 'go-ai-reviewed' : 'manual'), resources: previous?.resources ?? [], offers: previous?.offers ?? [],
       selectedOfferIds: previous?.selectedOfferIds ?? [], budget: budget.trim(), management: management.trim(),
       deadline: deadline || null, createdAt: previous?.createdAt ?? new Date().toISOString() };
-    await store({ ...file!, proposals: previous ? file!.proposals.map(p => p.id === row.id ? row : p) : [...file!.proposals, row] });
+    await store({ ...file!, selectedId:file!.selectedId??row.id, proposals: previous ? file!.proposals.map(p => p.id === row.id ? row : p) : [...file!.proposals, row] });
     setActiveId(row.id); setPage('solutions'); setNotice('Solución guardada en este dispositivo.');
   });
   const edit = (p?: IncidentSolution) => {
     setEditingId(p?.id ?? null); setTitle(p?.title ?? ''); setDescription(p?.description ?? ''); setBudget(p?.budget ?? '');
-    setManagement(p?.management ?? ''); setDeadline(p?.deadline ?? ''); setFromAi(p?.origin === 'go-ai-reviewed'); setPage('proposal');
+    setManagement(p?.management ?? ''); setDeadline(p?.deadline ?? ''); setFromAi(p?.origin === 'go-ai-reviewed'); setDetails(false); setPage('proposal');
   };
   const select = () => run(async () => {
     if (!active) return;
     // Keep the proposal even when the incident update fails. Never claim yellow/green until gateway confirms.
     await store({ ...file!, selectedId: active.id, confirmed: null });
-    if (!await onStatus('en_proceso')) throw Error('La propuesta se conserva. No se confirmó el cambio de estado; puedes reintentar.');
-    setNotice('Solución elegida · gestión iniciada.');
+    setNotice('Solución elegida.');
   });
   const resolve = () => run(async () => {
     if (!file?.selectedId) throw Error('Elige primero la solución aplicada.');
@@ -121,6 +178,7 @@ export function IncidentSolutionsPanel({ scope, incident, onStatus, onClose, onE
   const mayDiscard = () => !dirty ? Promise.resolve(true) : confirm('Salir del borrador', 'Los cambios sin guardar de este formulario no se conservarán.');
   const back = async () => {
     if (busy) return;
+    if (keyboard.isActive()) { if(!await keyboard.dismiss())setError('Pulsa Listo para ocultar el teclado.');return; }
     if (!await mayDiscard()) return;
     if (page === 'solutions') onClose(); else setPage('solutions');
   };
@@ -131,6 +189,8 @@ export function IncidentSolutionsPanel({ scope, incident, onStatus, onClose, onE
       multiline={multiline} maxLength={multiline ? 6000 : 500} placeholderTextColor="#607b91" style={[styles.input, multiline && { minHeight: 86, textAlignVertical: 'top' }]} /></View>;
   const state = incidentPresentation(incident.status);
   return <Modal visible animationType="slide" onRequestClose={() => { void back(); }}>
+    {shoppingOpen&&<GoShoppingNote visible scope={{userId:scope.userId,context:'live:ADMIN'}} ready={ready} handedness={hand}
+      initialListId={shoppingId} onClose={()=>setShoppingOpen(false)}/>}
     <KeyboardAvoidingView style={[styles.screen, { paddingTop: insets.top + 12, paddingBottom: insets.bottom }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={styles.header}><Text accessibilityRole="header" style={styles.title}>Incidencias / Soluciones</Text>
@@ -140,13 +200,26 @@ export function IncidentSolutionsPanel({ scope, incident, onStatus, onClose, onE
         {!!notice && <Text accessibilityLiveRegion="polite" style={styles.note}>{notice}</Text>}
         {!ready && !error && <Text accessibilityLiveRegion="polite" style={styles.note}>Abriendo soluciones…</Text>}
         {page === 'solutions' && <>
-          {file?.proposals.map(p => <View key={p.id} style={[styles.card, active?.id === p.id && { borderColor: '#1685d1', borderWidth: 2 }]}>
-            <Text style={styles.subtitle}>{p.title}{file.selectedId === p.id ? ' · Elegida' : ''}</Text>
-            <Text style={styles.note}>{p.origin === 'demonstration' ? 'Ejemplo de demostración · no es una propuesta de GO IA ni una oferta real' : p.origin === 'go-ai-reviewed' ? 'Propuesta de GO IA incorporada y revisada por el usuario' : 'Propuesta manual'}</Text>
-            <Text style={styles.text}>{p.description}</Text>
-            <View style={styles.row}>{action('Consultar', () => setActiveId(p.id))}{action('Editar', () => edit(p))}</View>
+          {file?.proposals.map(p=><View key={p.id} style={[styles.card,file.selectedId===p.id&&{borderColor:'#1685d1'}]}>
+            <GoPressable testID={'solution-card-'+p.id} onPress={()=>{setActiveId(p.id);setExpanded(expanded===p.id?null:p.id);}} style={{minHeight:46,justifyContent:'center'}}>
+              <Text style={styles.subtitle}>{p.title}{file.selectedId===p.id?' · Elegida':''}</Text>
+              <Text style={styles.note}>{p.origin==='demonstration'?'Ejemplo':p.origin==='go-ai-reviewed'?'GO IA · revisada':'Propuesta'}{p.deadline?' · '+p.deadline.split('-').reverse().join('/'):''}</Text>
+            </GoPressable>
+            {expanded===p.id&&<><Text style={styles.text}>{p.description}</Text><View style={styles.row}>
+              {action('Elegir',select,'solution-select')}{action('Editar',()=>edit(p))}{action('Ejecutar GO',()=>setPage('execute'),'solution-execute')}
+            </View></>}
           </View>)}
-          {active && <View style={styles.card}>
+          <SpaceOrbitWheel variant="context" testPrefix="solution-orbit" busy={!ready||busy}
+            actions={[{id:'manual',label:'Proponer',icon:'edit-3'},{id:'execute',label:'Ejecutar GO',icon:'send'},{id:'materials',label:'Materiales',icon:'shopping-bag'},{id:'tracking',label:'Seguimiento',icon:'activity'}]}
+            onAction={id=>{if(id==='manual')edit();else if(id==='execute')setPage('execute');else if(id==='materials')setPage('materials');else setPage('tracking');}}
+            onGoAi={()=>{void askAi();}} />
+          <View style={[styles.dock,hand==='left'?{paddingLeft:80}:{paddingRight:80}]}>
+            {file?.selectedId&&incident.status!=='resuelta'&&action('Confirmar resolución',resolve,'solution-resolve')}
+            <View style={styles.row}>{onGoToPoint&&action('Ir al punto',onGoToPoint)}{onEditIncident&&action('Editar incidencia',onEditIncident)}</View>
+          </View>
+        </>}
+        {page==='materials'&&<>
+                    {active && <View style={styles.card}>
             <Text style={styles.subtitle}>Recursos · {active.title}</Text>
             {active.resources.map(r => <View key={r.id} style={styles.card}>
               <Text style={styles.label}>{({ material: 'Material', tool: 'Herramienta', professional: 'Profesional' })[r.kind]} · {r.name}</Text>
@@ -172,25 +245,45 @@ export function IncidentSolutionsPanel({ scope, incident, onStatus, onClose, onE
             {!!active.management && <Text style={styles.text}>Gestiones: {active.management}</Text>}
             {!!active.deadline && <Text style={styles.text}>Plazo: {active.deadline.split('-').reverse().join('/')}</Text>}
           </View>}
-          <View style={[styles.dock, hand === 'left' ? { paddingLeft: 80 } : { paddingRight: 80 }]}>
-            {action('Proponer solución', () => edit(), 'solution-new')}
-            {action('Solicitar propuestas a GO IA', () => setPage('ai'), 'solution-ai')}
-            {action('Mis proveedores habituales', () => { setEditingId(null); setPage('providers'); }, 'solution-providers')}
-            {action('Cargar ejemplo para Miguel', () => run(async () => {
-              const prior = file!.proposals.find(p => p.origin === 'demonstration');
-              if (prior) { setActiveId(prior.id); return; }
-              const proposal = demonstrationSolution(); await store({ ...file!, proposals: [...file!.proposals, proposal] }); setActiveId(proposal.id);
-            }), 'solution-example')}
-            {active && incident.status !== 'resuelta' && action('Elegir solución · iniciar gestión', select, 'solution-select')}
-            {file?.selectedId && incident.status !== 'resuelta' && action('Confirmar resolución', resolve, 'solution-resolve')}
-          </View>
+
+          {!active&&<Text style={styles.note}>Añade o elige una solución.</Text>}
+          {active&&action('Preparar en GO Compras',()=>{setActionKind('purchase');setPage('execute');},'solution-shopping')}
+          {action('Mis proveedores',()=>{setEditingId(null);setPage('providers');})}
+          {active&&action('Añadir recurso',()=>{setResourceName('');setRequirements('');setQuantity('1');setUnit('unidad');setPage('resource');},'solution-resource-new')}
+        </>}
+        {page==='execute'&&<>
+          {active&&<Text style={styles.subtitle}>{active.title}</Text>}
+          <SpaceChoicePicker label="Acción" value={actionKind} onChange={v=>setActionKind(v as GoModuleActionKind)} options={[
+            {value:'contact',label:'Enviar un GO'},{value:'professional',label:'Solicitar profesional'},{value:'call',label:'Llamar'},
+            {value:'quote',label:'Pedir presupuesto'},{value:'purchase',label:'Materiales · GO Compras'},{value:'service',label:'Solicitar servicio'},{value:'schedule',label:'Programar actuación'}]} />
+          <Text style={styles.note}>Destinatario y responsable: selección en GO.</Text>
+          {<SpaceDateControl label="Actuación" value={actuation} onChange={setActuation} open={dateOpen} onToggle={()=>setDateOpen(v=>!v)} onClose={()=>setDateOpen(false)} optional/>}
+          {action('Más opciones',()=>setDetails(v=>!v))}
+          {details&&<>{input('Observaciones (opcional)',observations,setObservations,true)}
+            <SpaceChoicePicker label="Responsable" value={responsible} onChange={setResponsible} options={[{value:'',label:'Por concretar'},{value:'Mi cuenta',label:'Mi cuenta'}]}/>
+            <Text style={styles.label}>Recordar antes</Text><View style={styles.row}>{[15,60,1440].map(n=><View key={n}>{action((reminders.includes(n)?'✓ ':'')+(n===1440?'1 día':n===60?'1 hora':'15 min'),()=>setReminders(rows=>rows.includes(n)?rows.filter(i=>i!==n):[...rows,n]))}</View>)}</View>
+            {action(includeLocation?'Ubicación incluida':'Incluir ubicación del punto',()=>setIncludeLocation(v=>!v))}
+            {(incident.attachments??[]).filter(a=>a.mimeType.startsWith('image/')).map(a=><View key={a.id}>{action((photos.includes(a.id)?'✓ ':'')+a.name,()=>setPhotos(rows=>rows.includes(a.id)?rows.filter(id=>id!==a.id):[...rows,a.id]))}</View>)}
+          </>}
+          {!!photos.length&&<Text style={styles.note}>Revisa el envío de fotografías en el canal elegido; todavía no se han enviado.</Text>}
+          <View style={[styles.dock,hand==='left'?{paddingLeft:80}:{paddingRight:80}]}>{action(actionKind==='purchase'?'Abrir GO Compras':'Continuar en GO',()=>executeGo(),'solution-go-open')}{actionKind==='purchase'&&action('Solicitar compra con GO',()=>executeGo(true),'solution-purchase-request')}</View>
+        </>}
+        {page==='tracking'&&<>
+          {actions.map(row=><View key={row.id} style={styles.card}>
+            <Text style={styles.subtitle}>{row.intentLabel||'GO'} · {row.contactName||'Mi cuenta'}</Text>
+            <Text style={styles.text}>{row.assignedTo||'Responsable por concretar'} · {row.dateISO?row.dateISO.split('-').reverse().join('/'):'Fecha por concretar'}</Text>
+            <Text style={styles.note}>{row.deleted?'Retirado':row.estado==='rechazado'?'Cancelado':row.moduleOrigin?.evidence==='channel_opened'?'Canal abierto · envío sin confirmar':row.moduleOrigin?.evidence==='scheduled'?'Programado en GO':'Guardado en GO'} · {row.estado}</Text>
+            {!!row.dateISO&&row.dateISO<today()&&row.estado==='pendiente'&&<Text style={styles.error}>Fecha prevista vencida</Text>}
+          </View>)}
+          {!actions.length&&<Text style={styles.note}>Aún no hay acciones registradas.</Text>}
+          {action('Seguimiento con GO',()=>setPage('execute'))}
         </>}
         {page === 'proposal' && <>
           {input('Nombre de la solución', title, setTitle)}{input('Propuesta', description, setDescription, true)}
-          {input('Presupuesto y fuente (opcional)', budget, setBudget, true)}{input('Gestiones realizadas o pendientes', management, setManagement, true)}
+          {action('Más detalles',()=>setDetails(v=>!v))}{details&&<>{input('Presupuesto y fuente (opcional)', budget, setBudget, true)}{input('Gestiones realizadas o pendientes', management, setManagement, true)}
           <SpaceDateControl label="Plazo de la solución" value={deadline} onChange={setDeadline} optional open={dateOpen}
             onToggle={() => setDateOpen(v => !v)} onClose={() => setDateOpen(false)} />
-          {!editingId && action(fromAi ? 'Origen: GO IA revisada' : 'Origen: manual', () => setFromAi(v => !v))}
+          {!editingId && action(fromAi ? 'Origen: GO IA revisada' : 'Origen: manual', () => setFromAi(v => !v))}</>}
           <View style={styles.dock}>{action('Guardar solución', saveProposal, 'solution-save')}</View>
         </>}
         {page === 'resource' && active && <>
@@ -237,19 +330,9 @@ export function IncidentSolutionsPanel({ scope, incident, onStatus, onClose, onE
             setProviders(rows); setEditingId(null); setProviderName(''); setWebsite(''); setPreferences(''); setNotice('Proveedor guardado en este dispositivo.');
           }), 'solution-provider-save')}
         </>}
-        {page === 'ai' && <>
-          <Text style={styles.subtitle}>Propuestas con GO IA</Text>
-          <Text selectable style={styles.text}>{solutionAiPrompt(incident.title, incident.description)}</Text>
-          <Text style={styles.note}>Pega la consulta en GO IA. Enviarla usa el presupuesto autorizado de IA. Revisa la respuesta y añádela como propuesta; no se ejecutan compras ni reparaciones.</Text>
-          {action('Copiar consulta y abrir GO IA', () => run(async () => { await Clipboard.setStringAsync(solutionAiPrompt(incident.title, incident.description)); onGoAi(); }), 'solution-ai-open')}
-          {action('Incorporar propuesta revisada', () => { edit(); setFromAi(true); })}
-        </>}
-        {page === 'solutions' && active && <View style={[styles.dock, hand === 'left' ? { paddingLeft: 80 } : { paddingRight: 80 }]}>
-          {action('Añadir material, herramienta o profesional', () => { setResourceName(''); setRequirements(''); setQuantity('1'); setUnit('unidad'); setPage('resource'); }, 'solution-resource-new')}
-        </View>}
-        <Text style={styles.note}>Soluciones y proveedores guardados en este dispositivo y cuenta.</Text>
       </ScrollView>
-      <SpaceFloatingNavigation screenKey="solutions" disabled={busy} onBack={() => { void back(); }} onExit={() => { if (!busy) void mayDiscard().then(ok => { if (ok) onExit(); }); }} />
+      {keyboard.visible&&<GoPressable testID="solution-keyboard-done" busy={keyboard.dismissing} onPress={async()=>{if(!await keyboard.dismiss())setError('No se pudo ocultar el teclado. Puedes reintentar.');}} style={[styles.button,{marginHorizontal:16,marginBottom:8}]}><Text style={styles.buttonText}>Listo · ocultar teclado</Text></GoPressable>}
+      <SpaceFloatingNavigation keyboardDismiss={false} screenKey="solutions" disabled={busy} onBack={() => { void back(); }} onExit={() => { if (keyboard.isActive()) {void keyboard.dismiss();return;} if (!busy) void mayDiscard().then(ok => { if (ok) onExit(); }); }} />
     </KeyboardAvoidingView>
   </Modal>;
 }

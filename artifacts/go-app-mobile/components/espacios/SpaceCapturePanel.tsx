@@ -1,3 +1,6 @@
+import { useSpaceGoActivity } from '@/hooks/useSpaceGoActivity';
+import { SpaceIncidentStages,incidentStage,type IncidentStage } from './SpaceIncidentStages';
+import { router } from 'expo-router';
 import React, { useCallback, useContext, useEffect, useRef, useState } from "react";
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ActivityIndicator, Alert, BackHandler, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
@@ -87,6 +90,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
   const [modelState, setModelState] = useState<"loading" | "ready" | "error">("loading");
   const [slowModel, setSlowModel] = useState(false);
   const [modelLoadingLabel, setModelLoadingLabel] = useState("Cargando modelo privado…");
+  const [stageFilter,setStageFilter]=useState<IncidentStage|null>(null);
   const [solutionIncidentId, setSolutionIncidentId] = useState<string | null>(null);
   const solutionCommands = useRef(new Map<string, { requestId: string; record: ModelIncidentRecord }>());
   const [modelIncidents, setModelIncidents] = useState<HostedModelIncident[]>([]);
@@ -1115,7 +1119,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
     <View style={{ height: viewportHeight, overflow: 'hidden', borderRadius: immersive ? 0 : 12, backgroundColor: '#132139' }}>
       {visualMode === 'mesh' ? <SpaceModelReview sourceUrl={review.modelUrl} spaceId={selected.id} versionId={review.versionId} initialCamera={review.initialCamera}
         clearSelectionToken={pointClearToken} focusRequest={focusRequest}
-        savedIncidents={modelIncidents.filter(row => row.space_id === selected.id && row.record?.spatialAnchor?.versionId === review.versionId && validSpatialAnchor(row.record.spatialAnchor))
+        savedIncidents={modelIncidents.filter(row => row.space_id === selected.id && (!stageFilter||incidentStage(row.record.status)===stageFilter) && row.record?.spatialAnchor?.versionId === review.versionId && validSpatialAnchor(row.record.spatialAnchor))
           .map(row => ({ id: row.id, status: row.record.status, anchor: row.record.spatialAnchor }))}
         dom={{ useExpoDOMWebView: false, scrollEnabled: false, bounces: false, onMessage: onModelMessage,
           style: { width: '100%', height: viewportHeight }, containerStyle: { width: '100%', height: viewportHeight } }} />
@@ -1158,19 +1162,8 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => { void back(); return true; });
     return () => subscription.remove();
   }, [visible, back]);
-  if (visible && initializedAccount.current !== userId && !error) return <View style={StyleSheet.absoluteFill}>
-    <SpaceLoadingState />
-    <SpaceFloatingNavigation screenKey="opening" backLabel="Volver a GO" onBack={onExit} onExit={onExit} />
-  </View>;
-  // One module surface. Route changes hide it without tearing down the selected
-  // space, form or native viewer, unlike the former independent capture Modal.
-  const solutionRow = modelIncidents.find(row => row.id === solutionIncidentId && row.space_id === selected?.id);
-  return <View style={[StyleSheet.absoluteFill, { display: visible ? 'flex' : 'none', backgroundColor: '#fff' }]}>
-    {visible && solutionRow && selected && <IncidentSolutionsPanel key={userId+':'+selected.id+':'+solutionRow.id}
-      scope={{ userId, organizationId: null, spaceId: selected.id, incidentId: solutionRow.id, versionId: solutionRow.record.spatialAnchor.versionId }}
-      incident={solutionRow.record} onClose={() => setSolutionIncidentId(null)} onExit={() => { setSolutionIncidentId(null); onExit(); }}
-      onGoAi={() => { setSolutionIncidentId(null); onGoAi(); }}
-      onStatus={async status => {
+  const updateSolutionStatus=async(solutionRow:HostedModelIncident,status:'en_proceso'|'resuelta')=>{
+        if(!selected)return false;
         const spaceId = selected.id;
         if (!isActive(userId, spaceId)) return false;
         if (solutionRow.record.status === status) return true;
@@ -1183,7 +1176,25 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
         if (!isActive(userId, spaceId)) return false;
         setModelIncidents(current => [saved, ...current.filter(row => row.id !== saved.id)]);
         return true;
-      }} />}
+
+  };
+  useSpaceGoActivity(visible?userId:null,selected?.id??null,modelIncidents.filter(row=>row.space_id===selected?.id).map(row=>({id:row.id,status:row.record.status,versionId:row.record.spatialAnchor.versionId,updatedAt:row.record.updatedAt})),
+    async id=>{const row=modelIncidents.find(row=>row.id===id);return row?updateSolutionStatus(row,'en_proceso'):false;},()=>setError('El GO está registrado. No se pudo actualizar la incidencia.'));
+  if (visible && initializedAccount.current !== userId && !error) return <View style={StyleSheet.absoluteFill}>
+    <SpaceLoadingState />
+    <SpaceFloatingNavigation screenKey="opening" backLabel="Volver a GO" onBack={onExit} onExit={onExit} />
+  </View>;
+  // One module surface. Route changes hide it without tearing down the selected
+  // space, form or native viewer, unlike the former independent capture Modal.
+  const solutionRow = modelIncidents.find(row => row.id === solutionIncidentId && row.space_id === selected?.id);
+  return <View style={[StyleSheet.absoluteFill, { display: visible ? 'flex' : 'none', backgroundColor: '#fff' }]}>
+    {visible && solutionRow && selected && <IncidentSolutionsPanel key={userId+':'+selected.id+':'+solutionRow.id}
+      scope={{ userId, organizationId: null, spaceId: selected.id, incidentId: solutionRow.id, versionId: solutionRow.record.spatialAnchor.versionId }}
+      incident={solutionRow.record} onExecuteGo={token=>{setSolutionIncidentId(null);router.push({pathname:'/',params:{goModuleRequest:token}});}}
+      onGoToPoint={()=>{setSolutionIncidentId(null);void goToIncident(solutionRow);}} onEditIncident={()=>{setSolutionIncidentId(null);void editModelIncident(solutionRow);}}
+      onClose={() => setSolutionIncidentId(null)} onExit={() => { setSolutionIncidentId(null); onExit(); }}
+      onGoAi={() => { setSolutionIncidentId(null); onGoAi(); }}
+      onStatus={status=>updateSolutionStatus(solutionRow,status)} />}
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}
       style={[styles.screen, { paddingTop: insets.top + (immersive ? 0 : 12),
         paddingBottom: insets.bottom + (immersive ? 0 : 12), paddingHorizontal: immersive || capturePage === 'workspace' || capturePage === 'home' ? 0 : 16,
@@ -1255,7 +1266,8 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
             <Text style={{ color: '#17365f', fontSize: 15, fontWeight: '700' }}>Tarifas y contratación</Text></Pressable>
         </View>
       </View> : capturePage === 'incidents' && selected ? <View style={{ flex: 1, gap: 8 }}>
-        <Text style={styles.heading}>Incidencias / Soluciones</Text><ScrollView testID="space-incidents-list" ref={pageScroll}
+        <Text style={styles.heading}>Incidencias / Soluciones</Text>
+        <SpaceIncidentStages statuses={modelIncidents.filter(row=>row.space_id===selected.id).map(row=>row.record.status)} value={stageFilter} onChange={setStageFilter}/><ScrollView testID="space-incidents-list" ref={pageScroll}
         onScroll={event => { scrollOffsets.current.incidents = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={100}
         onContentSizeChange={() => pageScroll.current?.scrollTo({ y: scrollOffsets.current.incidents ?? 0, animated: false })}
         style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', gap: 10 }} keyboardShouldPersistTaps="handled">
@@ -1266,15 +1278,11 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
               : (b.record.updatedAt ?? '').localeCompare(a.record.updatedAt ?? ''))
           .map(row => <View key={row.id} testID={`space-incident-card-${row.id}`} style={[styles.videoCard,
             { borderLeftWidth: 5, borderLeftColor: incidentPresentation(row.record.status).color }]}>
-            <Text style={styles.fileText}>#{row.record.number} · {row.record.title}</Text>
-            <Text style={styles.note}>{incidentPresentation(row.record.status).label} · {STATUS_LABELS[row.record.status]} · {row.record.plannedFor?.split('-').reverse().join('/') ?? 'Sin fecha'}</Text>
-            <Text style={styles.note}>{localModels.find(model => model.versionId === row.record.spatialAnchor.versionId)?.name ?? 'Reconstrucción asociada'}</Text>
-            <View style={styles.videoActions}><Pressable testID={`space-incident-${row.id}`} onPress={() => goToIncident(row)} style={[styles.small,styles.videoAction]}>
-              <Text style={styles.buttonText}>Ir al punto</Text></Pressable>
-              <Pressable testID={`space-edit-incident-${row.id}`} onPress={() => editModelIncident(row)} style={[styles.small,styles.videoAction]}>
-                <Text style={styles.buttonText}>Ver y editar</Text></Pressable>
-              <Pressable testID={'space-solutions-'+row.id} onPress={() => setSolutionIncidentId(row.id)} style={[styles.small, styles.videoAction]}>
-                <Text style={styles.buttonText}>Soluciones y materiales</Text></Pressable></View>
+            <Pressable testID={'space-solutions-'+row.id} onPress={()=>setSolutionIncidentId(row.id)} style={{minHeight:70,justifyContent:'center',gap:5}}>
+              <Text style={styles.fileText}>#{row.record.number} · {row.record.title}</Text>
+              <Text style={styles.note}>{incidentPresentation(row.record.status).label} · {row.record.responsibleId?'Mi cuenta':'Sin responsable'}</Text>
+              <Text style={styles.note}>{row.record.plannedFor?'Actuación '+row.record.plannedFor.split('-').reverse().join('/'):'Concretar próxima actuación'}</Text>
+            </Pressable>
           </View>)}
       </ScrollView>
       <ScrollView testID="space-incidents-controls" style={{ flexGrow: 0, flexShrink: 1, maxHeight: windowHeight * 0.45 }}

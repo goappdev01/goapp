@@ -5,12 +5,12 @@ import { Feather } from "@expo/vector-icons";
 import { GoAiIdentity } from "@/components/ai/GoAiIdentity";
 import { SpaceOrbitLabel, useSpaceOrbitTypography } from './SpaceOrbitLabel';
 import { spaceCaptureOrbitLayout, spaceCaptureOrbitPositions,
-  spaceOrbitLayout, spaceOrbitPositions } from "./spaceOrbit";
+  spaceContextOrbitLayout, spaceOrbitLayout, spaceOrbitPositions } from "./spaceOrbit";
 
 type OrbitAction = { id: string; label: string; icon: React.ComponentProps<typeof Feather>["name"] };
 type Props = {
   actions: readonly OrbitAction[];
-  variant: "landing" | "capture";
+  variant: "landing" | "capture" | "context";
   onAction: (id: string) => void | Promise<unknown>;
   onGoAi: () => void;
   badgeCounts?: Record<string, number>;
@@ -24,9 +24,10 @@ export function SpaceOrbitWheel({ actions, variant, onAction, onGoAi, badgeCount
   const window = useWindowDimensions();
   const [size, setSize] = useState({ width: window.width, height: window.height });
   const width = size.width;
-  const isCapture = variant === "capture";
-  const layout = isCapture ? spaceCaptureOrbitLayout(width) : spaceOrbitLayout(width, size.height);
-  const stations = isCapture ? spaceCaptureOrbitPositions(width, actions.length) : spaceOrbitPositions(width, size.height);
+  const isContext = variant === "context";
+  const isCapture = variant === "capture" || isContext;
+  const layout = isContext ? spaceContextOrbitLayout(width, actions.length) : isCapture ? spaceCaptureOrbitLayout(width) : spaceOrbitLayout(width, size.height);
+  const stations = isContext ? actions.map((action,index) => {const a=-Math.PI/2+index*2*Math.PI/actions.length;return {...action,x:layout.centerX+Math.cos(a)*layout.radius,y:layout.centerY+Math.sin(a)*layout.radius};}) : isCapture ? spaceCaptureOrbitPositions(width, actions.length) : spaceOrbitPositions(width, size.height);
   const diameter = layout.diameter;
   const typography = useSpaceOrbitTypography(diameter, actions.map(action => action.label));
   const stageStyle = isCapture
@@ -64,7 +65,7 @@ export function SpaceOrbitWheel({ actions, variant, onAction, onGoAi, badgeCount
       </Pressable>;
     })}
     <Pressable testID={`${testPrefix}-go`} accessibilityRole="button"
-      accessibilityLabel="Hablar o escribir a GO IA" onPress={onGoAi}
+      accessibilityLabel="Hablar o escribir a GO IA" busy={busy} disabled={busy} onPress={onGoAi}
       style={{ position: "absolute", left: layout.centerX - layout.goDiameter / 2,
         top: layout.centerY - layout.goDiameter / 2, width: layout.goDiameter,
         height: layout.goDiameter, borderRadius: layout.goDiameter / 2,

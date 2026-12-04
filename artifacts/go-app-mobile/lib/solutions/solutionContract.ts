@@ -18,6 +18,7 @@ export type IncidentSolution = {
 };
 export type SolutionFile = {
   version: 1; scope: SolutionScope; revision: number; proposals: IncidentSolution[];
+  shoppingLinks?: {listId:string;operationId:string;attribution:import('./goSolutionCommercial').SolutionShoppingAttribution}[];
   selectedId: string | null; confirmed: { at: string; userId: string; solutionId: string } | null;
 };
 export type CommercialSearchRequest = { resource: SolutionResource; providers: UsualProvider[]; country: string };
@@ -61,6 +62,9 @@ export function validateOffer(offer: ProductOffer) {
 export function validateSolutionFile(file: SolutionFile, scope: SolutionScope) {
   if (file.version !== 1 || !sameSolutionScope(file.scope, scope) || !Number.isSafeInteger(file.revision) || file.revision < 0
     || !Array.isArray(file.proposals)) throw Error('No se pudo verificar el registro. Los datos se conservan.');
+  if(file.shoppingLinks?.some(link=>!link.listId||!link.operationId||link.attribution.userId!==scope.userId
+    ||link.attribution.organizationId!==scope.organizationId||link.attribution.spaceId!==scope.spaceId||link.attribution.incidentId!==scope.incidentId
+    ||link.attribution.modelVersionId!==scope.versionId))throw Error('No se pudo verificar el vínculo con Compras.');
   const ids = new Set<string>();
   for (const p of file.proposals) {
     if (!p.id || ids.has(p.id) || !p.title.trim() || !['manual', 'go-ai-reviewed', 'demonstration'].includes(p.origin)
