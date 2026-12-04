@@ -13,9 +13,9 @@ const SPACE = '5111d445-783c-44e4-be07-0360014ae4af';
 test('recovery requires official ownership, preserves exact originals and isolates partial, duplicate and conflicting uploads', async () => {
   const root = await mkdtemp(join(tmpdir(), 'go-salon-recovery-'));
   let calls = 0;
-  const handler = createLocalSpaceRecoveryMiddleware({ root, fetch: async (url, options) => {
+  const handler = createLocalSpaceRecoveryMiddleware({ apiBase: 'https://dev-api.example/api', root, fetch: async (url, options) => {
     calls++;
-    assert.equal(url, 'https://goapp-api-production.up.railway.app/api/supabase/admin/spaces/private-captures');
+    assert.equal(url, 'https://dev-api.example/api/supabase/admin/spaces/private-captures');
     return new Response(JSON.stringify({ spaces: options.headers.Authorization === 'Bearer owner' ? [{ id: SPACE }] : [] }));
   } });
   const server = http.createServer((req, res) => handler(req, res, () => { res.writeHead(404); res.end(); }));

@@ -7,6 +7,7 @@ const { homedir } = require('node:os');
 const { createHash, randomBytes } = require('node:crypto');
 const { Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
+const { privateSpacesUrl } = require('./local-space-api.cjs');
 const PREFIX = '/_go-spaces-local/recover/';
 const SPACE = '5111d445-783c-44e4-be07-0360014ae4af';
 function createLocalSpaceRecoveryMiddleware(options = {}) {
@@ -21,7 +22,7 @@ function createLocalSpaceRecoveryMiddleware(options = {}) {
     if (typeof auth !== 'string' || !/^Bearer [A-Za-z0-9._~-]+$/.test(auth)) return json(res, 401, { error: 'Vuelve a iniciar sesión.' });
     let staging, lock;
     try {
-      const verified = await fetcher('https://goapp-api-production.up.railway.app/api/supabase/admin/spaces/private-captures',
+      const verified = await fetcher(privateSpacesUrl(options.apiBase),
         { headers: { Authorization: auth }, signal: AbortSignal.timeout(15000) });
       if (!verified.ok) return json(res, [401, 403].includes(verified.status) ? verified.status : 503, { error: 'No se pudo comprobar el acceso privado.' });
       const payload = await verified.json();

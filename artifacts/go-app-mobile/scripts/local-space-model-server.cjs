@@ -5,6 +5,7 @@ const { createReadStream } = require('node:fs');
 const { join } = require('node:path');
 const { homedir } = require('node:os');
 const { createHash, randomBytes } = require('node:crypto');
+const { privateSpacesUrl } = require('./local-space-api.cjs');
 const PREFIX = '/_go-spaces-local/';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const defaultRoot = () => join(process.env.LOCALAPPDATA || join(homedir(), '.local', 'share'), 'GO Espacios', 'models');
@@ -64,7 +65,7 @@ function createLocalSpaceModelMiddleware(options = {}) {
     try {
       let raw = ''; for await (const chunk of req) { raw += chunk.toString(); if (raw.length > 4096) throw Error('Body too large'); }
       const input = raw ? JSON.parse(raw) : {};
-      const response = await fetcher('https://goapp-api-production.up.railway.app/api/supabase/admin/spaces/private-captures',
+      const response = await fetcher(privateSpacesUrl(options.apiBase),
         { headers: { Authorization: auth }, signal: AbortSignal.timeout(15000) });
       if (!response.ok) { json(res, [401, 403].includes(response.status) ? response.status : 503,
         { error: 'No se pudo verificar el acceso al espacio.' }); return; }

@@ -1,4 +1,5 @@
 'use dom';
+import { incidentPresentation } from './incidentPresentation';
 
 import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
@@ -311,7 +312,7 @@ export default function SpaceScene({ incidents, provisionalAnchor, focusRequest,
       ring.position.copy(point.addScaledVector(normal, 0.045));
       ring.userData = { incidentId }; world.scene.add(ring); markers.push(ring);
     };
-    incidents.forEach(incident => addMarker(incident.anchor, incident.status === "resuelta" ? 0x3bd396 : 0xffb53e, incident.id));
+    incidents.forEach(incident => addMarker(incident.anchor, incidentPresentation(incident.status).numeric, incident.id));
     if (provisionalAnchor) addMarker(provisionalAnchor, 0x5aaaff);
     markerRef.current = markers;
     return () => {

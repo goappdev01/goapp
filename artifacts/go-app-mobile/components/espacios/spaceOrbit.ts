@@ -3,7 +3,7 @@ export const SPACE_ORBIT_ACTIONS = [
   { id: "capture", label: "Capturar espacio", icon: "video" },
   { id: "videos", label: "Vídeos", icon: "film" },
   { id: "plan", label: "Planos", icon: "map" },
-  { id: "incidents", label: "Incidencias", icon: "alert-circle" },
+  { id: "incidents", label: "Incidencias / Soluciones", icon: "alert-circle" },
   { id: "photos", label: "Fotografías", icon: "image" },
   { id: "documents", label: "Documentos", icon: "file-text" },
   { id: "calendar", label: "Calendario", icon: "calendar" },
@@ -15,7 +15,7 @@ export const SPACE_CAPTURE_ORBIT_ACTIONS = [
 ] as const;
 
 /** Labels are deliberate whole-word lines, never an arbitrary wrap inside a word. */
-export const spaceOrbitLabelLines = (label: string) => label.trim().split(/\s+/);
+export const spaceOrbitLabelLines = (label: string) => label.includes(' / ') ? [label.split(' / ')[0], '/ ' + label.split(' / ').slice(1).join(' / ')] : label.trim().split(/\s+/);
 
 export type SpaceOrbitAction = typeof SPACE_ORBIT_ACTIONS[number]["id"];
 export type SpaceViewMode = "landing" | "spaces" | "plans" | "model" | "plan" | "photos";

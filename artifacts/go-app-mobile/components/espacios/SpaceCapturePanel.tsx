@@ -14,6 +14,8 @@ import { cacheHostedMedia, createPrivateCaptureSpace, loadHostedCaptureMedia, lo
   prepareSpaceSplat, spaceSplatStatus,
   type HostedModelIncident, type ModelIncidentRecord, type PrivateCaptureSpace,
   type SpaceReconstructionJob } from "./goSpaceGateway";
+import { IncidentSolutionsPanel } from '../solutions/IncidentSolutionsPanel';
+import { incidentPresentation } from './incidentPresentation';
 import SpaceModelReview from "./SpaceModelReview.dom";
 import SpaceSplatReview from "./SpaceSplatReview.dom";
 import { SpaceDateControl } from "./SpaceDateControl";
@@ -85,6 +87,8 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
   const [modelState, setModelState] = useState<"loading" | "ready" | "error">("loading");
   const [slowModel, setSlowModel] = useState(false);
   const [modelLoadingLabel, setModelLoadingLabel] = useState("Cargando modelo privado…");
+  const [solutionIncidentId, setSolutionIncidentId] = useState<string | null>(null);
+  const solutionCommands = useRef(new Map<string, { requestId: string; record: ModelIncidentRecord }>());
   const [modelIncidents, setModelIncidents] = useState<HostedModelIncident[]>([]);
   const [focusRequest, setFocusRequest] = useState<{ token: number; anchor: SpatialAnchorV2 } | null>(null);
   const [point, setPoint] = useState<SpatialAnchorV2 | null>(null);
@@ -1075,7 +1079,11 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
             onChange={value => setPointResponsible(value || null)} />
           <SpaceChoicePicker compact label="Estado" value={pointStatus}
             options={INCIDENT_STATUSES.map(value => ({ value, label: STATUS_LABELS[value] }))}
-            onChange={value => setPointStatus(value as ModelIncidentRecord["status"])} /></View>
+            onChange={value => {
+              if (value !== 'resuelta' || pointStatus === 'resuelta') setPointStatus(value as ModelIncidentRecord['status']);
+              else Alert.alert('Confirmar resolución', '¿Has comprobado que la incidencia está solucionada?', [
+                { text: 'Cancelar', style: 'cancel' }, { text: 'Confirmar', onPress: () => setPointStatus('resuelta') }]);
+            }} /></View>
           <View style={styles.row}>
             <Pressable disabled={busy} onPress={() => attachPointPhoto(true)} style={styles.button}>
               <Text style={styles.buttonText}>Tomar foto</Text></Pressable>
@@ -1156,7 +1164,26 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
   </View>;
   // One module surface. Route changes hide it without tearing down the selected
   // space, form or native viewer, unlike the former independent capture Modal.
+  const solutionRow = modelIncidents.find(row => row.id === solutionIncidentId && row.space_id === selected?.id);
   return <View style={[StyleSheet.absoluteFill, { display: visible ? 'flex' : 'none', backgroundColor: '#fff' }]}>
+    {visible && solutionRow && selected && <IncidentSolutionsPanel key={userId+':'+selected.id+':'+solutionRow.id}
+      scope={{ userId, organizationId: null, spaceId: selected.id, incidentId: solutionRow.id, versionId: solutionRow.record.spatialAnchor.versionId }}
+      incident={solutionRow.record} onClose={() => setSolutionIncidentId(null)} onExit={() => { setSolutionIncidentId(null); onExit(); }}
+      onGoAi={() => { setSolutionIncidentId(null); onGoAi(); }}
+      onStatus={async status => {
+        const spaceId = selected.id;
+        if (!isActive(userId, spaceId)) return false;
+        if (solutionRow.record.status === status) return true;
+        const key = solutionRow.id+':'+solutionRow.revision+':'+status;
+        let command = solutionCommands.current.get(key);
+        if (!command) { const now = new Date().toISOString(); command = { requestId: newId(),
+          record: { ...solutionRow.record, status, updatedAt: now, resolvedAt: status === 'resuelta' ? now : null } };
+          solutionCommands.current.set(key, command); }
+        const saved = await saveModelIncident(userId, spaceId, command.record, command.requestId, solutionRow.revision);
+        if (!isActive(userId, spaceId)) return false;
+        setModelIncidents(current => [saved, ...current.filter(row => row.id !== saved.id)]);
+        return true;
+      }} />}
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}
       style={[styles.screen, { paddingTop: insets.top + (immersive ? 0 : 12),
         paddingBottom: insets.bottom + (immersive ? 0 : 12), paddingHorizontal: immersive || capturePage === 'workspace' || capturePage === 'home' ? 0 : 16,
@@ -1228,7 +1255,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
             <Text style={{ color: '#17365f', fontSize: 15, fontWeight: '700' }}>Tarifas y contratación</Text></Pressable>
         </View>
       </View> : capturePage === 'incidents' && selected ? <View style={{ flex: 1, gap: 8 }}>
-        <Text style={styles.heading}>Incidencias</Text><ScrollView testID="space-incidents-list" ref={pageScroll}
+        <Text style={styles.heading}>Incidencias / Soluciones</Text><ScrollView testID="space-incidents-list" ref={pageScroll}
         onScroll={event => { scrollOffsets.current.incidents = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={100}
         onContentSizeChange={() => pageScroll.current?.scrollTo({ y: scrollOffsets.current.incidents ?? 0, animated: false })}
         style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', gap: 10 }} keyboardShouldPersistTaps="handled">
@@ -1238,14 +1265,16 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
             : incidentOrder === 'date' ? (a.record.plannedFor ?? '9999').localeCompare(b.record.plannedFor ?? '9999')
               : (b.record.updatedAt ?? '').localeCompare(a.record.updatedAt ?? ''))
           .map(row => <View key={row.id} testID={`space-incident-card-${row.id}`} style={[styles.videoCard,
-            { borderLeftWidth: 5, borderLeftColor: row.record.status === 'resuelta' ? '#15945b' : '#d69a19' }]}>
+            { borderLeftWidth: 5, borderLeftColor: incidentPresentation(row.record.status).color }]}>
             <Text style={styles.fileText}>#{row.record.number} · {row.record.title}</Text>
-            <Text style={styles.note}>{STATUS_LABELS[row.record.status]} · {row.record.plannedFor?.split('-').reverse().join('/') ?? 'Sin fecha'}</Text>
+            <Text style={styles.note}>{incidentPresentation(row.record.status).label} · {STATUS_LABELS[row.record.status]} · {row.record.plannedFor?.split('-').reverse().join('/') ?? 'Sin fecha'}</Text>
             <Text style={styles.note}>{localModels.find(model => model.versionId === row.record.spatialAnchor.versionId)?.name ?? 'Reconstrucción asociada'}</Text>
             <View style={styles.videoActions}><Pressable testID={`space-incident-${row.id}`} onPress={() => goToIncident(row)} style={[styles.small,styles.videoAction]}>
               <Text style={styles.buttonText}>Ir al punto</Text></Pressable>
               <Pressable testID={`space-edit-incident-${row.id}`} onPress={() => editModelIncident(row)} style={[styles.small,styles.videoAction]}>
-                <Text style={styles.buttonText}>Ver y editar</Text></Pressable></View>
+                <Text style={styles.buttonText}>Ver y editar</Text></Pressable>
+              <Pressable testID={'space-solutions-'+row.id} onPress={() => setSolutionIncidentId(row.id)} style={[styles.small, styles.videoAction]}>
+                <Text style={styles.buttonText}>Soluciones y materiales</Text></Pressable></View>
           </View>)}
       </ScrollView>
       <ScrollView testID="space-incidents-controls" style={{ flexGrow: 0, flexShrink: 1, maxHeight: windowHeight * 0.45 }}
