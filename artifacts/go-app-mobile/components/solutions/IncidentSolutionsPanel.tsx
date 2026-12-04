@@ -107,9 +107,21 @@ export function IncidentSolutionsPanel({ scope, incident, onStatus, onClose, onE
     await store({ ...file, confirmed: { at: new Date().toISOString(), userId: scope.userId, solutionId: file.selectedId } });
     setNotice('Resolución confirmada.');
   });
+  const proposalBefore = file?.proposals.find(p => p.id === editingId);
+  const providerBefore = providers.find(p => p.id === editingId);
+  const resourceBefore = active?.resources.find(r => r.id === resourceId);
+  const dirty = page === 'proposal' ? JSON.stringify([title, description, budget, management, deadline, fromAi])
+    !== JSON.stringify([proposalBefore?.title ?? '', proposalBefore?.description ?? '', proposalBefore?.budget ?? '',
+      proposalBefore?.management ?? '', proposalBefore?.deadline ?? '', proposalBefore?.origin === 'go-ai-reviewed'])
+    : page === 'resource' ? !!(resourceName || requirements || quantity !== '1' || unit !== 'unidad')
+    : page === 'offer' ? !!(supplier || price || shipping || url || source || availability || delivery || affiliate
+      || quantity !== '1' || currency !== 'EUR' || product !== resourceBefore?.name || requirements !== resourceBefore?.requirements)
+    : page === 'providers' ? JSON.stringify([providerName, website, preferences]) !== JSON.stringify([
+      providerBefore?.name ?? '', providerBefore?.website ?? '', providerBefore?.preferences ?? '']) : false;
+  const mayDiscard = () => !dirty ? Promise.resolve(true) : confirm('Salir del borrador', 'Los cambios sin guardar de este formulario no se conservarán.');
   const back = async () => {
     if (busy) return;
-    if (['proposal','resource','offer'].includes(page) && !await confirm('Salir del borrador', 'Los cambios sin guardar de este formulario no se conservarán.')) return;
+    if (!await mayDiscard()) return;
     if (page === 'solutions') onClose(); else setPage('solutions');
   };
   const action = (label: string, onPress: () => void | Promise<unknown>, testID?: string) => <GoPressable testID={testID}
@@ -237,7 +249,7 @@ export function IncidentSolutionsPanel({ scope, incident, onStatus, onClose, onE
         </View>}
         <Text style={styles.note}>Soluciones y proveedores guardados en este dispositivo y cuenta.</Text>
       </ScrollView>
-      <SpaceFloatingNavigation screenKey="solutions" disabled={busy} onBack={() => { void back(); }} onExit={() => { if (!busy) void confirm('Cerrar GO Espacios', 'Los cambios sin guardar no se conservarán.').then(ok => { if (ok) onExit(); }); }} />
+      <SpaceFloatingNavigation screenKey="solutions" disabled={busy} onBack={() => { void back(); }} onExit={() => { if (!busy) void mayDiscard().then(ok => { if (ok) onExit(); }); }} />
     </KeyboardAvoidingView>
   </Modal>;
 }

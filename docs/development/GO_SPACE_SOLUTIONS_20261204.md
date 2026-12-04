@@ -70,7 +70,7 @@ el contrato de ofertas de reparación con fuente/fecha/envío; no activa ofertas
 
 ## Validación
 
-- 28 pruebas dirigidas de núcleo/UI, colores, geometría orbital y calendario existente.
+- 29 pruebas dirigidas de núcleo/UI, colores, geometría orbital y calendario existente.
 - 1 prueba del destino API explícito; 10 pruebas de regresión de incidencias locales, identidad de superficies, cámara y
   acceso privado/caducidad de modelos; 1 prueba de conservación de vídeos.
 - TypeScript móvil sin errores.

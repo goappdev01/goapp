@@ -108,3 +108,12 @@ test('comparison editor saves supplied evidence, computes totals and attaches a 
   assert.equal((await f.repository.load(f.scope)).proposals[0].selectedOfferIds.length, 1);
   assert.equal(f.calls.status.length, 0); await f.close();
 });
+test('standard Close exits directly after saving, but lets the user keep an unsaved proposal', async () => {
+  const f = await fixture();
+  await f.settle(() => f.get('navigation').onExit()); assert.equal(f.calls.exited, 1); assert.equal(f.calls.alerts.length, 0);
+  await f.settle(() => f.get('solution-new').onPress());
+  await f.settle(() => f.text('Nombre de la solución').onChangeText('Borrador por conservar'));
+  await f.settle(() => f.get('navigation').onBack()); assert.equal(f.calls.alerts.length, 1);
+  await f.settle(() => f.calls.alerts.at(-1).buttons[0].onPress());
+  assert.equal(f.text('Nombre de la solución').value, 'Borrador por conservar'); await f.close();
+});
