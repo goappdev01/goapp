@@ -164,7 +164,7 @@ import {
 } from "@/hooks/useReceptionCountdown";
 import { MessagesScreen } from "@/components/MessagesScreen";
 import { CentralPersonalActions } from "@/components/booking-assistant/CentralPersonalActions";
-import { createCentralDeviceActions } from "@/lib/centralDeviceActions";
+import { createCentralCardActions } from "@/lib/centralCardActions";
 import type { NoteActionsPresenter } from "@/components/notes/GoNoteEditor";
 import type { ShoppingActionsPresenter } from "@/components/notes/GoShoppingNote";
 import { GOChatScreen } from "@/components/GOChatScreen";
@@ -4210,7 +4210,7 @@ function HomeScreenContent() {
   const centralDeviceActions = useMemo(() => {
     const scope = noteIdentity.scope;
     if (!scope) return undefined;
-    return { key: scope.userId + ":" + scope.context, run: createCentralDeviceActions(scope, () => {
+    return { key: scope.userId + ":" + scope.context, ...createCentralCardActions(scope, () => {
       const current = noteIdentityRef.current;
       return centralDeviceVisible.current && AppState.currentState === "active" && current.ready
         && current.scope?.userId === scope.userId && current.scope.context === scope.context;
