@@ -1,4 +1,5 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request, type RequestHandler } from "express";
+import { requireAdmin, requireAdminPermission } from "../middleware/requireAdmin";
 import { bearerHeader, supabaseRequest } from "../lib/supabase";
 
 const router: IRouter = Router();
@@ -12,11 +13,16 @@ async function identity(authorization: string | undefined): Promise<string | nul
   return typeof user.id === "string" ? user.id : null;
 }
 
-router.get("/", async (req, res) => {
-  const context = String(req.query.context ?? "");
-  if (!contextPattern.test(context)) { res.status(400).json({ error: "Contexto de Compras inválido." }); return; }
+const requireShoppingAdmin = (contextOf: (req: Request) => unknown): RequestHandler => (req, res, next) => {
+  if (contextOf(req) !== "live:ADMIN") return next();
+  return requireAdmin(req, res, () => requireAdminPermission("admin.access")(req, res, next));
+};
+
+router.get("/", requireShoppingAdmin(req => req.query.context), async (req, res) => {
+  const context = req.query.context;
+  if (typeof context !== "string" || !contextPattern.test(context)) { res.status(400).json({ error: "Contexto de Compras inválido." }); return; }
   try {
-    const owner = await identity(req.header("authorization"));
+    const owner = res.locals.adminUserId || await identity(req.header("authorization"));
     if (!owner) { res.status(401).json({ error: "Inicia sesión para sincronizar Compras." }); return; }
     const query = new URLSearchParams({ select: "revision,lists,active_list_id", user_id: `eq.${owner}`, context: `eq.${context}`, limit: "1" });
     const response = await supabaseRequest(`/rest/v1/go_shopping_snapshots?${query}`, { headers: bearerHeader(req.header("authorization")) });
@@ -28,7 +34,7 @@ router.get("/", async (req, res) => {
   } catch { res.status(503).json({ error: "No se pudo consultar Compras en Supabase." }); }
 });
 
-router.put("/", async (req, res) => {
+router.put("/", requireShoppingAdmin(req => req.body?.context), async (req, res) => {
   const input = req.body as { context?: unknown; expectedRevision?: unknown; lists?: unknown; activeListId?: unknown } | undefined;
   const context = input?.context;
   if (typeof context !== "string" || !contextPattern.test(context) || !Number.isSafeInteger(input?.expectedRevision)
@@ -37,7 +43,7 @@ router.put("/", async (req, res) => {
     res.status(400).json({ error: "Datos de Compras inválidos." }); return;
   }
   try {
-    const owner = await identity(req.header("authorization"));
+    const owner = res.locals.adminUserId || await identity(req.header("authorization"));
     if (!owner) { res.status(401).json({ error: "Inicia sesión para guardar Compras." }); return; }
     const ids = new Set<string>();
     if (input.lists.some((row: unknown) => {
@@ -49,6 +55,15 @@ router.put("/", async (req, res) => {
         || entry.note?.shopping?.version !== 1;
     }) || input.activeListId != null && !ids.has(input.activeListId as string)) {
       res.status(400).json({ error: "La lista no pertenece a esta cuenta o contexto." }); return;
+    }
+    if (context !== "live:ADMIN" && input.lists.some(row => {
+      const doc = row.note.shopping;
+      return doc.favorite !== undefined || doc.budget !== undefined
+        || Array.isArray(doc.items) && doc.items.some((item: unknown) =>
+          !!item && typeof item === "object" && "intent" in item);
+    })) {
+      res.status(403).json({ error: "Estas opciones de Compras requieren acceso ADMIN." });
+      return;
     }
     const response = await supabaseRequest("/rest/v1/rpc/go_shopping_save", { method: "POST",
       headers: { ...bearerHeader(req.header("authorization")), "Content-Type": "application/json" },

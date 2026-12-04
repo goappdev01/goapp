@@ -191,10 +191,10 @@ test('the actual RECUÉRDAME save awaits persistence, requests the native flow a
  const create=all.find(node=>ts.isVariableDeclaration(node)&&node.name.getText(ast)==='createReminder').initializer.getText(ast);
  for(const denied of [false,true]){
   const f=alarmFixture(),toasts=[],closed=[];await f.start();if(denied)f.state.permission={granted:false,canAskAgain:false,ios:{status:1}};
-  const context={exports:{},reminderSaveLock:{current:false},remindTime:'19:00',noteIdentityRef:{current:{ready:true,scope:alarmScope}},
+  const context={...f.module('lib/goAlarmEntry.ts'),...f.module('lib/unifiedNotes.ts'),exports:{},reminderSaveLock:{current:false},remindTitle:'',remindTime:'19:00',noteIdentityRef:{current:{ready:true,scope:alarmScope}},
    userGoPhone:'',makeUid:()=> 'standalone-created',remindDateLabel:'13/10/2035',remindDateISO:'2035-10-13',remindText:'PRIVATE STANDALONE TEXT',remindAlertType:'discreta',t:value=>value,
    assertTaskUser:f.module('lib/goTaskAccess.ts').assertTaskUser,updateGoLog:f.store.updateGoLog,getGoLogSnapshot:f.store.getGoLogSnapshot,setGoLog(){},
-   setRemindOpen:value=>closed.push(value),setRemindText(){},setRemindTime(){},setRemindPreset(){},showToast:(...args)=>toasts.push(args),
+   setRemindSaving(){},setRemindTitle(){},setRemindOpen:value=>closed.push(value),setRemindText(){},setRemindTime(){},setRemindPreset(){},showToast:(...args)=>toasts.push(args),
    refreshNativeTaskReminders:f.runtime.refreshNativeTaskReminders,describeReminders:f.reminders.describeReminders,recordAlarmReconciliation:f.journal.recordAlarmReconciliation,Platform:{OS:'ios'}};
   vm.runInNewContext(ts.transpileModule('exports.create='+create,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,context);
   await Promise.all([context.exports.create(),context.exports.create()]);const rows=await f.store.readGoLog();

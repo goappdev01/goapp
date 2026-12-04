@@ -57,6 +57,8 @@ import { getTaskUser, assertTaskUser } from "@/lib/goTaskAccess";
 import { isNativeReminderTask } from "@/lib/goNativeReminderScheduler";
 import { describeReminders } from "@/lib/goTaskReminders";
 import { recordAlarmReconciliation } from "@/lib/goAlarmIncidents";
+import { createCentralOrganizerActions } from "@/lib/centralOrganizerActions";
+import { buildAlarmEntry, saveAlarmEntry } from "@/lib/goAlarmEntry";
 import { isNativeTaskScopeActive, suspendNativeTaskReminders, refreshActiveNativeTaskReminders, refreshNativeTaskReminders } from "@/lib/goTaskReminderRuntime";
 import { GoAlarmStatus } from "@/components/notes/GoAlarmStatus";
 import { onTaskNotificationFocus } from "@/lib/goTaskNotificationFocus";
@@ -4215,6 +4217,16 @@ function HomeScreenContent() {
       return centralDeviceVisible.current && AppState.currentState === "active" && current.ready
         && current.scope?.userId === scope.userId && current.scope.context === scope.context;
     }) };
+  }, [noteIdentity.scope?.userId, noteIdentity.scope?.context]);
+  const centralOrganizerActions = useMemo(() => {
+    const scope = noteIdentity.scope;
+    if (!scope) return undefined;
+    const active = () => {
+      const current = noteIdentityRef.current;
+      return centralDeviceVisible.current && AppState.currentState === "active" && current.ready
+        && current.scope?.userId === scope.userId && current.scope.context === scope.context;
+    };
+    return { key: scope.userId + ":" + scope.context, ...createCentralOrganizerActions(scope, active) };
   }, [noteIdentity.scope?.userId, noteIdentity.scope?.context]);
   useEffect(()=>{setRemindOpen(false);setRemindTitle("");setRemindText("");setRemindTime("");setCalculatorOpen(false);setSocialOpen(false);
     void torchController.stop().then(()=>setTorchActive(false)).catch(()=>{});
@@ -9164,41 +9176,13 @@ function HomeScreenContent() {
     const active = () => noteIdentityRef.current.ready && noteIdentityRef.current.scope?.userId === expected.userId
       && noteIdentityRef.current.scope?.context === expected.context;
     reminderSaveLock.current = true; setRemindSaving(true);
-    const selfPhone = userGoPhone || "";
-    const entry: typeof goLog[number] = {
-      id: makeUid(),
-      kind: "sent",
-      intentKey: "general",
-      intentLabel: t('label_reminder_text'),
-      color: "#7c3aed",
-      place: "",
-      date: remindDateLabel,
-      dateISO: reminderDay,
-      time: remindTime,
-      duration: "",
-      contactName: "",
-      ownerUserId: expected.userId,
-      taskContext: expected.context,
-      goAlarmReminder: true,
-      reminders: [0],
-      notificationsEnabled: true,
-      reminderSound: remindAlertType === "despertador",
-      phone: selfPhone,
-      senderPhone: selfPhone,
-      receiverPhone: selfPhone,
-      direction: "self" as any,
-      estado: "programado" as any,
-      notes: remindTitle.trim() || remindText.trim() || t('label_reminder_text'),
-      detail: remindTitle.trim() ? remindText.trim() : "",
-      createdAt: Date.now(),
-    } as typeof goLog[number];
+    const entry = buildAlarmEntry({
+      id: makeUid(), title: remindTitle, content: remindText, label: t('label_reminder_text'),
+      dateISO: reminderDay, dateLabel: remindDateLabel, time: remindTime,
+      sound: remindAlertType === "despertador", phone: userGoPhone || undefined, offsets: [0],
+    }, expected);
     try {
-      await assertTaskUser(expected.userId);
-      await updateGoLog(async rows => {
-        await assertTaskUser(expected.userId);
-        if (!active()) throw new Error("GO_ALARM_inactive");
-        return { entries: [entry, ...rows], result: entry };
-      }, () => { if (!active()) throw new Error("GO_ALARM_inactive"); });
+      await saveAlarmEntry(entry, expected, active);
       if (!active()) return;
       setGoLog(getGoLogSnapshot());
       setRemindOpen(false); setRemindTitle(""); setRemindText(""); setRemindTime(""); setRemindPreset(null);
@@ -14551,6 +14535,7 @@ function HomeScreenContent() {
 
   const goChatScreen = (<GOChatScreen
         deviceActions={centralDeviceActions}
+        organizerActions={centralOrganizerActions}
         onGoToLanding={goDirectlyToLanding}
         visible={goChatOpen}
         spaceIncidentId={spaceAiIncidentId} spaceWorkspace={spaceAiHomeOriginRef.current}

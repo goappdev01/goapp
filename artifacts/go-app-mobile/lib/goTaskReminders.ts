@@ -45,7 +45,8 @@ export function parseReminderCommand(text: string, today: string): ReminderComma
     || /^(?:avisame|recuerdame)\s+(?:\d|un[ao]?|dos|media)\b/.test(n);
   selector = selector.replace(/la que acabas de crear|la ultima tarea|esa tarea|esta tarea|la anterior/g, "")
     .replace(/\b(?:pon|ponme|anade|agrega|crea|cambia|modifica|actualiza|sustituye|elimina|borra|quita|suprime|cancela|consulta|muestra|ver|que|cual|cuando|tiene|tengo|hay|avisame|recuerdame|recordatorios?|avisos?|asociados?|a|antes|con|en|mi|mis|todas?|todos?|su|ese|esa|lo|el|una?|quiero|por favor|antelacion|y)\b/g, " ").replace(/\s+/g, " ").trim();
-  const selection = parseTaskCommand("Elimina la tarea " + selector, today)!;
+  const selection = parseTaskCommand("Elimina la tarea " + selector, today);
+  if (!selection) return null;
   const invalid = intervals.some(value => !validMinutes(value)) || /\b(?:despues|menos|negativ[oa])\b/.test(n);
   return {
     operation, query: selection.query, date: selection.selectorDate, contextual: contextual || (!selection.query && !selection.selectorDate && !selection.invalidSelector),
@@ -160,7 +161,7 @@ export async function changeReminder(command: ReminderCommand, expected: Reminde
         : current.reminderSilencedByRemoval ? { notificationsEnabled: true, reminderSilencedByRemoval: undefined } : {}),
     };
     return { entries: rows.map(row => row.id === entry.id ? entry : row), result: entry };
-  });
+  }, () => { if (!active()) throw Error("El contexto ha cambiado. Vuelve a solicitar el aviso."); });
   await assertReminderScope(scope, active);
   return saved;
 }
