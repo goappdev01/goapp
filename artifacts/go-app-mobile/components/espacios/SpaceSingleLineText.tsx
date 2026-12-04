@@ -7,7 +7,7 @@ export function useSpaceSingleLineText(texts:readonly string[],size:number,width
  const fontSize=widest>0?Math.min(size,size*Math.max(1,width)/widest*.98):size;
  const probes=<View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{position:'absolute',width:0,height:0,opacity:0}}>
  {texts.map(text=><Text key={text} onTextLayout={event=>{const measured=event.nativeEvent.lines[0]?.width??0;if(measured>0)setMeasurements(current=>current[text]===measured?current:{...current,[text]:measured});}}
-  style={{position:'absolute',width:1000,fontSize:size,fontWeight:weight}}>{text}</Text>)}</View>;
+  style={{position:'absolute',width:1000,height:100,fontSize:size,fontWeight:weight}}>{text}</Text>)}</View>;
  return {fontSize,probes};
 }
 const heading='Incidencias / Soluciones';
