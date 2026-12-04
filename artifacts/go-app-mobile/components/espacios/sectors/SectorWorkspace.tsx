@@ -43,17 +43,14 @@ import { createHorizonWorkspace } from "./horizonData";
 import {
   visibleWorkspace,
   canSeeNode,
+  isDescendant,
   operationEventLabel,
   type OperationScope,
 } from "./spaceOperations";
+import { SectorOrbit } from "./SectorOrbit";
+import { sectorAreaActions, SPACE_WORKSPACE_TOOLS } from "./sectorAreaActions";
 import { PromoterSections } from "./PromoterSections";
-import {
-  SectorButton,
-  SectorCard,
-  SectorGrid,
-  SectorInput,
-  ui,
-} from "./SectorUI";
+import { SectorButton, SectorCard, SectorInput, ui } from "./SectorUI";
 import {
   beginSpaceTiming,
   endSpaceTiming,
@@ -64,7 +61,14 @@ const loadFinishes = () => import("./SectorFinishes");
 const loadSpatial = () => import("./SectorSpatialView");
 const viewCache = new Map<
   string,
-  { capability: string; unitId: string; nodeId: string; actorId: string }
+  {
+    capability: string;
+    unitId: string;
+    nodeId: string;
+    actorId: string;
+    areaView?: boolean;
+    areaSection?: string;
+  }
 >();
 type Editor = { kind: string; [key: string]: unknown };
 let commandSequence = 0;
@@ -102,6 +106,8 @@ export default function SectorWorkspace({
     [unitId, setUnitId] = useState(prior?.unitId ?? ""),
     [nodeId, setNodeId] = useState(prior?.nodeId ?? ""),
     [actorId, setActorId] = useState(prior?.actorId ?? "promoter");
+  const [areaView, setAreaView] = useState(prior?.areaView ?? false),
+    [areaSection, setAreaSection] = useState(prior?.areaSection ?? "all");
   const [responsibleId, setResponsibleId] = useState("");
   const [childKind, setChildKind] = useState("unit");
   const [error, setError] = useState(""),
@@ -145,8 +151,15 @@ export default function SectorWorkspace({
     void load();
   }, [load]);
   useEffect(() => {
-    viewCache.set(cacheKey, { capability, unitId, nodeId, actorId });
-  }, [cacheKey, capability, unitId, nodeId, actorId]);
+    viewCache.set(cacheKey, {
+      capability,
+      unitId,
+      nodeId,
+      actorId,
+      areaView,
+      areaSection,
+    });
+  }, [cacheKey, capability, unitId, nodeId, actorId, areaView, areaSection]);
   useEffect(() => {
     if (raw && access.allowed) {
       return measureNextSpaceFrame("sector-navigation", "internal-navigation");
@@ -392,7 +405,15 @@ export default function SectorWorkspace({
         deliveryId: editor.deliveryId,
         observations: notes,
       });
-    if (ok) setEditor(null);
+    if (ok) {
+      setEditor(null);
+      if (
+        ["work", "record", "node", "visit", "receive"].includes(editor.kind)
+      ) {
+        setAreaView(true);
+        setAreaSection(editor.kind === "visit" ? "requests" : "all");
+      }
+    }
   };
   const selectNode = (id: string) => {
     setNodeId(id);
@@ -412,6 +433,8 @@ export default function SectorWorkspace({
   const navigate = (id: string) => {
     beginSpaceTiming("internal-navigation");
     setCapability(id);
+    setAreaView(false);
+    setAreaSection("all");
     setMessage("");
   };
   const back = () => {
@@ -421,6 +444,10 @@ export default function SectorWorkspace({
     }
     if (spatial) {
       setSpatial(null);
+      return;
+    }
+    if (capability && areaView) {
+      setAreaView(false);
       return;
     }
     if (capability) {
@@ -433,6 +460,206 @@ export default function SectorWorkspace({
     editor?.kind === "document"
       ? w?.documents.find((x) => x.id === editor.documentId)
       : null;
+
+  const chooseProfile = (id: string) => {
+    if (!raw || busy || (!raw.testData && id !== actor?.id)) return;
+    const next = raw.actors.find((x) => x.id === id);
+    if (!next) return;
+    setActorId(id);
+    if (!canSeeNode(raw, next, nodeId))
+      setNodeId(raw.nodes.find((n) => n.parentId === null)?.id ?? "");
+    if (!canSeeNode(raw, next, unitId))
+      setUnitId(
+        next.unitIds[0] ??
+          raw.nodes.find(
+            (n) => n.kind === "unit" && canSeeNode(raw, next, n.id),
+          )?.id ??
+          "",
+      );
+    setEditor(null);
+    setSpatial(null);
+  };
+  const chooseUnit = (id: string) => {
+    setUnitId(id);
+    setNodeId(id);
+    setEditor(null);
+  };
+  const choosePromotion = (id: string) => {
+    setNodeId(id);
+    const units = w?.nodes.filter(
+      (n) => n.kind === "unit" && isDescendant(w, n.id, id),
+    );
+    if (units && !units.some((n) => n.id === unitId))
+      setUnitId(units[0]?.id ?? "");
+    setEditor(null);
+  };
+  const routeTool = (id: string) => {
+    if (id === "context") {
+      edit("context", { returnTo: "navigation" });
+      return;
+    }
+    if (id === "activity") {
+      edit("events", { returnTo: "navigation" });
+      return;
+    }
+    setEditor(null);
+    if (id === "spaces") onLegacy();
+    if (id === "calendar")
+      router.push({
+        pathname: "/",
+        params: {
+          openGoCalendar: "espacios",
+          calendarToken: String(Date.now()),
+        },
+      });
+  };
+  const areaActions = useMemo(
+    () => (actor ? sectorAreaActions(capability, actor.role) : []),
+    [capability, actor?.role],
+  );
+  const selectAreaAction = async (id: string) => {
+    if (id.startsWith("view-")) {
+      setAreaSection(id.slice(5));
+      setAreaView(true);
+      beginSpaceTiming("internal-navigation");
+      return;
+    }
+    if (id === "plan" || id === "new-issue") {
+      openSpatial("2d");
+      return;
+    }
+    if (id === "model") {
+      openSpatial("3d");
+      return;
+    }
+    if (id === "new-node") {
+      edit("node", { parentId: nodeId });
+      return;
+    }
+    if (id === "new-work") {
+      edit("work");
+      return;
+    }
+    if (id === "new-record") {
+      edit("record");
+      return;
+    }
+    if (id === "new-visit") {
+      edit("visit", { unitId });
+      return;
+    }
+    let saved = false;
+    if (id === "new-inspection")
+      saved = await run("inspection.create", { unitId });
+    if (id === "prepare-delivery")
+      saved = await run("delivery.prepare", { unitId });
+    if (id === "reserve")
+      saved = await run("commercial.request", { unitId, kind: "reservation" });
+    if (saved) {
+      setAreaView(true);
+      setAreaSection(id === "reserve" ? "requests" : "all");
+    }
+  };
+  const areaData = useMemo(() => {
+    if (!w) return null;
+    const result = { ...w };
+    if (capability === "P4") {
+      if (areaSection === "requests")
+        result.nodes = w.nodes.filter((n) => n.kind !== "unit");
+      if (areaSection === "inventory") result.commercial = [];
+    }
+    if (capability === "P5") {
+      if (areaSection === "requests" || areaSection === "finishes")
+        result.works = [];
+      if (areaSection === "works" || areaSection === "finishes")
+        result.finishRequests = [];
+    }
+    if (capability === "P7") {
+      if (areaSection === "issues") result.inspections = [];
+      if (areaSection === "inspections") result.incidents = [];
+    }
+    if (capability === "P9") {
+      if (areaSection === "issues") result.works = [];
+      if (areaSection === "works") result.incidents = [];
+    }
+    return result;
+  }, [w, capability, areaSection]);
+  const functionalContent = () =>
+    w && actor && areaData ? (
+      <>
+        {capability === "P8" && areaSection === "documents" ? (
+          w.documents
+            .filter((d) => d.unitId === unitId)
+            .map((d) => (
+              <SectorCard
+                key={d.id}
+                title={d.title}
+                subtitle={"Revisión " + d.revision}
+                onPress={() => edit("document", { documentId: d.id })}
+              />
+            ))
+        ) : sectorId === "promotoras" ? (
+          <>
+            {capability === "P5" &&
+              areaSection === "finishes" &&
+              ["promoter", "buyer"].includes(actor.role) && (
+                <SpaceAsyncBoundary
+                  key={chunkAttempt}
+                  onRetry={() => setChunkAttempt((n) => n + 1)}
+                  onBack={() => setAreaView(false)}
+                >
+                  <Suspense fallback={<ActivityIndicator />}>
+                    <Finishes
+                      workspace={w}
+                      unitId={unitId}
+                      canSelect={
+                        actor.role === "buyer" || actor.role === "promoter"
+                      }
+                      onSave={async (selection) => {
+                        if (!(await run("visual.save", { unitId, selection })))
+                          throw Error("La selección no pudo guardarse.");
+                      }}
+                      onPropose={(target, optionId) =>
+                        run("finish.propose", { unitId, target, optionId })
+                      }
+                    />
+                  </Suspense>
+                </SpaceAsyncBoundary>
+              )}
+            <PromoterSections
+              w={areaData}
+              actor={actor}
+              capability={capability}
+              unitId={unitId}
+              nodeId={nodeId}
+              selectNode={selectNode}
+              run={run}
+              edit={edit}
+              openSpatial={openSpatial}
+              onGo={prepareGo}
+              onCalendar={calendarWork}
+              responsibleId={responsibleId}
+            />
+          </>
+        ) : (
+          <>
+            {w.records
+              .filter(
+                (r) => r.sectorId === sectorId && r.capabilityId === capability,
+              )
+              .map((r) => (
+                <SectorCard key={r.id} title={r.title} subtitle={r.notes} />
+              ))}
+            <SectorButton
+              label="Añadir registro"
+              icon="plus"
+              onPress={() => edit("record")}
+            />
+          </>
+        )}
+      </>
+    ) : null;
+
   if (!authorized)
     return (
       <View style={[ui.screen, { paddingTop: insets.top + 24 }]}>
@@ -444,7 +671,12 @@ export default function SectorWorkspace({
     <View
       style={[
         ui.screen,
-        { paddingTop: insets.top, paddingBottom: insets.bottom },
+        {
+          paddingTop: insets.top,
+          paddingBottom: insets.bottom,
+          paddingLeft: insets.left,
+          paddingRight: insets.right,
+        },
       ]}
       onLayout={() => {
         if (raw && authorized) {
@@ -453,17 +685,22 @@ export default function SectorWorkspace({
         }
       }}
     >
-      <View style={ui.header}>
-        <Text style={[ui.heading, { fontSize: 21, paddingLeft: 58 }]}>
+      <View style={[ui.header, { paddingTop: 8, paddingBottom: 5 }]}>
+        <Text style={[ui.heading, { fontSize: 20, paddingLeft: 58 }]}>
           {spatial ? "Vivienda " + unitId : (currentCap?.label ?? sector.label)}
         </Text>
-        <Text style={ui.badge}>
+        <Text style={[ui.muted, { fontSize: 12 }]}>
+          {actor?.name}
+          {unitId
+            ? " · " + (w?.nodes.find((n) => n.id === unitId)?.name ?? unitId)
+            : ""}
+        </Text>
+        <Text style={[ui.badge, { fontSize: 11 }]}>
           {spatial
             ? "Representación ilustrativa · sin medición"
-            : (raw?.name ?? "GO Espacios") + " · Datos de prueba aislados"}
+            : (raw?.name ?? "GO Espacios") + " · Datos de prueba"}
         </Text>
       </View>
-
       {!!error && (
         <Text accessibilityRole="alert" style={ui.error}>
           {error}
@@ -472,19 +709,14 @@ export default function SectorWorkspace({
       {message && !editor && (
         <Text
           accessibilityLiveRegion="polite"
-          style={[ui.muted, { paddingHorizontal: 16 }]}
+          style={[ui.muted, { paddingHorizontal: 16, fontSize: 12 }]}
         >
           {message}
         </Text>
       )}
       {!raw ? (
         <View
-          style={{
-            flex: 1,
-            justifyContent: "center",
-            alignItems: "center",
-            gap: 10,
-          }}
+          style={{ flex: 1, justifyContent: "center", alignItems: "center" }}
         >
           {!loadError && <ActivityIndicator />}
           {loadError && (
@@ -511,207 +743,86 @@ export default function SectorWorkspace({
                   />
                 </Suspense>
               </SpaceAsyncBoundary>
+            ) : !capability ? (
+              <SectorOrbit
+                entries={sector.capabilities.map((c) => ({
+                  ...c,
+                  color: sector.color,
+                }))}
+                testPrefix="space-sector-areas"
+                onSelect={navigate}
+                onGoAi={goAi}
+              />
+            ) : !areaView ? (
+              <SectorOrbit
+                entries={areaActions.map((a) => ({
+                  ...a,
+                  color: sector.color,
+                }))}
+                testPrefix="space-area-actions"
+                onSelect={selectAreaAction}
+                onGoAi={goAi}
+                busy={busy}
+              />
             ) : (
               <ScrollView
+                style={{ flex: 1 }}
                 keyboardShouldPersistTaps="handled"
                 contentContainerStyle={ui.list}
                 onContentSizeChange={() =>
                   endSpaceTiming("internal-navigation", "ui-layout")
                 }
               >
-                {!capability ? (
-                  <SectorGrid
-                    entries={sector.capabilities}
-                    onSelect={navigate}
-                  />
-                ) : sectorId === "promotoras" ? (
-                  <>
-                    {capability === "P5" &&
-                      ["promoter", "buyer"].includes(actor.role) && (
-                        <SpaceAsyncBoundary
-                          key={chunkAttempt}
-                          onRetry={() => setChunkAttempt((n) => n + 1)}
-                          onBack={() => setCapability("")}
-                        >
-                          <Suspense fallback={<ActivityIndicator />}>
-                            <Finishes
-                              workspace={w}
-                              unitId={unitId}
-                              canSelect={
-                                actor.role === "buyer" ||
-                                actor.role === "promoter"
-                              }
-                              onSave={async (selection) => {
-                                if (
-                                  !(await run("visual.save", {
-                                    unitId,
-                                    selection,
-                                  }))
-                                )
-                                  throw Error(
-                                    "La selección no pudo guardarse.",
-                                  );
-                              }}
-                              onPropose={(target, optionId) =>
-                                run("finish.propose", {
-                                  unitId,
-                                  target,
-                                  optionId,
-                                })
-                              }
-                            />
-                          </Suspense>
-                        </SpaceAsyncBoundary>
-                      )}
-                    <PromoterSections
-                      w={w}
-                      actor={actor}
-                      capability={capability}
-                      unitId={unitId}
-                      nodeId={nodeId}
-                      selectNode={selectNode}
-                      run={run}
-                      edit={edit}
-                      openSpatial={openSpatial}
-                      onGo={prepareGo}
-                      onCalendar={calendarWork}
-                      responsibleId={responsibleId}
-                    />
-                  </>
-                ) : (
-                  <>
-                    <SectorCard
-                      title={currentCap?.label ?? sector.label}
-                      subtitle={currentCap?.information}
-                    />
-                    {w.records
-                      .filter(
-                        (x) =>
-                          x.sectorId === sectorId &&
-                          x.capabilityId === capability,
-                      )
-                      .map((r) => (
-                        <SectorCard
-                          key={r.id}
-                          title={r.title}
-                          subtitle={r.notes}
-                        />
-                      ))}
-                    <SectorButton
-                      label="Añadir registro"
-                      icon="plus"
-                      onPress={() => edit("record")}
-                    />
-                    <Text style={ui.muted}>
-                      Registro operativo local. Las aprobaciones o servicios
-                      externos se conectarán mediante los motores autorizados.
-                    </Text>
-                  </>
-                )}
+                {functionalContent()}
               </ScrollView>
             )}
-            {!spatial && (
-              <View style={[ui.footer, bottomSide]}>
-                {raw && actor && (
-                  <View style={{ paddingBottom: 0 }}>
-                    <SpaceChoicePicker
-                      compact
-                      fitContent
-                      label="Perfil de prueba"
-                      value={actor.id}
-                      options={
-                        raw.testData
-                          ? raw.actors.map((x) => ({
-                              value: x.id,
-                              label: x.name,
-                            }))
-                          : [{ value: actor.id, label: actor.name }]
-                      }
-                      onChange={(id) => {
-                        if (busy) return;
-                        const nextActor = raw.actors.find((x) => x.id === id);
-                        if (!nextActor) return;
-                        setActorId(id);
-                        if (!canSeeNode(raw, nextActor, nodeId))
-                          setNodeId(
-                            raw.nodes.find((n) => n.parentId === null)?.id ??
-                              "",
-                          );
-                        if (!canSeeNode(raw, nextActor, unitId))
-                          setUnitId(
-                            nextActor.unitIds[0] ??
-                              raw.nodes.find(
-                                (n) =>
-                                  n.kind === "unit" &&
-                                  canSeeNode(raw, nextActor, n.id),
-                              )?.id ??
-                              "",
-                          );
-                        setEditor(null);
-                        setSpatial(null);
-                      }}
-                    />
-                  </View>
-                )}
-                {capability &&
-                  w.nodes.some((n) => n.kind === "unit") &&
-                  !spatial && (
-                    <SpaceChoicePicker
-                      compact
-                      fitContent
-                      label="Vivienda"
-                      value={unitId}
-                      options={w.nodes
-                        .filter((n) => n.kind === "unit")
-                        .map((n) => ({ value: n.id, label: n.name }))}
-                      onChange={(id) => {
-                        setUnitId(id);
-                        setNodeId(id);
-                      }}
-                    />
-                  )}
-                {actor.role === "promoter" && capability === "P5" && (
-                  <SpaceChoicePicker
-                    compact
-                    fitContent
-                    label="Responsable"
-                    value={responsibleId}
-                    options={raw.actors
-                      .filter((a) => a.role === "builder")
-                      .map((a) => ({ value: a.id, label: a.name }))}
-                    onChange={setResponsibleId}
-                  />
-                )}
-                <View style={ui.row}>
-                  <GoPressable accessibilityLabel="Abrir GO IA" onPress={goAi}>
-                    <GoAiIdentity size={58} />
-                  </GoPressable>
-                  <SectorButton
-                    label="Mis espacios"
-                    icon="layers"
-                    onPress={onLegacy}
-                  />
-                  <SectorButton
-                    label="Calendario GO"
-                    icon="calendar"
-                    onPress={() =>
-                      router.push({
-                        pathname: "/",
-                        params: {
-                          openGoCalendar: "espacios",
-                          calendarToken: String(Date.now()),
-                        },
-                      })
-                    }
-                  />
-                  <SectorButton
-                    label="Actividad"
-                    icon="clock"
-                    onPress={() => edit("events")}
-                  />
-                </View>
-              </View>
-            )}
+            <View
+              testID="space-compact-tools"
+              style={[
+                {
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 8,
+                  paddingHorizontal: 12,
+                  paddingVertical: 4,
+                  height: 52,
+                },
+                bottomSide,
+              ]}
+            >
+              {areaView && (
+                <GoPressable accessibilityLabel="Abrir GO IA" onPress={goAi}>
+                  <GoAiIdentity size={40} />
+                </GoPressable>
+              )}
+              <SectorButton
+                compact
+                label={
+                  capability && areaView
+                    ? "Volver a las órbitas"
+                    : "Navegación GO"
+                }
+                icon="compass"
+                onPress={() => {
+                  if (capability && areaView) {
+                    setAreaView(false);
+                    setSpatial(null);
+                  } else edit("navigation");
+                }}
+              />
+              <SectorButton
+                compact
+                label="Elegir contexto"
+                icon="sliders"
+                onPress={() => edit("context")}
+              />
+              <SectorButton
+                compact
+                label="Más acciones GO"
+                icon="more-horizontal"
+                onPress={() => edit("navigation")}
+              />
+            </View>
           </>
         )
       )}
@@ -733,240 +844,317 @@ export default function SectorWorkspace({
           ]}
         >
           <View style={ui.header}>
-            <Text style={ui.heading}>
-              {editor?.kind === "issue"
-                ? "Identificar problema"
-                : editor?.kind === "evidence"
-                  ? "Resultado del trabajo"
-                  : (linkedIssue?.title ??
-                    doc?.title ??
-                    (editor?.kind === "events"
-                      ? "Actividad"
-                      : "Completar actuación"))}
+            <Text style={[ui.heading, { fontSize: 20, paddingLeft: 58 }]}>
+              {editor?.kind === "navigation"
+                ? "Navegación GO"
+                : editor?.kind === "context"
+                  ? "Contexto"
+                  : editor?.kind === "issue"
+                    ? "Identificar problema"
+                    : editor?.kind === "evidence"
+                      ? "Resultado del trabajo"
+                      : (linkedIssue?.title ??
+                        doc?.title ??
+                        (editor?.kind === "events"
+                          ? "Actividad"
+                          : "Completar actuación"))}
             </Text>
           </View>
           {!!error && <Text style={ui.error}>{error}</Text>}
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={ui.list}
-          >
-            {linkedIssue && (
-              <>
-                <Text style={ui.tag}>
-                  {incidentPresentation(linkedIssue.status).label}
-                </Text>
-                <Text style={ui.muted}>{linkedIssue.description}</Text>
-                {linkedIssue.attachments?.map((a) => (
-                  <Image
-                    key={a.id}
-                    source={{ uri: spaceMediaUri(userId, a) ?? undefined }}
-                    style={{ width: 160, height: 120, borderRadius: 12 }}
+          {editor?.kind === "navigation" ? (
+            <SectorOrbit
+              entries={SPACE_WORKSPACE_TOOLS}
+              testPrefix="space-workspace-tools"
+              navigationBottomOffset={0}
+              onSelect={routeTool}
+              onGoAi={() => {
+                setEditor(null);
+                goAi();
+              }}
+            />
+          ) : (
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={ui.list}
+            >
+              {editor?.kind === "context" && raw && w && actor && (
+                <>
+                  <SpaceChoicePicker
+                    label="Perfil de prueba"
+                    value={actor.id}
+                    options={
+                      raw.testData
+                        ? raw.actors.map((x) => ({
+                            value: x.id,
+                            label: x.name,
+                          }))
+                        : [{ value: actor.id, label: actor.name }]
+                    }
+                    onChange={chooseProfile}
                   />
-                ))}
-                <Text style={ui.muted}>
-                  Vivienda {w?.issueUnits[linkedIssue.id]} ·{" "}
-                  {linkedIssue.anchor.roomId}
-                </Text>
-                <SectorButton
-                  label="Ir al punto"
-                  icon="map-pin"
-                  onPress={() => {
-                    setEditor(null);
-                    openSpatial("3d", linkedIssue.id);
-                  }}
-                />
-                {actor?.role === "promoter" &&
-                  linkedIssue.status !== "resuelta" && (
-                    <SectorButton
-                      label="Encargar revisión"
-                      onPress={() =>
-                        run("issue.assign", {
-                          issueId: linkedIssue.id,
-                          responsibleId,
-                        }).then(() => undefined)
-                      }
-                    />
-                  )}
-                {["promoter", "buyer"].includes(actor?.role ?? "") &&
-                  linkedIssue.status !== "resuelta" && (
-                    <SectorButton
-                      label="Confirmar resolución"
-                      icon="check-circle"
-                      onPress={() =>
-                        run("issue.resolve", {
-                          issueId: linkedIssue.id,
-                          confirmed: true,
-                        }).then((ok) => {
-                          if (ok) setEditor(null);
-                        })
-                      }
-                    />
-                  )}
-                {["promoter", "buyer"].includes(actor?.role ?? "") &&
-                  linkedIssue.status === "resuelta" && (
-                    <SectorButton
-                      label="Reabrir incidencia"
-                      onPress={() =>
-                        run("issue.reopen", { issueId: linkedIssue.id }).then(
-                          (ok) => {
-                            if (ok) setEditor(null);
-                          },
-                        )
-                      }
-                    />
-                  )}
-                <SectorButton
-                  label="Preparar GO"
-                  onPress={() => prepareGo(linkedIssue.id)}
-                />
-                <Text style={ui.muted}>
-                  Preparar no envía ni contrata. Revisa destinatario y
-                  autorización en GO.
-                </Text>
-                {linkedIssue.history.map((h) => (
-                  <Text key={h.id} style={ui.muted}>
-                    {h.summary}
-                  </Text>
-                ))}
-              </>
-            )}
-            {doc && (
-              <>
-                <Text style={ui.badge}>
-                  Documento ficticio · revisión {doc.revision}
-                </Text>
-                <Text style={ui.muted}>{doc.content}</Text>
-              </>
-            )}
-            {editor?.kind === "events" && (
-              <>
-                {w?.events.map((e) => (
-                  <SectorCard
-                    key={e.id}
-                    title={operationEventLabel(e.command)}
-                    subtitle={e.at + " · registrado internamente"}
+                  <SpaceChoicePicker
+                    label="Promoción"
+                    value={
+                      w.nodes.find(
+                        (n) =>
+                          n.kind === "project" && isDescendant(w, unitId, n.id),
+                      )?.id ??
+                      w.nodes.find((n) => n.kind === "project")?.id ??
+                      ""
+                    }
+                    options={w.nodes
+                      .filter((n) => n.kind === "project")
+                      .map((n) => ({ value: n.id, label: n.name }))}
+                    onChange={choosePromotion}
                   />
-                ))}
-                <SectorButton
-                  label="Mediciones de navegación"
-                  icon="activity"
-                  onPress={() => edit("performance")}
-                />
-              </>
-            )}
-            {editor?.kind === "performance" && (
-              <>
-                <Text style={ui.muted}>
-                  Mediciones de esta sesión. El intervalo empieza dentro de GO
-                  Espacios; no incluye el arranque completo de Expo Go ni la
-                  descarga anterior del código.
-                </Text>
-                {spaceTimingReport().map((t, i) => (
-                  <Text key={i} style={ui.muted}>
-                    {t.name}: {t.ms} ms · {t.kind}
-                  </Text>
-                ))}
-              </>
-            )}
-            {editor &&
-              ["issue", "evidence", "record", "work", "node"].includes(
-                editor.kind,
-              ) && (
-                <SectorInput
-                  value={text}
-                  onChangeText={setText}
-                  placeholder={
-                    editor.kind === "evidence"
-                      ? "Trabajo realizado y evidencia"
-                      : "Descripción breve"
-                  }
-                />
+                  <SpaceChoicePicker
+                    label="Vivienda"
+                    value={unitId}
+                    options={w.nodes
+                      .filter((n) => n.kind === "unit")
+                      .map((n) => ({ value: n.id, label: n.name }))}
+                    onChange={chooseUnit}
+                  />
+                  {actor.role === "promoter" && (
+                    <SpaceChoicePicker
+                      label="Responsable"
+                      value={responsibleId}
+                      options={raw.actors
+                        .filter((a) => a.role === "builder")
+                        .map((a) => ({ value: a.id, label: a.name }))}
+                      onChange={(id) => {
+                        setResponsibleId(id);
+                        setEditor(null);
+                      }}
+                    />
+                  )}
+                </>
               )}
-            {editor && ["issue", "record", "receive"].includes(editor.kind) && (
-              <SectorInput
-                value={notes}
-                onChangeText={setNotes}
-                placeholder="Observaciones opcionales"
-                multiline
-              />
-            )}
-            {editor?.kind === "node" && (
-              <SpaceChoicePicker
-                label="Tipo de espacio"
-                value={childKind}
-                options={[
-                  { value: "building", label: "Edificio o bloque" },
-                  { value: "floor", label: "Planta" },
-                  { value: "unit", label: "Vivienda o unidad" },
-                  { value: "room", label: "Estancia" },
-                  { value: "common", label: "Zona común" },
-                  { value: "element", label: "Elemento" },
-                ]}
-                onChange={setChildKind}
-              />
-            )}
-            {editor && ["visit", "schedule"].includes(editor.kind) && (
-              <SpaceDateControl
-                label="Fecha prevista"
-                value={date}
-                onChange={setDate}
-                open={dateOpen}
-                onToggle={() => setDateOpen((x) => !x)}
-                onClose={() => setDateOpen(false)}
-              />
-            )}
-            {editor && ["issue", "evidence"].includes(editor.kind) && (
-              <>
-                <SectorButton
-                  label={
-                    attachment ? "Cambiar fotografía" : "Añadir fotografía"
-                  }
-                  icon="camera"
-                  onPress={pickPhoto}
-                />
-                {attachment && (
-                  <Image
-                    source={{
-                      uri: spaceMediaUri(userId, attachment) ?? undefined,
+              {linkedIssue && (
+                <>
+                  <Text style={ui.tag}>
+                    {incidentPresentation(linkedIssue.status).label}
+                  </Text>
+                  <Text style={ui.muted}>{linkedIssue.description}</Text>
+                  {linkedIssue.attachments?.map((a) => (
+                    <Image
+                      key={a.id}
+                      source={{ uri: spaceMediaUri(userId, a) ?? undefined }}
+                      style={{ width: 160, height: 120, borderRadius: 12 }}
+                    />
+                  ))}
+                  <Text style={ui.muted}>
+                    Vivienda {w?.issueUnits[linkedIssue.id]} ·{" "}
+                    {linkedIssue.anchor.roomId}
+                  </Text>
+                  <SectorButton
+                    label="Ir al punto"
+                    icon="map-pin"
+                    onPress={() => {
+                      setEditor(null);
+                      openSpatial("3d", linkedIssue.id);
                     }}
-                    style={{ width: 160, height: 120, borderRadius: 12 }}
+                  />
+                  {actor?.role === "promoter" &&
+                    linkedIssue.status !== "resuelta" && (
+                      <SectorButton
+                        label="Encargar revisión"
+                        onPress={() =>
+                          run("issue.assign", {
+                            issueId: linkedIssue.id,
+                            responsibleId,
+                          }).then(() => undefined)
+                        }
+                      />
+                    )}
+                  {["promoter", "buyer"].includes(actor?.role ?? "") &&
+                    linkedIssue.status !== "resuelta" && (
+                      <SectorButton
+                        label="Confirmar resolución"
+                        icon="check-circle"
+                        onPress={() =>
+                          run("issue.resolve", {
+                            issueId: linkedIssue.id,
+                            confirmed: true,
+                          }).then((ok) => {
+                            if (ok) setEditor(null);
+                          })
+                        }
+                      />
+                    )}
+                  {["promoter", "buyer"].includes(actor?.role ?? "") &&
+                    linkedIssue.status === "resuelta" && (
+                      <SectorButton
+                        label="Reabrir incidencia"
+                        onPress={() =>
+                          run("issue.reopen", { issueId: linkedIssue.id }).then(
+                            (ok) => {
+                              if (ok) setEditor(null);
+                            },
+                          )
+                        }
+                      />
+                    )}
+                  <SectorButton
+                    label="Preparar GO"
+                    onPress={() => prepareGo(linkedIssue.id)}
+                  />
+                  <Text style={ui.muted}>
+                    Preparar no envía ni contrata. Revisa destinatario y
+                    autorización en GO.
+                  </Text>
+                  {linkedIssue.history.map((h) => (
+                    <Text key={h.id} style={ui.muted}>
+                      {h.summary}
+                    </Text>
+                  ))}
+                </>
+              )}
+              {doc && (
+                <>
+                  <Text style={ui.badge}>
+                    Documento ficticio · revisión {doc.revision}
+                  </Text>
+                  <Text style={ui.muted}>{doc.content}</Text>
+                </>
+              )}
+              {editor?.kind === "events" && (
+                <>
+                  {w?.events.map((e) => (
+                    <SectorCard
+                      key={e.id}
+                      title={operationEventLabel(e.command)}
+                      subtitle={e.at + " · registrado internamente"}
+                    />
+                  ))}
+                  <SectorButton
+                    label="Mediciones de navegación"
+                    icon="activity"
+                    onPress={() => edit("performance")}
+                  />
+                </>
+              )}
+              {editor?.kind === "performance" && (
+                <>
+                  <Text style={ui.muted}>
+                    Mediciones de esta sesión. El intervalo empieza dentro de GO
+                    Espacios; no incluye el arranque completo de Expo Go ni la
+                    descarga anterior del código.
+                  </Text>
+                  {spaceTimingReport().map((t, i) => (
+                    <Text key={i} style={ui.muted}>
+                      {t.name}: {t.ms} ms · {t.kind}
+                    </Text>
+                  ))}
+                </>
+              )}
+              {editor &&
+                ["issue", "evidence", "record", "work", "node"].includes(
+                  editor.kind,
+                ) && (
+                  <SectorInput
+                    value={text}
+                    onChangeText={setText}
+                    placeholder={
+                      editor.kind === "evidence"
+                        ? "Trabajo realizado y evidencia"
+                        : "Descripción breve"
+                    }
                   />
                 )}
-              </>
-            )}
-          </ScrollView>
-          <View style={[ui.footer, bottomSide]}>
-            {actor?.role === "promoter" &&
-              editor &&
-              ["work", "issueDetail"].includes(editor.kind) &&
-              raw && (
+              {editor &&
+                ["issue", "record", "receive"].includes(editor.kind) && (
+                  <SectorInput
+                    value={notes}
+                    onChangeText={setNotes}
+                    placeholder="Observaciones opcionales"
+                    multiline
+                  />
+                )}
+              {editor?.kind === "node" && (
                 <SpaceChoicePicker
-                  compact
-                  fitContent
-                  label="Responsable"
-                  value={responsibleId}
-                  options={raw.actors
-                    .filter((a) => a.role === "builder")
-                    .map((a) => ({ value: a.id, label: a.name }))}
-                  onChange={setResponsibleId}
+                  label="Tipo de espacio"
+                  value={childKind}
+                  options={[
+                    { value: "building", label: "Edificio o bloque" },
+                    { value: "floor", label: "Planta" },
+                    { value: "unit", label: "Vivienda o unidad" },
+                    { value: "room", label: "Estancia" },
+                    { value: "common", label: "Zona común" },
+                    { value: "element", label: "Elemento" },
+                  ]}
+                  onChange={setChildKind}
                 />
               )}
-            {editor &&
-              !["issueDetail", "document", "events", "performance"].includes(
-                editor.kind,
-              ) && (
+              {editor && ["visit", "schedule"].includes(editor.kind) && (
+                <SpaceDateControl
+                  label="Fecha prevista"
+                  value={date}
+                  onChange={setDate}
+                  open={dateOpen}
+                  onToggle={() => setDateOpen((x) => !x)}
+                  onClose={() => setDateOpen(false)}
+                />
+              )}
+              {editor && ["issue", "evidence"].includes(editor.kind) && (
+                <>
+                  <SectorButton
+                    label={
+                      attachment ? "Cambiar fotografía" : "Añadir fotografía"
+                    }
+                    icon="camera"
+                    onPress={pickPhoto}
+                  />
+                  {attachment && (
+                    <Image
+                      source={{
+                        uri: spaceMediaUri(userId, attachment) ?? undefined,
+                      }}
+                      style={{ width: 160, height: 120, borderRadius: 12 }}
+                    />
+                  )}
+                </>
+              )}
+            </ScrollView>
+          )}
+          {editor &&
+            ![
+              "navigation",
+              "context",
+              "issueDetail",
+              "document",
+              "events",
+              "performance",
+            ].includes(editor.kind) && (
+              <View style={[{ padding: 10, gap: 8 }, bottomSide]}>
+                {actor?.role === "promoter" &&
+                  editor.kind === "work" &&
+                  raw && (
+                    <SpaceChoicePicker
+                      compact
+                      fitContent
+                      label="Responsable"
+                      value={responsibleId}
+                      options={raw.actors
+                        .filter((a) => a.role === "builder")
+                        .map((a) => ({ value: a.id, label: a.name }))}
+                      onChange={setResponsibleId}
+                    />
+                  )}
                 <SectorButton
                   label="Guardar"
                   disabled={busy}
                   icon="check"
                   onPress={submit}
                 />
-              )}
-            <SectorButton label="Volver" onPress={() => setEditor(null)} />
-          </View>
+              </View>
+            )}
           <SpaceFloatingNavigation
             screenKey="sector-editor"
-            onBack={() => setEditor(null)}
+            onBack={() => {
+              if (editor?.returnTo === "navigation") edit("navigation");
+              else setEditor(null);
+            }}
             onExit={onExit}
           />
         </KeyboardAvoidingView>

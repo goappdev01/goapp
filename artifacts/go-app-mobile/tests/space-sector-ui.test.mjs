@@ -1,3 +1,5 @@
+import * as orbitGeometry from "../components/espacios/spaceOrbit.ts";
+import * as areaConfig from "../components/espacios/sectors/sectorAreaActions.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -78,29 +80,63 @@ function ui(h) {
     "@/components/ui/GoPressable": { GoPressable: h.names.Pressable },
   });
 }
-test("all81 real grid controls preserve their configured labels and route identifiers", async () => {
+
+function orbit(h) {
+  const native = {
+    ...rn,
+    ...h.names,
+    useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
+  };
+  const labels = evaluate("components/espacios/SpaceOrbitLabel.tsx", {
+    "react-native": native,
+    "./spaceOrbit": orbitGeometry,
+  });
+  const wheel = evaluate("components/espacios/SpaceOrbitWheel.tsx", {
+    "react-native": native,
+    "@/components/ui/GoPressable": { GoPressable: h.names.Pressable },
+    "@expo/vector-icons": { Feather: h.names.View },
+    "@/components/ai/GoAiIdentity": { GoAiIdentity: h.names.View },
+    "./SpaceOrbitLabel": labels,
+    "./spaceOrbit": orbitGeometry,
+  });
+  return evaluate("components/espacios/sectors/SectorOrbit.tsx", {
+    "react-native": native,
+    "@/components/ui/GoNavigationHand": {
+      GoNavigationHand: React.createContext("right"),
+    },
+    "../SpaceOrbitWheel": wheel,
+  });
+}
+test("all81 orbital satellites preserve complete labels, identifiers and circular dimensions", async () => {
   const h = hosts(),
-    components = ui(h),
+    { SectorOrbit } = orbit(h),
     seen = [];
   for (const sector of SPACE_SECTORS) {
-    const m = await mount(components.SectorGrid, {
+    const m = await mount(SectorOrbit, {
       entries: sector.capabilities,
       onSelect: (id) => seen.push(id),
+      onGoAi() {},
+      testPrefix: "test-orbit",
     });
     const buttons = h
       .props(m.container)
-      .filter((p) => p.accessibilityRole === "button");
+      .filter(
+        (p) => p.accessibilityRole === "button" && p.testID !== "test-orbit-go",
+      );
     assert.equal(buttons.length, 9);
     for (const b of buttons) {
       assert.ok(
         sector.capabilities.some((c) => c.label === b.accessibilityLabel),
       );
+      assert.equal(b.style.width, b.style.height);
       await m.settle(() => b.onPress());
     }
+    assert.ok(h.props(m.container).some((p) => p.testID === "test-orbit-go"));
     await m.close();
   }
   assert.equal(new Set(seen).size, 81);
 });
+
 test("all promoter areas render safely for each test role and linked data is not a separate copy", async () => {
   const h = hosts(),
     components = ui(h),
@@ -333,6 +369,8 @@ test("workspace mounts from isolated persistence, opens a sector action, saves a
       },
       "../localMediaStore": { spaceMediaUri: () => null },
       "./sectorConfig": config,
+      "./SectorOrbit": orbit(h),
+      "./sectorAreaActions": areaConfig,
       "./operationCalendar": { publishWorkCalendar: async () => "" },
       "./operationStore": { spaceOperationRepository: repository },
       "./horizonData": { createHorizonWorkspace },
@@ -349,8 +387,8 @@ test("workspace mounts from isolated persistence, opens a sector action, saves a
         spaceTimingReport: () => [],
         measureNextSpaceFrame: () => () => {},
       },
-      "./SectorFinishes": { default: h.names.View },
-      "./SectorSpatialView": { default: h.names.View },
+      "./SectorFinishes": { __esModule: true, default: h.names.View },
+      "./SectorSpatialView": { __esModule: true, default: h.names.View },
     },
   );
   const m = await mount(Workspace, {
@@ -364,8 +402,8 @@ test("workspace mounts from isolated persistence, opens a sector action, saves a
     h.props(m.container).find((p) => p.accessibilityLabel === label);
   assert.ok(find("Obra y avance"));
   await m.settle(() => find("Obra y avance").onPress());
-  assert.ok(find("Nueva actuación de obra"));
-  await m.settle(() => find("Nueva actuación de obra").onPress());
+  assert.ok(find("Nueva actuación"));
+  await m.settle(() => find("Nueva actuación").onPress());
   const input = h
     .props(m.container)
     .find((p) => p.placeholder === "Descripción breve");
@@ -384,17 +422,30 @@ test("workspace mounts from isolated persistence, opens a sector action, saves a
       .length,
     0,
   );
-  const profile = h
-    .props(m.container)
-    .find((p) => p.label === "Perfil de prueba");
-  await m.settle(() => profile.onChange("builder"));
+  const profileNow = () =>
+    h.props(m.container).find((p) => p.label === "Perfil de prueba");
+  const unitNow = () =>
+    h.props(m.container).find((p) => p.label === "Vivienda");
+  assert.equal(profileNow(), undefined);
+  assert.equal(
+    h.props(m.container).find((p) => p.testID === "space-compact-tools")
+      .style[0].height,
+    52,
+  );
+  await m.settle(() => find("Elegir contexto").onPress());
+  await m.settle(() => profileNow().onChange("builder"));
+  assert.equal(profileNow(), undefined);
   assert.ok(find("Aceptar encargo"));
-  const profileNow=()=>h.props(m.container).find(p=>p.label==='Perfil de prueba');
-  const unitNow=()=>h.props(m.container).find(p=>p.label==='Vivienda');
-  await m.settle(()=>profileNow().onChange('buyer'));
-  assert.equal(unitNow().value,'A01');
-  await m.settle(()=>profileNow().onChange('promoter'));
-  assert.equal(unitNow().value,'A01');
+  await m.settle(() => find("Elegir contexto").onPress());
+  await m.settle(() => profileNow().onChange("buyer"));
+  assert.equal(profileNow(), undefined);
+  await m.settle(() => find("Elegir contexto").onPress());
+  assert.equal(unitNow().value, "A01");
+  await m.settle(() => profileNow().onChange("promoter"));
+  await m.settle(() => find("Elegir contexto").onPress());
+  assert.equal(unitNow().value, "A01");
+  await m.settle(() => unitNow().onChange("A01"));
+  assert.equal(unitNow(), undefined);
   await m.close();
 });
 
@@ -434,4 +485,82 @@ test("failed lazy view shows safe navigation and retry can replace it with the r
   } finally {
     console.error = previous;
   }
+});
+
+test("general entry renders nine colored orbital sectors, keeps search and saved spaces compact and dismisses keyboard on entry", async () => {
+  const h = hosts(),
+    components = ui(h),
+    native = {
+      ...rn,
+      ...h.names,
+      KeyboardAvoidingView: h.names.View,
+      ActivityIndicator: h.names.View,
+      Keyboard: {
+        dismiss() {
+          dismissed++;
+        },
+      },
+    };
+  let dismissed = 0;
+  const { default: Entry } = evaluate(
+    "components/espacios/sectors/SpaceSectorEntry.tsx",
+    {
+      "react-native": native,
+      "expo-router": {
+        router: { push() {}, replace() {} },
+        useLocalSearchParams: () => ({}),
+      },
+      "react-native-safe-area-context": {
+        useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+      },
+      "@/contexts/GoAdminAccessContext": {
+        useAdminAccess: () => ({
+          userId: scope.userId,
+          allowed: true,
+          checking: false,
+        }),
+      },
+      "@/contexts/GoViewContext": { useGoView: () => ({ isAdminView: true }) },
+      "@/components/ui/GoNavigationHand": {
+        GoNavigationHand: React.createContext("right"),
+      },
+      "./SpaceAsyncBoundary": evaluate(
+        "components/espacios/sectors/SpaceAsyncBoundary.tsx",
+        { "react-native": native, "./SectorUI": components },
+      ),
+      "../SpaceFloatingNavigation": { SpaceFloatingNavigation: h.names.View },
+      "./SectorOrbit": orbit(h),
+      "./sectorConfig": { SPACE_SECTORS },
+      "./SectorUI": components,
+      "./spacePerformance": {
+        beginSpaceTiming() {},
+        endSpaceTiming() {},
+        measureNextSpaceFrame: () => () => {},
+        setSpaceTimingOwner: () => false,
+      },
+      "./SectorWorkspace": { __esModule: true, default: h.names.View },
+      "../GoEspaciosScreen": { GoEspaciosScreen: h.names.View },
+    },
+  );
+  const m = await mount(Entry, {}),
+    props = () => h.props(m.container),
+    sectors = props().filter(
+      (p) =>
+        p.testID?.startsWith("space-sector-menu-") &&
+        p.accessibilityRole === "button" &&
+        p.testID !== "space-sector-menu-go",
+    );
+  assert.equal(sectors.length, 9);
+  assert.ok(props().some((p) => p.testID === "space-sector-menu-go"));
+  assert.ok(props().some((p) => p.placeholder === "Buscar sector"));
+  assert.ok(
+    props().some((p) => p.accessibilityLabel === "Mis espacios guardados"),
+  );
+  assert.equal(new Set(sectors.map((s) => s.style.borderColor)).size, 9);
+  await m.settle(() =>
+    sectors.find((s) => s.accessibilityLabel === "Promotoras").onPress(),
+  );
+  assert.equal(dismissed, 1);
+  assert.ok(props().some((p) => p.sectorId === "promotoras"));
+  await m.close();
 });

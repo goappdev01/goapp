@@ -16,12 +16,14 @@ export function SectorButton({
   icon = "arrow-right",
   disabled = false,
   selected = false,
+  compact = false,
 }: {
   label: string;
   onPress: () => void | Promise<unknown>;
   icon?: React.ComponentProps<typeof Feather>["name"];
   disabled?: boolean;
   selected?: boolean;
+  compact?: boolean;
 }) {
   return (
     <GoPressable
@@ -31,11 +33,19 @@ export function SectorButton({
       onPress={onPress}
       style={[
         ui.button,
+        compact && {
+          width: 44,
+          height: 44,
+          minHeight: 44,
+          paddingHorizontal: 8,
+          paddingVertical: 8,
+          flexShrink: 0,
+        },
         selected && { backgroundColor: "#e0efff", borderColor: "#087deb" },
       ]}
     >
       <Feather name={icon} size={19} color={ink} />
-      <Text style={ui.buttonText}>{label}</Text>
+      {!compact && <Text style={ui.buttonText}>{label}</Text>}
     </GoPressable>
   );
 }

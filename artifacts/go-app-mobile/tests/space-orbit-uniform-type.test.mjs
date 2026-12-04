@@ -17,10 +17,10 @@ test('all eight orbit labels use one size and weight after measuring the longest
  await React.act(async()=>{root.render(React.createElement(SpaceOrbitWheel,{actions:SPACE_ORBIT_ACTIONS,variant:'landing',onAction(){},onGoAi(){}}));});
  await React.act(async()=>{for(const text of texts)if(text.onTextLayout)text.onTextLayout({nativeEvent:{lines:[{width:String(text.children)==='Documentos'?120:90}]}});});
  const visible=[...texts].filter(text=>text.numberOfLines===1);
- assert.equal(visible.length,10,'eight labels, two of which have two natural lines');
+ assert.equal(visible.length,11,'eight approved labels: visit, capture and incidents/solutions use two lines');
  assert.equal(new Set(visible.map(text=>text.style.fontSize)).size,1);
  assert.equal(new Set(visible.map(text=>text.style.fontWeight)).size,1);
  assert.ok(visible.every(text=>text.style.fontWeight==='800'&&!text.adjustsFontSizeToFit));
- assert.ok(visible.every(text=>!String(text.children).includes(' ')));
+ assert.deepEqual(visible.map(t=>String(t.children)).sort(),['Visitar','espacio','Capturar','espacio','Vídeos','Planos','Incidencias','/ Soluciones','Fotografías','Documentos','Calendario'].sort());
  await React.act(async()=>root.unmount());
 });

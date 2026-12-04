@@ -4,7 +4,7 @@ Fecha: 4/12/2026. Rama: `codex/pc1-spaces-sector-product-20261204`. Base integra
 
 ## Disponible en PC1 8089
 
-- Entrada sectorial ligera: nueve sectores, iconos/colores, búsqueda y 81 accesos desde una configuración única versionada. Cuadrícula 3×3 donde cabe; adaptación de columnas para denominaciones largas o accesibilidad, sin cambiar el tamaño de letra de un botón individual.
+- Entrada sectorial orbital: GO central, nueve sectores con iconos/colores, búsqueda y 81 accesos desde una configuración única versionada. El componente orbital común se reutiliza en sectores y áreas con tantas acciones como corresponda.
 - Promotoras: árbol de promociones, edificios, plantas, viviendas, estancias y elementos; navegación y alta de nodos sin reemplazar los existentes. Constructoras, tres oficios, dos agencias y compradores referencian los mismos datos del espacio de trabajo.
 - Obra: creación de actuaciones independientes de incidencias, encargo, aceptación por el ejecutor, inicio, evidencia textual/fotográfica, resultado presentado, comprobación y rectificación. Terminar no confirma resolución ni certificación económica.
 - Comercialización: consulta de unidades, propuesta de visita con fecha, solicitud/confirmación/retirada de reserva dentro del espacio de desarrollo. Exclusividad de confirmación validada en la transacción local y privacidad por canal. No contrato, venta, pago o reserva jurídica reales.
@@ -85,3 +85,15 @@ No son muestras suficientes para atribuir una mejora causal ni certificar el obj
 Persistencia compartida multiusuario/empresa, concesiones revocables de archivos, facultades servidor para aprobaciones, reservas inmobiliarias transaccionales entre dispositivos, documentos firmados y contratos requieren las ampliaciones C de PR84. No se sustituyen con un permiso local o ADMIN global. La implementación actual aporta lógica validada, adaptador de persistencia, estado y componentes reutilizables para conectar esas autoridades cuando se autoricen; no declara que ya existan.
 
 No SQL, migraciones, cambios de API, producción, pilotos, puertos ajenos ni consumos externos en esta entrega. Rama publicada para revisión funcional; integración coordinada pendiente y sin merge automático.
+
+## Continuación visual: órbitas y pantalla completa
+
+- Sectores y nueve áreas de cada sector usan `SpaceOrbitWheel`, ampliado con una variante por cantidad de acciones. `SectorOrbit` solo adapta la configuración y el espacio disponible; no es otro motor de navegación.
+- Cada área abre un menú orbital de sus acciones reales. Consulta, altas, inspecciones, entregas, planos, modelos y elecciones reutilizan los mismos callbacks y registros.
+- Se elimina el panel permanente de perfil/vivienda/responsable y utilidades. Permanece una fila compacta de 52 px; «Contexto» abre los selectores y elegir los cierra. La promoción, vivienda, perfil y pantalla autorizados se mantienen.
+- Las utilidades se reúnen en un menú GO orbital: espacios, calendario, actividad y contexto. Los formularios conservan solo sus controles necesarios y el Guardar; Atrás/Cerrar siguen siendo los flotantes comunes.
+- Distribución circular adaptable con círculos de al menos 48 px; comprobadas 300 combinaciones de anchura, altura, cantidad y lateralidad. Se evita la zona predeterminada de flotantes mediante la geometría del contenido, sin mover los controles ni reservar una franja horizontal. Una posición arrastrada manualmente requiere revisión física en su ubicación concreta.
+- Nombres por palabras completas y conjunciones agrupadas, tipografía uniforme por rueda, iconos proporcionados y áreas seguras. Las alturas cortas permiten desplazamiento del conjunto sin convertirlo en óvalo.
+- Sin diferencias en `spaceOperations`, `operationRepository`, `operationStore` ni `horizonData`: motores y datos conservados. Se mantienen los imports diferidos, precarga y caché.
+- Verificación actual: TypeScript móvil y 67 pruebas dirigidas correctas, con navegación renderizada, cambio de contexto, guardado, GO VISUAL, incidencias antiguas y órbitas anteriores. Se corrigió una expectativa histórica de diez renglones: los rótulos ya aprobados contienen once, incluido «Incidencias / Soluciones».
+- La prueba física en iPhone de esta nueva distribución sigue pendiente. Las medidas HTTP anteriores son históricas del incremento previo; no certifican esta interfaz ni sustituyen mediciones del dispositivo.

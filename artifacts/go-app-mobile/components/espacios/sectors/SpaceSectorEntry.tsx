@@ -7,7 +7,14 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { ActivityIndicator, ScrollView, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  Text,
+  View,
+} from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAdminAccess } from "@/contexts/GoAdminAccessContext";
@@ -15,8 +22,9 @@ import { useGoView } from "@/contexts/GoViewContext";
 import { GoNavigationHand } from "@/components/ui/GoNavigationHand";
 import { SpaceAsyncBoundary } from "./SpaceAsyncBoundary";
 import { SpaceFloatingNavigation } from "../SpaceFloatingNavigation";
+import { SectorOrbit } from "./SectorOrbit";
 import { SPACE_SECTORS } from "./sectorConfig";
-import { SectorButton, SectorGrid, SectorInput, ui } from "./SectorUI";
+import { SectorButton, SectorInput, ui } from "./SectorUI";
 import {
   beginSpaceTiming,
   endSpaceTiming,
@@ -136,14 +144,20 @@ function SpaceSectorEntry() {
       </SpaceAsyncBoundary>
     );
   return (
-    <View
+    <KeyboardAvoidingView
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
       testID="space-sector-entry"
       onLayout={() => {
         if (allowed) endSpaceTiming("entry-useful", "ui-layout");
       }}
       style={[
         ui.screen,
-        { paddingTop: insets.top, paddingBottom: insets.bottom },
+        {
+          paddingTop: insets.top,
+          paddingBottom: insets.bottom,
+          paddingLeft: insets.left,
+          paddingRight: insets.right,
+        },
       ]}
     >
       <View style={ui.header}>
@@ -157,35 +171,52 @@ function SpaceSectorEntry() {
             : "Acceso reservado a la cuenta administrativa autorizada."}
         </Text>
       )}
-      <ScrollView
-        contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-end" }}
-      >
-        <SectorGrid
-          entries={SPACE_SECTORS.filter((s) =>
-            (s.label + " " + s.capabilities.map((c) => c.label).join(" "))
-              .toLocaleLowerCase("es")
-              .includes(query.toLocaleLowerCase("es")),
-          )}
-          onSelect={(id) => {
-            if (!allowed) return;
-            beginSpaceTiming("sector-navigation");
-            retained.set(access.userId!, id);
-            setSector(id);
-          }}
-        />
-      </ScrollView>
+      <SectorOrbit
+        entries={SPACE_SECTORS.filter((s) =>
+          (s.label + " " + s.capabilities.map((c) => c.label).join(" "))
+            .toLocaleLowerCase("es")
+            .includes(query.toLocaleLowerCase("es")),
+        )}
+        busy={!allowed}
+        testPrefix="space-sector-menu"
+        onGoAi={() =>
+          router.push({
+            pathname: "/",
+            params: {
+              openSpaceAi: "espacios",
+              spaceAiToken: String(Date.now()),
+            },
+          })
+        }
+        onSelect={(id) => {
+          Keyboard.dismiss();
+          if (!allowed) return;
+          beginSpaceTiming("sector-navigation");
+          retained.set(access.userId!, id);
+          setSector(id);
+        }}
+      />
       <View
         style={[
-          ui.footer,
+          {
+            flexDirection: "row",
+            gap: 8,
+            paddingHorizontal: 12,
+            paddingVertical: 4,
+            alignItems: "center",
+          },
           hand === "left" ? { paddingLeft: 86 } : { paddingRight: 86 },
         ]}
       >
-        <SectorInput
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Buscar sector o actividad"
-        />
+        <View style={{ flex: 1 }}>
+          <SectorInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Buscar sector"
+          />
+        </View>
         <SectorButton
+          compact
           label="Mis espacios guardados"
           icon="layers"
           disabled={!allowed}
@@ -197,7 +228,7 @@ function SpaceSectorEntry() {
         onBack={exit}
         onExit={exit}
       />
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
