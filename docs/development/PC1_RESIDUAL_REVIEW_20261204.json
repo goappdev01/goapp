@@ -139,6 +139,20 @@
       "disposition": "review with combined shopping behavior; no integration by PC1"
     },
     {
+      "number": 77,
+      "sha": "d46bb5975ad1d87737156e5e93eed63eb61d2d7e",
+      "state": "draft",
+      "role": "PC2 private basket comparison preparation",
+      "parent": "ab8c9a06cc816c813fb64ea3520fd41f9d36d503",
+      "includes": 76,
+      "tests": {
+        "reportedBy": "PC2",
+        "directed": 25,
+        "mobileTypes": true
+      },
+      "disposition": "keep partial; no UI/API or shared publication activated"
+    },
+    {
       "number": 72,
       "sha": "512a578200bd3e08745aed9d14caa54dff1f3307",
       "state": "draft",
@@ -173,5 +187,6 @@
     "PC1 5185 had no listener; not started or changed; no cause attributed"
   ],
   "coordination": "https://github.com/goappdev01/goapp/pull/75#issuecomment-7402375962",
-  "nextAction": "responsible review and authorization before any development integration; do not move Trello cards automatically"
+  "nextAction": "responsible review and authorization before any development integration; do not move Trello cards automatically",
+  "observedPortsAt": "2026-12-04T05:33:24.979Z"
 }
