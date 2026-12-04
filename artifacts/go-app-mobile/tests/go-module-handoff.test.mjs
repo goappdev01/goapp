@@ -55,7 +55,7 @@ test('authorized pictures remain separate from share text and private fields nev
 });
 test('material, recipient, responsible and date enter the existing compositor without a fabricated price',()=>{
  const draft=goModuleComposerDraft(request({plannedFor:'2026-12-09',reminderMinutes:[15,60],recipient:{kind:'professional',name:'Contacto elegido',phone:'+34123456789'},responsibleName:'Mi cuenta'}));
- assert.equal(draft.intentKey,'generico');assert.equal(draft.type,'GO');assert.equal(draft.dateISO,'2026-12-09');
+ assert.equal(draft.intentKey,'generico');assert.equal(draft.type,'GO');assert.equal(draft.dateISO,'2026-12-09');assert.equal(draft.date,'09/12/2026');
  assert.equal(draft.contactName,'Contacto elegido');assert.equal(draft.phone,'+34123456789');assert.equal(draft.assignedTo,'Mi cuenta');
  assert.ok(draft.notes.includes('Material de prueba'));assert.ok(draft.notes.includes(String.fromCharCode(10)));assert.equal(draft.notes.includes('EUR'),false);
  assert.equal(goModuleComposerDraft(request({kind:'schedule'})).type,'TAREA');assert.equal(goModuleComposerDraft(request({kind:'call'})).type,'LLAMADA');

@@ -169,7 +169,7 @@ export function goModuleComposerDraft(request:GoModuleRequest):GoModuleComposerD
     request.deadline?'Plazo: '+request.deadline.split('-').reverse().join('/'):'',request.location?'Ubicación autorizada: '+request.location.label:'',request.observations].filter(Boolean);
   const shareText=lines.join('\n'); if(shareText.length>12000)throw Error('Reduce el texto o los materiales de este GO; el contexto original se conserva.');
   const type=request.kind==='schedule'?'TAREA':request.kind==='call'||request.preferredChannel==='phone'?'LLAMADA':request.preferredChannel==='whatsapp'?'WHATSAPP':'GO';
-  return {intentKey:'generico',intentLabel:'GO',type,isGeneric:true,place:request.location?.label??'',dateISO:request.plannedFor??'',date:'',time:'',duration:'',
+  return {intentKey:'generico',intentLabel:'GO',type,isGeneric:true,place:request.location?.label??'',dateISO:request.plannedFor??'',date:request.plannedFor?.split('-').reverse().join('/')??'',time:'',duration:'',
     contactName:request.recipient?.name??'',phone:request.recipient?.phone??'',assignedTo:request.responsibleName??'',
     notes:shareText,detail:'',reminders:[...(request.reminderMinutes??[])],shareText,attachments:clone(request.selectedAttachments),requiresAttachmentSupport:request.selectedAttachments.length>0,
     moduleOrigin:goModuleOriginBinding(request)};
