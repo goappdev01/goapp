@@ -42,6 +42,27 @@ const receiptSchema = z.object({ order: orderSchema, documents: z.array(z.object
   id: ids, original_name: z.string(), uploaded: z.boolean(), status: z.string(),
 })) });
 const fixtureUploaded = z.object({ document_id: ids, status: z.literal("quarantined") });
+const storefrontSchema = z.object({
+  slug: z.literal("demo-opciones"), business_id: ids,
+  categories: z.array(z.object({ id: ids, name: z.string() })).max(100),
+  products: z.array(z.object({ id: ids, has_photo: z.boolean(), fields: z.object({
+    name: z.string(), description: z.string(), category_id: ids.nullable(),
+    price_minor: z.number().int().nonnegative().nullable(), offer_minor: z.number().int().nonnegative().nullable(),
+    available: z.boolean(), featured: z.boolean(), featured_order: z.number().int().optional(), variants: z.array(z.string()),
+  }) })).max(100),
+});
+const activitySchema = z.discriminatedUnion("kind", [
+  z.object({ id: ids, version: z.number().int(), kind: z.literal("inquiry"), state: z.literal("submitted") }),
+  z.object({ id: ids, version: z.number().int(), kind: z.literal("reservation"),
+    state: z.enum(["pending", "confirmed", "rejected", "cancelled"]), can_cancel: z.boolean() }),
+]);
+const activitySnapshot = z.object({ business_id: ids, product_id: ids, can_inquire: z.boolean(), can_reserve: z.boolean(),
+  can_purchase: z.literal(false), activities: z.array(activitySchema).max(100) });
+export type PrintDemoStorefront = z.infer<typeof storefrontSchema>;
+export type PrintDemoProduct = PrintDemoStorefront["products"][number];
+export type PrintDemoActivity = z.infer<typeof activitySnapshot>;
+export type PrintDemoCommercialCommand = { action: "inquire" | "reserve"; request_id: string } |
+  { action: "cancel"; request_id: string; reservation_id: string; expected_version: number };
 const demoLoginEmail = "profesional@example.invalid";
 const demoLoginPassword = "prueba-ficticia-24";
 const statusSchema = z.object({ state: z.literal("validated"), ready: z.literal(true), page_count: z.literal(1),
@@ -115,6 +136,12 @@ export function createPrintDemoApi(origin: string, fetcher: Transport, signal: A
   const orderPath = (draft: PrintDemoDraft) => scope(draft.order.business_id) + "/orders/" + draft.order.id;
   const access = (draft: PrintDemoDraft) => ({ "X-GO-Print-Token": draft.tracking_token, "X-GO-Print-Upload-Token": draft.upload_token });
   const bearer = (credential: string) => ({ Authorization: "Bearer " + credential });
+  const storefront = root + "/shops/demo-opciones/storefront";
+  const productPath = (product: string) => storefront + "/products/" + ids.parse(product);
+  function checkedProductActivity(result: PrintDemoActivity, product: string, business: string) {
+    if (result.business_id !== business || result.product_id !== product) throw Error("Respuesta de otro producto o establecimiento.");
+    return result;
+  }
   const readView = (draft: PrintDemoDraft) => data(draftPath(draft), viewSchema, { headers: access(draft) });
 
   return {
@@ -210,6 +237,34 @@ export function createPrintDemoApi(origin: string, fetcher: Transport, signal: A
     },
     abandon: (draft: PrintDemoDraft) => data(draftPath(draft) + "/abandon", z.object({ abandoned: z.literal(true) }), post({}, access(draft))),
     tracking: (draft: PrintDemoDraft) => data(orderPath(draft), receiptSchema, { headers: access(draft) }),
+    async storefront(catalog: PrintDemoCatalog) {
+      const result = await data(storefront, storefrontSchema);
+      if (result.business_id !== catalog.shop.business_id) throw Error("El escaparate no corresponde al establecimiento.");
+      return result;
+    },
+    async photo(product: PrintDemoProduct) {
+      if (!product.has_photo) return null;
+      const response = await send(productPath(product.id) + "/photo");
+      const content = response.headers.get("content-type");
+      if (content !== "image/png" && content !== "image/jpeg") throw Error("La foto no es válida.");
+      return { bytes: await boundedBytes(response, 1024 * 1024), content };
+    },
+    async demoCustomer() {
+      const result = await data(root + "/accounts/login", loginSchema,
+        post({ email: "cliente@example.invalid", password: demoLoginPassword }));
+      return result.access_token;
+    },
+    async productActivity(catalog: PrintDemoCatalog, product: PrintDemoProduct, credential: string) {
+      const snapshot = await data(productPath(product.id) + "/actions", activitySnapshot, { headers: bearer(credential) });
+      return checkedProductActivity(snapshot, product.id, catalog.shop.business_id);
+    },
+    async sendProductAction(catalog: PrintDemoCatalog, product: PrintDemoProduct, credential: string, command: PrintDemoCommercialCommand) {
+      const result = await data(productPath(product.id) + "/actions", z.object({
+        snapshot: activitySnapshot, receipt: z.object({ request_id: ids }),
+      }), post(command, bearer(credential)));
+      if (result.receipt.request_id !== command.request_id) throw Error("La operación comercial no está confirmada.");
+      return checkedProductActivity(result.snapshot, product.id, catalog.shop.business_id);
+    },
     async professionalLogin(email: string, password: string) {
       if (email !== demoLoginEmail || password !== demoLoginPassword) throw Error("Usa únicamente la cuenta ficticia indicada.");
       const result = await data(root + "/accounts/login", loginSchema, post({ email, password }));

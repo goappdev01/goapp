@@ -6,6 +6,8 @@ Rama de GO APP desde `desarrollo`. Entrada **ADMIN → Módulos empresariales �
 
 El cliente incorpora de uno a tres PDF ficticios producidos por el sistema aislado. Cada archivo mantiene su configuración. La oferta viene del servidor. Orientación, tamaño, color, caras, papel, gramaje, acabado, copias, escala y selección de la única página de ensayo se aplican por separado. El servidor genera el precio y el PNG. La vista comprueba ámbito, configuración y revisión del artefacto. El resumen muestra los bloques y el precio de cada archivo y exige confirmar un posible recorte. El envío del pedido inmediato usa versión, precio y hash del servidor. Pedidos, reintentos, borrador y seguimiento se prueban contra la API de ensayo. El profesional accede con cuenta ficticia, revisa la cola y abre el detalle.
 
+El catálogo nativo consume el escaparate, la foto y los estados de consulta y reserva del proveedor ficticio. Se comprueba cancelación y se conserva la compra deshabilitada.
+
 La WebView anterior queda retirada. El nuevo paquete privado de ensayo **GO-Imprimir-DEMO-Nativa-API.zip** solo sirve la API y su PDF ficticio, sin interfaz web.
 
 ## Visualización en 8090
@@ -18,4 +20,4 @@ El backend, los documentos y el almacenamiento siguen separados de GO APP. Las c
 
 ## Pendientes
 
-Quedan la segunda entrada desde el Landing, los QR privados y de recogida, las cuentas completas, el selector Expo para archivos privados, los recibos de aceptación visual nativos, la solicitud y presupuestos de recogida, el resto de destinos del panel profesional, configuración, tarifas, catálogo comercial y sus operaciones. Aceptación visual, iPhone, Windows, instalador firmado, validación de seguridad documental, ICE/TURN y contratos de fábrica se verifican por separado. Compra, cobro, liquidación, piloto e impresión física siguen cerrados.
+Quedan la segunda entrada desde el Landing, los QR privados y de recogida, las cuentas completas, el selector Expo para archivos privados, los recibos de aceptación visual nativos, la solicitud y presupuestos de recogida, el resto de destinos del panel profesional, configuración, tarifas, edición profesional de catálogo y conexión con los proveedores comerciales autorizados. Aceptación visual, iPhone, Windows, instalador firmado, validación de seguridad documental, ICE/TURN y contratos de fábrica se verifican por separado. Compra, cobro, liquidación, piloto e impresión física siguen cerrados.

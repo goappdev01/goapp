@@ -9,10 +9,11 @@ import { GoCloseButton } from "@/components/ui/GoCloseButton";
 import { GoNavigationRail } from "@/components/ui/GoNavigationRail";
 import { GoPressable } from "@/components/ui/GoPressable";
 import { PrintNativeOrbit, type PrintOrbitId } from "./PrintNativeOrbit";
+import { PrintNativeStorefront } from "./PrintNativeStorefront";
 import { createPrintDemoApi, type PrintDemoCatalog, type PrintDemoDraft, type PrintDemoOption,
   type PrintDemoOrder, type PrintDemoReceipt, type PrintDemoSettings, type PrintDemoView } from "./printDemoApi";
 
-type Screen = "home" | PrintOrbitId | "qr" | "summary" | "staff" | "staff-detail";
+type Screen = "home" | PrintOrbitId | "qr" | "summary" | "staff" | "staff-detail" | "featured" | "storefront";
 type Task = () => Promise<void>;
 type Selection = { option: PrintDemoOption; orientation: "portrait" | "landscape"; copies: string; scale: string;
   fit: boolean; flip: "long_edge" | "short_edge"; onePage: boolean; material: string; finish: string };
@@ -81,7 +82,7 @@ function Choice<T extends string>({ title, options, selected, onSelect, label = 
 const titleFor: Record<Screen, string> = {
   home: "GO Imprimir", documents: "Documentos", copies: "Copias", options: "Opciones", summary: "Resumen y precio",
   collection: "Recogida", review: "Revisar", tracking: "Seguimiento", qr: "QR de establecimiento",
-  staff: "Profesional", "staff-detail": "Pedido recibido",
+  staff: "Profesional", "staff-detail": "Pedido recibido", featured: "Productos estrella", storefront: "Otros productos",
 };
 
 export function PrintNativeDemo({ origin, onClose }: { origin: string; onClose: () => void }) {
@@ -112,25 +113,26 @@ export function PrintNativeDemo({ origin, onClose }: { origin: string; onClose: 
   const [cameraPermission, requestCamera] = useCameraPermissions();
   const creating = useRef<{ key: string; count: number; draft?: PrintDemoDraft } | null>(null);
   const inFlight = useRef(false);
-  const ownerSignal = useRef<AbortController | null>(null);
+  const ownerSession = useRef<{ controller: AbortController; client: ReturnType<typeof createPrintDemoApi> } | null>(null);
   const createApi = useMemo(() => (signal: AbortSignal) => createPrintDemoApi(origin, expoFetch, signal), [origin]);
   const api = () => {
-    if (!ownerSignal.current || ownerSignal.current.signal.aborted) throw Error("La sesión de ensayo se cerró.");
-    return createApi(ownerSignal.current.signal);
+    const session = ownerSession.current;
+    if (!session || session.controller.signal.aborted) throw Error("La sesión de ensayo se cerró.");
+    return session.client;
   };
 
   useEffect(() => {
     const controller = new AbortController();
-    ownerSignal.current = controller;
+    const client = createApi(controller.signal);
+    ownerSession.current = { controller, client };
     setCatalog(null); setNotice("");
     const timeout = setTimeout(() => controller.abort(), 9000);
-    const client = createApi(controller.signal);
     void client.checkHost().then(client.loadCatalog).then(result => {
       if (!controller.signal.aborted) setCatalog(result);
     }).catch(() => {
-      if (ownerSignal.current === controller) setNotice("No se pudo abrir la demo privada. Comprueba la red privada y reintenta.");
+      if (ownerSession.current?.controller === controller) setNotice("No se pudo abrir la demo privada. Comprueba la red privada y reintenta.");
     }).finally(() => clearTimeout(timeout));
-    return () => { ownerSignal.current = null; clearTimeout(timeout); controller.abort(); };
+    return () => { ownerSession.current = null; clearTimeout(timeout); controller.abort(); };
   }, [createApi, startup]);
 
   async function run(task: Task) {
@@ -138,8 +140,8 @@ export function PrintNativeDemo({ origin, onClose }: { origin: string; onClose: 
     inFlight.current = true;
     setBusy(true); setNotice("");
     try { await task(); } catch (issue) {
-      if (ownerSignal.current) setNotice(issue instanceof Error ? issue.message : "No se pudo completar la operación.");
-    } finally { inFlight.current = false; if (ownerSignal.current) setBusy(false); }
+      if (ownerSession.current) setNotice(issue instanceof Error ? issue.message : "No se pudo completar la operación.");
+    } finally { inFlight.current = false; if (ownerSession.current) setBusy(false); }
   }
 
   const createSample = () => run(async () => {
@@ -274,6 +276,10 @@ export function PrintNativeDemo({ origin, onClose }: { origin: string; onClose: 
       <View style={styles.top}>
         <Action label="Leer QR" onPress={openCamera} disabled={busy} />
         <Action label="Profesional" onPress={() => open("staff")} disabled={busy} />
+      </View>
+      <View style={styles.top}>
+        <Action label="Productos estrella" onPress={() => open("featured")} disabled={busy} />
+        <Action label="Otros productos" onPress={() => open("storefront")} disabled={busy} />
       </View>
       <View style={styles.homeOrbit}>
         <PrintNativeOrbit busy={busy} onAction={orbitAction} onGo={() => open("documents")}
@@ -424,7 +430,10 @@ export function PrintNativeDemo({ origin, onClose }: { origin: string; onClose: 
         <View><Text accessibilityRole="header" style={styles.heading}>{titleFor[screen]}</Text>
           <Text style={styles.caption}>DEMO · SOLO DOCUMENTOS FICTICIOS</Text></View>
       </View>
-      <GoNavigationRail controls={<>
+      {catalog && (screen === "featured" || screen === "storefront")
+        ? <PrintNativeStorefront initialFeatured={screen === "featured"} catalog={catalog}
+          api={api()} onBack={back} onClose={onClose} />
+        : <GoNavigationRail controls={<>
         {navigation.length > 1 && <GoCloseButton level="panel" accessibilityLabel="Volver una profundidad" disabled={busy} onPress={back} />}
         <GoCloseButton level="container" accessibilityLabel="Volver a Módulos" onPress={onClose} />
       </>}>
@@ -433,7 +442,7 @@ export function PrintNativeDemo({ origin, onClose }: { origin: string; onClose: 
           {busy && <ActivityIndicator accessibilityLabel="Preparando la operación" color="#C8A037" />}
           {body}
         </ScrollView>
-      </GoNavigationRail>
+      </GoNavigationRail>}
     </View>
   );
 }

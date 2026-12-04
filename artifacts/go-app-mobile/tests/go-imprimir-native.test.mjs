@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { test } from "node:test";
 import {
   createPrintDemoApi, getPrintDemoOrigin, printShopQr,
@@ -70,4 +70,30 @@ test("API independiente: PDF, idempotencia, orientación y escala, presupuesto y
   assert.ok(received);
   assert.equal((await api.staffOrder(catalog, received, staff)).documents.length, 2);
   await api.logout(staff);
+});
+
+test("API independiente: catálogo, foto, consulta, reserva y cancelación con compra cerrada", { skip: !origin }, async () => {
+  assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
+  const api = createPrintDemoApi(origin, fetch, new AbortController().signal);
+  const catalog = await api.loadCatalog();
+  const storefront = await api.storefront(catalog);
+  const visible = storefront.products.find(product => product.has_photo && product.fields.available);
+  assert.ok(visible);
+  assert.ok((await api.photo(visible)).bytes.length);
+  const credential = await api.demoCustomer();
+  const initial = await api.productActivity(catalog, visible, credential);
+  assert.equal(initial.can_purchase, false);
+  assert.equal(initial.can_inquire, true);
+  const asked = await api.sendProductAction(catalog, visible, credential, { action: "inquire", request_id: randomUUID() });
+  assert.equal(asked.activities.at(-1).state, "submitted");
+  const command = { action: "reserve", request_id: randomUUID() };
+  const reserved = await api.sendProductAction(catalog, visible, credential, command);
+  const repeated = await api.sendProductAction(catalog, visible, credential, command);
+  assert.deepEqual(repeated.activities, reserved.activities);
+  const booking = reserved.activities.at(-1);
+  assert.equal(booking.state, "pending");
+  const cancelled = await api.sendProductAction(catalog, visible, credential, {
+    action: "cancel", request_id: randomUUID(), reservation_id: booking.id, expected_version: booking.version,
+  });
+  assert.equal(cancelled.activities.find(item => item.id === booking.id).state, "cancelled");
 });
