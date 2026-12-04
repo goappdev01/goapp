@@ -8,6 +8,7 @@ import { noteDraft, noteEntryDestination, noteInScope, validNoteDate, type NoteD
 import type { GoEntry } from "@/components/AgendaOperativa";
 import type { TaskScope } from "./goTaskReminders";
 
+const destinationLabels: Record<NonNullable<UnifiedNoteDraft["destination"]>, string> = { archive: "Archivo", pending: "Pendientes", calendar: "Calendario", go: "Ficha GO" };
 const destinations: Record<string, NoteDestination> = { archivo:"archive", pendientes:"pending", calendario:"calendar" };
 const title = (entry: GoEntry) => entry.note?.title || entry.notes || entry.note?.content?.split("\n")[0] || "Nota sin título";
 
@@ -33,7 +34,7 @@ function relativeNoteDate(text: string, base: string | undefined) {
 }
 
 /** A contextual command session. Pending choices and retry keys stay in memory, scoped to this presenter. */
-export function centralNoteSession(scope: TaskScope, active: () => boolean, targetId?: string, onSaved?: (entry: GoEntry) => void) {
+export function centralNoteSession(scope: TaskScope, active: () => boolean, targetId?: string, onSaved?: (entry: GoEntry) => void, review = false) {
   let held: { text: string; draft: UnifiedNoteDraft; needs?: "date" | "time"; times?: string[] } | null = null;
   let undo: { before: GoEntry; saved: GoEntry } | null = null;
   let focusId=targetId;
@@ -52,11 +53,24 @@ export function centralNoteSession(scope: TaskScope, active: () => boolean, targ
     const reminder = await result.reminderSync;
     return [result.message,reminder.message].filter(Boolean).join(" ");
   }
+  function finish(draft: UnifiedNoteDraft) {
+    if (!review) return commit(draft);
+    const operation = draft.original ? "Editar nota" : "Crear nota interna";
+    return [operation, draft.title, draft.content, draft.destination ? destinationLabels[draft.destination] : null,
+      (draft.dateISO || "Sin fecha") + " · " + (draft.time || "sin hora"),
+      draft.reminderMinutes === null ? "Sin aviso" : `Aviso ${draft.reminderMinutes} min antes`,
+      "Di «Confirmo este cambio» para guardar o «Cancela» para descartar.",
+    ].filter(Boolean).join("\n");
+  }
   const run = async (query: string) => {
     await check();
     const text=centralNoteInstruction(query), n=normalizeBookingText(text);
+    if (review && /^confirmo este cambio[.!]?$/.test(n)) {
+      if (!held || held.needs || held.times) return "No hay una nota lista para confirmar.";
+      return commit(held.draft);
+    }
     if(/^(?:cancela|cancelar|descarta|olvidalo)(?: el cambio| la operacion)?[.!]?$/.test(n)){const pending=!!held;held=null;return pending?"Cambio descartado. No se ha modificado la nota.":"No hay un cambio pendiente. Para revertir el anterior, di Deshacer.";}
-    if(/^(?:borra|elimina|descarta)\b/.test(n)) return "Abre la nota y usa Eliminar para revisar y confirmar la operación.";
+    if(/^(?:borra|elimina|descarta)\b/.test(n)) { held=null;return "Abre la nota y usa Eliminar para revisar y confirmar la operación."; }
     if(held?.needs || held?.times){
       const choice=parseTaskPatch(text,localToday());
       if(held.needs==="date"&&choice.date){held.draft.dateISO=choice.date;held.needs=undefined;}
@@ -72,30 +86,35 @@ export function centralNoteSession(scope: TaskScope, active: () => boolean, targ
         if(held.draft.destination==="calendar"&&!held.draft.dateISO){held.needs="date";return "¿Para qué fecha quieres programarla?";}
         if(held.draft.destination==="calendar"&&held.draft.reminderMinutes!==null&&!held.draft.time){held.needs="time";return "¿A qué hora quieres programarla para activar el aviso?";}
         held.text=text;
-        return commit(held.draft);
+        return finish(held.draft);
       }
     }
-    if(held?.text===text) return commit(held.draft);
+    if(held?.text===text) return finish(held.draft);
     if(/^(?:deshacer|deshaz)(?: (?:el )?ultimo cambio)?[.!]?$/.test(n)&&undo){
       const previous=noteDraft(undo.before), current=noteDraft(undo.saved);
       held={text,draft:{...previous,original:undo.saved,operationId:current.operationId}};
-      const answer=await commit(held.draft);undo=null;return answer;
+      const answer=await finish(held.draft);if(!review)undo=null;return answer;
     }
-    const entries=(await readGoLog()).filter(row=>noteInScope(row,scope)&&!row.deleted&&row.estado!=="rechazado"&&!!noteEntryDestination(row)&&!row.note?.shopping);
+    if (review) held = null;
+    const entries=(await readGoLog()).filter(row=>noteInScope(row,scope)&&!row.deleted&&row.estado!=="rechazado"&&!!noteEntryDestination(row)&&!row.note?.shopping
+      && (!review || row.kind === "sent" && !row.recipients?.length && !row.noteLinkedEntryId && (!!row.note || row.intentLabel !== "Tarea interna")));
     await check();
     const create=/^(?:apunta|anota|crea|escribe|guarda una nota)\b/.test(n);
     const read=/^(?:busca|localiza|muestra|consulta|que notas)\b/.test(n);
     const change=/^(?:archiva|mueve|pasa|reprograma|edita|cambia|modifica|avisa)\b/.test(n);
     if(!read&&!create&&!change)return "Puedes pedirme crear, buscar, editar, archivar o reprogramar una nota.";
-    const named=entries.filter(row=>{const key=normalizeBookingText(title(row));return key.length>1&&n.includes(key);});
+    const named=entries.filter(row=>{const key=normalizeBookingText(title(row));return key.length>1
+      && (review ? (" "+n.replace(/[.!?]+$/, "")+" ").includes(" "+key+" ") : n.includes(key));});
     const selector=n.replace(/^(?:busca|localiza|muestra|consulta)\s+(?:(?:la|las|mis)\s+)?(?:notas?\s*(?:de|sobre)?\s*)?/,"");
     if(read){
       const matches=named.length?named:entries.filter(row=>!selector||selector===n||normalizeBookingText(`${title(row)} ${row.note?.content??row.detail??""}`).includes(selector));
       focusId=matches.length===1?matches[0].id:targetId;
       return matches.length ? matches.slice(0,8).map(row=>`${title(row)} · ${row.note?.schedule.dateISO||row.dateISO||"sin fecha"} ${row.note?.schedule.time||row.time||""}`).join("\n") : "No encontré notas con esa búsqueda.";
     }
-    if(!create && named.length>1)return "Encontré varias notas con ese nombre. Abre la nota exacta y vuelve a pedir el cambio.";
-    const existing=create?undefined:named[0]??(focusId?entries.find(row=>row.id===focusId):undefined);
+    if(!create && named.length>1 && !(review && targetId))return "Encontré varias notas con ese nombre. Abre la nota exacta y vuelve a pedir el cambio.";
+    const focusAllowed = !review || !!targetId || /^(?:archiva|mueve|pasa|reprograma|edita|cambia|modifica|avisa) (?:esta|esa) nota\b/.test(n);
+    const focused = focusAllowed && focusId ? entries.find(row=>row.id===focusId) : undefined;
+    const existing = create ? undefined : targetId && review ? focused : named[0] ?? focused;
     if(!create&&!existing)return "¿Qué nota quieres modificar? Indica el título completo o ábrela.";
     const content = text.replace(/^(?:apunta|anota|crea(?: una nota)?|escribe|guarda una nota)\s*[: ,]?\s*/i, "");
     const edit = text.match(/\b(?:contenido|texto)\s+(?:a|por)\s*[:]?\s*(.+)$/is)?.[1];
@@ -130,7 +149,7 @@ export function centralNoteSession(scope: TaskScope, active: () => boolean, targ
     if(draft.destination==="calendar"&&draft.reminderMinutes!==null&&!draft.time){
       held.needs="time";return "¿A qué hora quieres programarla para activar el aviso?";
     }
-    return commit(draft);
+    return finish(draft);
   };
-  return Object.assign(run,{pending:()=>!!held?.needs||!!held?.times});
+  return Object.assign(run,{pending:()=>!!held?.needs||!!held?.times||review&&!!held,discard:()=>{held=null;undo=null;focusId=targetId;}});
 }
