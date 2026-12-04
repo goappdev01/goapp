@@ -156,6 +156,7 @@ export function GoEspaciosScreen() {
     setSelectedReferenceId(null);
     setNewAttachments([]); setRemovedAttachments([]); setMissingMediaIds([]);
     setListOpen(false); setDocumentsOpen(false); setNoticesOpen(false);
+    setStageFilter(null); setFilter(previous => ({ ...previous, status: "todas" }));
     setViewMode('landing'); setCaptureOpen(true); setCaptureLocation(null);
   }, [access.userId]);
 
@@ -265,6 +266,7 @@ export function GoEspaciosScreen() {
       usage: { ...current.usage, visits: current.usage.visits + 1 } })).catch(() => {});
   }, [allowed, access.userId]);
   const filtered = useMemo(() => filterIncidents(incidents, { ...filter, text: search }), [incidents, filter, search]);
+  const visibleIncidents = useMemo(() => filtered.filter(item => !stageFilter || incidentStage(item.status) === stageFilter), [filtered, stageFilter]);
   const notices = useMemo(() => deriveSpaceNotices(incidents, today), [incidents, today]);
   const unread = notices.filter(notice => !readNoticeIds.includes(notice.id)).length;
   const counters = incidentCounters(incidents, today);
@@ -862,14 +864,15 @@ export function GoEspaciosScreen() {
     <Modal visible={listOpen} animationType="slide" onRequestClose={() => { setListOpen(false); }}>
       <View style={[styles.screen, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
         <View style={styles.header}><SpaceSolutionsHeading/></View>
-        <SpaceIncidentStages statuses={incidents.map(row=>row.status)} value={stageFilter} onChange={setStageFilter}/>
+        <SpaceIncidentStages statuses={incidents.map(row => row.status)} value={stageFilter}
+          onChange={value => { setFilter(previous => ({ ...previous, status: 'todas' })); setStageFilter(value); }}/>
         <TextInput accessibilityLabel="Buscar incidencias" placeholder="Buscar por número, estancia o texto"
           placeholderTextColor="#607b91" value={search} onChangeText={setSearch} style={[styles.input, { marginHorizontal: 16 }]} />
         <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 170 }}>
           <SpaceChoicePicker label="Estado" value={filter.status}
             options={[{ value: "todas", label: "Todas" }, ...INCIDENT_STATUSES.map(value =>
               ({ value, label: STATUS_LABELS[value] }))]}
-            onChange={value => setFilter(previous => ({ ...previous, status: value as IncidentFilter["status"] }))} />
+            onChange={value => { setStageFilter(null); setFilter(previous => ({ ...previous, status: value as IncidentFilter["status"] })); }} />
           <SpaceChoicePicker label="Estancia" value={filter.room}
             options={[{ value: "todas", label: "Todas" }, ...(Object.keys(ROOM_LABELS) as RoomId[]).map(value =>
               ({ value, label: ROOM_LABELS[value] }))]}
@@ -892,8 +895,8 @@ export function GoEspaciosScreen() {
             onChange={value => setFilter(previous => ({ ...previous, to: value }))}
             open={filterDatePicker === "to"} onToggle={() => setFilterDatePicker(filterDatePicker === "to" ? null : "to")}
             onClose={() => setFilterDatePicker(null)} />
-          {!filtered.length && <Text style={styles.detail}>No hay incidencias para este filtro.</Text>}
-          {filtered.filter(item=>!stageFilter||incidentStage(item.status)===stageFilter).map(item => <View key={item.id} style={[styles.listCard, { borderLeftWidth: 5, borderLeftColor: incidentPresentation(item.status).color }]}>
+          {!visibleIncidents.length && <Text style={styles.detail}>No hay incidencias para este filtro.</Text>}
+          {visibleIncidents.map(item => <View key={item.id} style={[styles.listCard, { borderLeftWidth: 5, borderLeftColor: incidentPresentation(item.status).color }]}>
             <Text style={styles.cardTitle}>#{item.number} · {ROOM_LABELS[item.anchor.roomId]}</Text>
             <Text style={styles.listTitle}>{item.title}</Text>
             {!!item.description && <Text style={styles.detail}>{item.description}</Text>}

@@ -166,6 +166,13 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
   const recoveryInFlight = useRef(false);
   const request = useRef<{ id: string; name: string } | null>(null);
   const selected = spaces.find(row => row.id === selectedId) ?? null;
+  const spaceIncidents = modelIncidents.filter(row => row.space_id === selectedId);
+  const visibleIncidents = spaceIncidents.filter(row => (!stageFilter || incidentStage(row.record.status) === stageFilter)
+    && (incidentStatus === 'all' || row.record.status === incidentStatus)
+    && `${row.record.title} ${row.record.description}`.toLocaleLowerCase('es').includes(incidentSearch.toLocaleLowerCase('es')))
+    .sort((a, b) => incidentOrder === 'priority' ? ['alta','media','baja'].indexOf(a.record.priority) - ['alta','media','baja'].indexOf(b.record.priority)
+      : incidentOrder === 'date' ? (a.record.plannedFor ?? '9999').localeCompare(b.record.plannedFor ?? '9999')
+        : (b.record.updatedAt ?? '').localeCompare(a.record.updatedAt ?? ''));
   const listedSpaces = spaces.filter(space => !isSpaceTrashed(trash, 'space', space.id));
   const listedRemote = remote.filter(item => !isSpaceTrashed(trash, 'video', selectedId ?? '', item.id));
   const listedPending = pending.filter(item => !isSpaceTrashed(trash, 'video', selectedId ?? '', item.id));
@@ -181,6 +188,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
     setLoading(true); setError(""); setSpaces([]); setSelectedId(null); setRemote([]); setPending([]); setJobs([]); setLocalModels([]);
     setReview(null); setImmersive(false); setPoint(null); setModelIncidents([]); setFocusRequest(null); setPhotoPreviews({});
     setVisualMode("mesh"); setSplatState("idle"); setSlowModel(false);
+    setStageFilter(null); setIncidentStatus('all'); setIncidentSearch('');
     setCheckingVideoId(null); setProcessingVideoId(null);
     setHistory(['spaces']); setPlayerSource(null); setFileSource(null); setFilePage(null); setName(''); setCaptureSaved(false); setTrash([]); scrollOffsets.current = {};
     preferences.current = { activeSpaceId: null, models: {} };
@@ -211,7 +219,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
     preferences.current = next; setSelectedId(id); setHistory(['workspace']); setError('');
     setReview(null); setPoint(null); setImmersive(false); setModelIncidents([]); setPlayerSource(null); setFileSource(null); setFilePage(null);
     setRemote([]); setPending([]); setJobs([]); setIncidentSearch(''); setIncidentStatus('all');
-    setCaptureSaved(false); setIncidentOrder('recent');
+    setCaptureSaved(false); setIncidentOrder('recent'); setStageFilter(null);
     scrollOffsets.current = {}; nestedBack.current = null;
   };
 
@@ -1120,7 +1128,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
     <View style={{ height: viewportHeight, overflow: 'hidden', borderRadius: immersive ? 0 : 12, backgroundColor: '#132139' }}>
       {visualMode === 'mesh' ? <SpaceModelReview sourceUrl={review.modelUrl} spaceId={selected.id} versionId={review.versionId} initialCamera={review.initialCamera}
         clearSelectionToken={pointClearToken} focusRequest={focusRequest}
-        savedIncidents={modelIncidents.filter(row => row.space_id === selected.id && (!stageFilter||incidentStage(row.record.status)===stageFilter) && row.record?.spatialAnchor?.versionId === review.versionId && validSpatialAnchor(row.record.spatialAnchor))
+        savedIncidents={modelIncidents.filter(row => row.space_id === selected.id && row.record?.spatialAnchor?.versionId === review.versionId && validSpatialAnchor(row.record.spatialAnchor))
           .map(row => ({ id: row.id, status: row.record.status, anchor: row.record.spatialAnchor }))}
         dom={{ useExpoDOMWebView: false, scrollEnabled: false, bounces: false, onMessage: onModelMessage,
           style: { width: '100%', height: viewportHeight }, containerStyle: { width: '100%', height: viewportHeight } }} />
@@ -1268,16 +1276,13 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
         </View>
       </View> : capturePage === 'incidents' && selected ? <View style={{ flex: 1, gap: 8 }}>
         <SpaceSolutionsHeading compact gearClearance={false}/>
-        <SpaceIncidentStages statuses={modelIncidents.filter(row=>row.space_id===selected.id).map(row=>row.record.status)} value={stageFilter} onChange={setStageFilter}/><ScrollView testID="space-incidents-list" ref={pageScroll}
+        <SpaceIncidentStages statuses={spaceIncidents.map(row => row.record.status)} value={stageFilter}
+          onChange={value => { setIncidentStatus('all'); setStageFilter(value); }}/><ScrollView testID="space-incidents-list" ref={pageScroll}
         onScroll={event => { scrollOffsets.current.incidents = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={100}
         onContentSizeChange={() => pageScroll.current?.scrollTo({ y: scrollOffsets.current.incidents ?? 0, animated: false })}
         style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', gap: 10 }} keyboardShouldPersistTaps="handled">
-        {modelIncidents.filter(row => row.space_id === selected.id && (incidentStatus === 'all' || row.record.status === incidentStatus)
-          && `${row.record.title} ${row.record.description}`.toLocaleLowerCase('es').includes(incidentSearch.toLocaleLowerCase('es')))
-          .sort((a, b) => incidentOrder === 'priority' ? ['alta','media','baja'].indexOf(a.record.priority) - ['alta','media','baja'].indexOf(b.record.priority)
-            : incidentOrder === 'date' ? (a.record.plannedFor ?? '9999').localeCompare(b.record.plannedFor ?? '9999')
-              : (b.record.updatedAt ?? '').localeCompare(a.record.updatedAt ?? ''))
-          .map(row => <View key={row.id} testID={`space-incident-card-${row.id}`} style={[styles.videoCard,
+        {!visibleIncidents.length && <Text style={styles.note}>No hay incidencias para este filtro.</Text>}
+        {visibleIncidents.map(row => <View key={row.id} testID={`space-incident-card-${row.id}`} style={[styles.videoCard,
             { borderLeftWidth: 5, borderLeftColor: incidentPresentation(row.record.status).color }]}>
             <Pressable testID={'space-solutions-'+row.id} onPress={()=>setSolutionIncidentId(row.id)} style={{minHeight:70,justifyContent:'center',gap:5}}>
               <Text style={styles.fileText}>#{row.record.number} · {row.record.title}</Text>
@@ -1290,7 +1295,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
         contentContainerStyle={[styles.lowerControls, sideControls]} keyboardShouldPersistTaps="handled">
         <TextInput value={incidentSearch} onChangeText={setIncidentSearch} accessibilityLabel="Buscar incidencias del espacio"
           placeholder="Buscar incidencia" placeholderTextColor="#6b8095" style={[styles.input, { width: '100%', minHeight: 52, maxWidth: 360 }]} />
-        <View style={[styles.row, { alignSelf: 'stretch', alignItems: 'flex-start' }]}><SpaceChoicePicker compact fitContent label="Estado" value={incidentStatus} onChange={setIncidentStatus}
+        <View style={[styles.row, { alignSelf: 'stretch', alignItems: 'flex-start' }]}><SpaceChoicePicker compact fitContent label="Estado" value={incidentStatus} onChange={value => { setStageFilter(null); setIncidentStatus(value); }}
           options={[{ value: 'all', label: 'Todos' }, ...INCIDENT_STATUSES.map(value => ({ value, label: STATUS_LABELS[value] }))]} />
         <SpaceChoicePicker compact fitContent label="Orden" value={incidentOrder} onChange={setIncidentOrder}
           options={[{ value: 'recent', label: 'Más recientes' }, { value: 'date', label: 'Próxima actuación' }, { value: 'priority', label: 'Prioridad' }]} /></View>

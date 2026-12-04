@@ -10,7 +10,7 @@ const host = name => React.forwardRef(function Host(props, ref) {
   React.useImperativeHandle(ref, () => ({ scrollTo: value => calls.push(['scroll', value]) }));
   const key = props.testID ?? props.accessibilityLabel;
   React.useLayoutEffect(() => { if (key) registry.set(key, props); return () => { if (registry.get(key) === props) registry.delete(key); }; });
-  return React.createElement('div', { 'data-native': name }, props.children);
+  return React.createElement('div', { 'data-native': name }, typeof props.children === 'function' ? props.children({ pressed: false }) : props.children);
 });
 const rn = Object.fromEntries(['ActivityIndicator','Image','KeyboardAvoidingView','ScrollView','Text','TextInput','View'].map(name => [name, host(name)]));
 rn.Modal = ({ visible, children }) => visible ? children : null;
@@ -45,6 +45,14 @@ const gateway = {
     incident.record=record;incident.revision++;calls.push(['save-incident',record.status]);return incident;
   },
 };
+
+const stageText = evaluate('components/espacios/SpaceSingleLineText.tsx', { 'react-native': rn });
+const stagePressAction = evaluate('components/ui/goPressAction.ts');
+const stagePressable = evaluate('components/ui/GoPressable.tsx', { 'react-native': rn, './goPressAction': stagePressAction });
+const stageComponents = evaluate('components/espacios/SpaceIncidentStages.tsx', { 'react-native': rn,
+  '../ui/GoPressable': stagePressable, './SpaceSingleLineText': stageText,
+  './incidentPresentation': evaluate('components/espacios/incidentPresentation.ts') });
+
 const imports = {
   'react-native': rn, '@react-native-async-storage/async-storage': memory,
   '@/components/ui/GoPressable': { GoPressable: press }, '@expo/vector-icons': { Feather: () => null },
@@ -54,7 +62,7 @@ const imports = {
   './SpaceModelReview.dom': props => React.createElement(rn.View, { testID: 'real-model-proxy', ...props }),
   './SpaceSplatReview.dom': () => null, './SpaceDateControl': { SpaceDateControl: () => null },
   './SpaceChoicePicker': { SpaceChoicePicker: props => React.createElement(rn.View, { testID: 'choice-'+props.label, ...props }) },
-  './incidentWorkflow': { INCIDENT_STATUSES: ['pendiente','resuelta'], STATUS_LABELS: { pendiente: 'Pendiente', resuelta: 'Resuelta' } },
+  './incidentWorkflow': { INCIDENT_STATUSES: ['pendiente','asignada','en_proceso','resuelta','reabierta'], STATUS_LABELS: { pendiente: 'Pendiente', asignada: 'Asignada', en_proceso: 'En proceso', resuelta: 'Resuelta', reabierta: 'Reabierta' } },
   './modelIncidentHelpers': { sameModelIncident: () => true, projectModelIncidentCalendar: () => [] },
   './localReconstructionClient': { loadLocalReconstructions: async () => availableModels,
     openLocalReconstruction: async (_user, id) => { calls.push(['model-open']); return { ...availableModels.find(row => row.id === id), modelUrl: 'http://private/model.glb' }; } },
@@ -67,7 +75,7 @@ const imports = {
   '@/hooks/useSpaceGoActivity':{useSpaceGoActivity:()=>{}},
   './incidentPresentation':evaluate('components/espacios/incidentPresentation.ts'),
   './SpaceSingleLineText':{SpaceSolutionsHeading:()=>React.createElement(rn.Text,null,'Incidencias / Soluciones')},
-  './SpaceIncidentStages':{SpaceIncidentStages:()=>null,incidentStage:status=>status==='resuelta'?'solved':['asignada','en_proceso'].includes(status)?'active':'pending'},
+  './SpaceIncidentStages': stageComponents,
   '../solutions/IncidentSolutionsPanel':{IncidentSolutionsPanel:props=>React.createElement(rn.View,{...props,testID:'space-solutions-panel'})},
   './SpaceFloatingNavigation': { SpaceFloatingNavigation: props => React.createElement(rn.View, { testID: 'navigation', ...props }) },
   './SpaceLoadingState': { SpaceLoadingState: props => React.createElement(rn.View, { testID: 'space-opening-state', ...props }) },
@@ -301,4 +309,175 @@ test('real video library stops a successful batch at 30, retires linked videos p
   assert.equal(captureMediaRows.length,31,'30 visible plus one retired source remain available internally');
   assert.equal(copiedFiles.size,fileCount+1);assert.equal(JSON.stringify(availableModels),modelsBefore);assert.equal(JSON.stringify(incidentRows),incidentsBefore);
  }finally{removalDecision='cancel';captureMediaRows=[item];pickerAssets=[];await flush(()=>root.unmount());}
+});
+
+
+const stageIds = ['pending', 'active', 'solved'];
+const stageStatuses = ['pendiente', 'reabierta', 'asignada', 'en_proceso', 'resuelta'];
+const stageRows = () => stageStatuses.map((status, index) => ({
+  id: 'stage-' + status, space_id: salon, revision: 0,
+  record: { ...incident.record, id: 'stage-' + status, number: index + 1,
+    title: 'Incidencia ' + status, description: 'Fixture de estados', status,
+    updatedAt: '2026-12-01T10:0' + index + ':00.000Z',
+    spatialAnchor: { ...anchor }, anchor: { modelVersion: model.modelVersion } },
+}));
+const childText = children => React.Children.toArray(typeof children === 'function' ? children({ pressed: false }) : children)
+  .flatMap(child => React.isValidElement(child) ? childText(child.props.children) : [String(child)]);
+const selectedStages = () => stageIds.filter(id => get('space-stage-' + id).accessibilityState.selected);
+const stageCounts = () => stageIds.map(id => Number(childText(get('space-stage-' + id).children)[0]));
+const incidentCardIds = () => React.Children.toArray(get('space-incidents-list').children)
+  .map(row => row.props.testID).filter(id => id?.startsWith('space-incident-card-'))
+  .map(id => id.slice('space-incident-card-'.length));
+let stageFixtureNumber = 0;
+async function stageFixture({ extraRows = [], beforeSave } = {}) {
+  const prior = { load: gateway.loadModelIncidents, save: gateway.saveModelIncident, models: availableModels };
+  let rows = [...stageRows(), ...extraRows], userId = 'stage-owner-' + (++stageFixtureNumber);
+  const saves = [], element = document.createElement('div'), root = createRoot(element);
+  availableModels = [model];
+  gateway.loadModelIncidents = async (_user, spaceId) => rows.filter(row => row.space_id === spaceId);
+  gateway.saveModelIncident = async (accountId, spaceId, record, requestId, revision) => {
+    const row = rows.find(row => row.space_id === spaceId && row.id === record.id);
+    assert.ok(row, 'save targets an existing fixture incident'); assert.equal(revision, row.revision);
+    saves.push({ accountId, spaceId, record, requestId, revision });
+    await beforeSave?.();
+    const saved = { ...row, revision: revision + 1, record };
+    rows = rows.map(row => row.id === saved.id && row.space_id === spaceId ? saved : row);
+    return saved;
+  };
+  const render = accountId => {
+    userId = accountId;
+    root.render(React.createElement(SpaceCapturePanel, { visible: true, userId,
+      onClose() {}, onExit() {}, onGoAi() {} }));
+  };
+  const openIncidents = () => flush(() => get('space-active-orbit').onAction('incidents'));
+  try {
+    await flush(() => render(userId));
+    await flush(() => get('space-choice-' + salon).onPress());
+    await openIncidents();
+  } catch (error) {
+    await flush(() => root.unmount());
+    gateway.loadModelIncidents = prior.load; gateway.saveModelIncident = prior.save; availableModels = prior.models;
+    throw error;
+  }
+  return { element, saves, openIncidents, render,
+    close: async () => {
+      await flush(() => root.unmount());
+      gateway.loadModelIncidents = prior.load; gateway.saveModelIncident = prior.save; availableModels = prior.models;
+    },
+  };
+}
+
+test('real stage chips filter all five statuses, show selection, and restore every card on a second press', async () => {
+  const f = await stageFixture();
+  try {
+    const all = [...stageStatuses].reverse().map(status => 'stage-' + status);
+    assert.deepEqual(incidentCardIds(), all);
+    assert.deepEqual(stageCounts(), [2, 2, 1]); assert.deepEqual(selectedStages(), []);
+    const groups = { pending: ['stage-reabierta', 'stage-pendiente'],
+      active: ['stage-en_proceso', 'stage-asignada'], solved: ['stage-resuelta'] };
+    for (const id of stageIds) {
+      const idleStyle = Object.assign({}, ...get('space-stage-' + id).style({ pressed: false }).flat(Infinity).filter(Boolean));
+      await flush(() => get('space-stage-' + id).onPress());
+      assert.deepEqual(selectedStages(), [id]); assert.deepEqual(incidentCardIds(), groups[id]);
+      const selectedStyle = Object.assign({}, ...get('space-stage-' + id).style({ pressed: false }).flat(Infinity).filter(Boolean));
+      assert.ok(selectedStyle.backgroundColor !== idleStyle.backgroundColor || selectedStyle.borderWidth !== idleStyle.borderWidth
+        || selectedStyle.borderColor !== idleStyle.borderColor, 'selection has a visible treatment');
+      assert.equal(selectedStyle.minHeight, idleStyle.minHeight, 'selection preserves button geometry');
+      assert.deepEqual(stageCounts(), [2, 2, 1], 'counts describe the current space without filtering themselves');
+      await flush(() => get('space-stage-' + id).onPress());
+      assert.deepEqual(selectedStages(), []); assert.deepEqual(incidentCardIds(), all);
+    }
+  } finally { await f.close(); }
+});
+
+test('stage chips and detailed Estado replace one another without leaving a contradictory hidden filter', async () => {
+  const f = await stageFixture();
+  try {
+    await flush(() => get('choice-Estado').onChange('resuelta'));
+    assert.deepEqual(incidentCardIds(), ['stage-resuelta']);
+    await flush(() => get('space-stage-pending').onPress());
+    assert.equal(get('choice-Estado').value, 'all');
+    assert.deepEqual(incidentCardIds(), ['stage-reabierta', 'stage-pendiente']);
+    await flush(() => get('choice-Estado').onChange('en_proceso'));
+    assert.deepEqual(selectedStages(), []);
+    assert.deepEqual(incidentCardIds(), ['stage-en_proceso']);
+    await flush(() => get('space-stage-active').onPress());
+    assert.equal(get('choice-Estado').value, 'all');
+    assert.deepEqual(incidentCardIds(), ['stage-en_proceso', 'stage-asignada']);
+    await flush(() => get('space-stage-active').onPress());
+    assert.equal(incidentCardIds().length, 5); assert.deepEqual(selectedStages(), []);
+  } finally { await f.close(); }
+});
+
+test('an empty search under a selected stage keeps its filters and scope counts usable', async () => {
+  const f = await stageFixture();
+  try {
+    await flush(() => get('space-stage-solved').onPress());
+    await flush(() => get('Buscar incidencias del espacio').onChangeText('sin coincidencia posible'));
+    assert.deepEqual(incidentCardIds(), []);
+    assert.match(f.element.textContent, /No hay incidencias/);
+    assert.ok(get('space-incidents-controls')); assert.deepEqual(selectedStages(), ['solved']);
+    assert.deepEqual(stageCounts(), [2, 2, 1]);
+    await flush(() => get('Buscar incidencias del espacio').onChangeText(''));
+    assert.deepEqual(incidentCardIds(), ['stage-resuelta']);
+    await flush(() => get('space-stage-solved').onPress());
+    assert.equal(incidentCardIds().length, 5);
+  } finally { await f.close(); }
+});
+
+test('stage counts and filtered cards change only after a solution status save is confirmed', async () => {
+  let finishSave, pending;
+  const gate = new Promise(resolve => { finishSave = resolve; });
+  const f = await stageFixture({ beforeSave: () => gate });
+  try {
+    await flush(() => get('space-stage-pending').onPress());
+    await flush(() => get('space-solutions-stage-pendiente').onPress());
+    await flush(() => { pending = get('space-solutions-panel').onStatus('en_proceso'); });
+    assert.equal(f.saves.length, 1); assert.deepEqual(stageCounts(), [2, 2, 1]);
+    assert.deepEqual(incidentCardIds(), ['stage-reabierta', 'stage-pendiente'], 'pending I/O never announces the new state');
+    await flush(() => finishSave()); assert.equal(await pending, true);
+    assert.deepEqual(stageCounts(), [1, 3, 1]);
+    assert.deepEqual(incidentCardIds(), ['stage-reabierta']);
+    await flush(() => get('space-solutions-panel').onClose());
+    await flush(() => get('space-stage-active').onPress());
+    assert.ok(incidentCardIds().includes('stage-pendiente'), 'the confirmed row joins its new stage');
+  } finally { await flush(async () => { finishSave(); await pending; }); await f.close(); }
+});
+
+test('changing space or account clears the selected stage and recalculates the new scope', async () => {
+  const kitchenIncident = { ...stageRows()[0], id: 'kitchen-only', space_id: cocina,
+    record: { ...stageRows()[0].record, id: 'kitchen-only', spatialAnchor: { ...anchor, spaceId: cocina } } };
+  const f = await stageFixture({ extraRows: [kitchenIncident] });
+  try {
+    await flush(() => get('space-stage-solved').onPress());
+    await flush(() => get('space-change-active').onPress());
+    await flush(() => get('space-choice-' + cocina).onPress()); await f.openIncidents();
+    assert.deepEqual(selectedStages(), []); assert.deepEqual(stageCounts(), [1, 0, 0]);
+    assert.deepEqual(incidentCardIds(), ['kitchen-only']);
+    await flush(() => get('space-stage-pending').onPress());
+    await flush(() => f.render('stage-other-account'));
+    assert.match(f.element.textContent, /Mis espacios/);
+    await flush(() => get('space-choice-' + salon).onPress()); await f.openIncidents();
+    assert.deepEqual(selectedStages(), []); assert.deepEqual(stageCounts(), [2, 2, 1]);
+    assert.equal(incidentCardIds().length, 5);
+  } finally { await f.close(); }
+});
+
+test('a list stage never hides saved markers when opening the incident model', async () => {
+  const differentVersion = { ...stageRows()[4], id: 'other-version',
+    record: { ...stageRows()[4].record, id: 'other-version',
+      spatialAnchor: { ...anchor, versionId: 'another-version' } } };
+  const f = await stageFixture({ extraRows: [differentVersion] });
+  try {
+    await flush(() => get('space-stage-pending').onPress());
+    await flush(() => get('space-solutions-stage-pendiente').onPress());
+    await flush(() => get('space-solutions-panel').onGoToPoint());
+    assert.equal(get('navigation').screenKey, 'viewer');
+    assert.equal(get('real-model-proxy').versionId, version);
+    assert.deepEqual(Array.from(get('real-model-proxy').savedIncidents, row => row.id).sort(),
+      stageRows().map(row => row.id).sort(), 'all states remain marked while unrelated versions remain excluded');
+    await flush(() => get('navigation').onBack());
+    assert.deepEqual(selectedStages(), ['pending'], 'visiting a point preserves the list selection');
+    assert.deepEqual(incidentCardIds(), ['stage-reabierta', 'stage-pendiente']);
+  } finally { await f.close(); }
 });
