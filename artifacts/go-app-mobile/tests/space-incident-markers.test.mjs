@@ -6,7 +6,7 @@ import {subscribeSpaceIncidentUpdates,notifySpaceIncidentUpdate} from '../compon
 const row=(mode='photograph',extra={})=>({id:'i',status:'pendiente',anchor:{spaceId:'s',versionId:'v',location:{mode,assetId:'a',u:.25,v:.75,...extra}}});
 test('all existing statuses use central colors and visual growth is exactly 15 percent',()=>{
  assert.equal(INCIDENT_MARKER_SCALE,1.15);assert.equal(INCIDENT_IMAGE_DIAMETER,18.4);
- assert.deepEqual(['pendiente','reabierta','asignada','en_proceso','resuelta'].map(s=>incidentPresentation(s).color),['#d52f40','#d52f40','#e4a300','#e4a300','#15945b']);
+ assert.deepEqual(['pendiente','reabierta','asignada','en_proceso','resuelta'].map(s=>incidentPresentation(s).color),['#d52f40','#d52f40','#d52f40','#e4a300','#15945b']);
 });
 test('media markers retain anchor coordinates and identity when the real status changes',()=>{
  const original=row(),json=JSON.stringify(original);const a=imageIncidentPoints([original],'s','a','photograph')[0];

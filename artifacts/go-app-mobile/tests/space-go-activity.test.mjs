@@ -24,7 +24,14 @@ test('wrong account, version, withdrawn or cancelled actions cannot change an in
  const f=await fixture([row()]);const wrong=entry();wrong.moduleOrigin.source.versionId='other';
  await f.settle(()=>f.commit([entry({ownerUserId:'other'}),wrong,entry({deleted:true}),entry({estado:'rechazado'})]));assert.deepEqual(f.calls,[]);await f.close();
 });
-test('solved and newly reopened incidents are not changed by an old action',async()=>{
+test('solved stays green; reopening restores management for a still active canonical action',async()=>{
  const f=await fixture([row({status:'resuelta'})]);await f.settle(()=>f.commit([entry()]));assert.deepEqual(f.calls,[]);
- await f.settle(()=>f.incidents([row({status:'reabierta',updatedAt:'2026-12-03T10:00:00Z'})]));assert.deepEqual(f.calls,[]);await f.close();
+ await f.settle(()=>f.incidents([row({status:'reabierta',updatedAt:'2026-12-03T10:00:00Z'})]));assert.deepEqual(f.calls,['incident']);await f.close();
+});
+
+test('a merely recorded draft is not management; a confirmed accepted internal action is',async()=>{
+ const f=await fixture([row({status:'asignada'})]);try{
+ const pending=entry();pending.moduleOrigin.evidence='recorded_internal';await f.settle(()=>f.commit([pending]));assert.deepEqual(f.calls,[]);
+ await f.settle(()=>f.commit([{...pending,estado:'aceptado'}]));assert.deepEqual(f.calls,['incident']);
+ }finally{await f.close();}
 });

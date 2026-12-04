@@ -1,3 +1,4 @@
+import { compatibleModelIncident } from './incidentCompatibility';
 import {SpaceSolutionsHeading} from './SpaceSingleLineText';
 import { useSpaceGoActivity } from '@/hooks/useSpaceGoActivity';
 import { SpaceIncidentStages,incidentStage,type IncidentStage } from './SpaceIncidentStages';
@@ -166,7 +167,9 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
   const recoveryInFlight = useRef(false);
   const request = useRef<{ id: string; name: string } | null>(null);
   const selected = spaces.find(row => row.id === selectedId) ?? null;
-  const spaceIncidents = modelIncidents.filter(row => row.space_id === selectedId);
+  const compatibleRows = modelIncidents.map(row => compatibleModelIncident(row, [...localModels,
+    ...jobs.map(job=>({spaceId:job.space_id,versionId:job.id,modelVersion:'kiri-'+job.id}))]));
+  const spaceIncidents = compatibleRows.filter(row => row.space_id === selectedId);
   const visibleIncidents = spaceIncidents.filter(row => (!stageFilter || incidentStage(row.record.status) === stageFilter)
     && (incidentStatus === 'all' || row.record.status === incidentStatus)
     && `${row.record.title} ${row.record.description}`.toLocaleLowerCase('es').includes(incidentSearch.toLocaleLowerCase('es')))
@@ -341,7 +344,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
       if (!isActive(userId, spaceId)) return;
       if (asset.versionId !== model.versionId) throw Error('No se pudo confirmar la versión solicitada.');
       setPoint(null); incidentRequest.current = null; setModelIncidents(incidents);
-      const focused = incidents.find(row => row.id === focusIncidentId && row.record.spatialAnchor.versionId === asset.versionId);
+      const focused = incidents.find(row => row.id === focusIncidentId && row.record.spatialAnchor?.versionId === asset.versionId);
       if (focusIncidentId && !focused) throw Error('Esta incidencia pertenece a otra versión. Su ubicación se conserva.');
       setFocusRequest(focused ? { token: Date.now(), anchor: focused.record.spatialAnchor } : null);
       setModelState('loading'); setSlowModel(false); setModelLoadingLabel('Abriendo espacio…');
@@ -369,7 +372,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
       if (!isActive(userId, spaceId)) return;
       const target = rows.find(row => row.id === initialLocation.incidentId);
       const job = target && jobs.find(row => `kiri-${row.id}` === target.record.anchor.modelVersion && row.state === "review");
-      const model = target && localModels.find(model => model.versionId === target.record.spatialAnchor.versionId);
+      const model = target && localModels.find(model => model.versionId === target.record.spatialAnchor?.versionId);
       if (model) await openLocalModel(model, initialLocation.incidentId);
       else if (job) await openModel(job, initialLocation.incidentId);
       else throw Error("No se pudo abrir la versión de esta incidencia. El registro se conserva.");
@@ -479,10 +482,12 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
   };
 
   const editModelIncident = async (row: HostedModelIncident) => {
-    if (!selected || row.space_id !== selected.id || !validSpatialAnchor(row.record.spatialAnchor)) return;
-    setEditingPoint(row); setPoint(row.record.spatialAnchor); setPointTitle(row.record.title);
-    setPointDescription(row.record.description); setPointPriority(row.record.priority);
-    setPointStatus(row.record.status); setPointResponsible(row.record.responsibleId ?? null);
+    if (!selected || row.space_id !== selected.id) return;
+    row = compatibleModelIncident(row, [...localModels, ...jobs.map(job=>({spaceId:job.space_id,versionId:job.id,modelVersion:'kiri-'+job.id}))]);
+    if (!validSpatialAnchor(row.record.spatialAnchor)) { setError('No se pudo verificar la ubicación original. Los datos se conservan; no se ha trasladado el punto.'); return; }
+    setEditingPoint(row); setPoint(row.record.spatialAnchor); setPointTitle(row.record.title ?? "");
+    setPointDescription(row.record.description ?? ""); setPointPriority(row.record.priority ?? "media");
+    setPointStatus(row.record.status ?? "pendiente"); setPointResponsible(row.record.responsibleId ?? null);
     setPointAttachments(row.record.attachments ?? []);
     setPlannedFor(row.record.plannedFor ?? ""); setDueOn(row.record.dueOn ?? "");
     incidentRequest.current = { id: row.id, requestId: newId() };
@@ -525,7 +530,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
     if (!selected || !point || point.location.mode !== "mesh3d"
       || !pointTitle.trim() || !incidentRequest.current || busy) return;
     const modelVersion = editingPoint?.record.anchor.modelVersion ?? review?.modelVersion;
-    const versionId = editingPoint?.record.spatialAnchor.versionId ?? review?.versionId;
+    const versionId = editingPoint?.record.spatialAnchor?.versionId ?? review?.versionId;
     if (!modelVersion || point.spaceId !== selected.id || point.versionId !== versionId) {
       setError('No se pudo confirmar la ubicación. El borrador se conserva.'); return;
     }
@@ -546,13 +551,13 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
       const record: ModelIncidentRecord = {
         ...(editingPoint?.record ?? {}),
         id: command.id, number, title: pointTitle.trim(), description: pointDescription.trim(),
-        status: pointStatus, priority: pointPriority,
-        createdAt: editingPoint?.record.createdAt ?? command.record?.createdAt ?? now,
+        status: editingPoint ? pointStatus : "pendiente", priority: pointPriority,
+        createdAt: editingPoint ? editingPoint.record.createdAt : command.record?.createdAt ?? now,
         updatedAt: command.record?.updatedAt ?? now,
-        detectedOn: editingPoint?.record.detectedOn ?? command.record?.detectedOn ?? localDay(), responsibleId: pointResponsible,
+        detectedOn: editingPoint ? editingPoint.record.detectedOn : command.record?.detectedOn ?? localDay(), responsibleId: pointResponsible,
         resolvedAt: pointStatus === "resuelta" ? editingPoint?.record.resolvedAt ?? command.record?.resolvedAt ?? now : null,
         plannedFor: plannedFor || undefined, dueOn: dueOn || undefined, attachments: pointAttachments,
-        anchor: { homeId: selected.import_key, roomId: "sin_asignar",
+        anchor: editingPoint?.record.anchor ?? { homeId: selected.import_key, roomId: "sin_asignar",
           surfaceId: location.surfaceId ?? "modelo", point: location.point, normal: location.normal,
           camera: location.camera, modelVersion }, spatialAnchor: point,
       };
@@ -1035,11 +1040,12 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
     finally { setBusy(false); }
   };
   const goToIncident = async (row: HostedModelIncident) => {
+    row = compatibleModelIncident(row,[...localModels,...jobs.map(job=>({spaceId:job.space_id,versionId:job.id,modelVersion:'kiri-'+job.id}))]);
     if (row.space_id !== selectedId || !validSpatialAnchor(row.record.spatialAnchor)) return;
-    if (review?.versionId === row.record.spatialAnchor.versionId) {
+    if (review?.versionId === row.record.spatialAnchor?.versionId) {
       setFocusRequest({ token: Date.now(), anchor: row.record.spatialAnchor }); setCapturePage('viewer'); return;
     }
-    const model = localModels.find(model => model.spaceId === selectedId && model.versionId === row.record.spatialAnchor.versionId);
+    const model = localModels.find(model => model.spaceId === selectedId && model.versionId === row.record.spatialAnchor?.versionId);
     const job = jobs.find(job => `kiri-${job.id}` === row.record.anchor.modelVersion && job.state === 'review');
     if (model) return openLocalModel(model, row.id);
     if (job) return openModel(job, row.id);
@@ -1105,13 +1111,14 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
           <View style={styles.row}><SpaceChoicePicker compact label="Responsable" value={pointResponsible ?? ""} searchable
             options={[{ value: "", label: "Sin asignar" }, { value: userId, label: "Mi cuenta" }]}
             onChange={value => setPointResponsible(value || null)} />
-          <SpaceChoicePicker compact label="Estado" value={pointStatus}
+          {editingPoint && <SpaceChoicePicker compact label="Estado" value={pointStatus}
             options={INCIDENT_STATUSES.map(value => ({ value, label: STATUS_LABELS[value] }))}
             onChange={value => {
+              if (['asignada','en_proceso'].includes(value) && !['asignada','en_proceso'].includes(pointStatus)) { Alert.alert('Iniciar gestión','Registra una actuación desde Ejecutar GO. Consultar o editar no cambia el estado.'); return; }
               if (value !== 'resuelta' || pointStatus === 'resuelta') setPointStatus(value as ModelIncidentRecord['status']);
               else Alert.alert('Confirmar resolución', '¿Has comprobado que la incidencia está solucionada?', [
                 { text: 'Cancelar', style: 'cancel' }, { text: 'Confirmar', onPress: () => setPointStatus('resuelta') }]);
-            }} /></View>
+            }} />}</View>
           <View style={styles.row}>
             <Pressable disabled={busy} onPress={() => attachPointPhoto(true)} style={styles.button}>
               <Text style={styles.buttonText}>Tomar foto</Text></Pressable>
@@ -1143,7 +1150,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
     <View style={{ height: viewportHeight, overflow: 'hidden', borderRadius: immersive ? 0 : 12, backgroundColor: '#132139' }}>
       {visualMode === 'mesh' ? <SpaceModelReview sourceUrl={review.modelUrl} spaceId={selected.id} versionId={review.versionId} initialCamera={review.initialCamera}
         clearSelectionToken={pointClearToken} focusRequest={focusRequest}
-        savedIncidents={modelIncidents.filter(row => row.space_id === selected.id && row.record?.spatialAnchor?.versionId === review.versionId && validSpatialAnchor(row.record.spatialAnchor))
+        savedIncidents={compatibleRows.filter(row => row.space_id === selected.id && row.record?.spatialAnchor?.versionId === review.versionId && validSpatialAnchor(row.record.spatialAnchor))
           .map(row => ({ id: row.id, status: row.record.status, anchor: row.record.spatialAnchor }))}
         dom={{ useExpoDOMWebView: false, scrollEnabled: false, bounces: false, onMessage: onModelMessage,
           style: { width: '100%', height: viewportHeight }, containerStyle: { width: '100%', height: viewportHeight } }} />
@@ -1186,7 +1193,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => { void back(); return true; });
     return () => subscription.remove();
   }, [visible, back]);
-  const updateSolutionStatus=async(solutionRow:HostedModelIncident,status:'en_proceso'|'resuelta')=>{
+  const updateSolutionStatus=async(solutionRow:HostedModelIncident,status:'en_proceso'|'resuelta'|'reabierta')=>{
         if(!selected)return false;
         const spaceId = selected.id;
         if (!isActive(userId, spaceId)) return false;
@@ -1202,18 +1209,18 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
         return true;
 
   };
-  useSpaceGoActivity(visible?userId:null,selected?.id??null,modelIncidents.filter(row=>row.space_id===selected?.id).map(row=>({id:row.id,status:row.record.status,versionId:row.record.spatialAnchor.versionId,updatedAt:row.record.updatedAt})),
-    async id=>{const row=modelIncidents.find(row=>row.id===id);return row?updateSolutionStatus(row,'en_proceso'):false;},()=>setError('El GO está registrado. No se pudo actualizar la incidencia.'));
+  useSpaceGoActivity(visible?userId:null,selected?.id??null,compatibleRows.filter(row=>row.space_id===selected?.id).map(row=>({id:row.id,status:row.record.status,versionId:row.record.spatialAnchor?.versionId??row.record.anchor?.modelVersion??'legacy',updatedAt:row.record.updatedAt})),
+    async id=>{const row=compatibleRows.find(row=>row.id===id);return row?updateSolutionStatus(row,'en_proceso'):false;},()=>setError('El GO está registrado. No se pudo actualizar la incidencia.'));
   if (visible && initializedAccount.current !== userId && !error) return <View style={StyleSheet.absoluteFill}>
     <SpaceLoadingState />
     <SpaceFloatingNavigation screenKey="opening" backLabel="Volver a GO" onBack={onExit} onExit={onExit} />
   </View>;
   // One module surface. Route changes hide it without tearing down the selected
   // space, form or native viewer, unlike the former independent capture Modal.
-  const solutionRow = modelIncidents.find(row => row.id === solutionIncidentId && row.space_id === selected?.id);
+  const solutionRow = compatibleRows.find(row => row.id === solutionIncidentId && row.space_id === selected?.id);
   return <View style={[StyleSheet.absoluteFill, { display: visible ? 'flex' : 'none', backgroundColor: '#fff' }]}>
     {visible && solutionRow && selected && <IncidentSolutionsPanel key={userId+':'+selected.id+':'+solutionRow.id}
-      scope={{ userId, organizationId: null, spaceId: selected.id, incidentId: solutionRow.id, versionId: solutionRow.record.spatialAnchor.versionId }}
+      scope={{ userId, organizationId: null, spaceId: selected.id, incidentId: solutionRow.id, versionId: solutionRow.record.spatialAnchor?.versionId ?? solutionRow.record.anchor?.modelVersion ?? 'legacy' }}
       incident={solutionRow.record} onExecuteGo={token=>{setSolutionIncidentId(null);router.push({pathname:'/',params:{goModuleRequest:token}});}}
       onGoToPoint={()=>{setSolutionIncidentId(null);void goToIncident(solutionRow);}} onEditIncident={()=>{setSolutionIncidentId(null);void editModelIncident(solutionRow);}}
       onClose={() => setSolutionIncidentId(null)} onExit={() => { setSolutionIncidentId(null); onExit(); }}

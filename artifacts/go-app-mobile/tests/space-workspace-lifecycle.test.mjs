@@ -55,7 +55,9 @@ const stageComponents = evaluate('components/espacios/SpaceIncidentStages.tsx', 
 
 const incidentUpdates = evaluate('components/espacios/spaceIncidentUpdates.ts');
 gateway.subscribeSpaceIncidentUpdates = incidentUpdates.subscribeSpaceIncidentUpdates;
+const compatibility = evaluate('components/espacios/incidentCompatibility.ts',{'./spaceAssetContract':evaluate('components/espacios/spaceAssetContract.ts')});
 const imports = {
+  './incidentCompatibility':compatibility,
   'react-native': rn, '@react-native-async-storage/async-storage': memory,
   '@/components/ui/GoPressable': { GoPressable: press }, '@expo/vector-icons': { Feather: () => null },
   'expo-image-picker': {requestMediaLibraryPermissionsAsync:async()=>({granted:true}),VideoExportPreset:{Passthrough:0},UIImagePickerPreferredAssetRepresentationMode:{Current:0},launchImageLibraryAsync:async()=>({canceled:false,assets:pickerAssets})}, 'expo-sharing': { isAvailableAsync: async () => true, shareAsync: async () => calls.push(['share']) },
@@ -374,9 +376,9 @@ test('real stage chips filter all five statuses, show selection, and restore eve
   try {
     const all = [...stageStatuses].reverse().map(status => 'stage-' + status);
     assert.deepEqual(incidentCardIds(), all);
-    assert.deepEqual(stageCounts(), [2, 2, 1]); assert.deepEqual(selectedStages(), []);
-    const groups = { pending: ['stage-reabierta', 'stage-pendiente'],
-      active: ['stage-en_proceso', 'stage-asignada'], solved: ['stage-resuelta'] };
+    assert.deepEqual(stageCounts(), [3, 1, 1]); assert.deepEqual(selectedStages(), []);
+    const groups = { pending: ['stage-asignada', 'stage-reabierta', 'stage-pendiente'],
+      active: ['stage-en_proceso'], solved: ['stage-resuelta'] };
     for (const id of stageIds) {
       const idleStyle = Object.assign({}, ...get('space-stage-' + id).style({ pressed: false }).flat(Infinity).filter(Boolean));
       await flush(() => get('space-stage-' + id).onPress());
@@ -385,7 +387,7 @@ test('real stage chips filter all five statuses, show selection, and restore eve
       assert.ok(selectedStyle.backgroundColor !== idleStyle.backgroundColor || selectedStyle.borderWidth !== idleStyle.borderWidth
         || selectedStyle.borderColor !== idleStyle.borderColor, 'selection has a visible treatment');
       assert.equal(selectedStyle.minHeight, idleStyle.minHeight, 'selection preserves button geometry');
-      assert.deepEqual(stageCounts(), [2, 2, 1], 'counts describe the current space without filtering themselves');
+      assert.deepEqual(stageCounts(), [3, 1, 1], 'counts describe the current space without filtering themselves');
       await flush(() => get('space-stage-' + id).onPress());
       assert.deepEqual(selectedStages(), []); assert.deepEqual(incidentCardIds(), all);
     }
@@ -399,13 +401,13 @@ test('stage chips and detailed Estado replace one another without leaving a cont
     assert.deepEqual(incidentCardIds(), ['stage-resuelta']);
     await flush(() => get('space-stage-pending').onPress());
     assert.equal(get('choice-Estado').value, 'all');
-    assert.deepEqual(incidentCardIds(), ['stage-reabierta', 'stage-pendiente']);
+    assert.deepEqual(incidentCardIds(), ['stage-asignada', 'stage-reabierta', 'stage-pendiente']);
     await flush(() => get('choice-Estado').onChange('en_proceso'));
     assert.deepEqual(selectedStages(), []);
     assert.deepEqual(incidentCardIds(), ['stage-en_proceso']);
     await flush(() => get('space-stage-active').onPress());
     assert.equal(get('choice-Estado').value, 'all');
-    assert.deepEqual(incidentCardIds(), ['stage-en_proceso', 'stage-asignada']);
+    assert.deepEqual(incidentCardIds(), ['stage-en_proceso']);
     await flush(() => get('space-stage-active').onPress());
     assert.equal(incidentCardIds().length, 5); assert.deepEqual(selectedStages(), []);
   } finally { await f.close(); }
@@ -419,7 +421,7 @@ test('an empty search under a selected stage keeps its filters and scope counts 
     assert.deepEqual(incidentCardIds(), []);
     assert.match(f.element.textContent, /No hay incidencias/);
     assert.ok(get('space-incidents-controls')); assert.deepEqual(selectedStages(), ['solved']);
-    assert.deepEqual(stageCounts(), [2, 2, 1]);
+    assert.deepEqual(stageCounts(), [3, 1, 1]);
     await flush(() => get('Buscar incidencias del espacio').onChangeText(''));
     assert.deepEqual(incidentCardIds(), ['stage-resuelta']);
     await flush(() => get('space-stage-solved').onPress());
@@ -435,11 +437,11 @@ test('stage counts and filtered cards change only after a solution status save i
     await flush(() => get('space-stage-pending').onPress());
     await flush(() => get('space-solutions-stage-pendiente').onPress());
     await flush(() => { pending = get('space-solutions-panel').onStatus('en_proceso'); });
-    assert.equal(f.saves.length, 1); assert.deepEqual(stageCounts(), [2, 2, 1]);
-    assert.deepEqual(incidentCardIds(), ['stage-reabierta', 'stage-pendiente'], 'pending I/O never announces the new state');
+    assert.equal(f.saves.length, 1); assert.deepEqual(stageCounts(), [3, 1, 1]);
+    assert.deepEqual(incidentCardIds(), ['stage-asignada', 'stage-reabierta', 'stage-pendiente'], 'pending I/O never announces the new state');
     await flush(() => finishSave()); assert.equal(await pending, true);
-    assert.deepEqual(stageCounts(), [1, 3, 1]);
-    assert.deepEqual(incidentCardIds(), ['stage-reabierta']);
+    assert.deepEqual(stageCounts(), [2, 2, 1]);
+    assert.deepEqual(incidentCardIds(), ['stage-asignada', 'stage-reabierta']);
     await flush(() => get('space-solutions-panel').onClose());
     await flush(() => get('space-stage-active').onPress());
     assert.ok(incidentCardIds().includes('stage-pendiente'), 'the confirmed row joins its new stage');
@@ -460,7 +462,7 @@ test('changing space or account clears the selected stage and recalculates the n
     await flush(() => f.render('stage-other-account'));
     assert.match(f.element.textContent, /Mis espacios/);
     await flush(() => get('space-choice-' + salon).onPress()); await f.openIncidents();
-    assert.deepEqual(selectedStages(), []); assert.deepEqual(stageCounts(), [2, 2, 1]);
+    assert.deepEqual(selectedStages(), []); assert.deepEqual(stageCounts(), [3, 1, 1]);
     assert.equal(incidentCardIds().length, 5);
   } finally { await f.close(); }
 });
@@ -480,7 +482,7 @@ test('a list stage never hides saved markers when opening the incident model', a
       stageRows().map(row => row.id).sort(), 'all states remain marked while unrelated versions remain excluded');
     await flush(() => get('navigation').onBack());
     assert.deepEqual(selectedStages(), ['pending'], 'visiting a point preserves the list selection');
-    assert.deepEqual(incidentCardIds(), ['stage-reabierta', 'stage-pendiente']);
+    assert.deepEqual(incidentCardIds(), ['stage-asignada', 'stage-reabierta', 'stage-pendiente']);
   } finally { await f.close(); }
 });
 
@@ -488,14 +490,31 @@ test('acknowledged changes from another management screen refresh markers and co
  const f=await stageFixture();try{
   const original=stageRows()[0];
   await flush(()=>incidentUpdates.notifySpaceIncidentUpdate({userId:'unrelated',spaceId:salon,incident:{...original,revision:1,record:{...original.record,status:'resuelta'}}}));
-  assert.deepEqual(stageCounts(),[2,2,1]);
+  assert.deepEqual(stageCounts(),[3,1,1]);
   // The actual authenticated fixture owner is captured by the repository's next save.
   await flush(()=>get('space-solutions-stage-pendiente').onPress());
   await flush(()=>get('space-solutions-panel').onStatus('en_proceso'));
   const userId=f.saves[0].accountId;
   await flush(()=>incidentUpdates.notifySpaceIncidentUpdate({userId,spaceId:salon,incident:{...original,revision:2,record:{...original.record,status:'resuelta'}}}));
-  assert.deepEqual(stageCounts(),[1,2,2]);
+  assert.deepEqual(stageCounts(),[2,1,2]);
   await flush(()=>incidentUpdates.notifySpaceIncidentUpdate({userId,spaceId:salon,incident:original}));
-  assert.deepEqual(stageCounts(),[1,2,2],'stale acknowledgements never revert colors');
+  assert.deepEqual(stageCounts(),[2,1,2],'stale acknowledgements never revert colors');
+ }finally{await f.close();}
+});
+
+test('editing a pre-spatialAnchor record opens its form and retains original photo/history/point after saving',async()=>{
+ const old={...stageRows()[0],id:'legacy',record:{...stageRows()[0].record,id:'legacy',title:'Registro antiguo',spatialAnchor:undefined,
+  anchor:{homeId:'old-home',roomId:'sin_asignar',modelVersion:model.modelVersion,surfaceId:'wall',point:{x:1,y:2,z:3},normal:{x:0,y:1,z:0},camera:{position:{x:4,y:5,z:6},yaw:.1,pitch:.2}},
+  attachments:[{id:'old-photo',name:'Original',kind:'photo',mimeType:'image/jpeg',fileKey:'original'}],history:[{id:'h',summary:'Original'}],comments:[{id:'c',text:'Original'}]}};
+ const before=JSON.stringify(old),f=await stageFixture({extraRows:[old]});try{
+  await flush(()=>get('space-solutions-legacy').onPress());
+  assert.equal(get('space-solutions-panel').scope.versionId,version);
+  await flush(()=>get('space-solutions-panel').onEditIncident());
+  assert.equal(get('navigation').screenKey,'incident');assert.equal(get('Título de la incidencia').value,'Registro antiguo');
+  await flush(()=>get('Descripción de la incidencia').onChangeText('Edición compatible'));
+  await flush(()=>get('space-save-point').onPress());
+  const saved=f.saves[0].record;assert.equal(saved.status,'pendiente');assert.deepEqual(saved.anchor,old.record.anchor);
+  assert.deepEqual(saved.attachments,old.record.attachments);assert.deepEqual(saved.history,old.record.history);assert.deepEqual(saved.comments,old.record.comments);
+  assert.equal(saved.detectedOn,old.record.detectedOn);assert.equal(JSON.stringify(old),before);
  }finally{await f.close();}
 });

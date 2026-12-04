@@ -107,3 +107,12 @@ test('resource controls keep their save flow and stay on the free side for eithe
   assert.ok(f.get('solution-orbit'));await f.close();
  }
 });
+
+test('resolution is explicit and reopening preserves proposals without starting a fake action',async()=>{
+ const f=await fixture();try{await f.propose();await f.settle(()=>f.get('solution-resolve').onPress());
+ await f.settle(()=>f.calls.alerts.at(-1).buttons[1].onPress());assert.deepEqual(f.calls.status,['resuelta']);
+ await f.settle(()=>f.get('solution-reopen').onPress());assert.deepEqual(f.calls.status,['resuelta']);
+ await f.settle(()=>f.calls.alerts.at(-1).buttons[1].onPress());assert.deepEqual(f.calls.status,['resuelta','reabierta']);
+ assert.equal((await f.repository.load(f.scope)).proposals.length,1);
+ }finally{await f.close();}
+});

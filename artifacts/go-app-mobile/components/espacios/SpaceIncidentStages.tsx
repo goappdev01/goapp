@@ -4,7 +4,7 @@ import {useSpaceSingleLineText} from './SpaceSingleLineText';
 import {GoPressable} from '../ui/GoPressable';
 import {incidentPresentation} from './incidentPresentation';
 export type IncidentStage='pending'|'active'|'solved';
-export const incidentStage=(status:string):IncidentStage=>status==='resuelta'?'solved':['asignada','en_proceso'].includes(status)?'active':'pending';
+export const incidentStage=(status:string):IncidentStage=>status==='resuelta'?'solved':status==='en_proceso'?'active':'pending';
 export function SpaceIncidentStages({statuses,value,onChange}:{statuses:readonly string[];value:IncidentStage|null;onChange:(value:IncidentStage|null)=>void}){
  const viewport=useWindowDimensions(),[width,setWidth]=useState(0);
  const fit=useSpaceSingleLineText(['Pendientes','En gestión','Solucionadas'],11,Math.max(1,((width||viewport.width-32)-12)/3-12));

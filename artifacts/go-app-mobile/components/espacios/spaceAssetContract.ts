@@ -38,14 +38,14 @@ export type SpaceCorrespondence = {
   transform: readonly number[]; // 4 × 4; never inferred from a photograph alone.
 };
 
-const finiteVec = (value: Vec3) => [value.x, value.y, value.z].every(Number.isFinite);
+const finiteVec = (value: Vec3 | null | undefined) => !!value && [value.x, value.y, value.z].every(Number.isFinite);
 const unit = (value: number) => Number.isFinite(value) && value >= 0 && value <= 1;
-export function validSpatialAnchor(anchor: SpatialAnchorV2): boolean {
-  if (!anchor.spaceId || !anchor.versionId || !anchor.location) return false;
+export function validSpatialAnchor(anchor: SpatialAnchorV2 | null | undefined): boolean {
+  if (!anchor || !anchor.spaceId || !anchor.versionId || !anchor.location) return false;
   const loc = anchor.location;
   switch (loc.mode) {
     case "mesh3d": return !!loc.frameId && finiteVec(loc.point) && finiteVec(loc.normal)
-      && finiteVec(loc.camera.position) && Number.isFinite(loc.camera.yaw)
+      && finiteVec(loc.camera?.position) && !!loc.camera && Number.isFinite(loc.camera.yaw)
       && Number.isFinite(loc.camera.pitch) && Math.hypot(loc.normal.x, loc.normal.y, loc.normal.z) > 0;
     case "plan2d": return !!loc.assetId && Number.isInteger(loc.page) && loc.page >= 1 && unit(loc.u) && unit(loc.v);
     case "panorama": return !!loc.assetId && Number.isFinite(loc.yawRadians)

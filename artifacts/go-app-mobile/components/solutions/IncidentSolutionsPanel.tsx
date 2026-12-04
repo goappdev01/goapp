@@ -30,7 +30,7 @@ import { offerTotal, safeCommercialUrl, solutionAiPrompt, solutionId,
 const repository = createSolutionRepository(AsyncStorage);
 type Incident = { id:string;title:string;description:string;status:string;responsibleId?:string|null;plannedFor?:string|null;dueOn?:string|null;
   attachments?:{id:string;name:string;mimeType:string;fileKey:string}[];anchor?:{point?:{x:number;y:number;z:number};surfaceId?:string} };
-type Props = { scope: SolutionScope; incident: Incident; onStatus: (status: 'en_proceso' | 'resuelta') => Promise<boolean>;
+type Props = { scope: SolutionScope; incident: Incident; onStatus: (status: 'en_proceso' | 'resuelta' | 'reabierta') => Promise<boolean>;
   onClose: () => void; onExit: () => void; onGoAi: () => void; aiIncidentId?:string;
   onExecuteGo?:(token:string)=>void; onGoToPoint?:()=>void; onEditIncident?:()=>void };
 type Page = 'solutions' | 'proposal' | 'resource' | 'offer' | 'providers' | 'ai' | 'materials' | 'execute' | 'tracking';
@@ -217,6 +217,7 @@ export function IncidentSolutionsPanel({ scope, incident, onStatus, onClose, onE
             onGoAi={()=>{void askAi();}} /></View>
           <View style={[styles.dock,hand==='left'?{paddingLeft:80}:{paddingRight:80}]}>
             {file?.selectedId&&incident.status!=='resuelta'&&action('Confirmar resolución',resolve,'solution-resolve')}
+            {incident.status==='resuelta'&&action('Reabrir incidencia',()=>run(async()=>{if(!await confirm('Reabrir incidencia','¿Necesita nuevas actuaciones?'))return;if(!await onStatus('reabierta'))throw Error('No se confirmó la reapertura.');setNotice('Incidencia reabierta.');}),'solution-reopen')}
             <View style={styles.row}>{onGoToPoint&&action('Ir al punto',onGoToPoint)}{onEditIncident&&action('Editar incidencia',onEditIncident)}</View>
           </View>
         </>}

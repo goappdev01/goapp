@@ -1,3 +1,4 @@
+import { compatibleIncident } from './incidentCompatibility';
 import {SpaceSolutionsHeading} from './SpaceSingleLineText';
 import {useSpaceGoActivity} from '@/hooks/useSpaceGoActivity';
 import {SpaceIncidentStages,incidentStage,type IncidentStage} from './SpaceIncidentStages';
@@ -285,6 +286,7 @@ export function GoEspaciosScreen() {
   const selectedPhoto = photoReferences.find(item => item.attachment.id === selectedReferenceId) ?? photoReferences[0];
 
   const begin = (nextAnchor: SurfaceAnchor, incident: SpaceIncident | null = null) => {
+    incident = incident ? compatibleIncident(incident) : null;
     setAnchor(nextAnchor); setEditing(incident);
     setDetailsOpen(false);
     const active = templateState.templates.find(item =>
@@ -846,6 +848,7 @@ export function GoEspaciosScreen() {
               <Text style={styles.fieldLabel}>Estado</Text>
               <View style={styles.chips}>{(incidentTemplate?.definition?.allowedStatuses ?? INCIDENT_STATUSES).map(value => <Pressable key={value} accessibilityRole="button"
                 accessibilityState={{ selected: status === value }} onPress={() => {
+                  if (['asignada','en_proceso'].includes(value) && !['asignada','en_proceso'].includes(status)) { Alert.alert('Iniciar gestión','Registra una actuación desde Ejecutar GO.'); return; }
                   if (value !== 'resuelta' || status === 'resuelta') setStatus(value);
                   else Alert.alert('Confirmar resolución', '¿Has comprobado que la incidencia está solucionada?', [
                     { text: 'Cancelar', style: 'cancel' }, { text: 'Confirmar', onPress: () => setStatus('resuelta') }]);
@@ -854,7 +857,7 @@ export function GoEspaciosScreen() {
               <Text style={styles.meta}>Registrada: {new Date(editing.createdAt).toLocaleString("es-ES")}
                 {editing.resolvedAt ? ` · Resuelta: ${new Date(editing.resolvedAt).toLocaleString("es-ES")}` : ""}</Text>
               <Text style={styles.fieldLabel}>Historial de actuaciones</Text>
-              {[...editing.history].sort((a, b) => a.at.localeCompare(b.at)).map(event => <Text key={event.id} style={styles.detail}>
+              {[...(editing.history ?? [])].sort((a, b) => a.at.localeCompare(b.at)).map(event => <Text key={event.id} style={styles.detail}>
                 {new Date(event.at).toLocaleString("es-ES")} · {event.summary}</Text>)}
             </> : null}
             </>}
@@ -922,7 +925,7 @@ export function GoEspaciosScreen() {
                 <Text style={styles.primaryText}>Consultar GO IA</Text></Pressable>
               {item.status !== "resuelta" ? <>
                 {item.status !== "en_proceso" && (!item.templateDefinition || item.templateDefinition.allowedStatuses.includes("en_proceso"))
-                  && <Pressable accessibilityRole="button" disabled={saving} onPress={() => transition(item, "en_proceso")} style={styles.secondary}><Text style={styles.primaryText}>En proceso</Text></Pressable>}
+                  && <Pressable accessibilityRole="button" disabled={saving} onPress={() => setSolutionIncidentId(item.id)} style={styles.secondary}><Text style={styles.primaryText}>Gestionar con GO</Text></Pressable>}
                 {(!item.templateDefinition || item.templateDefinition.allowedStatuses.includes("resuelta"))
                   && <Pressable accessibilityRole="button" disabled={saving} onPress={() => transition(item, "resuelta")} style={styles.primary}><Text style={styles.primaryText}>Resolver</Text></Pressable>}
               </> : (!item.templateDefinition || item.templateDefinition.allowedStatuses.includes("reabierta"))
