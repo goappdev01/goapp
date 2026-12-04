@@ -11,6 +11,8 @@ import { cloneGoVisualSelection, goVisualQuoteIntent, hitGoVisualZone, inspectGo
 export type GoVisualCanvasProps = {
   document: GoVisualDocument; catalog: CatalogStructure; items: readonly CatalogEditorItem[];
   selection: GoVisualSelection; imageSource?: ImageSourcePropType; height?: number;
+  /** Host artwork inside the contained surface; the wrapper cannot intercept target presses. */
+  renderSurface?: (layout: ReturnType<typeof visualSurfaceLayout>) => React.ReactNode;
   /** Acknowledge the applied draft. Resolving does not imply a remote save or booking. */
   onSelectionChange: (selection: GoVisualSelection) => Promise<GoVisualSelection>;
   onReview?: (intent: ReturnType<typeof goVisualQuoteIntent>) => Promise<void>;
@@ -26,13 +28,14 @@ const labelStyle = { color: ink, fontSize: 15 } as const;
 const button = { minHeight: 48, minWidth: 48, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: "#CBD5E1", justifyContent: "center" as const };
 
 /** Shared image/plan canvas. Uses the same selection/clone rules for every sector and editor. */
-export function GoVisualCanvas({ document: doc, catalog, items, selection, imageSource, height = 340,
+export function GoVisualCanvas({ document: doc, catalog, items, selection, imageSource, renderSurface, height = 340,
   onSelectionChange, onDocumentChange, onReview, createZoneId, confirmRemoveZones, mode = "client" }: GoVisualCanvasProps) {
   const { lang } = useLanguage(), label = (es: string, en: string) => lang === "en" ? en : es;
   const [width, setWidth] = useState(0), [targets, setTargets] = useState<string[]>([]), [multiple, setMultiple] = useState(false);
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [zoneName, setZoneName] = useState("");
   const [groupsOpen, setGroupsOpen] = useState(false), [groupQuery, setGroupQuery] = useState("");
+  const [cloneGroupsOpen, setCloneGroupsOpen] = useState(false), [cloneGroupIds, setCloneGroupIds] = useState<string[]>([]);
   const [preview, setPreview] = useState<{ zoneId: string; x: number; y: number } | null>(null);
   const previewRef = useRef<typeof preview>(null);
   const pending = useRef(false), epoch = useRef(0), history = useRef<GoVisualSelection[]>([]);
@@ -42,6 +45,7 @@ export function GoVisualCanvas({ document: doc, catalog, items, selection, image
   useEffect(() => { epoch.current++; pending.current = false; history.current = []; drag.current = null; previewRef.current = null; cancelled.current = false;
     setTargets([]); setPreview(null); setBusy(false); setError(""); setGroupsOpen(false); setGroupQuery(""); }, [scope]);
   useEffect(() => () => { epoch.current++; }, []);
+  useEffect(() => { setCloneGroupsOpen(false); setCloneGroupIds([]); }, [scope, targets.join("|")]);
   const layout = useMemo(() => width > 0 ? visualSurfaceLayout(width, height, doc.surface.aspectRatio) : null, [width, height, doc.surface.aspectRatio]);
   const inspection = useMemo(() => {
     try { return { ...inspectGoVisualSelection(doc, selection, catalog), invalid: false }; }
@@ -53,6 +57,16 @@ export function GoVisualCanvas({ document: doc, catalog, items, selection, image
   useEffect(() => { setZoneName(selectedZones.length === 1 ? selectedZones[0].name : ""); }, [targets.join("|"), doc]);
   const offers = selectedZones.length ? visualGroupOffers(doc, selectedZones[0].groupIds)
     .filter(id => selectedZones.every(z => visualGroupOffers(doc, z.groupIds).includes(id))) : [];
+  const cloneGroups = useMemo(() => {
+    const source = doc.zones.find(zone => zone.id === targets[0]);
+    const reachable = new Set<string>(), pending = [...(source?.groupIds ?? [])];
+    while (pending.length) {
+      const id = pending.pop()!; if (reachable.has(id)) continue;
+      const group = doc.groups.find(group => group.id === id); if (!group) continue;
+      reachable.add(id); pending.push(...group.childGroupIds);
+    }
+    return doc.groups.filter(group => reachable.has(group.id));
+  }, [doc, targets[0]]);
   const fail = () => setError(label("No se pudo aplicar el cambio. Tu selección se conserva; vuelve a intentarlo.", "The change could not be applied. Your selection is retained; try again."));
   const execute = async (work: () => Promise<void>) => {
     if (pending.current) return;
@@ -67,6 +81,10 @@ export function GoVisualCanvas({ document: doc, catalog, items, selection, image
     if (JSON.stringify(acknowledgement) !== JSON.stringify(next)) throw Error("VISUAL_DRAFT_NOT_ACKNOWLEDGED");
     if (undo) history.current.pop(); else history.current.push(previous);
   });
+  const clone = (groupIds?: readonly string[]) => {
+    try { return apply(cloneGoVisualSelection(doc, selection, catalog, targets[0], targets.slice(1), groupIds)); }
+    catch { fail(); }
+  };
   const editGeometry = (command: GoVisualGeometryCommand) => execute(async () => {
     if (!editing) return;
     const ticket = epoch.current;
@@ -116,6 +134,10 @@ export function GoVisualCanvas({ document: doc, catalog, items, selection, image
     <View testID="go-visual-surface" onLayout={event => setWidth(event.nativeEvent.layout.width)}
       style={{ height, backgroundColor: "#F1F5F9", overflow: "hidden", borderRadius: 16 }} {...handlers.panHandlers}>
       {imageSource && <Image source={imageSource} resizeMode="contain" pointerEvents="none" style={{ width: "100%", height: "100%" }} />}
+      {layout && renderSurface && <View testID="visual-custom-surface" pointerEvents="none"
+        style={{ position: "absolute", left: layout.x, top: layout.y, width: layout.width, height: layout.height }}>
+        {renderSurface(layout)}
+      </View>}
       {layout && doc.zones.map(zone => {
         const box = preview?.zoneId === zone.id ? { ...zone.box, x: preview.x, y: preview.y } : zone.box;
         const left = layout.x + box.x * layout.width, top = layout.y + box.y * layout.height;
@@ -203,11 +225,37 @@ export function GoVisualCanvas({ document: doc, catalog, items, selection, image
       <GoPressable testID="visual-multiple" accessibilityRole="checkbox" accessibilityState={{ checked: multiple }} disabled={busy}
         onPress={() => { setMultiple(v => !v); setTargets([]); }} style={button}><Text style={labelStyle}>{label("Seleccionar varias", "Select several")}</Text></GoPressable>
       {history.current.length > 0 && <GoPressable testID="visual-undo" disabled={busy} onPress={() => apply(history.current.at(-1)!, true)} style={button}><Text style={labelStyle}>{label("Deshacer selección", "Undo selection")}</Text></GoPressable>}
-      {targets.length > 1 && <GoPressable testID="visual-clone" disabled={busy} onPress={() => {
-        try { return apply(cloneGoVisualSelection(doc, selection, catalog, targets[0], targets.slice(1))); }
-        catch { fail(); }
-      }} style={button}><Text style={labelStyle}>{label("Copiar primera a las demás", "Copy first to the others")}</Text></GoPressable>}
+      {targets.length > 1 && <>
+        <GoPressable testID="visual-clone" disabled={busy || inspection.invalid} onPress={() => clone()} style={button}>
+          <Text style={labelStyle}>{label("Copiar primera a las demás", "Copy first to the others")}</Text></GoPressable>
+        {cloneGroups.length > 0 && <GoPressable testID="visual-clone-partial-open" accessibilityRole="button"
+          accessibilityState={{ expanded: cloneGroupsOpen }} disabled={busy || inspection.invalid}
+          onPress={() => { setCloneGroupsOpen(open => !open); setCloneGroupIds([]); }} style={button}>
+          <Text style={labelStyle}>{label("Copiar por grupos", "Copy by groups")}</Text></GoPressable>}
+      </>}
     </View>
+    {targets.length > 1 && cloneGroupsOpen && <View testID="visual-clone-groups" style={{ gap: 8 }}>
+      <Text style={labelStyle}>{label("Elige los grupos de la primera zona que quieres copiar. Las demás opciones se conservan.", "Choose the first target's groups to copy. Other choices are retained.")}</Text>
+      <FlatList testID="visual-clone-groups-list" horizontal style={{ flexGrow: 0 }} data={cloneGroups}
+        keyExtractor={group => group.id} initialNumToRender={8} windowSize={5}
+        renderItem={({ item: group }) => {
+          const checked = cloneGroupIds.includes(group.id);
+          return <GoPressable testID={"visual-clone-group-" + group.id} accessibilityRole="checkbox" accessibilityState={{ checked }}
+            disabled={busy || inspection.invalid} onPress={() => setCloneGroupIds(ids => checked ? ids.filter(id => id !== group.id) : [...ids, group.id])}
+            style={[button, { marginRight: 6, maxWidth: Math.max(160, width * .8), backgroundColor: checked ? gold : "#FFFFFF" }]}>
+            <Text style={labelStyle}>{group.name}</Text>
+          </GoPressable>;
+        }} />
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+        <GoPressable testID="visual-clone-cancel" disabled={busy} onPress={() => { setCloneGroupsOpen(false); setCloneGroupIds([]); }} style={button}>
+          <Text style={labelStyle}>{label("Cancelar copia", "Cancel copy")}</Text>
+        </GoPressable>
+        <GoPressable testID="visual-clone-apply" disabled={busy || inspection.invalid || cloneGroupIds.length === 0}
+          onPress={() => clone(cloneGroupIds)} style={[button, { backgroundColor: gold }]}>
+          <Text style={labelStyle}>{label("Copiar grupos elegidos", "Copy selected groups")}</Text>
+        </GoPressable>
+      </View>
+    </View>}
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
       {offers.map(offer => {
         const member = catalog.memberships.find(m => m.id === offer), item = items.find(i => i.id === member?.itemId);
