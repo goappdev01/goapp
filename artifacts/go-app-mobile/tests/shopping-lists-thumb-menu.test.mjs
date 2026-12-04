@@ -15,13 +15,13 @@ test('equal circular actions stay in bounds, do not overlap and mirror on phones
 });
 for(const handedness of ['left','right'])test(`Mis listas ${handedness}: circles and readable complete labels replace the staircase`,async()=>{
  const f=await shoppingFixture();let ui;try{ui=await shoppingUI(f,{width:390,handedness});await ui.tap('shopping-list');
-  for(const id of ['shopping-list-create','shopping-list-rename','shopping-list-share','shopping-list-delete','shopping-list']){const s=flat(ui.hosts.get(id).style);assert.equal(s.width,s.height);assert.equal(s.borderRadius,s.width/2);const label=ui.hosts.get(id+'-label');assert.equal(label.numberOfLines,id.endsWith("create")||id.endsWith("delete")?2:1);assert.equal(label.adjustsFontSizeToFit,true);}
-  assert.equal(ui.hosts.get('shopping-navigation-frame').handedness,handedness);assert.equal(ui.hosts.has('shopping-navigation-space'),false);assert.equal(flat(ui.hosts.get('shopping-list-name').style).width,366);assert.equal(ui.hosts.has('shopping-list-action-measure-0'),false);
+  for(const id of ['shopping-list-create','shopping-list-rename','shopping-list-share','shopping-list-delete','shopping-list']){const s=flat(ui.hosts.get(id).style);assert.equal(s.width,s.height);assert.equal(s.borderRadius,s.width/2);const label=ui.hosts.get(id+'-label');assert.equal(label.numberOfLines,1);assert.equal(label.adjustsFontSizeToFit,true);}
+  assert.equal(ui.hosts.get('shopping-navigation-frame').handedness,handedness);assert.equal(ui.hosts.has('shopping-navigation-space'),false);assert.equal(flat(ui.hosts.get('shopping-list-name').style).width,290);assert.equal(ui.hosts.has('shopping-list-action-measure-0'),false);
   await ui.run(()=>ui.hosts.get('shopping-list-name').onChangeText('Semana'));await ui.tap('shopping-list-create');assert.equal(f.disk.rows.filter(r=>r.note?.title==='Semana').length,1);assert.ok(ui.hosts.has('shopping-seven-orbits'));
  }finally{await ui?.close();f.disk.close();}
 });
-test('without an active list only the applicable create action is present',async()=>{
- const f=await shoppingFixture();let ui;try{ui=await shoppingUI(f,{startList:false});await ui.tap('shopping-manage-lists');assert.ok(ui.hosts.has('shopping-list-create'));for(const id of ['shopping-list-rename','shopping-list-share','shopping-list-delete','shopping-list'])assert.equal(ui.hosts.has(id),false);}finally{await ui?.close();f.disk.close();}
+test('without an active list all five orbit actions remain visible, with unavailable operations disabled',async()=>{
+ const f=await shoppingFixture();let ui;try{ui=await shoppingUI(f,{startList:false});await ui.tap('shopping-manage-lists');assert.ok(ui.hosts.has('shopping-list-create'));for(const id of ['shopping-list-rename','shopping-list-share','shopping-list-delete','shopping-list'])assert.equal(ui.hosts.get(id).disabled,true);}finally{await ui?.close();f.disk.close();}
 });
 test('rename, sharing and confirmed soft deletion preserve identities and products',async()=>{
  const f=await shoppingFixture();let ui;try{const first=await f.open();await f.add('Pan común');const second=await f.api().createShoppingList(f.disk.scope,f.disk.active,'Otra');ui=await shoppingUI(f);await ui.tap('shopping-list');await ui.tap('shopping-list-select-'+first.id);await ui.tap('shopping-list');

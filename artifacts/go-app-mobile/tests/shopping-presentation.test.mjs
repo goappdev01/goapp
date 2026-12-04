@@ -20,7 +20,7 @@ test('Mis listas is a compact bottom-aligned scroll with thumb-arc actions; keyb
  const f=await shoppingFixture();let ui;try{
   const first=await f.open(),second=await f.api().createShoppingList(f.disk.scope,f.disk.active,'Familia');
   ui=await shoppingUI(f,{startList:false,width:320});await ui.tap('shopping-manage-lists');
-  const scroll=ui.hosts.get('shopping-lists-scroll');assert.equal(scroll.contentContainerStyle.justifyContent,'flex-end');assert.equal(scroll.contentContainerStyle.gap,6);assert.equal(scroll.contentContainerStyle.flexGrow,1);
+  const scroll=ui.hosts.get('shopping-lists-scroll'),content=flatten(scroll.contentContainerStyle);assert.equal(content.justifyContent,'flex-end');assert.equal(content.gap,6);assert.equal(content.flexGrow,1);
   assert.equal(ui.hosts.get('shopping-lists-editor').children.filter(Boolean).length,2);
   for(const id of ['shopping-list-create','shopping-list-rename','shopping-list-share','shopping-list-delete'])assert.ok((flatten(ui.hosts.get(id).style).minHeight??flatten(ui.hosts.get(id).style).height)>=44);
   await ui.run(()=>{ui.hosts.get('shopping-list-name').onChangeText('Oficina');ui.hosts.get('shopping-list-name').onFocus({target:123});ui.keyboard.show();});

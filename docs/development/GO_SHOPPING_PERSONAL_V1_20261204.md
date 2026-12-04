@@ -94,3 +94,29 @@ Persistencia remota autenticada real y comprobación iPhone/tablet quedan pendie
 Solo rama/PR a desarrollo, sin merge automático. Vista de aceptación PC2 8089 después de verificar SHA y fuentes del bundle; 8088 estable y 8090 PC3 no se modifican. Sin backend, despliegues, migraciones, dependencias nuevas, costes ni fábrica.
 
 Los checkpoints anteriores y las copias existentes se conservan. Para retirar la vista previa se puede volver al checkout estable previo de 8089 mediante el procedimiento conservador de Metro, preservando primero cualquier trabajo; no se ejecuta reset destructivo ni se eliminan campos o listas de usuario. Antes de integrar desarrollo, revisar PR y QA física, y resolver el alcance central pendiente con Nelson.
+
+## Corrección de la comprobación física #934 — 2026-12-04
+
+Esta ampliación es exclusivamente visual y de navegación. No modifica persistencia, reservas, catálogo, precios, favoritos, cálculo, presupuesto, predicción, finalización ni estructura central.
+
+- La entrada/reentrada en Compras conserva como raíz el Landing orbital de siete categorías y sus satélites. La lista se carga como destino disponible, sin mostrarse como raíz. Se comprueba el estado visible del contenedor: conservar la lista montada para mantener su scroll no significa mostrarla sobre el Landing.
+- Atrás desde LISTA vuelve al Landing orbital; desde categorías vuelve al nivel superior, y desde una utilidad vuelve a la pantalla de origen. El GO contextual de MIS LISTAS vuelve a MIS LISTAS. La X conserva el cierre del módulo y las protecciones de borrador/selección existentes.
+- En una lista concreta, el acceso inferior se llama LISTAS. El Landing conserva MIS LISTAS y LISTA; AÑADIR sigue abriendo el catálogo orbital.
+- MIS LISTAS reutiliza ShoppingListOrbitMenu y GoPressable: GO IA dorado central y cinco acciones Crear, Lista, Renombrar, Compartir y Eliminar. Sin lista activa permanecen visibles, deshabilitando las que necesitan una. El GO abre la conversación existente; su incorporación no dispara inferencias ni conecta servicios nuevos.
+- Textos de una sola línea, medidos con Text nativo, con ajuste al ancho real del círculo y al tamaño de texto. Sin cortes de palabra ni saltos introducidos en Eliminar/Renombrar/Compartir.
+- Zonas táctiles independientes entre las cinco acciones y GO, además de separación visual entre círculos.
+- MIS LISTAS aprovecha el alto completo mediante scroll; los flotantes no reservan altura propia. Se libera únicamente su lateral diestro/zurdo. En el Landing se protegen también los accesos inferiores y se calcula el despeje mínimo respecto al anillo, sin modificar diámetros ni separaciones de las siete categorías. Se conserva el mecanismo común de posiciones personalizadas; no se modifican DraggableFAB ni GoNavigationFloating.
+- Lista vacía: «Añade los productos que necesitas».
+
+Pruebas: integración de Compras 193/193 correcta (incluye nueve recorridos/escenarios nuevos); comprobación adicional dirigida de la geometría táctil final 51/51 correcta, TypeScript y git diff --check correctos. Las expectativas anteriores de Atrás que cerraba, controles sin GO y colocación invasiva se actualizaron según esta orden, conservando las pruebas de datos y confirmaciones. No se repitió la batería histórica de 127 pruebas ajenas ya documentada.
+
+Comprobación física: el inspector de 8089 no mostró dispositivos conectados durante esta intervención. No se acredita validación visual/táctil real en iPhone con las pruebas automatizadas. La aceptación sigue pendiente; no se declara realizada por verificar el bundle.
+
+Recorrido breve, cuando se disponga del iPhone:
+1. Cerrar Compras con X y entrar desde NOTA → carrito: primero siete categorías y GO central.
+2. Pulsar LISTA → Atrás: regresa al Landing orbital, sin salir a NOTA. Pulsar LISTA → LISTAS: aparecen las listas guardadas y la identificación de la activa.
+3. En MIS LISTAS, comprobar GO dorado central y las cinco acciones completas. Abrir GO y volver: retorna a MIS LISTAS, conservando el texto pendiente del nombre.
+4. Abrir la lista activa → AÑADIR → categoría → subcategoría → Atrás → Atrás: vuelve al catálogo orbital sin perder la selección preparada. Las decisiones de GUARDAR/descartar se mantienen al salir del catálogo.
+5. Comprobar ambos lados y tamaños de texto, especialmente Eliminar/Compartir y Panadería. Los flotantes deben quedar fuera de las zonas de lectura/pulsación; X cierra y Atrás navega.
+
+Publicación limitada a la misma rama/PR DEV y vista PC2 8089. 8088, 8090, MAIN, producción y otros módulos quedan fuera de esta corrección.

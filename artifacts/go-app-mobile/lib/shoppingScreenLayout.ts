@@ -40,7 +40,7 @@ export function clipShoppingContent(content:Rect,viewport:Rect):Rect{
 
 /** Equal circles on one regular ring; short menus stay compact and mirror with handedness. */
 export function shoppingListOrbitLayout(availableWidth:number,count:number,handedness:"left"|"right"){
-  const width=Math.max(44,Math.min(320,availableWidth)),diameter=Math.max(44,Math.min(84,width*.28));
+  const width=Math.max(160,Math.min(400,availableWidth)),diameter=Math.max(44,Math.min(104,width*.315));
   const radius=(width-diameter)/2,height=count<=2?diameter+16:width;
   const points=Array.from({length:count},(_,index)=>{
     const angle=-Math.PI/2+index*2*Math.PI/count;
@@ -48,7 +48,10 @@ export function shoppingListOrbitLayout(availableWidth:number,count:number,hande
     const y=count<=2?8:radius+radius*Math.sin(angle);
     return {x:handedness==="left"?width-diameter-x:x,y};
   });
-  return {width,height,diameter,points};
+  // Keep the rectangular native press targets disjoint too, including the central GO.
+  const nearestAxis=Math.min(...points.map(p=>Math.max(Math.abs(p.x+diameter/2-width/2),Math.abs(p.y+diameter/2-height/2))));
+  const centerDiameter=Math.max(44,Math.min(96,nearestAxis*2-diameter-8));
+  return {width,height,diameter,points,center:{x:(width-centerDiameter)/2,y:(height-centerDiameter)/2,diameter:centerDiameter}};
 }
 
 /** Tight conservative bands protect circular hit areas without excluding their entire square. */
