@@ -16,6 +16,7 @@ export * from "./privacy-controls";
 export * from "./catalog-classification";
 export * from "./catalog-structure";
 export * from "./catalog-editor";
+export * from "./go-visual";
 
 export * from "./admin-module-catalogue";
 export * from "./admin-module-progress";
