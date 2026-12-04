@@ -127,7 +127,18 @@ export async function runShoppingOperation(scope:TaskScope,active:()=>boolean,op
     await check(scope,active);const catalogWrite=op.type==="catalogVisibility"||(op.type==="saveItem"||op.type==="draft")&&op.draft?.catalogOnly===true;
     if(catalogWrite&&listId&&rows.filter(row=>row.id===listId).length!==1)throw Error("La lista del catálogo cambió o está duplicada. Se conserva sin modificar.");
     const previous=catalogWrite&&listId?rows.find(row=>row.id===listId&&noteInScope(row,scope)&&row.note?.shopping):canonical(rows,scope,listId);if(previous)validateShopping(previous.note!.shopping!);if(!previous)throw Error("Abre COMPRAS antes de añadir productos.");
-    return applyListOperation(rows,scope,previous,op);
+    if(op.type==="tesoDraft"&&scope.context.includes("BUSINESS"))throw Error("Las empresas solo pueden consultar valoraciones.");
+    let changed=applyListOperation(rows,scope,previous,op);
+    if(op.type==="preferences"){
+      for(const row of rows.filter(row=>row.id!==previous.id&&!row.deleted&&row.estado!=="rechazado"&&noteInScope(row,scope)&&row.note?.shopping))changed={...applyListOperation(changed.entries,scope,row,op),result:changed.result};
+    }
+    if(op.type==="favorite"){
+      const target=changed.result.note!.shopping!.items.find(i=>"id" in op?i.id===op.id:i.id===op.product.id||i.name===op.product.name&&i.category===op.product.category);
+      if(target)for(const row of changed.entries.filter(row=>row.id!==previous.id&&!row.deleted&&row.estado!=="rechazado"&&noteInScope(row,scope)&&row.note?.shopping)){
+        let copy=row;for(const item of row.note!.shopping!.items.filter(i=>sameShoppingPresentation(i,target))){const value=applyListOperation(changed.entries,scope,copy,{type:"favorite",id:item.id,value:op.value,operationId:op.operationId+":favorite:"+item.id});changed={entries:value.entries,result:changed.result};copy=value.result;}
+      }
+    }
+    return changed;
   });
   return verified(entry,op.operationId,scope,active);
 }
@@ -159,6 +170,8 @@ export async function createShoppingList(scope:TaskScope,active:()=>boolean,name
     const draft={...noteDraft(),...(creation?{id:creation.id}:{}),title:name.trim(),content:"Lista personal de compra",destination:"pending" as const};
     if(rows.some(row=>row.id===draft.id))throw Error("El identificador de la lista ya existe.");
     const created=buildNoteEntry(draft,scope);created.note!.shopping=emptyShopping();
+    const preferences=rows.find(row=>noteInScope(row,scope)&&!row.deleted&&row.note?.shopping?.preferences)?.note?.shopping?.preferences;
+    if(preferences)created.note!.shopping.preferences={...preferences};
     return creation?applyListOperation([created,...rows],scope,created,creation.operation):{entries:[created,...rows],result:created};
   });
   const saved=await verified(entry,creation?.operation.operationId,scope,active);await selectShoppingList(scope,active,saved.id);return saved;

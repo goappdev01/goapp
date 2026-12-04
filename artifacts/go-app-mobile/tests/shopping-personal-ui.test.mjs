@@ -1,0 +1,69 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {shoppingFixture,shoppingUI} from './helpers/shopping-fixture.mjs';
+
+for(const handedness of ['left','right'])test('native purchase flow finalizes seven of ten together, preserves pending and favorites, and reopens the declared ticket: '+handedness,async()=>{
+ const f=await shoppingFixture();let ui;try{
+  await f.open();const products=[];for(let i=0;i<10;i++)products.push(await f.add('Compra '+i,{favorite:i%2===0,price:'2,50',pricePerPresentation:true}));
+  ui=await shoppingUI(f,{handedness,width:handedness==='left'?320:768});
+  await ui.tap('shopping-more');await ui.tap('shopping-preferences');await ui.run(()=>ui.hosts.get('shopping-budget-input').onChangeText('100'));await ui.tap('shopping-budget-save');assert.equal(f.doc().budget.amount,100);await ui.tap('shopping-back');
+  for(const p of products.slice(0,8))await ui.tap('shopping-bought-'+p.id);
+  await ui.tap('shopping-bought-'+products[7].id);await ui.tap('shopping-plus-'+products[0].id);assert.equal(f.doc().items[0].quantity,2);
+  assert.ok(ui.hosts.has('shopping-budget-summary'));await ui.tap('shopping-finish');assert.ok(ui.hosts.has('shopping-personal-finish'));
+  await ui.run(()=>ui.hosts.get('shopping-ticket-input').onChangeText('19,20'));await ui.tap('shopping-finish-confirm');
+  assert.equal(f.doc().purchases.length,1);assert.equal(f.doc().purchases[0].items.length,7);assert.equal(f.doc().purchases[0].estimatedTotals.EUR,20);assert.equal(f.doc().purchases[0].receipt.amount,19.2);assert.equal(f.doc().items.filter(i=>i.selected&&!i.bought).length,3);assert.equal(f.doc().items.filter(i=>i.favorite).length,5);
+  assert.equal(ui.hosts.has('shopping-finish'),false);await ui.tap('shopping-more');await ui.tap('shopping-history');assert.match(ui.container.textContent,/Ticket declarado: 19,20/);assert.match(ui.container.textContent,/Subtotal estimado: 20,00/);
+  const saved=JSON.stringify(f.doc());await ui.close();ui=null;await f.disk.reopen();await f.open();assert.equal(JSON.stringify(f.doc()),saved);
+ }finally{await ui?.close();f.disk.close();}
+});
+test('native finalization works with no price, store, budget or ticket; cancel does not write',async()=>{
+ const f=await shoppingFixture();let ui;try{
+  await f.open();const p=await f.add('Sin datos opcionales');ui=await shoppingUI(f);await ui.tap('shopping-bought-'+p.id);const before=f.disk.writes;await ui.tap('shopping-finish');await ui.tap('shopping-finish-cancel');assert.equal(f.disk.writes,before);assert.equal(f.doc().purchases,undefined);
+  await ui.tap('shopping-finish');await ui.tap('shopping-finish-confirm');assert.equal(f.doc().purchases.length,1);assert.equal(f.doc().purchases[0].items.length,1);assert.equal(f.doc().purchases[0].receipt,undefined);assert.equal(f.doc().items.length,1);assert.equal(f.doc().items[0].selected,false);
+ }finally{await ui?.close();f.disk.close();}
+});
+test('a failed finalization preserves the green selection and a safe retry saves one purchase',async()=>{
+ const f=await shoppingFixture();let ui;try{
+  await f.open();const p=await f.add('Conservado',{favorite:true});ui=await shoppingUI(f);await ui.tap('shopping-bought-'+p.id);await ui.tap('shopping-finish');f.disk.failWrite(true);await ui.tap('shopping-finish-confirm');assert.equal(f.doc().purchases,undefined);assert.equal(f.doc().items[0].bought,true);assert.ok(ui.hosts.has('shopping-finish-confirm'));assert.match(ui.container.textContent,/guardar|disco/i);f.disk.failWrite(false);await ui.tap('shopping-finish-confirm');assert.equal(f.doc().purchases.length,1);assert.equal(f.doc().items[0].favorite,true);
+ }finally{await ui?.close();f.disk.close();}
+});
+test('preferences and favorite changes use the same atomic owner-scoped store and new lists inherit preferences',async()=>{
+ const f=await shoppingFixture();try{
+  const first=await f.open(),p=await f.add('Compartido',{favorite:true,price:'3',pricePerPresentation:true}),api=f.api(),second=await api.createShoppingList(f.disk.scope,f.disk.active,'Otra');
+  await api.runShoppingOperation(f.disk.scope,f.disk.active,{type:'addCatalog',operationId:'copy',products:[{id:p.id,name:p.name,category:p.category,sourceListId:first.id,quantity:4}]},second.id);
+  await api.runShoppingOperation(f.disk.scope,f.disk.active,{type:'favorite',id:p.id,value:false,operationId:'unfavorite'},second.id);
+  for(const row of f.disk.rows.filter(r=>r.note?.shopping))assert.equal(row.note.shopping.items[0].favorite,false);
+  await api.runShoppingOperation(f.disk.scope,f.disk.active,{type:'preferences',operationId:'pref',value:{updatePrices:true,recommendations:false,measureSystem:'us'}},second.id);
+  const third=await api.createShoppingList(f.disk.scope,f.disk.active,'Nueva');assert.equal(third.note.shopping.preferences.updatePrices,true);assert.equal(third.note.shopping.budget,undefined);
+  const rows=f.disk.rows.filter(r=>r.note?.shopping);assert.equal(rows.find(r=>r.id===first.id).note.shopping.items[0].quantity,1);assert.equal(rows.find(r=>r.id===second.id).note.shopping.items[0].quantity,4);assert.equal(rows.find(r=>r.id===first.id).note.shopping.items[0].prices.length,1);
+  await f.disk.reopen();const reopen=await f.api().openShoppingNote(f.disk.scope,f.disk.active);assert.equal(reopen.id,third.id);assert.equal(reopen.note.shopping.preferences.recommendations,false);
+ }finally{f.disk.close();}
+});
+test('native preferences suppress price invitations when off, and optional measurements and TESO drafts remain editable',async()=>{
+ const f=await shoppingFixture();let ui;try{
+  await f.open();const p=await f.add('Arroz',{unit:'paquetes',quantity:'3',price:'2,50',pricePerPresentation:true,measureQuantity:'500',measureUnit:'g'});ui=await shoppingUI(f);
+  await ui.tap('shopping-bought-'+p.id);assert.equal(ui.hosts.has('shopping-price-invitation-'+p.id),false);await ui.tap('shopping-more');await ui.tap('shopping-preferences');await ui.tap('shopping-pref-prices');await ui.tap('shopping-back');assert.ok(ui.hosts.has('shopping-price-invitation-'+p.id));
+  await ui.run(()=>ui.hosts.get('shopping-details-'+p.id).onLongPress());assert.match(ui.hosts.get('shopping-total-content-'+p.id).children.join(''),/1\.?500 g/);await ui.tap('shopping-rating-'+p.id);await ui.run(()=>ui.hosts.get('shopping-rating-comment').onChangeText('Opinión propia'));await ui.tap('shopping-teso-tens-2');await ui.tap('shopping-teso-units-3');await ui.tap('shopping-rating-review');assert.match(String(ui.hosts.get('shopping-rating-preview').children),/23/);await ui.tap('shopping-rating-save');assert.equal(f.doc().items[0].tesoDraft.code,23);assert.equal(f.doc().items[0].tesoDraft.comment,'Opinión propia');assert.match(ui.container.textContent,/Borrador privado guardado/);assert.equal(ui.hosts.has('shopping-rating-publish'),false);
+ }finally{await ui?.close();f.disk.close();}
+});
+test('native suggestions accept an editable count from finalized history without duplicating product identity',async()=>{
+ const f=await shoppingFixture();let ui;try{
+  await f.open();const p=await f.add('Habitual',{favorite:true});
+  const row=f.disk.rows.find(r=>r.note?.shopping),today=new Date(),date=n=>new Date(Date.UTC(today.getFullYear(),today.getMonth(),today.getDate()-n)).toISOString().slice(0,10);
+  const next=JSON.parse(JSON.stringify(row));next.note.shopping.items[0].selected=false;next.note.shopping.purchases=[21,14,7].map((days,i)=>({id:'history-'+i,date:date(days),store:'',items:[{...next.note.shopping.items[0],selected:true,bought:true,quantity:2}]}));await f.disk.store.commitGoLogSnapshot([row],[next]);
+  ui=await shoppingUI(f);await ui.tap('shopping-more');await ui.tap('shopping-suggestions');assert.ok(ui.hosts.has('shopping-suggestion-add-'+p.id));await ui.run(()=>ui.hosts.get('shopping-suggestion-quantity-'+p.id).onChangeText('3'));await ui.tap('shopping-suggestion-add-'+p.id);assert.equal(f.doc().items.length,1);assert.equal(f.doc().items[0].quantity,3);assert.equal(f.doc().items[0].selected,true);assert.equal(f.doc().items[0].bought,false);
+ }finally{await ui?.close();f.disk.close();}
+});
+
+test('a failure after committing finalization can be cancelled and rechecked without a second purchase',async()=>{
+ const f=await shoppingFixture();let ui;try{
+  await f.open();const p=await f.add('Una sola compra',{price:'3',pricePerPresentation:true});ui=await shoppingUI(f);await ui.tap('shopping-bought-'+p.id);await ui.tap('shopping-finish');await ui.run(()=>ui.hosts.get('shopping-ticket-input').onChangeText('2,90'));
+  const read=f.disk.storage.getItem;let fail=true;f.disk.storage.getItem=async key=>{const value=await read(key);if(fail&&key==='go_log_v1'&&value&&JSON.parse(value).some(r=>r.note?.shopping?.purchases?.length)){fail=false;throw Error('Interrupción después de guardar');}return value;};
+  await ui.tap('shopping-finish-confirm');assert.equal(f.doc().purchases.length,1);assert.ok(ui.hosts.has('shopping-finish-confirm'));await ui.tap('shopping-finish-cancel');assert.ok(ui.hosts.has('shopping-finish'));await ui.tap('shopping-finish');await ui.tap('shopping-finish-confirm');assert.equal(f.doc().purchases.length,1);assert.equal(f.doc().purchases[0].receipt.amount,2.9);assert.equal(ui.hosts.has('shopping-personal-finish'),false);
+ }finally{await ui?.close();f.disk.close();}
+});
+test('native optional details save a U.S. measure in compatible metric fields and recover the original input',async()=>{
+ const f=await shoppingFixture();let ui;try{
+  await f.open();const p=await f.add('Envase americano',{unit:'paquetes',quantity:'3'});ui=await shoppingUI(f);await ui.tap('shopping-edit-'+p.id);await ui.tap('shopping-editor-details');await ui.run(()=>ui.hosts.get('shopping-measure-quantity').onChangeText('1'));await ui.tap('shopping-measure-unit-US gal');await ui.idle();await ui.tap('shopping-save');assert.equal(f.doc().items[0].packageUnit,'ml');assert.equal(f.doc().items[0].packageQuantity,3785.411784);assert.equal(f.doc().items[0].measureInput.unit,'US gal');assert.equal(f.doc().items[0].quantity,3);
+  await ui.tap('shopping-edit-'+p.id);await ui.tap('shopping-editor-details');assert.equal(ui.hosts.get('shopping-measure-quantity').value,'1');assert.equal(f.doc().items[0].unit,'paquetes');
+ }finally{await ui?.close();f.disk.close();}
+});

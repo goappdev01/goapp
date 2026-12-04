@@ -22,7 +22,7 @@ test('Mis listas is a compact bottom-aligned scroll with thumb-arc actions; keyb
   ui=await shoppingUI(f,{startList:false,width:320});await ui.tap('shopping-manage-lists');
   const scroll=ui.hosts.get('shopping-lists-scroll');assert.equal(scroll.contentContainerStyle.justifyContent,'flex-end');assert.equal(scroll.contentContainerStyle.gap,6);assert.equal(scroll.contentContainerStyle.flexGrow,1);
   assert.equal(ui.hosts.get('shopping-lists-editor').children.filter(Boolean).length,2);
-  for(const id of ['shopping-list-create','shopping-list-rename','shopping-list-share','shopping-list-delete'])assert.ok(ui.hosts.get(id).style[0].minHeight>=44);
+  for(const id of ['shopping-list-create','shopping-list-rename','shopping-list-share','shopping-list-delete'])assert.ok((flatten(ui.hosts.get(id).style).minHeight??flatten(ui.hosts.get(id).style).height)>=44);
   await ui.run(()=>{ui.hosts.get('shopping-list-name').onChangeText('Oficina');ui.hosts.get('shopping-list-name').onFocus({target:123});ui.keyboard.show();});
   assert.ok(ui.calls.some(c=>c[0]==='reveal'&&c[1]===123));await ui.tap('shopping-back');assert.equal(ui.keyboard.visible,false);assert.equal(ui.hosts.get('shopping-list-name').value,'Oficina');
   await ui.tap('shopping-list-rename');assert.equal(f.disk.rows.find(row=>row.id===second.id).note.title,'Oficina');
