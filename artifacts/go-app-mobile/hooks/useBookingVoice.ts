@@ -78,7 +78,7 @@ export function useBookingVoice(onText: (text: string, zone: boolean) => void, o
       recognizer.current.abort();
       recognizer.current = null;
     }
-    if (Platform.OS !== "web"&&!local) void withRecorder(cleanupNative);
+    if (Platform.OS !== "web" && !local && !optionsRef.current?.localRecognition) void withRecorder(cleanupNative);
     changeStatus("idle");
     setTranscript("");
   }, [changeStatus, cleanupNative, withRecorder]);

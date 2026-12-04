@@ -1,6 +1,19 @@
 {
   "cli": { "version": ">=19.1.0" },
   "build": {
+    "voice-ios-dev": {
+      "distribution": "internal",
+      "developmentClient": false,
+      "environment": "development",
+      "env": {
+        "EXPO_PUBLIC_GO_VOICE_DEV_BUILD": "1",
+        "EXPO_PUBLIC_GO_VOICE_DIALOGUE_ENABLED": "true",
+        "GO_REQUIRE_NATIVE_SPEECH": "1",
+        "EXPO_PUBLIC_DOMAIN": "goapp-api-desarrollo.up.railway.app",
+        "EXPO_PUBLIC_API_URL": "https://goapp-api-desarrollo.up.railway.app/api"
+      },
+      "ios": { "simulator": false, "buildConfiguration": "Release" }
+    },
     "spaces-development": {
       "developmentClient": true,
       "distribution": "internal",
