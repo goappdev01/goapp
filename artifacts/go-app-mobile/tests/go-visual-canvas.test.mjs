@@ -12,14 +12,16 @@ const doc={version:1,id:'canvas',revision:1,catalogRevision:1,scope,state:'draft
  groups:[{id:'color',name:'Color',offerMembershipIds:['red','blue'],childGroupIds:[],min:0,max:1}],rules:[],
  zones:['one','two'].map((id,i)=>({id,name:id,box:{x:i*.5,y:0,width:.4,height:.4},shape:'rectangle',groupIds:['color'],compatibilityKey:'nail'}))};
 const initial=()=>({documentId:'canvas',revision:1,zones:[]});
-async function fixture({change=async n=>n,mode='client',confirm=async()=>true,edit=async n=>n,published=false,createId}={}){
+async function fixture({change=async n=>n,mode='client',confirm=async()=>true,edit=async n=>n,published=false,createId,extraGroups=0}={}){
  const records=new Map(),calls={changes:[],documents:[],reviews:[],confirmations:[]};let currentDoc=structuredClone(doc),value=initial(),nextId=0;
  if(published)currentDoc.state='published';
+ currentDoc.groups.push(...Array.from({length:extraGroups},(_,i)=>({id:'extra-'+i,name:'Group '+i,offerMembershipIds:['red'],childGroupIds:[],min:0,max:1})));
  const native=name=>props=>{const key=React.useId();records.set(key,props);return React.createElement('div',{'data-native':name,'data-record':key},typeof props.children==='function'?props.children({pressed:false}):props.children);};
  const natives=Object.fromEntries(['View','Text','TextInput','Image','ScrollView','Pressable','ActivityIndicator'].map(n=>[n,native(n)]));
  const {runGoPressAction}=evaluate('components/ui/goPressAction.ts');
  const {GoPressable}=evaluate('components/ui/GoPressable.tsx',{'react-native':{...rn,...natives,Alert:{alert(){throw Error('Unexpected generic alert');}}},'./goPressAction':{runGoPressAction}});
- const {GoVisualCanvas}=evaluate('components/catalog/GoVisualCanvas.tsx',{'react-native':{...rn,...natives,PanResponder:{create:pan=>({panHandlers:pan})}},
+ const FlatList=props=>React.createElement(natives.View,{...props},props.data.map((item,index)=>React.createElement(React.Fragment,{key:props.keyExtractor(item)},props.renderItem({item,index}))));
+ const {GoVisualCanvas}=evaluate('components/catalog/GoVisualCanvas.tsx',{'react-native':{...rn,...natives,FlatList,PanResponder:{create:pan=>({panHandlers:pan})}},
   'react-native-svg':{__esModule:true,default:natives.View,Ellipse:natives.View,Rect:natives.View,Polygon:natives.View},'@/components/ui/GoPressable':{GoPressable},
   '@/contexts/LanguageContext':{useLanguage:()=>({lang:'es'})},'@workspace/api-zod':visual});
  const container=dom.createElement('div'),root=createRoot(container);
@@ -108,4 +110,16 @@ test('a host ID failure reports a contextual error without creating a partial zo
  const f=await fixture({mode:'editor',createId:()=>{throw Error('fixture ID source unavailable');}});
  try{await f.press('visual-add-zone');assert.equal(f.document().zones.length,2);assert.equal(f.calls.documents.length,0);assert.ok(f.get('visual-action-error'));}
  finally{await f.close();}
+});
+
+test('new zones link existing groups through search, reuse their offers and protect selected choices',async()=>{
+ const f=await fixture({mode:'editor',extraGroups:500});
+ try{await f.press('visual-add-zone');await f.press('visual-target-added-1');await f.press('visual-groups-toggle');
+ assert.equal(f.get('visual-groups-list').data.length,501);assert.equal(f.get('visual-groups-list').horizontal,true);
+ await f.settle(()=>f.get('visual-groups-search').onChangeText('group 499'));assert.equal(f.get('visual-groups-list').data.length,1);
+ await f.press('visual-group-extra-499');assert.deepEqual(f.document().zones[2].groupIds,['extra-499']);await f.press('visual-offer-red');
+ assert.equal(f.get('visual-group-extra-499').disabled,true);await f.press('visual-group-extra-499');assert.deepEqual(f.document().zones[2].groupIds,['extra-499']);
+ await f.press('visual-offer-red');await f.press('visual-group-extra-499');assert.deepEqual(f.document().zones[2].groupIds,[]);
+ assert.equal(catalog.memberships.length,2);assert.equal(f.document().groups.length,501);
+ }finally{await f.close();}
 });

@@ -39,6 +39,8 @@ const zoneGeometryCommandSchema = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("rename"), zoneId: id, name: z.string().trim().min(1).max(120) }).strict(),
   z.object({ operation: z.literal("duplicate"), zoneId: id, newId: id, name: z.string().trim().min(1).max(120), box }).strict(),
   z.object({ operation: z.literal("remove"), zoneIds: ids.refine(v => v.length > 0) }).strict(),
+  z.object({ operation: z.literal("groups"), zoneIds: ids.refine(v => v.length > 0), groupIds: ids,
+    mode: z.enum(["append", "remove", "replace"]) }).strict(),
 ]);
 export type GoVisualGeometryCommand = z.infer<typeof zoneGeometryCommandSchema>;
 
@@ -53,6 +55,13 @@ export function editGoVisualGeometry(input: GoVisualDocument, command: GoVisualG
     if (used.has(edit.id)) fail("VISUAL_ID_DUPLICATE");
     if (edit.groupIds.some(id => !doc.groups.some(g => g.id === id))) fail("VISUAL_GROUP_MISSING");
     doc.zones.push({ id: edit.id, name: edit.name, box: edit.box, shape: edit.shape, groupIds: edit.groupIds });
+  } else if (edit.operation === "groups") {
+    if (edit.zoneIds.some(id => !doc.zones.some(z => z.id === id))) fail("VISUAL_ZONE_MISSING");
+    if (edit.groupIds.some(id => !doc.groups.some(g => g.id === id))) fail("VISUAL_GROUP_MISSING");
+    for (const zone of doc.zones.filter(z => edit.zoneIds.includes(z.id))) {
+      zone.groupIds = edit.mode === "replace" ? [...edit.groupIds] : edit.mode === "append"
+        ? [...new Set([...zone.groupIds, ...edit.groupIds])] : zone.groupIds.filter(id => !edit.groupIds.includes(id));
+    }
   } else if (edit.operation === "remove") {
     if (edit.zoneIds.some(id => !doc.zones.some(z => z.id === id))) fail("VISUAL_ZONE_MISSING");
     doc.zones = doc.zones.filter(z => !edit.zoneIds.includes(z.id));

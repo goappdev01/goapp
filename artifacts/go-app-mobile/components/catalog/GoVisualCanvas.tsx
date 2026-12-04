@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Image, PanResponder, ScrollView, Text, TextInput, View, type ImageSourcePropType } from "react-native";
+import { FlatList, Image, PanResponder, ScrollView, Text, TextInput, View, type ImageSourcePropType } from "react-native";
 import Svg, { Ellipse, Polygon, Rect } from "react-native-svg";
 import { GoPressable } from "@/components/ui/GoPressable";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -32,6 +32,7 @@ export function GoVisualCanvas({ document: doc, catalog, items, selection, image
   const [width, setWidth] = useState(0), [targets, setTargets] = useState<string[]>([]), [multiple, setMultiple] = useState(false);
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [zoneName, setZoneName] = useState("");
+  const [groupsOpen, setGroupsOpen] = useState(false), [groupQuery, setGroupQuery] = useState("");
   const [preview, setPreview] = useState<{ zoneId: string; x: number; y: number } | null>(null);
   const previewRef = useRef<typeof preview>(null);
   const pending = useRef(false), epoch = useRef(0), history = useRef<GoVisualSelection[]>([]);
@@ -39,7 +40,7 @@ export function GoVisualCanvas({ document: doc, catalog, items, selection, image
   const cancelled = useRef(false);
   const scope = JSON.stringify([doc.scope, doc.id, doc.revision]);
   useEffect(() => { epoch.current++; pending.current = false; history.current = []; drag.current = null; previewRef.current = null; cancelled.current = false;
-    setTargets([]); setPreview(null); setBusy(false); setError(""); }, [scope]);
+    setTargets([]); setPreview(null); setBusy(false); setError(""); setGroupsOpen(false); setGroupQuery(""); }, [scope]);
   useEffect(() => () => { epoch.current++; }, []);
   const layout = useMemo(() => width > 0 ? visualSurfaceLayout(width, height, doc.surface.aspectRatio) : null, [width, height, doc.surface.aspectRatio]);
   const inspection = useMemo(() => {
@@ -144,6 +145,9 @@ export function GoVisualCanvas({ document: doc, catalog, items, selection, image
     </ScrollView>
     {editing && <View testID="visual-editor-tools" style={{ gap: 8 }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+        {selectedZones.length > 0 && <GoPressable testID="visual-groups-toggle" disabled={busy}
+          accessibilityRole="button" accessibilityState={{ expanded: groupsOpen }} onPress={() => setGroupsOpen(v => !v)} style={button}>
+          <Text style={labelStyle}>{label("Grupos de opciones", "Option groups")}</Text></GoPressable>}
         {createZoneId && <GoPressable testID="visual-add-zone" disabled={busy} onActionError={fail} onPress={() => editGeometry({ operation: "add", id: createZoneId(),
           name: label("Zona ", "Target ") + (doc.zones.length + 1), shape: "rectangle", box: { x: .3, y: .3, width: .25, height: .25 }, groupIds: [] })}
           style={button}><Text style={labelStyle}>{label("Nueva zona", "New target")}</Text></GoPressable>}
@@ -166,7 +170,21 @@ export function GoVisualCanvas({ document: doc, catalog, items, selection, image
           if (ticket === epoch.current) { history.current = []; setTargets([]); }
         })} style={button}><Text style={labelStyle}>{label("Eliminar zonas", "Remove targets")}</Text></GoPressable>}
       </View>
-      {targetsHaveChoices && <Text style={labelStyle}>{label("Retira las opciones elegidas antes de eliminar estas zonas.", "Remove the selected options before deleting these targets.")}</Text>}
+      {targetsHaveChoices && <Text style={labelStyle}>{label("Retira las opciones elegidas antes de eliminar zonas o cambiar sus grupos.", "Remove the selected options before deleting targets or changing their groups.")}</Text>}
+      {groupsOpen && selectedZones.length > 0 && <View style={{ gap: 6 }}>
+        <TextInput testID="visual-groups-search" value={groupQuery} onChangeText={setGroupQuery} editable={!busy}
+          accessibilityLabel={label("Buscar grupo de opciones", "Search option groups")} placeholder={label("Buscar grupo", "Search groups")}
+          style={[button, labelStyle, { backgroundColor: "#FFFFFF" }]} />
+        <FlatList testID="visual-groups-list" horizontal style={{ flexGrow: 0 }} keyboardShouldPersistTaps="handled"
+          data={doc.groups.filter(g => g.name.normalize("NFKC").toLocaleLowerCase().includes(groupQuery.trim().normalize("NFKC").toLocaleLowerCase()))}
+          keyExtractor={group => group.id} initialNumToRender={8} windowSize={5}
+          renderItem={({ item: group }) => {
+            const checked = selectedZones.every(zone => zone.groupIds.includes(group.id));
+            return <GoPressable testID={"visual-group-" + group.id} accessibilityRole="checkbox" accessibilityState={{ checked }}
+              disabled={busy || targetsHaveChoices} onPress={() => editGeometry({ operation: "groups", zoneIds: targets, groupIds: [group.id], mode: checked ? "remove" : "append" })}
+              style={[button, { marginRight: 6, maxWidth: Math.max(160, width * .8), alignSelf: "flex-start", backgroundColor: checked ? gold : "#FFFFFF" }]}><Text style={labelStyle}>{group.name}</Text></GoPressable>;
+          }} />
+      </View>}
       {selectedZones.length === 1 && <>
         <TextInput testID="visual-zone-name" accessibilityLabel={label("Nombre de la zona", "Target name")} value={zoneName} onChangeText={setZoneName}
           editable={!busy} multiline style={[button, labelStyle, { backgroundColor: "#FFFFFF" }]} />
