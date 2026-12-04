@@ -64,8 +64,11 @@ export const shoppingName = (s:string) => s.trim().toLocaleLowerCase("es").norma
 export const emptyShopping = ():ShoppingDocument => ({version:1,categoryOrder:SHOPPING_CATEGORIES.map(c=>c[0]),collapsed:[],items:[],operations:[]});
 export function shoppingDecimal(value:string, optional=false):number|undefined {
   const s=value.trim(); if(!s && optional)return undefined;
-  if(!/^\d+(?:[.,]\d+)?$/.test(s))throw Error("Introduce un número válido, por ejemplo 1,5.");
-  const n=Number(s.replace(",","."));
+  const spanishGrouped=/^\d{1,3}(?:\.\d{3})+,\d+$/.test(s);
+  const integerGrouped=/^\d{1,3}(?:\.\d{3}){2,}$/.test(s);
+  if(!/^\d+(?:[.,]\d+)?$/.test(s)&&!spanishGrouped&&!integerGrouped)throw Error("Introduce un número válido, por ejemplo 1,5 o 1.250,50.");
+  // A single dot keeps its established decimal meaning; mixed Spanish grouping is unambiguous.
+  const n=Number((spanishGrouped||integerGrouped?s.replace(/\./g,""):s).replace(",","."));
   if(!Number.isFinite(n)||n<=0||n>1e9)throw Error("La cantidad o el precio debe ser mayor que 0 y menor o igual a 1.000.000.000.");
   return n;
 }
@@ -302,10 +305,26 @@ export function groupedShopping(doc:ShoppingDocument,filter:ShoppingFilter){
     items:group.items.filter(({item})=>item.selected&&item.bought===bought),
   })));
 }
+/** Exact decimal fractions from the existing numeric contract; no persisted data is rewritten. */
+function shoppingFraction(value:number):[bigint,bigint]|null {
+  if(!Number.isFinite(value)||value<0)return null;
+  const match=String(value).match(/^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i);if(!match)return null;
+  const scale=(match[2]?.length||0)-Number(match[3]||0),coefficient=BigInt(match[1]+(match[2]||""));
+  return scale>=0?[coefficient,10n**BigInt(scale)]:[coefficient*10n**BigInt(-scale),1n];
+}
+const shoppingMinor=(numerator:bigint,denominator:bigint)=>(numerator*200n+denominator)/(denominator*2n);
+function shoppingMoney(minor:bigint):number|undefined {
+  const integer=Number(minor);if(!Number.isSafeInteger(integer))return undefined;
+  const value=integer/100,fraction=shoppingFraction(value);
+  return fraction&&shoppingMinor(...fraction)===minor?value:undefined;
+}
 export function normalizedShoppingPrice(p:ShoppingPrice):{value:number;unit:"kg"|"l"|"unidad"}|null {
-  if(!positive(p.packageQuantity)||!p.packageUnit)return null;
-  const divisor=p.packageQuantity*(p.packageUnit==="g"||p.packageUnit==="ml"?0.001:p.packageUnit==="docenas"?12:1);
-  return {value:p.price/divisor,unit:p.packageUnit==="kg"||p.packageUnit==="g"?"kg":p.packageUnit==="litros"||p.packageUnit==="ml"?"l":"unidad"};
+  if(!positive(p.packageQuantity)||!p.packageUnit||!positive(p.price))return null;
+  const price=shoppingFraction(p.price)!,quantity=shoppingFraction(p.packageQuantity)!;
+  const divisor=p.packageUnit==="g"||p.packageUnit==="ml"?1000n:1n,multiplier=p.packageUnit==="docenas"?12n:1n;
+  const value=Number(price[0]*quantity[1]*divisor)/Number(price[1]*quantity[0]*multiplier);
+  if(!Number.isFinite(value))return null;
+  return {value,unit:p.packageUnit==="kg"||p.packageUnit==="g"?"kg":p.packageUnit==="litros"||p.packageUnit==="ml"?"l":"unidad"};
 }
 export function comparableShoppingPrices(prices:ShoppingPrice[]) {
   const groups=new Map<string,ShoppingPrice[]>();
@@ -332,16 +351,19 @@ export function shoppingPresentationPrice(item:ShoppingItem,store?:string):Shopp
   return sameBasis?price:undefined;
 }
 export function shoppingSubtotal(i:ShoppingItem,store?:string) {
-  const p=shoppingPresentationPrice(i,store);
-  const amount=p&&isShoppingQuantity(i.quantity)?i.quantity*p.price:undefined;
-  return {amount:amount!==undefined&&Number.isFinite(amount)?Math.round((amount+Number.EPSILON)*100)/100:undefined,currency:p?.currency||"EUR"};
+  const p=shoppingPresentationPrice(i,store),price=p&&positive(p.price)?shoppingFraction(p.price):null;
+  const amount=price&&isShoppingQuantity(i.quantity)?shoppingMoney(shoppingMinor(price[0]*BigInt(i.quantity),price[1])):undefined;
+  return {amount,currency:p?.currency||"EUR"};
 }
 export function shoppingEstimate(doc:ShoppingDocument,boughtOnly=false) {
-  const totals:Record<string,number>={};let unknown=0;
+  const totals:Record<string,number>={},minorTotals=new Map<string,{minor:bigint;count:number}>();let unknown=0;
   for(const i of doc.items.filter(i=>i.selected&&(!boughtOnly||i.bought))){
     const {amount,currency}=shoppingSubtotal(i,doc.store);
-    if(amount===undefined)unknown++;else totals[currency]=Math.round(((totals[currency]||0)+amount)*100)/100;
+    if(amount===undefined){unknown++;continue;}
+    const fraction=shoppingFraction(amount)!,previous=minorTotals.get(currency)||{minor:0n,count:0};
+    minorTotals.set(currency,{minor:previous.minor+shoppingMinor(...fraction),count:previous.count+1});
   }
+  for(const [currency,total]of minorTotals){const amount=shoppingMoney(total.minor);if(amount===undefined)unknown+=total.count;else totals[currency]=amount;}
   return {totals,unknown};
 }
 /** Future GO IA adapter accepts structured fields only. The caller must show this preview and confirm it. */
