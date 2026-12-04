@@ -120,3 +120,23 @@ Recorrido breve, cuando se disponga del iPhone:
 5. Comprobar ambos lados y tamaños de texto, especialmente Eliminar/Compartir y Panadería. Los flotantes deben quedar fuera de las zonas de lectura/pulsación; X cierra y Atrás navega.
 
 Publicación limitada a la misma rama/PR DEV y vista PC2 8089. 8088, 8090, MAIN, producción y otros módulos quedan fuera de esta corrección.
+
+## Separación definitiva de Atrás y X — 2026-12-04
+
+La incidencia posterior a ef68ff8 se corrigió en el recorrido de navegación, sin cambios de geometría ni persistencia.
+
+Causa reproducible en código: Atrás todavía podía llamar al cierre del contenedor cuando su callback conservaba el estado de la raíz orbital. Además, el callback general de cierre dependía del origen y, desde NOTA, podía devolver al editor en lugar de ir al Landing de GO APP. Las pruebas anteriores sustituían los componentes flotantes por hosts de prueba y no verificaban ese recorrido completo.
+
+Ahora Atrás solo navega dentro de Compras; en la raíz orbital permanece allí y no ejecuta la salida del módulo. Los callbacks estables consultan el estado actual aunque el control conserve una referencia anterior. La X conserva las protecciones de teclado/borrador/selección y utiliza la salida al Landing existente. Los dos renderizadores de Compras (NOTA y nota guardada) reciben explícitamente esa salida; los demás módulos y sus controles comunes no se modifican.
+
+Cinco nuevas pruebas usan GoCloseButton → GoNavigationFloating → DraggableFAB y GoScreenModal reales, con las primitivas nativas de prueba: callback retenido en ambos lados, vuelta LISTA → orbital, pulsación adicional de Atrás sin salida, X con destino diferenciado, conexiones de los renderizadores reales y rechazo de callbacks tras ocultarse el módulo. La reproducción inicial falló en los tres casos básicos; después de corregirlos pasan los cinco. Las pruebas comprueban que los documentos sintéticos no cambian. Esto acredita la cadena de callbacks; no sustituye la interacción táctil real en iPhone.
+
+Validación: pruebas dirigidas 17/17; integración de Compras 198/198 y TypeScript correctos; git diff --check correcto. Evidencias locales ignoradas: .local/shopping-934-native/real-navigation-{before,after,directed,integration}.tap.
+
+QA física pendiente, exclusivamente 8089:
+1. Reabrir GO desde 8089 y entrar en Compras: aparece el Landing orbital.
+2. Pulsar LISTA y luego la flecha Atrás: regresa a las categorías y GO dorado, sin mostrar el Landing de GO APP.
+3. Pulsar otra vez LISTA y luego X: cierra Compras y muestra el Landing principal de GO APP.
+4. Repetir entrando desde NOTA; comprobar que lista, cantidades y favoritos siguen intactos.
+
+El comparador colaborativo permanece detenido. Sin migraciones, cambios de datos, servicios nuevos, despliegues ni modificaciones de 8088/8090.

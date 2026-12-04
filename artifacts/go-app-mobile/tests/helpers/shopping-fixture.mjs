@@ -12,7 +12,7 @@ export async function shoppingFixture(){
  return {disk,model,api,open,run,doc,add};
 }
 
-export async function shoppingUI(f,{handedness='right',width=390,height=844,fontScale=1,startList=true,nativeResponder=false,scope=f.disk.scope,ready=true,
+export async function shoppingUI(f,{handedness='right',width=390,height=844,fontScale=1,startList=true,nativeResponder=false,nativeNavigation=false,scope=f.disk.scope,ready=true,
  adminAccess={userId:null,allowed:false,checking:false,unavailable:false},goView={view:'USER',isAdminView:false}}={}){
  // List-screen fixtures explicitly seed their synthetic destination before rendering; catalogue fixtures remain empty.
  if(startList&&ready&&scope&&!f.disk.rows.some(row=>f.disk.model.noteInScope(row,scope)&&row.note?.shopping))await f.open(scope,()=>true);
@@ -55,16 +55,24 @@ export async function shoppingUI(f,{handedness='right',width=390,height=844,font
  const listMenu=h.load('components/notes/ShoppingListOrbitMenu.tsx',{'react-native':native,'@expo/vector-icons':icons,'@/components/ai/GoAiIdentity':{GoAiIdentity:host('GoAiIdentity')},'@/components/ui/GoPressable':{GoPressable:native.TouchableOpacity},'@/lib/shoppingScreenLayout':h.load('lib/shoppingScreenLayout.ts')});
  const directory=h.load('components/notes/ShoppingTesoDirectory.tsx',{'react-native':native,'@/components/ui/GoPressable':{GoPressable:native.TouchableOpacity},'@/lib/shoppingTeso':h.load('lib/shoppingTeso.ts')});
  const personal=h.load('components/notes/ShoppingPersonalPanel.tsx',{'./ShoppingTesoDirectory':directory,'react-native':native,'@/components/ui/GoPressable':{GoPressable:native.TouchableOpacity},'@/lib/shoppingNote':f.model,'@/lib/shoppingTeso':h.load('lib/shoppingTeso.ts'),'@/lib/shoppingRecommendations':h.load('lib/shoppingRecommendations.ts',{'./shoppingNote':f.model}),'@/lib/shoppingComparison':h.load('lib/shoppingComparison.ts',{'./shoppingNote':f.model})});
+ let navigationImports={};
+ if(nativeNavigation){
+  const hand=h.load('components/ui/GoNavigationHand.tsx'),safe={'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:44,bottom:20,left:0,right:0})}};
+  const close=h.load('components/ui/GoCloseButton.tsx',{'react-native':native,'@expo/vector-icons':icons,'./goNavigationAppearance':{useNavigationOpacity:()=>75}});
+  const fab=h.load('components/DraggableFAB.tsx',{'react-native':{...native,Dimensions:{get:()=>({width,height})}},...safe,'@/components/ui/GoNavigationHand':hand,'react-native-reanimated':{__esModule:true,default:{View:host('AnimatedFAB')},useSharedValue:value=>React.useRef({value}).current,useAnimatedStyle:fn=>fn(),withSpring:value=>value,runOnJS:fn=>fn},'react-native-gesture-handler':gh,'@react-native-async-storage/async-storage':f.disk.storage,'expo-haptics':{selectionAsync(){},impactAsync(){},ImpactFeedbackStyle:{Light:'light'}}});
+  const floating=h.load('components/ui/GoNavigationFloating.tsx',{'react-native':native,...safe,'./GoNavigationHand':hand,'@/components/DraggableFAB':fab,'react-native-gesture-handler':gh});
+  navigationImports={'@/components/ui/GoCloseButton':close,'@/components/ui/GoNavigationFloating':floating,'@/components/ui/GoScreenModal':h.load('components/ui/GoScreenModal.tsx',{'react-native':native})};
+ }
  const {GoShoppingNote}=h.load('components/notes/GoShoppingNote.tsx',{'react-native':native,'react-native-gesture-handler':gh,'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:44,bottom:20,left:0,right:0})},'expo-linear-gradient':{LinearGradient:native.View},'expo-haptics':{selectionAsync:async()=>{calls.push(['haptic']);}},
   '@expo/vector-icons':icons,'@/components/ai/GoAiIdentity':{GoAiIdentity:host('GoAiIdentity')},'@/lib/goAiVisualState':h.load('lib/goAiVisualState.ts'),'@/lib/shoppingScreenLayout':h.load('lib/shoppingScreenLayout.ts'),'@/lib/shoppingProductArt':h.load('lib/shoppingProductArt.ts',{'./shoppingNote':f.model}),'@/lib/shoppingShare':h.load('lib/shoppingShare.ts',{'./shoppingNote':f.model}),'@/lib/shoppingExperience':experience,'@/lib/shoppingCatalog':catalog,'./ShoppingOrbitControl':orbitControl,'./ShoppingListOrbitMenu':listMenu,'./ShoppingProductRow':row,'./ShoppingPersonalPanel':personal,'@/lib/shoppingMeasures':h.load('lib/shoppingMeasures.ts'),'./ShoppingCatalogChoice':choice,'@/hooks/useBookingVoice':{useBookingVoice:()=>({status:'idle',error:'',abort(){},start:async()=>{calls.push(['voice-start']);},stop:async()=>{calls.push(['voice-stop']);}})},
   '@/components/ui/GoPressable':{GoPressable:native.TouchableOpacity},'@/components/ui/GoNavigationFloating':{GoNavigationFloating:({children,...props})=>React.createElement(native.View,{...props,testID:'shopping-navigation-frame'},children)},'@/components/ui/GoScreenModal':{GoScreenModal:native.Modal},'@/components/ui/GoCloseButton':{GoCloseButton:native.TouchableOpacity,GO_NAVIGATION_SIZE:64},'@/hooks/useGoNoteKeyboard':keyboardHook,
   '@/contexts/GoAdminAccessContext':{useAdminAccess:()=>adminAccess},'@/contexts/GoViewContext':{useGoView:()=>goView},'@/contexts/GoNotificationContext':{useGoNotification:()=>({deviceHaptics:true})},
-  '@/lib/shoppingRecovery':h.load('lib/shoppingRecovery.ts'),'@/lib/goLogStore':store,'@/lib/unifiedNotes':f.disk.model,'@/lib/shoppingNoteStore':f.api(),'@/lib/shoppingNote':f.model,'./ShoppingReorderSurface':reorder},globals);
+  '@/lib/shoppingRecovery':h.load('lib/shoppingRecovery.ts'),'@/lib/goLogStore':store,'@/lib/unifiedNotes':f.disk.model,'@/lib/shoppingNoteStore':f.api(),'@/lib/shoppingNote':f.model,'./ShoppingReorderSurface':reorder,...navigationImports},globals);
  const container=h.document.createElement('div'),root=h.createRoot(container);let props={visible:true,ready,scope,handedness,onClose:()=>calls.push(['close'])};
  const idle=async()=>{for(let i=0;i<10;i++)await h.settle(()=>new Promise(setImmediate));};
  const render=async patch=>{props={...props,...patch};await h.settle(()=>root.render(React.createElement(GoShoppingNote,props)));await idle();};
  await render({});
- const tap=async id=>{assert.ok(hosts.has(id),'control exists: '+id);await h.settle(()=>(hosts.get(id).onPress??hosts.get(id).onAccessibilityTap)());await idle();};
+ const tap=async id=>{assert.ok(hosts.has(id),'control exists: '+id);await h.settle(()=>{const target=hosts.get(id);if(nativeNavigation)target.onPressIn?.();return(target.onPress??target.onAccessibilityTap)();});await idle();};
  if(startList&&hosts.has('shopping-list'))await tap('shopping-list');
  const input=async(key,value)=>{assert.ok(hosts.has("shopping-field-"+key));await h.settle(()=>hosts.get("shopping-field-"+key).onChangeText(value));await idle();};
  return {hosts,instances,calls,alerts,frames,geometry,gestures,keyboard,container,render,idle,tap,input,run:h.settle,

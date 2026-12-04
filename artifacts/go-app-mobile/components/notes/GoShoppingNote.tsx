@@ -1,7 +1,7 @@
 import {ShoppingListOrbitMenu} from "./ShoppingListOrbitMenu";
 import {ShoppingOrbitControl,ShoppingOrbitContents} from "./ShoppingOrbitControl";
 import { GoPressable } from "@/components/ui/GoPressable";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Keyboard, KeyboardAvoidingView, Platform, ScrollView, Share, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View, type TextInputProps, type ViewInstance } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -39,13 +39,13 @@ import { ShoppingCatalogChoice } from "./ShoppingCatalogChoice";
 import { ShoppingReorderHandle, ShoppingReorderRow, ShoppingReorderSurface } from "./ShoppingReorderSurface";
 
 export type ShoppingActionsPresenter = (listId:string, read:()=>GoEntry|null, save:(op:Extract<ShoppingOperation,{type:"command"}>)=>Promise<GoEntry>, close:()=>void) => React.ReactNode;
-type Props={visible:boolean;scope:TaskScope|null;ready:boolean;handedness:"left"|"right";onClose:()=>void;closeRequested?:boolean;initialListId?:string;presentCentralActions?:ShoppingActionsPresenter};
+type Props={visible:boolean;scope:TaskScope|null;ready:boolean;handedness:"left"|"right";onClose:()=>void;onGoToLanding?:()=>void;closeRequested?:boolean;initialListId?:string;presentCentralActions?:ShoppingActionsPresenter};
 type InputOperation=ShoppingOperation extends infer O?O extends ShoppingOperation?Omit<O,"operationId">:never:never;
 const decimal=(n:number)=>n.toLocaleString("es-ES",{maximumFractionDigits:3});
 const money=(n:number,currency:string)=>n.toLocaleString("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2})+" "+(currency==="EUR"?"€":currency);
 // Only view position is cached; product data always comes from the verified canonical store.
 const shoppingPositions=new Map<string,number>();
-export function GoShoppingNote({visible,scope,ready:scopeReady,handedness,onClose,closeRequested,initialListId,presentCentralActions}:Props){
+export function GoShoppingNote({visible,scope,ready:scopeReady,handedness,onClose,onGoToLanding,closeRequested,initialListId,presentCentralActions}:Props){
   const [centralList,setCentralList]=useState<string|null>(null);
   useEffect(()=>{setCentralList(null);},[visible,scope?.userId,scope?.context]);
   const admin=useAdminAccess(),view=useGoView();
@@ -226,11 +226,22 @@ export function GoShoppingNote({visible,scope,ready:scopeReady,handedness,onClos
     if(screen==="add"){
       if(subgroup){setSubgroup(null);return;}
       if(orbit){setOrbit(null);return;}
-      leaveCatalog(onClose);return;
+      return;
     }
     setScreen("add");setOrbit(null);setSubgroup(null);setMore(false);
   }
-  useEffect(()=>{if(closeRequested)back();},[closeRequested]);
+  function closeShopping(){
+    if(busy||dragging)return;
+    if(keyboard.isActive()){void keyboard.dismiss();return;}
+    if(editor&&(draftStatus==="Guardando borrador…"||draftStatus.startsWith("Borrador pendiente"))){setError("Espera a guardar el borrador antes de cerrar.");return;}
+    leaveCatalog(onGoToLanding??onClose);
+  }
+  // Native floating controls may retain a press callback across a screen transition.
+  // Dispatch through the current screen state, and reserve application exit for X.
+  const navigationActions=useRef({back,close:closeShopping});navigationActions.current={back,close:closeShopping};
+  const navigateBack=useCallback(()=>{if(mounted.current&&latest.current.visible&&latest.current.ready)navigationActions.current.back();},[]);
+  const navigateClose=useCallback(()=>{if(mounted.current&&latest.current.visible&&latest.current.ready)navigationActions.current.close();},[]);
+  useEffect(()=>{if(closeRequested)navigateBack();},[closeRequested,navigateBack]);
   async function save(){
     const draft=draftRef.current;if(!doc||!draft||lock.current)return;
     const expected=identity,epoch=generation.current;
@@ -399,7 +410,7 @@ export function GoShoppingNote({visible,scope,ready:scopeReady,handedness,onClos
     catch(e){if(valid())captureShoppingError(e);}finally{if(valid()){lock.current=false;setBusy(false);}}
   }
   if(!visible)return null;
-  return <GoScreenModal visible animationType="slide" onRequestClose={back}>
+  return <GoScreenModal visible animationType="slide" onRequestClose={navigateBack}>
     <GestureHandlerRootView style={s.root}><View testID="shopping-layout-frame" ref={frameRef} collapsable={false} style={s.root} onLayout={measureNavigationObstacles}><KeyboardAvoidingView behavior={Platform.OS==="ios"?"padding":"height"} style={[s.root,{paddingTop:insets.top,paddingBottom:Math.max(8,insets.bottom),paddingHorizontal:Math.max(insets.left,insets.right)}]}>
       <View ref={headerRef} collapsable={false} onLayout={measureNavigationObstacles} style={[s.header,listHome&&s.listHeader,orbitHome&&s.orbitHeader,!!editor&&{display:"none"}]}>
         {listHome?<><View testID="shopping-live-totals" accessibilityLiveRegion="polite" style={s.summaryRow}>
@@ -614,8 +625,8 @@ export function GoShoppingNote({visible,scope,ready:scopeReady,handedness,onClos
         {([['search','Buscar productos'],['lists','Mis listas'],['searchWord','productos'],['listWord','listas'],['actionList',orbitHome?'Mis listas':'Listas'],['actionAdd',orbitHome?'Lista':'Añadir']] as const).map(([key,label])=><Text key={key} testID={"shopping-label-measure-"+key} onTextLayout={event=>recordShortcutText(key,event.nativeEvent.lines[0]?.width)} style={key==="actionList"||key==="actionAdd"?s.listTabText:s.searchEntranceText}>{label}</Text>)}
       </View>}
     <GoNavigationFloating screenKey={"shopping-"+(editor?"editor":utility?utility:next?"next":legacy?"legacy":adding?(subgroup?"products-"+orbit+"-"+shoppingName(subgroup):orbit?"groups-"+orbit:"orbit"):"list")} width={navigationWidth} height={navigationHeight} allowUserOverlap={fullWidthDock&&!orbitHome} avoidRects={navigationObstacles} safeArea={false} handedness={handedness} keyboardResponsive keyboardVisible={keyboard.visible} protectedTop={insets.top+48} protectedBottom={Math.max(8,insets.bottom)+4} initialBottom={orbitHome?8:fullWidthDock?landingDockHeight+8:verticalNavigation?8:actionsHeight+8}><View testID="shopping-floating-buttons" style={{flexDirection:verticalNavigation?"column":handedness==="left"?"row-reverse":"row",gap:8}}>
-      <GoCloseButton testID="shopping-back" level="panel" appearance="light" touchSize={56} preserveTouchSize={orbitHome} iconSize={orbitHome?26:30} cornerRadius={orbitHome?18:21} hitSlop={0} disabled={busy||dragging} keyboardVisible={keyboard.visible} onPress={back} accessibilityLabel={keyboard.visible?"Ocultar teclado":panel||arrange||!orbitHome?"Volver a COMPRAS":"Volver a NOTAS"}/>
-      <GoCloseButton testID="shopping-close" level="container" appearance="light" touchSize={orbitHome?56:64} preserveTouchSize={orbitHome} iconSize={orbitHome?26:30} cornerRadius={orbitHome?18:21} hitSlop={0} disabled={busy||dragging} onPress={()=>{if(keyboard.isActive()){void keyboard.dismiss();return;}if(editor&&(draftStatus==="Guardando borrador…"||draftStatus.startsWith("Borrador pendiente"))){setError("Espera a guardar el borrador antes de cerrar.");return;}leaveCatalog(onClose);}} accessibilityLabel="Cerrar Compras y volver al Landing"/>
+      <GoCloseButton testID="shopping-back" level="panel" appearance="light" touchSize={56} preserveTouchSize={orbitHome} iconSize={orbitHome?26:30} cornerRadius={orbitHome?18:21} hitSlop={0} disabled={busy||dragging} keyboardVisible={keyboard.visible} onPress={navigateBack} accessibilityLabel={keyboard.visible?"Ocultar teclado":panel||arrange||!orbitHome?"Volver a COMPRAS":"Inicio de GO Compras"}/>
+      <GoCloseButton testID="shopping-close" level="container" appearance="light" touchSize={orbitHome?56:64} preserveTouchSize={orbitHome} iconSize={orbitHome?26:30} cornerRadius={orbitHome?18:21} hitSlop={0} disabled={busy||dragging} onPress={navigateClose} accessibilityLabel="Cerrar Compras y volver al Landing"/>
     </View></GoNavigationFloating>
     </KeyboardAvoidingView></View>
     </GestureHandlerRootView>
