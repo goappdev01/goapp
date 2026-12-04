@@ -1,4 +1,2 @@
-import { GoEspaciosScreen } from "@/components/espacios/GoEspaciosScreen";
-
-/** Direct routes and Landing/Admin entries share this guarded screen. */
-export default GoEspaciosScreen;
+/** Sector entry stays light; existing spaces and 3D load only on explicit navigation. */
+export { default } from "@/components/espacios/sectors/SpaceSectorEntry";

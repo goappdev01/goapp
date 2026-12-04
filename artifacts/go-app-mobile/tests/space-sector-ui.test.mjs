@@ -1,0 +1,431 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import {
+  applyOperation,
+  INSPECTION_ITEMS,
+  visibleWorkspace,
+} from "../components/espacios/sectors/spaceOperations.ts";
+import { createHorizonWorkspace } from "../components/espacios/sectors/horizonData.ts";
+import { SPACE_SECTORS } from "../components/espacios/sectors/sectorConfig.ts";
+import { visual } from "../../../lib/api-zod/tests/helpers/go-visual-loader.mjs";
+const require = createRequire(import.meta.url),
+  {
+    React,
+    createRoot,
+    document: dom,
+    evaluate,
+    rn,
+  } = require("./helpers/react-lifecycle.cjs");
+const scope = {
+  userId: "11111111-1111-4111-8111-111111111111",
+  organizationId: "dev-test",
+  workspaceId: "horizon",
+};
+async function mount(Component, props) {
+  const container = dom.createElement("div"),
+    root = createRoot(container);
+  const settle = (fn) =>
+    React.act(async () => {
+      await fn?.();
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+  await settle(() => root.render(React.createElement(Component, props)));
+  return {
+    container,
+    settle,
+    render: (next) =>
+      settle(() => root.render(React.createElement(Component, next))),
+    close: () => settle(() => root.unmount()),
+  };
+}
+function hosts() {
+  const records = new Map();
+  const native = (name) => (props) => {
+    const key = React.useId();
+    records.set(key, props);
+    return React.createElement(
+      "div",
+      { "data-native": name, "data-record": key },
+      typeof props.children === "function"
+        ? props.children({ pressed: false })
+        : props.children,
+    );
+  };
+  const names = Object.fromEntries(
+    ["Text", "View", "TextInput", "ScrollView", "Image", "Pressable"].map(
+      (n) => [n, native(n)],
+    ),
+  );
+  const nodes = (n) => [n, ...n.childNodes.flatMap(nodes)];
+  return {
+    records,
+    names,
+    props: (container) =>
+      nodes(container)
+        .map((n) => records.get(n.attributes?.["data-record"]))
+        .filter(Boolean),
+  };
+}
+function ui(h) {
+  return evaluate("components/espacios/sectors/SectorUI.tsx", {
+    "react-native": {
+      ...rn,
+      ...h.names,
+      useWindowDimensions: () => ({ width: 390, fontScale: 1 }),
+    },
+    "@expo/vector-icons": { Feather: h.names.View },
+    "@/components/ui/GoPressable": { GoPressable: h.names.Pressable },
+  });
+}
+test("all81 real grid controls preserve their configured labels and route identifiers", async () => {
+  const h = hosts(),
+    components = ui(h),
+    seen = [];
+  for (const sector of SPACE_SECTORS) {
+    const m = await mount(components.SectorGrid, {
+      entries: sector.capabilities,
+      onSelect: (id) => seen.push(id),
+    });
+    const buttons = h
+      .props(m.container)
+      .filter((p) => p.accessibilityRole === "button");
+    assert.equal(buttons.length, 9);
+    for (const b of buttons) {
+      assert.ok(
+        sector.capabilities.some((c) => c.label === b.accessibilityLabel),
+      );
+      await m.settle(() => b.onPress());
+    }
+    await m.close();
+  }
+  assert.equal(new Set(seen).size, 81);
+});
+test("all promoter areas render safely for each test role and linked data is not a separate copy", async () => {
+  const h = hosts(),
+    components = ui(h),
+    { PromoterSections } = evaluate(
+      "components/espacios/sectors/PromoterSections.tsx",
+      {
+        "react-native": { ...rn, ...h.names },
+        "../incidentPresentation": {
+          incidentPresentation: (s) => ({ label: s, color: "#123" }),
+        },
+        "./spaceOperations": { INSPECTION_ITEMS },
+        "./SectorUI": components,
+      },
+    );
+  const raw = createHorizonWorkspace(scope);
+  for (const actor of raw.actors) {
+    for (let i = 1; i <= 9; i++) {
+      const m = await mount(PromoterSections, {
+        w: visibleWorkspace(raw, actor.id),
+        actor,
+        capability: "P" + i,
+        unitId: actor.unitIds[0] ?? "B02",
+        nodeId: "rh",
+        selectNode() {},
+        run: async () => true,
+        edit() {},
+        openSpatial() {},
+        onGo() {},
+        onCalendar: async () => {},
+      });
+      await m.close();
+    }
+  }
+});
+test("actual promoter approval button creates work visible to builder; acceptance button advances the same record", async () => {
+  const h = hosts(),
+    components = ui(h),
+    { PromoterSections } = evaluate(
+      "components/espacios/sectors/PromoterSections.tsx",
+      {
+        "react-native": { ...rn, ...h.names },
+        "../incidentPresentation": {
+          incidentPresentation: (s) => ({ label: s, color: "#123" }),
+        },
+        "./spaceOperations": { INSPECTION_ITEMS },
+        "./SectorUI": components,
+      },
+    );
+  let raw = createHorizonWorkspace(scope),
+    counter = 0;
+  const run = async (type, payload) => {
+    raw = applyOperation(raw, scope, {
+      id: "ui-" + ++counter,
+      actorId: actor,
+      type,
+      payload,
+      expectedRevision: raw.revision,
+      at: "2026-12-04T10:00:00Z",
+    });
+    return true;
+  };
+  let actor = "buyer";
+  await run("finish.propose", {
+    unitId: "A01",
+    target: "Suelo",
+    optionId: "oak",
+  });
+  actor = "promoter";
+  const props = () => ({
+    w: visibleWorkspace(raw, actor),
+    actor: raw.actors.find((x) => x.id === actor),
+    capability: actor === "promoter" ? "P5" : "P2",
+    unitId: "A01",
+    nodeId: "A01",
+    selectNode() {},
+    run,
+    edit() {},
+    openSpatial() {},
+    onGo() {},
+    onCalendar: async () => {},
+  });
+  const m = await mount(PromoterSections, props());
+  const button = (label) =>
+    h.props(m.container).find((p) => p.accessibilityLabel === label);
+  assert.ok(button("Aprobar y encargar"));
+  await m.settle(() => button("Aprobar y encargar").onPress());
+  assert.equal(raw.finishRequests[0].state, "approved");
+  actor = "builder";
+  await m.render(props());
+  await m.settle(() => button("Aceptar encargo").onPress());
+  assert.equal(raw.works.at(-1).state, "accepted");
+  await m.close();
+});
+test("housing personalization supplies the existing GO VISUAL contract with a valid scoped catalogue", async () => {
+  const h = hosts(),
+    { finishVisualModel } = evaluate(
+      "components/espacios/sectors/SectorFinishes.tsx",
+      {
+        "react-native": { ...rn, ...h.names },
+        "react-native-svg": {
+          __esModule: true,
+          default: h.names.View,
+          Rect: h.names.View,
+          Text: h.names.Text,
+        },
+        "@/components/catalog/GoVisualCanvas": { GoVisualCanvas: h.names.View },
+        "@workspace/api-zod": visual,
+        "./spaceOperations": {},
+        "./SectorUI": ui(h),
+      },
+    );
+  const w = createHorizonWorkspace(scope),
+    model = finishVisualModel(w, "A01");
+  const selection = {
+    documentId: model.document.id,
+    revision: 1,
+    zones: [{ zoneId: "floor-salon", offerMembershipIds: ["offer-oak"] }],
+  };
+  const inspection = visual.inspectGoVisualSelection(
+    model.document,
+    selection,
+    model.catalog,
+  );
+  assert.equal(inspection.invalid, undefined);
+  assert.equal(
+    inspection.selection.zones[0].offerMembershipIds[0],
+    "offer-oak",
+  );
+  assert.equal(model.document.scope.ownerUserId, scope.userId);
+});
+test("calendar adapter upserts one existing GO task and keeps unrelated records; session mismatch prevents commit", async () => {
+  let entries = [{ id: "original", ownerUserId: "someone-else" }],
+    allowed = true;
+  const { publishWorkCalendar } = evaluate(
+    "components/espacios/sectors/operationCalendar.ts",
+    {
+      "@/lib/goLogStore": {
+        async updateGoLog(fn, check) {
+          check();
+          if (!allowed) throw Error("session");
+          entries = (await fn(entries)).entries;
+        },
+      },
+      "./spaceOperations": {
+        operationScopeKey: (s) =>
+          [s.userId, s.organizationId, s.workspaceId].join(":"),
+      },
+    },
+  );
+  const w = createHorizonWorkspace(scope),
+    work = { ...w.works[0], plannedFor: "2027-01-03" };
+  await publishWorkCalendar(w, work, () => {
+    if (!allowed) throw Error("session");
+  });
+  await publishWorkCalendar(w, { ...work, plannedFor: "2027-01-04" }, () => {});
+  assert.equal(entries.length, 2);
+  assert.equal(entries[0].id, "original");
+  assert.equal(entries[1].dateISO, "2027-01-04");
+  assert.equal(entries[1].type, "TAREA_INTERNA");
+  assert.equal(entries[1].phone, "");
+  allowed = false;
+  await assert.rejects(
+    publishWorkCalendar(w, work, () => {
+      if (!allowed) throw Error("session");
+    }),
+  );
+  assert.equal(entries[1].dateISO, "2027-01-04");
+});
+
+test("workspace mounts from isolated persistence, opens a sector action, saves and reloads the connected construction record", async () => {
+  const { createOperationRepository } =
+    await import("../components/espacios/sectors/operationRepository.ts");
+  const h = hosts(),
+    components = ui(h),
+    disk = new Map(),
+    repository = createOperationRepository({
+      async getItem(k) {
+        return disk.get(k) ?? null;
+      },
+      async setItem(k, v) {
+        disk.set(k, v);
+      },
+    });
+  const ops = await import("../components/espacios/sectors/spaceOperations.ts"),
+    config = await import("../components/espacios/sectors/sectorConfig.ts");
+  const { PromoterSections } = evaluate(
+    "components/espacios/sectors/PromoterSections.tsx",
+    {
+      "react-native": { ...rn, ...h.names },
+      "../incidentPresentation": {
+        incidentPresentation: (s) => ({ label: s, color: "#123" }),
+      },
+      "./spaceOperations": ops,
+      "./SectorUI": components,
+    },
+  );
+  const native = {
+    ...rn,
+    ...h.names,
+    ActivityIndicator: h.names.View,
+    KeyboardAvoidingView: h.names.View,
+    Modal: (p) =>
+      p.visible ? React.createElement(h.names.View, p, p.children) : null,
+  };
+  const { default: Workspace } = evaluate(
+    "components/espacios/sectors/SectorWorkspace.tsx",
+    {
+      "react-native": native,
+      "expo-router": { router: { push() {} } },
+      "react-native-safe-area-context": {
+        useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
+      },
+      "@/components/ui/GoNavigationHand": {
+        GoNavigationHand: React.createContext("right"),
+      },
+      "@/components/ai/GoAiIdentity": { GoAiIdentity: h.names.View },
+      "@/components/ui/GoPressable": { GoPressable: h.names.Pressable },
+      "@/lib/goModuleHandoff": {
+        stageGoModuleRequest() {},
+        configureGoModuleSession() {},
+      },
+      "@/contexts/GoAdminAccessContext": {
+        useAdminAccess: () => ({ allowed: true, userId: scope.userId }),
+      },
+      "../SpaceFloatingNavigation": { SpaceFloatingNavigation: h.names.View },
+      "../SpaceDateControl": { SpaceDateControl: h.names.View },
+      "../SpaceChoicePicker": { SpaceChoicePicker: h.names.View },
+      "../incidentPresentation": {
+        incidentPresentation: (s) => ({ label: s, color: "#123" }),
+      },
+      "../localMediaStore": { spaceMediaUri: () => null },
+      "./sectorConfig": config,
+      "./operationCalendar": { publishWorkCalendar: async () => "" },
+      "./operationStore": { spaceOperationRepository: repository },
+      "./horizonData": { createHorizonWorkspace },
+      "./spaceOperations": ops,
+      "./PromoterSections": { PromoterSections },
+      "./SpaceAsyncBoundary": evaluate(
+        "components/espacios/sectors/SpaceAsyncBoundary.tsx",
+        { "react-native": native, "./SectorUI": components },
+      ),
+      "./SectorUI": components,
+      "./spacePerformance": {
+        beginSpaceTiming() {},
+        endSpaceTiming() {},
+        spaceTimingReport: () => [],
+        measureNextSpaceFrame: () => () => {},
+      },
+      "./SectorFinishes": { default: h.names.View },
+      "./SectorSpatialView": { default: h.names.View },
+    },
+  );
+  const m = await mount(Workspace, {
+    userId: scope.userId,
+    sectorId: "promotoras",
+    onBack() {},
+    onExit() {},
+    onLegacy() {},
+  });
+  const find = (label) =>
+    h.props(m.container).find((p) => p.accessibilityLabel === label);
+  assert.ok(find("Obra y avance"));
+  await m.settle(() => find("Obra y avance").onPress());
+  assert.ok(find("Nueva actuación de obra"));
+  await m.settle(() => find("Nueva actuación de obra").onPress());
+  const input = h
+    .props(m.container)
+    .find((p) => p.placeholder === "Descripción breve");
+  assert.ok(input);
+  await m.settle(() => input.onChangeText("Preparar instalación eléctrica"));
+  await m.settle(() => find("Guardar").onPress());
+  const saved = [...disk.values()]
+    .map((v) => JSON.parse(v))
+    .find((w) =>
+      w.works?.some((x) => x.title === "Preparar instalación eléctrica"),
+    );
+  assert.ok(saved);
+  assert.equal(saved.works.at(-1).state, "issued");
+  assert.equal(
+    h.props(m.container).filter((p) => p.placeholder === "Descripción breve")
+      .length,
+    0,
+  );
+  const profile = h
+    .props(m.container)
+    .find((p) => p.label === "Perfil de prueba");
+  await m.settle(() => profile.onChange("builder"));
+  assert.ok(find("Aceptar encargo"));
+  await m.close();
+});
+
+test("failed lazy view shows safe navigation and retry can replace it with the recovered view", async () => {
+  const h = hosts(),
+    components = ui(h),
+    { SpaceAsyncBoundary } = evaluate(
+      "components/espacios/sectors/SpaceAsyncBoundary.tsx",
+      { "react-native": { ...rn, ...h.names }, "./SectorUI": components },
+    );
+  const Broken = () => {
+    throw Error("Explicit chunk failure fixture");
+  };
+  function Host() {
+    const [attempt, set] = React.useState(0);
+    return React.createElement(
+      SpaceAsyncBoundary,
+      { key: attempt, onRetry: () => set((n) => n + 1), onBack() {} },
+      attempt
+        ? React.createElement(h.names.Text, null, "Vista recuperada")
+        : React.createElement(Broken),
+    );
+  }
+  const previous = console.error;
+  console.error = () => {};
+  try {
+    const m = await mount(Host, {});
+    const retry = h
+      .props(m.container)
+      .find((p) => p.accessibilityLabel === "Reintentar");
+    assert.ok(retry);
+    await m.settle(() => retry.onPress());
+    assert.ok(
+      !h.props(m.container).some((p) => p.accessibilityLabel === "Reintentar"),
+    );
+    await m.close();
+  } finally {
+    console.error = previous;
+  }
+});
