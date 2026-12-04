@@ -2,7 +2,7 @@ import { compatibleIncident } from './incidentCompatibility';
 import {SpaceSolutionsHeading} from './SpaceSingleLineText';
 import {useSpaceGoActivity} from '@/hooks/useSpaceGoActivity';
 import {SpaceIncidentStages,incidentStage,type IncidentStage} from './SpaceIncidentStages';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState, useContext, useTransition } from "react";
 import { Alert, Image, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet,
   Text, TextInput, View } from "react-native";
 import { GoPressable as Pressable } from "@/components/ui/GoPressable";
@@ -23,6 +23,8 @@ import { SpacePlan2D } from "./SpacePlan2D";
 import { SpaceDateControl } from "./SpaceDateControl";
 import { SpaceEntryPanel } from "./SpaceEntryPanel";
 import { SpaceFloatingNavigation } from "./SpaceFloatingNavigation";
+import { GoNavigationHand } from "@/components/ui/GoNavigationHand";
+import { SpaceRepresentationSwitch } from "./SpaceRepresentationSwitch";
 import { SpaceLoadingState } from "./SpaceLoadingState";
 import { SpaceChoicePicker } from "./SpaceChoicePicker";
 import { type SpaceViewMode } from "./spaceOrbit";
@@ -126,7 +128,12 @@ export function GoEspaciosScreen() {
   const [sceneKey, setSceneKey] = useState(0);
   const [overviewToken, setOverviewToken] = useState(0);
   const [sceneStatus, setSceneStatus] = useState<"loading" | "ready" | "error">("loading");
-  const [viewMode, setViewMode] = useState<SpaceViewMode>("landing");
+  const [viewMode, updateViewMode] = useState<SpaceViewMode>("landing");
+  const [navigating,startNavigation]=useTransition();
+  const setViewMode=useCallback((value:React.SetStateAction<SpaceViewMode>)=>startNavigation(()=>updateViewMode(value)),[startNavigation]);
+  const hand=useContext(GoNavigationHand);
+  const [modelVisited,setModelVisited]=useState(false);
+  useEffect(()=>{if(viewMode==="model")setModelVisited(true);},[viewMode]);
   const [illustrationTrail, setIllustrationTrail] = useState<SpaceViewMode[]>([]);
   const navigateIllustration = (next: SpaceViewMode) => {
     setIllustrationTrail(current => current.at(-1) === next ? current : [...current, next]); setViewMode(next);
@@ -665,7 +672,7 @@ export function GoEspaciosScreen() {
       if (width > 1 && height > 1) setSceneSize(previous => previous?.width === width && previous.height === height
         ? previous : { width, height });
     }}>
-      {viewMode === "model" && !!sceneSize && <View style={StyleSheet.absoluteFill}>
+      {(viewMode === "model" || viewMode === "plan" && modelVisited) && !!sceneSize && <View pointerEvents={viewMode === "model" ? "auto" : "none"} accessibilityElementsHidden={viewMode !== "model"} style={[StyleSheet.absoluteFill, { opacity: viewMode === "model" ? 1 : 0 }]}>
         {sceneView}
       </View>}
       {viewMode === "plan" && <View style={{ flex: 1 }}>
@@ -718,6 +725,8 @@ export function GoEspaciosScreen() {
         </View>
       </View>}
     </View>}
+    {!captureOpen&&(viewMode==="plan"||viewMode==="model")&&<View style={[{height:52,paddingVertical:4,paddingHorizontal:12,alignItems:hand==="left"?"flex-start":"flex-end"},hand==="left"?{paddingLeft:84}:{paddingRight:84}]}><SpaceRepresentationSwitch mode={viewMode==="plan"?"2d":"3d"} onChange={mode=>navigateIllustration(mode==="2d"?"plan":"model")}/></View>}
+    {navigating&&!captureOpen&&<View style={StyleSheet.absoluteFill}><SpaceLoadingState active={focused}/></View>}
     {!captureOpen && <SpaceFloatingNavigation screenKey={viewMode}
       backLabel={viewMode === "landing" ? "Volver a GO" : undefined} onBack={() => {
       if (illustrationTrail.length > 1) { const trail = illustrationTrail.slice(0, -1); setIllustrationTrail(trail); setViewMode(trail[trail.length - 1]); }

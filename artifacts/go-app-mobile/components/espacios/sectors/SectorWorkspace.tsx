@@ -3,6 +3,7 @@ import React, {
   lazy,
   useCallback,
   useContext,
+  useTransition,
   useEffect,
   useMemo,
   useRef,
@@ -10,7 +11,6 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import {
-  ActivityIndicator,
   Image,
   KeyboardAvoidingView,
   Modal,
@@ -30,6 +30,8 @@ import {
 } from "@/lib/goModuleHandoff";
 import { useAdminAccess } from "@/contexts/GoAdminAccessContext";
 import { SpaceAsyncBoundary } from "./SpaceAsyncBoundary";
+import { SpaceLoadingState } from "../SpaceLoadingState";
+import { SpaceRepresentationSwitch } from "../SpaceRepresentationSwitch";
 import { SpaceFloatingNavigation } from "../SpaceFloatingNavigation";
 import { SpaceDateControl } from "../SpaceDateControl";
 import { SpaceChoicePicker } from "../SpaceChoicePicker";
@@ -102,11 +104,11 @@ export default function SectorWorkspace({
   );
   const cacheKey = userId + ":" + sectorId,
     prior = viewCache.get(cacheKey);
-  const [capability, setCapability] = useState(prior?.capability ?? ""),
+  const [capability, updateCapability] = useState(prior?.capability ?? ""),
     [unitId, setUnitId] = useState(prior?.unitId ?? ""),
     [nodeId, setNodeId] = useState(prior?.nodeId ?? ""),
     [actorId, setActorId] = useState(prior?.actorId ?? "promoter");
-  const [areaView, setAreaView] = useState(prior?.areaView ?? false),
+  const [areaView, updateAreaView] = useState(prior?.areaView ?? false),
     [areaSection, setAreaSection] = useState(prior?.areaSection ?? "all");
   const [responsibleId, setResponsibleId] = useState("");
   const [childKind, setChildKind] = useState("unit");
@@ -114,14 +116,35 @@ export default function SectorWorkspace({
     [loadError, setLoadError] = useState(false),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState("");
-  const [editor, setEditor] = useState<Editor | null>(null),
+  const [editor, updateEditor] = useState<Editor | null>(null),
     [text, setText] = useState(""),
     [notes, setNotes] = useState(""),
     [date, setDate] = useState(""),
     [dateOpen, setDateOpen] = useState(false),
     [attachment, setAttachment] = useState<SpaceAttachment | null>(null);
-  const [spatial, setSpatial] = useState<"2d" | "3d" | null>(null),
+  const [spatial, updateSpatial] = useState<"2d" | "3d" | null>(null),
     [focus, setFocus] = useState<SurfaceAnchor | null>(null);
+  const [navigating, startNavigation] = useTransition();
+  const setCapability = useCallback(
+    (value: React.SetStateAction<string>) =>
+      startNavigation(() => updateCapability(value)),
+    [startNavigation],
+  );
+  const setAreaView = useCallback(
+    (value: React.SetStateAction<boolean>) =>
+      startNavigation(() => updateAreaView(value)),
+    [startNavigation],
+  );
+  const setEditor = useCallback(
+    (value: React.SetStateAction<Editor | null>) =>
+      startNavigation(() => updateEditor(value)),
+    [startNavigation],
+  );
+  const setSpatial = useCallback(
+    (value: React.SetStateAction<"2d" | "3d" | null>) =>
+      startNavigation(() => updateSpatial(value)),
+    [startNavigation],
+  );
   const editorRef = useRef(editor);
   editorRef.current = editor;
   const pendingCommands = useRef(new Map<string, string>());
@@ -608,7 +631,7 @@ export default function SectorWorkspace({
                   onRetry={() => setChunkAttempt((n) => n + 1)}
                   onBack={() => setAreaView(false)}
                 >
-                  <Suspense fallback={<ActivityIndicator />}>
+                  <Suspense fallback={<SpaceLoadingState />}>
                     <Finishes
                       workspace={w}
                       unitId={unitId}
@@ -718,7 +741,7 @@ export default function SectorWorkspace({
         <View
           style={{ flex: 1, justifyContent: "center", alignItems: "center" }}
         >
-          {!loadError && <ActivityIndicator />}
+          {!loadError && <SpaceLoadingState />}
           {loadError && (
             <SectorButton label="Reintentar apertura" onPress={load} />
           )}
@@ -733,9 +756,15 @@ export default function SectorWorkspace({
                 onRetry={() => setChunkAttempt((n) => n + 1)}
                 onBack={() => setSpatial(null)}
               >
-                <Suspense fallback={<ActivityIndicator />}>
+                <Suspense fallback={<SpaceLoadingState />}>
                   <Spatial
                     mode={spatial}
+                    onModeChange={(mode) => {
+                      beginSpaceTiming(
+                        mode === "2d" ? "plan-load" : "model-load",
+                      );
+                      setSpatial(mode);
+                    }}
                     incidents={spatialIncidents}
                     focus={focus}
                     onPoint={onPoint}
@@ -749,6 +778,7 @@ export default function SectorWorkspace({
                   ...c,
                   color: sector.color,
                 }))}
+                busy={navigating}
                 testPrefix="space-sector-areas"
                 onSelect={navigate}
                 onGoAi={goAi}
@@ -762,7 +792,7 @@ export default function SectorWorkspace({
                 testPrefix="space-area-actions"
                 onSelect={selectAreaAction}
                 onGoAi={goAi}
-                busy={busy}
+                busy={busy || navigating}
               />
             ) : (
               <ScrollView
@@ -790,41 +820,81 @@ export default function SectorWorkspace({
                 bottomSide,
               ]}
             >
-              {areaView && (
-                <GoPressable accessibilityLabel="Abrir GO IA" onPress={goAi}>
-                  <GoAiIdentity size={40} />
-                </GoPressable>
+              {spatial ? (
+                <>
+                  <SpaceRepresentationSwitch
+                    compact
+                    mode={spatial}
+                    onChange={(mode) => {
+                      beginSpaceTiming(
+                        mode === "2d" ? "plan-load" : "model-load",
+                      );
+                      setSpatial(mode);
+                    }}
+                  />
+                  <SectorButton
+                    compact
+                    label="Elegir contexto"
+                    icon="sliders"
+                    onPress={() => edit("context")}
+                  />
+                  <SectorButton
+                    compact
+                    label="Más acciones GO"
+                    icon="more-horizontal"
+                    onPress={() => edit("navigation")}
+                  />
+                </>
+              ) : (
+                <>
+                  {areaView && (
+                    <GoPressable
+                      accessibilityLabel="Abrir GO IA"
+                      onPress={goAi}
+                    >
+                      <GoAiIdentity size={40} />
+                    </GoPressable>
+                  )}
+                  <SectorButton
+                    compact
+                    label={
+                      capability && areaView
+                        ? "Volver a las órbitas"
+                        : "Navegación GO"
+                    }
+                    icon="compass"
+                    onPress={() => {
+                      if (capability && areaView) {
+                        setAreaView(false);
+                        setSpatial(null);
+                      } else edit("navigation");
+                    }}
+                  />
+                  <SectorButton
+                    compact
+                    label="Elegir contexto"
+                    icon="sliders"
+                    onPress={() => edit("context")}
+                  />
+                  <SectorButton
+                    compact
+                    label="Más acciones GO"
+                    icon="more-horizontal"
+                    onPress={() => edit("navigation")}
+                  />
+                </>
               )}
-              <SectorButton
-                compact
-                label={
-                  capability && areaView
-                    ? "Volver a las órbitas"
-                    : "Navegación GO"
-                }
-                icon="compass"
-                onPress={() => {
-                  if (capability && areaView) {
-                    setAreaView(false);
-                    setSpatial(null);
-                  } else edit("navigation");
-                }}
-              />
-              <SectorButton
-                compact
-                label="Elegir contexto"
-                icon="sliders"
-                onPress={() => edit("context")}
-              />
-              <SectorButton
-                compact
-                label="Más acciones GO"
-                icon="more-horizontal"
-                onPress={() => edit("navigation")}
-              />
             </View>
           </>
         )
+      )}
+      {navigating && !editor && (
+        <View
+          testID="space-navigation-pending"
+          style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }}
+        >
+          <SpaceLoadingState />
+        </View>
       )}
       <SpaceFloatingNavigation
         screenKey="sector-workspace"
@@ -1149,6 +1219,20 @@ export default function SectorWorkspace({
                 />
               </View>
             )}
+          {navigating && (
+            <View
+              testID="space-navigation-pending"
+              style={{
+                position: "absolute",
+                top: 0,
+                bottom: 0,
+                left: 0,
+                right: 0,
+              }}
+            >
+              <SpaceLoadingState />
+            </View>
+          )}
           <SpaceFloatingNavigation
             screenKey="sector-editor"
             onBack={() => {

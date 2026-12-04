@@ -81,6 +81,18 @@ function ui(h) {
   });
 }
 
+function loading(h) {
+  return evaluate("components/espacios/SpaceLoadingState.tsx", {
+    "react-native": { ...rn, ...h.names },
+    "@/components/ui/GoRotatingGlobe": { GoRotatingGlobe: h.names.View },
+  });
+}
+function representation(h) {
+  return evaluate("components/espacios/SpaceRepresentationSwitch.tsx", {
+    "react-native": { ...rn, ...h.names },
+    "@/components/ui/GoPressable": { GoPressable: h.names.Pressable },
+  });
+}
 function orbit(h) {
   const native = {
     ...rn,
@@ -341,6 +353,15 @@ test("workspace mounts from isolated persistence, opens a sector action, saves a
     Modal: (p) =>
       p.visible ? React.createElement(h.names.View, p, p.children) : null,
   };
+  let readySpatial = false,
+    releaseSpatial;
+  const spatialPending = new Promise((resolve) => {
+    releaseSpatial = resolve;
+  });
+  const SpatialFixture = (props) => {
+    if (!readySpatial) throw spatialPending;
+    return React.createElement(h.names.View, props);
+  };
   const { default: Workspace } = evaluate(
     "components/espacios/sectors/SectorWorkspace.tsx",
     {
@@ -362,6 +383,8 @@ test("workspace mounts from isolated persistence, opens a sector action, saves a
         useAdminAccess: () => ({ allowed: true, userId: scope.userId }),
       },
       "../SpaceFloatingNavigation": { SpaceFloatingNavigation: h.names.View },
+      "../SpaceLoadingState": loading(h),
+      "../SpaceRepresentationSwitch": representation(h),
       "../SpaceDateControl": { SpaceDateControl: h.names.View },
       "../SpaceChoicePicker": { SpaceChoicePicker: h.names.View },
       "../incidentPresentation": {
@@ -388,7 +411,7 @@ test("workspace mounts from isolated persistence, opens a sector action, saves a
         measureNextSpaceFrame: () => () => {},
       },
       "./SectorFinishes": { __esModule: true, default: h.names.View },
-      "./SectorSpatialView": { __esModule: true, default: h.names.View },
+      "./SectorSpatialView": { __esModule: true, default: SpatialFixture },
     },
   );
   const m = await mount(Workspace, {
@@ -446,6 +469,43 @@ test("workspace mounts from isolated persistence, opens a sector action, saves a
   assert.equal(unitNow().value, "A01");
   await m.settle(() => unitNow().onChange("A01"));
   assert.equal(unitNow(), undefined);
+  const goBack = () =>
+    h
+      .props(m.container)
+      .find((p) => p.screenKey === "sector-workspace")
+      .onBack();
+  await m.settle(goBack);
+  await m.settle(goBack);
+  await m.settle(() => find("Promociones").onPress());
+  await m.settle(() => find("Plano 2D").onPress());
+  assert.ok(
+    h.props(m.container).some((p) => p.testID === "space-opening-state"),
+    "real suspended navigation shows the shared planet",
+  );
+  assert.ok(
+    h.props(m.container).some((p) => p.accessibilityRole === "progressbar"),
+  );
+  await m.settle(() => {
+    readySpatial = true;
+    releaseSpatial();
+  });
+  assert.ok(
+    !h.props(m.container).some((p) => p.testID === "space-opening-state"),
+    "no artificial delay after ready",
+  );
+  const view = () => h.props(m.container).find((p) => p.mode && p.onModeChange);
+  assert.equal(view().mode, "2d");
+  const incidentIds = view().incidents.map((i) => i.id);
+  await m.settle(() => find("Ver modelo 3D").onPress());
+  assert.equal(view().mode, "3d");
+  await m.settle(() => find("Ver plano 2D").onPress());
+  assert.equal(view().mode, "2d");
+  assert.deepEqual(
+    view().incidents.map((i) => i.id),
+    incidentIds,
+  );
+  await m.settle(() => find("Elegir contexto").onPress());
+  assert.equal(unitNow().value, "A01");
   await m.close();
 });
 
@@ -529,6 +589,8 @@ test("general entry renders nine colored orbital sectors, keeps search and saved
         { "react-native": native, "./SectorUI": components },
       ),
       "../SpaceFloatingNavigation": { SpaceFloatingNavigation: h.names.View },
+      "../SpaceLoadingState": loading(h),
+      "../SpaceRepresentationSwitch": representation(h),
       "./SectorOrbit": orbit(h),
       "./sectorConfig": { SPACE_SECTORS },
       "./SectorUI": components,
@@ -563,4 +625,120 @@ test("general entry renders nine colored orbital sectors, keeps search and saved
   assert.equal(dismissed, 1);
   assert.ok(props().some((p) => p.sectorId === "promotoras"));
   await m.close();
+});
+
+test("2D room entry restores 3D navigation; switching retains the same viewer, camera request, room and incidents", async () => {
+  const h = hosts(),
+    components = ui(h);
+  let mounts = 0,
+    unmounts = 0,
+    mode = "2d",
+    points = 0,
+    opened = null;
+  function Scene(props) {
+    React.useEffect(() => {
+      mounts++;
+      return () => unmounts++;
+    }, []);
+    return React.createElement(h.names.View, {
+      ...props,
+      testID: "retained-scene",
+    });
+  }
+  const { default: Spatial } = evaluate(
+    "components/espacios/sectors/SectorSpatialView.tsx",
+    {
+      "react-native": { ...rn, ...h.names },
+      "../SpaceScene.dom": { __esModule: true, default: Scene },
+      "../SpacePlan2D": { SpacePlan2D: h.names.View },
+      "../SpaceLoadingState": loading(h),
+      "../rooms": {
+        ROOM_SPAWNS: { salon: { x: 1, y: 1.6, z: 3 } },
+        ROOM_VIEW_YAW: { salon: 0.4 },
+      },
+      "./SectorUI": components,
+      "./spacePerformance": { beginSpaceTiming() {}, endSpaceTiming() {} },
+    },
+  );
+  const incidents = createHorizonWorkspace(scope).incidents;
+  const props = () => ({
+    mode,
+    incidents,
+    onModeChange: (m) => {
+      mode = m;
+    },
+    onPoint: () => points++,
+    onIncident: (id) => {
+      opened = id;
+    },
+  });
+  const m = await mount(Spatial, props()),
+    all = () => h.props(m.container);
+  const viewport = all().find((p) => p.testID === "space-sector-spatial");
+  await m.settle(() =>
+    viewport.onLayout({ nativeEvent: { layout: { width: 390, height: 600 } } }),
+  );
+  await m.settle(() =>
+    all()
+      .find((p) => p.title?.startsWith("Plano ilustrativo"))
+      .onRoom("salon"),
+  );
+  assert.equal(mode, "3d");
+  assert.equal(points, 0, "room navigation must not create an incidence");
+  await m.render(props());
+  assert.equal(mounts, 1);
+  const scene = () => all().find((p) => p.testID === "retained-scene"),
+    camera = scene().focusRequest;
+  await m.settle(() =>
+    scene().dom.onMessage({
+      nativeEvent: {
+        data: JSON.stringify({
+          type: "GO_ESPACIOS",
+          data: { kind: "status", value: { kind: "ready" } },
+        }),
+      },
+    }),
+  );
+  assert.ok(!all().some((p) => p.testID === "space-model-loading"));
+  mode = "2d";
+  await m.render(props());
+  assert.equal(scene().active, false);
+  assert.equal(
+    all().find((p) => p.title?.startsWith("Plano ilustrativo")).selectedRoom,
+    "salon",
+  );
+  mode = "3d";
+  await m.render(props());
+  assert.equal(mounts, 1);
+  assert.equal(unmounts, 0);
+  assert.equal(scene().focusRequest, camera);
+  assert.equal(scene().incidents, incidents);
+  const anchor = incidents[0].anchor;
+  await m.settle(() =>
+    scene().dom.onMessage({
+      nativeEvent: {
+        data: JSON.stringify({
+          type: "GO_ESPACIOS",
+          data: { kind: "event", value: { kind: "surface", anchor } },
+        }),
+      },
+    }),
+  );
+  assert.equal(points, 1);
+  await m.settle(() =>
+    scene().dom.onMessage({
+      nativeEvent: {
+        data: JSON.stringify({
+          type: "GO_ESPACIOS",
+          data: {
+            kind: "event",
+            value: { kind: "incident", id: incidents[0].id },
+          },
+        }),
+      },
+    }),
+  );
+  assert.equal(opened, incidents[0].id);
+  await m.close();
+  assert.equal(unmounts, 1);
 });

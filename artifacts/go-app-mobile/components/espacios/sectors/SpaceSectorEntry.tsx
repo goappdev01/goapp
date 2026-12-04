@@ -2,13 +2,14 @@ import React, {
   Suspense,
   lazy,
   useContext,
+  useCallback,
+  useTransition,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import {
-  ActivityIndicator,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -21,6 +22,7 @@ import { useAdminAccess } from "@/contexts/GoAdminAccessContext";
 import { useGoView } from "@/contexts/GoViewContext";
 import { GoNavigationHand } from "@/components/ui/GoNavigationHand";
 import { SpaceAsyncBoundary } from "./SpaceAsyncBoundary";
+import { SpaceLoadingState } from "../SpaceLoadingState";
 import { SpaceFloatingNavigation } from "../SpaceFloatingNavigation";
 import { SectorOrbit } from "./SectorOrbit";
 import { SPACE_SECTORS } from "./sectorConfig";
@@ -49,8 +51,19 @@ function SpaceSectorEntry() {
     insets = useSafeAreaInsets(),
     params = useLocalSearchParams<{ incident?: string }>();
   const [query, setQuery] = useState(""),
-    [sector, setSector] = useState<string | null>(null),
-    [legacy, setLegacy] = useState(!!params.incident);
+    [sector, updateSector] = useState<string | null>(null),
+    [legacy, updateLegacy] = useState(!!params.incident);
+  const [navigating, startNavigation] = useTransition();
+  const setSector = useCallback(
+    (value: React.SetStateAction<string | null>) =>
+      startNavigation(() => updateSector(value)),
+    [startNavigation],
+  );
+  const setLegacy = useCallback(
+    (value: React.SetStateAction<boolean>) =>
+      startNavigation(() => updateLegacy(value)),
+    [startNavigation],
+  );
   const [chunkAttempt, setChunkAttempt] = useState(0);
   const Workspace = useMemo(() => lazy(loadWorkspace), [chunkAttempt]);
   const LegacyView = useMemo(
@@ -90,27 +103,38 @@ function SpaceSectorEntry() {
   }, [access.allowed, view.isAdminView]);
   const exit = () => router.replace("/");
   const allowed = access.allowed && view.isAdminView && !!access.userId;
+  const frame = (content: React.ReactNode) => (
+    <View style={ui.screen}>
+      {content}
+      {navigating && (
+        <View
+          testID="space-navigation-pending"
+          style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }}
+        >
+          <SpaceLoadingState />
+          <SpaceFloatingNavigation
+            screenKey="sector-transition"
+            onBack={() => setSector(null)}
+            onExit={exit}
+          />
+        </View>
+      )}
+    </View>
+  );
   if (legacy && allowed)
-    return (
+    return frame(
       <SpaceAsyncBoundary
         key={chunkAttempt}
         onRetry={() => setChunkAttempt((n) => n + 1)}
         onBack={() => setLegacy(false)}
       >
-        <Suspense
-          fallback={
-            <View style={ui.screen}>
-              <ActivityIndicator />
-              <Text style={ui.muted}>Abriendo tus espacios…</Text>
-            </View>
-          }
-        >
+        <Suspense fallback={<SpaceLoadingState />}>
           <LegacyView />
         </Suspense>
-      </SpaceAsyncBoundary>
+      </SpaceAsyncBoundary>,
     );
   if (sector && allowed)
-    return (
+    return frame(
       <SpaceAsyncBoundary
         key={chunkAttempt}
         onRetry={() => setChunkAttempt((n) => n + 1)}
@@ -119,8 +143,7 @@ function SpaceSectorEntry() {
         <Suspense
           fallback={
             <View style={[ui.screen, { paddingTop: insets.top + 30 }]}>
-              <ActivityIndicator />
-              <Text style={ui.muted}>Abriendo área de trabajo…</Text>
+              <SpaceLoadingState />
               <SpaceFloatingNavigation
                 screenKey="sector-wait"
                 onBack={() => setSector(null)}
@@ -141,9 +164,9 @@ function SpaceSectorEntry() {
             onLegacy={() => setLegacy(true)}
           />
         </Suspense>
-      </SpaceAsyncBoundary>
+      </SpaceAsyncBoundary>,
     );
-  return (
+  return frame(
     <KeyboardAvoidingView
       behavior={Platform.OS === "ios" ? "padding" : undefined}
       testID="space-sector-entry"
@@ -177,7 +200,7 @@ function SpaceSectorEntry() {
             .toLocaleLowerCase("es")
             .includes(query.toLocaleLowerCase("es")),
         )}
-        busy={!allowed}
+        busy={!allowed || navigating}
         testPrefix="space-sector-menu"
         onGoAi={() =>
           router.push({
@@ -228,7 +251,7 @@ function SpaceSectorEntry() {
         onBack={exit}
         onExit={exit}
       />
-    </KeyboardAvoidingView>
+    </KeyboardAvoidingView>,
   );
 }
 
@@ -237,7 +260,7 @@ export default function SpaceEntryRoute() {
   return __DEV__ ? (
     <SpaceSectorEntry />
   ) : (
-    <Suspense fallback={<ActivityIndicator />}>
+    <Suspense fallback={<SpaceLoadingState />}>
       <Legacy />
     </Suspense>
   );

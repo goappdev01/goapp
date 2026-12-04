@@ -66,12 +66,11 @@ export function spaceOrbitLayout(width: number, height: number) {
     2 * (radius - diameter / 2 - 2),
   );
   const centerX = width / 2;
-  // Keep the complete orbit at the bottom of the scrollable area.
+  // Centre the complete orbit in the available working surface.
   // Floating controls occupy a lateral patch, never a full-width exclusion band.
   const bottomInset = 16;
   const minHeight = 2 * radius + diameter + bottomInset + 16;
-  const centerY =
-    Math.max(minHeight, height) - radius - diameter / 2 - bottomInset;
+  const centerY = Math.max(minHeight, height) / 2;
   return { diameter, radius, goDiameter, centerX, centerY, minHeight };
 }
 
@@ -159,7 +158,7 @@ export function spaceSectorOrbitLayout(
   navigationBottomOffset = 48,
 ) {
   const n = Math.max(1, count),
-    usable = Math.max(260, Math.min(width, 620) - 24),
+    usable = Math.max(260, Math.min(width, 620) - 8),
     sine = Math.sin(Math.PI / Math.max(3, n));
   const diameter = Math.min(
     n >= 8 ? 112 : Math.min(112, usable * 0.27),
@@ -172,8 +171,8 @@ export function spaceSectorOrbitLayout(
     );
   const minHeight = 2 * radius + diameter + 64,
     stageHeight = Math.max(height, minHeight);
-  const centerX = width / 2 + (hand === "left" ? 8 : -8),
-    baseY = stageHeight - radius - diameter / 2 - 8;
+  const centerX = width / 2,
+    baseY = stageHeight / 2;
   const obstacle = {
     x: hand === "left" ? 8 : width - 72,
     y: stageHeight + navigationBottomOffset - 148,

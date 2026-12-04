@@ -97,3 +97,14 @@ No SQL, migraciones, cambios de API, producción, pilotos, puertos ajenos ni con
 - Sin diferencias en `spaceOperations`, `operationRepository`, `operationStore` ni `horizonData`: motores y datos conservados. Se mantienen los imports diferidos, precarga y caché.
 - Verificación actual: TypeScript móvil y 67 pruebas dirigidas correctas, con navegación renderizada, cambio de contexto, guardado, GO VISUAL, incidencias antiguas y órbitas anteriores. Se corrigió una expectativa histórica de diez renglones: los rótulos ya aprobados contienen once, incluido «Incidencias / Soluciones».
 - La prueba física en iPhone de esta nueva distribución sigue pendiente. Las medidas HTTP anteriores son históricas del incremento previo; no certifican esta interfaz ni sustituyen mediciones del dispositivo.
+
+## Continuación 05/12: transiciones, lectura orbital y cambio de representación
+
+- La carga de sectores, repositorio, pantallas diferidas y visor reutiliza exactamente SpaceLoadingState y GoRotatingGlobe. Las actualizaciones de navegación usan transiciones React; el planeta sigue la espera real, sin temporizadores mínimos. Las pantallas ya disponibles no esperan a que termine una animación.
+- Icono superior pequeño y más superficie para el nombre. Tipografía común medida, palabras completas y círculo centrado en el área útil, en lugar de pegado al borde inferior. No se mueve el lateral ni la posición guardada de los flotantes.
+- Causa de la regresión: SectorSpatialView conectaba onRoom del plano con la creación de incidencia; la pantalla anterior lo conectaba a entrar en esa estancia del visor. Se restaura ese recorrido y se reutiliza un selector 2D/3D en la barra compacta y en la entrada anterior.
+- El visor se conserva montado, oculto y pausado mientras se muestra el plano; se retienen cámara, vivienda, estancia e incidencias al volver a 3D. La estancia actual viaja como contexto por el mismo puente, sin crear anclajes nuevos ni cambiar los existentes.
+- Pruebas renderizadas incluyen espera diferida real mediante fixture, desaparición inmediata del planeta al resolver, cambio 2D→3D→2D, visor sin remontaje y eventos de selección de superficie/incidencia. El fixture no se presenta como renderizado WebGL físico.
+- Pendiente de comprobación en iPhone: lectura de los nueve nombres en cada tamaño, fluidez de las transiciones y conservación de la cámara real del WebView. No se afirma medición física ni precisión métrica.
+
+Verificación dirigida de esta continuación: TypeScript móvil correcto y 79 pruebas correctas (incluidas las 300 combinaciones geométricas), sin migraciones, consumos externos ni cambios en los motores o datos del repositorio. La aceptación táctil/WebGL y la lectura física en iPhone permanecen pendientes.

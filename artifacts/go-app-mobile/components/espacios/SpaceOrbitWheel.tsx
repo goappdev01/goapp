@@ -183,35 +183,25 @@ export function SpaceOrbitWheel({
               elevation: 3,
               alignItems: "center",
               justifyContent: "center",
-              paddingHorizontal: 3 * visualScale,
-              paddingBottom: isSector ? 6 : 0,
-              gap: 2 * visualScale,
+              paddingHorizontal: 2 * visualScale,
+              paddingTop: 16 * visualScale,
+              paddingBottom: 3 * visualScale,
             }}
           >
             <Feather
               name={action.icon}
               size={
-                (isSector
-                  ? diameter >= 80
-                    ? 20
-                    : 18
-                  : isCapture
-                    ? diameter / visualScale >= 70
-                      ? 24
-                      : 21
-                    : diameter >= 80
-                      ? 27
-                      : 23) * visualScale
+                Math.max(12, Math.min(16, (diameter / visualScale) * 0.16)) *
+                visualScale
               }
+              style={{ position: "absolute", top: 6 * visualScale }}
               color={isSector ? (action.color ?? "#17365f") : "#17365f"}
             />
             <SpaceOrbitLabel
               label={action.label}
               {...typography}
               base={typography.base * visualScale}
-              fontSize={
-                typography.fontSize * visualScale * (isSector ? 0.96 : 1)
-              }
+              fontSize={typography.fontSize * visualScale}
               onMeasure={(word, width) =>
                 typography.onMeasure(word, width / visualScale)
               }

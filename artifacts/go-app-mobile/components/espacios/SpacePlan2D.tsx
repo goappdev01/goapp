@@ -5,7 +5,7 @@ import { ROOM_LABELS } from "./rooms";
 import { incidentPresentation, INCIDENT_MARKER_SCALE } from './incidentPresentation';
 import type { RoomId, SpaceIncident } from "./spatialTypes";
 
-type Props = { title?: string; incidents: SpaceIncident[]; onRoom: (room: RoomId) => void; onIncident: (incident: SpaceIncident) => void };
+type Props = { selectedRoom?: RoomId | null; title?: string; incidents: SpaceIncident[]; onRoom: (room: RoomId) => void; onIncident: (incident: SpaceIncident) => void };
 type RoomRect = { id: RoomId; x: number; z: number; width: number; depth: number; area: number; fill: string };
 
 /** Coordinates use the same metre-based X/Z axes as the DEMO 3D geometry. */
@@ -18,7 +18,7 @@ export const PLAN_ROOMS: readonly RoomRect[] = [
   { id: "terraza", x: 0, z: 7, width: 4, depth: 3, area: 12, fill: "#215954" },
 ] as const;
 
-export function SpacePlan2D({ title = "Plano DEMO · Casa 88 m²", incidents, onRoom, onIncident }: Props) {
+export function SpacePlan2D({ title = "Plano DEMO · Casa 88 m²", incidents, onRoom, onIncident, selectedRoom }: Props) {
   const [pressedRoom, setPressedRoom] = useState<RoomId | null>(null);
   const [pressedIncident, setPressedIncident] = useState<string | null>(null);
   const roomPress = (room: RoomId) => ({
@@ -31,7 +31,7 @@ export function SpacePlan2D({ title = "Plano DEMO · Casa 88 m²", incidents, on
       <Svg width="100%" height="100%" viewBox="-0.55 -0.55 13.1 11.1" preserveAspectRatio="xMidYMid meet">
         {PLAN_ROOMS.map(room => <React.Fragment key={room.id}>
           <Rect x={room.x} y={room.z} width={room.width} height={room.depth}
-            fill={pressedRoom === room.id ? "#4e8fc3" : room.fill}
+            fill={pressedRoom === room.id || selectedRoom === room.id ? "#4e8fc3" : room.fill}
             stroke="#CEE8FF" strokeWidth={0.085} {...roomPress(room.id)} />
           <SvgText x={room.x + room.width / 2} y={room.z + room.depth / 2 - 0.08}
             textAnchor="middle" fill="#FFFFFF" fontSize={room.width < 3 ? 0.25 : 0.34} fontWeight="bold"

@@ -37,11 +37,10 @@ test('orbit labels use complete words on deliberate lines and Calendar has its o
   for(const action of SPACE_ORBIT_ACTIONS){const lines=spaceOrbitLabelLines(action.label);
     assert.equal(lines.join(' '),action.label);assert.ok(lines.length<=2);assert.ok(lines.every(line=>!line.includes(' ')||line.startsWith('/ ')));}
 });
-test('the circle uses the lower floor and keeps a usable part of each orbit beside either floating pair',()=>{
+test('the circle is centred in the available surface and keeps each orbit usable beside either floating pair',()=>{
   for(const width of [320,390,430])for(const height of [420,600,900]){
     const layout=spaceOrbitLayout(width,height),floor=Math.max(height,layout.minHeight);
-    assert.ok(Math.abs(Math.max(...spaceOrbitPositions(width,height).map(p=>p.y+layout.diameter/2))-(floor-16))<1e-6,
-      'floating controls must not create a full-width 116px exclusion strip');
+    assert.equal(layout.centerY,floor/2,"centre in the real working surface, without a full-width float exclusion strip");
     for(const side of ['left','right']){
       const rect={x:side==='left'?8:width-72,y:floor-138,width:64,height:138};
       for(const station of spaceOrbitPositions(width,height)){
