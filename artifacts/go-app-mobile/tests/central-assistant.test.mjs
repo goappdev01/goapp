@@ -179,3 +179,29 @@ test('structured selection is opt-in remembered, account-scoped and survives pro
  const other=f.model('B');await other.restore();assert.equal(other.bookingContext,undefined);f.setResponse(async()=>{throw Error('Sin red');});await assert.rejects(()=>reopened.respond('Corte'),/Sin red/);assert.equal(reopened.bookingContext.requested.date,'2026-12-02');assert.equal(reopened.proposal,null);
  const privateSession=f.model('C');await privateSession.restore();privateSession.setConsent(true);f.setResponse(async()=>({answer:'Propuesta',bookingContext:bookingContext()}));await privateSession.respond('Reserva');await idle();assert.equal(f.disk.has(privateSession.key),false);
 });
+
+test('automatic dialogue reads once and recognition cannot confirm a reservation', async () => {
+ const f=fixture(),model=f.model('dialogue');
+ await model.restore();
+ model.setConsent(true);
+ const proposal={id:'11111111-1111-4111-8111-111111111111',summary:{business:'Local fixture',services:['Corte'],startsAt:'2026-12-02T09:00:00Z',endsAt:'2026-12-02T09:30:00Z',total:12,currency:'EUR',timezone:'Europe/Madrid'}};
+ let confirmations=0;
+ f.deps.confirm=async()=>{confirmations++;return{bookingId:'saved',status:'PENDING'};};
+ f.setResponse(async()=>({answer:'Revisa la propuesta',proposal}));
+ const result=await model.respond('Una cita',{voiceDialogue:true});
+ assert.deepEqual(f.spoken,[]);
+ const speaking=model.playDialogueResponse(result.answer);
+ assert.deepEqual(f.spoken,['Revisa la propuesta']);
+ f.speechCallbacks[0].onDone();
+ assert.equal(await speaking,true);
+ assert.match((await model.respond('Sí, confirmo',{voiceDialogue:true})).answer,/botón de confirmación/);
+ assert.equal(f.sent.length,1);
+ assert.equal(confirmations,0);
+ assert.equal(model.proposal.id,proposal.id);
+ const interrupted=model.playDialogueResponse('Interrumpida');
+ model.interrupt();
+ f.speechCallbacks[1].onDone();
+ assert.equal(await interrupted,false);
+ await model.confirmProposal();
+ assert.equal(confirmations,1);
+});

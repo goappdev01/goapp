@@ -26,6 +26,7 @@ export function centralConversationFor(userId:string,locale="es-ES"){
   const existing=conversations.get(userId);if(existing){existing.locale=locale;return existing.model;}
   const state={locale,speechEpoch:0,spaceIncidentId:null as string|null,spaceWorkspace:false,boardId:null as string|null,model:null as unknown as CentralConversation};
   const timed=createDeviceSpeechAudio();
+  let stopping: Promise<void> | undefined;
   state.model=new CentralConversation(userId,{
     read:key=>AsyncStorage.getItem(key),write:(key,value)=>AsyncStorage.setItem(key,value),remove:key=>AsyncStorage.removeItem(key),
     respond:(messages,signal)=>centralAssistantApi<CentralReply>(userId,"/respond",{messages,requestId:globalThis.crypto?.randomUUID?.(),timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone,consent:true,
@@ -70,15 +71,18 @@ export function centralConversationFor(userId:string,locale="es-ES"){
               const active = phrases.findLastIndex(phrase => phrase.offset <= startAt + charIndex);
               if (active >= 0) onReading({phrases,active});
             },
-            onDone:()=>finish(onDone),onStopped:()=>finish(onDone),onError:()=>finish(onError)});
+            onDone:()=>finish(onDone),onStopped:()=>finish(onError),onError:()=>finish(onError)});
         })).catch(()=>finish(onError));
     },
     stop:()=>{
       state.speechEpoch++;
-      if (speechOwner !== userId) return;
+      if (speechOwner !== userId) return stopping;
       speechOwner = null;
       const stopped=timed?.stop().catch(()=>{});
-      void runSpeechOperation(async()=>{await stopped;await Speech.stop();}).catch(()=>{});
+      stopping = runSpeechOperation(async()=>{await stopped;await Speech.stop();});
+      const currentStop = stopping;
+      void currentStop.catch(()=>{}).then(()=>{if(stopping===currentStop)stopping=undefined;});
+      return currentStop;
     },
     timedSpeech:!!timed,
     pause:()=>{const epoch=state.speechEpoch;return runSpeechOperation(async()=>{

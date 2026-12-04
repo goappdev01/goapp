@@ -192,3 +192,24 @@ test('central landscape and keyboard keep a short mirrored dock, hide the expand
   const gear=nodes(tree).find(node=>node.props.testID==='central-ai-settings-toggle');assert.ok(gear.props.style.width>=56);assert.equal(gear.props.accessibilityState.expanded,true);gear.props.onPress();tree=f.render();assert.equal(nodes(tree).some(node=>node.props.testID==='central-ai-settings-panel'),false);
  }
 });
+
+test('the golden GO starts a native dialogue on presentation, interrupts a reply and has a separate end control', () => {
+ const events=[];
+ const f=fixture();
+ f.props.listenRequest=99;
+ f.props.consultation={...f.props.consultation,compactConversation:true,voiceEnabled:true,voiceDialogue:{
+  state:{phase:'idle'},start:()=>events.push('start'),interrupt:()=>events.push('interrupt'),stop:()=>events.push('end'),
+ }};
+ let tree=f.render();
+ tree.props.onShow();
+ tree.props.onShow();
+ assert.deepEqual(events,['start']);
+ assert.equal(f.voiceStarts,0);
+ f.props.consultation.voiceDialogue.state={phase:'speaking'};
+ tree=f.render();
+ nodes(tree).find(n=>n.props.accessibilityLabel==='Interrumpir y volver a escuchar').props.onPress();
+ nodes(tree).find(n=>n.props.testID==='central-ai-end-dialogue').props.onPress();
+ input(tree).props.onFocus();
+ assert.deepEqual(events,['start','interrupt','end','end']);
+ assert.ok(input(tree).props.editable);
+});
