@@ -1,3 +1,4 @@
+import {SpaceSolutionsHeading} from './SpaceSingleLineText';
 import {useSpaceGoActivity} from '@/hooks/useSpaceGoActivity';
 import {SpaceIncidentStages,incidentStage,type IncidentStage} from './SpaceIncidentStages';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -860,7 +861,7 @@ export function GoEspaciosScreen() {
 
     <Modal visible={listOpen} animationType="slide" onRequestClose={() => { setListOpen(false); }}>
       <View style={[styles.screen, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
-        <View style={styles.header}><Text style={styles.title}>Incidencias / Soluciones</Text></View>
+        <View style={styles.header}><SpaceSolutionsHeading/></View>
         <SpaceIncidentStages statuses={incidents.map(row=>row.status)} value={stageFilter} onChange={setStageFilter}/>
         <TextInput accessibilityLabel="Buscar incidencias" placeholder="Buscar por número, estancia o texto"
           placeholderTextColor="#607b91" value={search} onChangeText={setSearch} style={[styles.input, { marginHorizontal: 16 }]} />

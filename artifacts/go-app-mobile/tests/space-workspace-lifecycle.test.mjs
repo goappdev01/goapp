@@ -66,6 +66,7 @@ const imports = {
   'expo-router':{router:{push:()=>{}}},
   '@/hooks/useSpaceGoActivity':{useSpaceGoActivity:()=>{}},
   './incidentPresentation':evaluate('components/espacios/incidentPresentation.ts'),
+  './SpaceSingleLineText':{SpaceSolutionsHeading:()=>React.createElement(rn.Text,null,'Incidencias / Soluciones')},
   './SpaceIncidentStages':{SpaceIncidentStages:()=>null,incidentStage:status=>status==='resuelta'?'solved':['asignada','en_proceso'].includes(status)?'active':'pending'},
   '../solutions/IncidentSolutionsPanel':{IncidentSolutionsPanel:props=>React.createElement(rn.View,{...props,testID:'space-solutions-panel'})},
   './SpaceFloatingNavigation': { SpaceFloatingNavigation: props => React.createElement(rn.View, { testID: 'navigation', ...props }) },

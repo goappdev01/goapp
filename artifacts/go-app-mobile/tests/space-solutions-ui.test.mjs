@@ -8,7 +8,7 @@ import {createSolutionRepository} from '../lib/solutions/solutionRepository.ts';
 import {incidentPresentation} from '../components/espacios/incidentPresentation.ts';
 const require=createRequire(import.meta.url);
 const {React,createRoot,document:dom,evaluate,rn}=require('./helpers/react-lifecycle.cjs');
-async function fixture({statusOperation}={}){
+async function fixture({statusOperation,hand='right'}={}){
  const records=new Map(),data=new Map(),calls={status:[],closed:0,exited:0,ai:[],actions:[],alerts:[],dismiss:0};
  const scope={userId:'owner',organizationId:null,spaceId:'salon',incidentId:'incident',versionId:'hybrid-original'};
  const storage={getItem:async k=>data.get(k)??null,setItem:async(k,v)=>{data.set(k,v);}};
@@ -24,9 +24,10 @@ async function fixture({statusOperation}={}){
   '@/hooks/useGoNoteKeyboard':{useGoNoteKeyboard:()=>({visible:shown,dismissing:false,isActive:()=>shown,dismiss:async()=>{calls.dismiss++;shown=false;render();return true;}})},
   '@/lib/centralConsultationDraft':{stageCentralConsultationDraft:(...args)=>calls.ai.push(args)},'@/lib/goModuleHandoff':handoff,
   '@/lib/goLogStore':{readGoLog:async()=>rows,subscribeGoLog:fn=>{logListener=fn;return()=>{};},getGoLogSnapshot:()=>rows},
+  '../espacios/SpaceSingleLineText':{SpaceSolutionsHeading:()=>React.createElement(natives.Text,null,'Incidencias / Soluciones')},
   '../espacios/SpaceOrbitWheel':{SpaceOrbitWheel:props=>React.createElement(natives.View,{...props,testID:props.testPrefix})},
   '../notes/GoShoppingNote':{GoShoppingNote:natives.View},'@/lib/shoppingNoteStore':{openShoppingView:async()=>({entry:null}),runShoppingOperation:async()=>{throw Error('No shopping operation expected');}},
-  '@/lib/solutions/goSolutionCommercial':commercial,'../ui/GoPressable':{GoPressable},'../ui/GoNavigationHand':{GoNavigationHand:React.createContext('right')},
+  '@/lib/solutions/goSolutionCommercial':commercial,'../ui/GoPressable':{GoPressable},'../ui/GoNavigationHand':{GoNavigationHand:React.createContext(hand)},
   '../espacios/SpaceFloatingNavigation':{SpaceFloatingNavigation:props=>React.createElement(natives.View,{...props,testID:'navigation'})},
   '../espacios/SpaceChoicePicker':{SpaceChoicePicker:native('Picker')},'../espacios/SpaceDateControl':{SpaceDateControl:native('Date')},
   '../espacios/incidentPresentation':{incidentPresentation},'@/lib/authSession':{captureAuthIdentity:async()=>({userId:identity})},
@@ -88,4 +89,21 @@ test('safe close does not add confirmation, but an unsaved proposal is protected
  await f.settle(()=>f.get('solution-orbit').onAction('manual'));await f.settle(()=>f.text('Nombre de la solución').onChangeText('Conservar'));
  await f.settle(()=>f.get('navigation').onBack());assert.equal(f.calls.alerts.length,1);await f.settle(()=>f.calls.alerts.at(-1).buttons[0].onPress());
  assert.equal(f.text('Nombre de la solución').value,'Conservar');await f.close();
+});
+
+test('resource controls keep their save flow and stay on the free side for either hand',async()=>{
+ for(const hand of ['right','left']){
+  const f=await fixture({hand});await f.propose();await f.settle(()=>f.get('solution-orbit').onAction('materials'));
+  const footer=Object.assign({},...f.get('solution-resources-actions').style);
+  assert.equal(footer[hand==='right'?'paddingRight':'paddingLeft'],96);assert.equal(footer[hand==='right'?'paddingLeft':'paddingRight'],16);
+  await f.settle(()=>f.get('solution-resource-new').onPress());
+  const saveFooter=Object.assign({},...f.get('solution-resource-save').style);assert.equal(saveFooter[hand==='right'?'paddingRight':'paddingLeft'],96);
+  await f.settle(()=>f.text('Nombre del recurso').onChangeText('Material comprobado'));
+  await f.settle(f.keyboard);
+  const done=Object.assign({},...f.get('solution-keyboard-done').style({pressed:false}).flat(Infinity));assert.equal(done[hand==='right'?'marginRight':'marginLeft'],96);
+  await f.settle(()=>f.get('solution-keyboard-done').onPress());
+  await f.settle(()=>f.button('Guardar recurso').onPress());
+  assert.equal((await f.repository.load(f.scope)).proposals[0].resources[0].name,'Material comprobado');
+  assert.ok(f.get('solution-orbit'));await f.close();
+ }
 });

@@ -1,3 +1,4 @@
+import {SpaceSolutionsHeading} from '../espacios/SpaceSingleLineText';
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Linking, Modal, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -188,14 +189,15 @@ export function IncidentSolutionsPanel({ scope, incident, onStatus, onClose, onE
     <Text style={styles.label}>{label}</Text><TextInput accessibilityLabel={label} value={value} onChangeText={change} editable={!busy}
       multiline={multiline} maxLength={multiline ? 6000 : 500} placeholderTextColor="#607b91" style={[styles.input, multiline && { minHeight: 86, textAlignVertical: 'top' }]} /></View>;
   const state = incidentPresentation(incident.status);
+  const cardStyle=page==='materials'?[styles.card,styles.resourceCard]:styles.card;
   return <Modal visible animationType="slide" onRequestClose={() => { void back(); }}>
     {shoppingOpen&&<GoShoppingNote visible scope={{userId:scope.userId,context:'live:ADMIN'}} ready={ready} handedness={hand}
       initialListId={shoppingId} onClose={()=>setShoppingOpen(false)}/>}
     <KeyboardAvoidingView style={[styles.screen, { paddingTop: insets.top + 12, paddingBottom: insets.bottom }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <View style={styles.header}><Text accessibilityRole="header" style={styles.title}>Incidencias / Soluciones</Text>
+      <View style={styles.header}><SpaceSolutionsHeading />
         <Text style={styles.subtitle}>{incident.title}</Text><Text style={{ color: state.color, fontWeight: '700' }}>{state.label}</Text></View>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', padding: 16, gap: 12, paddingBottom: 16 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, justifyContent: page==='materials'||page==='resource'?'flex-start':'flex-end', padding: 16, gap: page==='materials'||page==='resource'?8:12, paddingBottom: page==='materials'||page==='resource'?12:16 }}>
         {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
         {!!notice && <Text accessibilityLiveRegion="polite" style={styles.note}>{notice}</Text>}
         {!ready && !error && <Text accessibilityLiveRegion="polite" style={styles.note}>Abriendo soluciones…</Text>}
@@ -209,25 +211,25 @@ export function IncidentSolutionsPanel({ scope, incident, onStatus, onClose, onE
               {action('Elegir',select,'solution-select')}{action('Editar',()=>edit(p))}{action('Ejecutar GO',()=>setPage('execute'),'solution-execute')}
             </View></>}
           </View>)}
-          <SpaceOrbitWheel variant="context" testPrefix="solution-orbit" busy={!ready||busy}
+          <View style={{marginHorizontal:-16}}><SpaceOrbitWheel variant="context" testPrefix="solution-orbit" busy={!ready||busy}
             actions={[{id:'manual',label:'Proponer',icon:'edit-3'},{id:'execute',label:'Ejecutar GO',icon:'send'},{id:'materials',label:'Materiales',icon:'shopping-bag'},{id:'tracking',label:'Seguimiento',icon:'activity'}]}
             onAction={id=>{if(id==='manual')edit();else if(id==='execute')setPage('execute');else if(id==='materials')setPage('materials');else setPage('tracking');}}
-            onGoAi={()=>{void askAi();}} />
+            onGoAi={()=>{void askAi();}} /></View>
           <View style={[styles.dock,hand==='left'?{paddingLeft:80}:{paddingRight:80}]}>
             {file?.selectedId&&incident.status!=='resuelta'&&action('Confirmar resolución',resolve,'solution-resolve')}
             <View style={styles.row}>{onGoToPoint&&action('Ir al punto',onGoToPoint)}{onEditIncident&&action('Editar incidencia',onEditIncident)}</View>
           </View>
         </>}
         {page==='materials'&&<>
-                    {active && <View style={styles.card}>
+                    {active && <View style={cardStyle}>
             <Text style={styles.subtitle}>Recursos · {active.title}</Text>
-            {active.resources.map(r => <View key={r.id} style={styles.card}>
+            {active.resources.map(r => <View key={r.id} style={cardStyle}>
               <Text style={styles.label}>{({ material: 'Material', tool: 'Herramienta', professional: 'Profesional' })[r.kind]} · {r.name}</Text>
               <Text style={styles.text}>{r.quantity} {r.unit} · {r.requirements}</Text>
               {r.kind === 'material' && action('Comparar proveedores', () => { setResourceId(r.id); setProduct(r.name); setRequirements(r.requirements); setQuantity('1'); setSupplier(''); setPrice(''); setShipping(''); setUrl(''); setSource(''); setAvailability(''); setDelivery(''); setAffiliate(false); setPage('offer'); })}
               {active.offers.filter(o => o.resourceId === r.id).map(o => {
                 const total = offerTotal(o), chosen = active.selectedOfferIds.includes(o.id);
-                return <View key={o.id} style={styles.card}>
+                return <View key={o.id} style={cardStyle}>
                   <Text style={styles.subtitle}>{o.product} · {o.supplier}</Text>
                   <Text style={styles.text}>{o.characteristics} · Cantidad {o.quantity}</Text>
                   <Text style={styles.text}>Unidad {money(o.unitPrice, o.currency)} · Productos {money(total.subtotal, o.currency)}</Text>
@@ -247,9 +249,6 @@ export function IncidentSolutionsPanel({ scope, incident, onStatus, onClose, onE
           </View>}
 
           {!active&&<Text style={styles.note}>Añade o elige una solución.</Text>}
-          {active&&action('Preparar en GO Compras',()=>{setActionKind('purchase');setPage('execute');},'solution-shopping')}
-          {action('Mis proveedores',()=>{setEditingId(null);setPage('providers');})}
-          {active&&action('Añadir recurso',()=>{setResourceName('');setRequirements('');setQuantity('1');setUnit('unidad');setPage('resource');},'solution-resource-new')}
         </>}
         {page==='execute'&&<>
           {active&&<Text style={styles.subtitle}>{active.title}</Text>}
@@ -269,7 +268,7 @@ export function IncidentSolutionsPanel({ scope, incident, onStatus, onClose, onE
           <View style={[styles.dock,hand==='left'?{paddingLeft:80}:{paddingRight:80}]}>{action(actionKind==='purchase'?'Abrir GO Compras':'Continuar en GO',()=>executeGo(),'solution-go-open')}{actionKind==='purchase'&&action('Solicitar compra con GO',()=>executeGo(true),'solution-purchase-request')}</View>
         </>}
         {page==='tracking'&&<>
-          {actions.map(row=><View key={row.id} style={styles.card}>
+          {actions.map(row=><View key={row.id} style={cardStyle}>
             <Text style={styles.subtitle}>{row.intentLabel||'GO'} · {row.contactName||'Mi cuenta'}</Text>
             <Text style={styles.text}>{row.assignedTo||'Responsable por concretar'} · {row.dateISO?row.dateISO.split('-').reverse().join('/'):'Fecha por concretar'}</Text>
             <Text style={styles.note}>{row.deleted?'Retirado':row.estado==='rechazado'?'Cancelado':row.moduleOrigin?.evidence==='channel_opened'?'Canal abierto · envío sin confirmar':row.moduleOrigin?.evidence==='scheduled'?'Programado en GO':'Guardado en GO'} · {row.estado}</Text>
@@ -291,10 +290,7 @@ export function IncidentSolutionsPanel({ scope, incident, onStatus, onClose, onE
             options={[{ value: 'material', label: 'Material' }, { value: 'tool', label: 'Herramienta' }, { value: 'professional', label: 'Profesional' }]} />
           {input('Nombre del recurso', resourceName, setResourceName)}{input('Características necesarias', requirements, setRequirements, true)}
           <View style={styles.row}><View style={{ flex: 1 }}>{input('Cantidad', quantity, setQuantity)}</View><View style={{ flex: 1 }}>{input('Unidad', unit, setUnit)}</View></View>
-          {action('Guardar recurso', () => run(async () => {
-            const n = Number(quantity.replace(',', '.')); if (!resourceName.trim() || !Number.isFinite(n) || n <= 0) throw Error('Revisa el recurso y la cantidad.');
-            await updateProposal({ ...active, resources: [...active.resources, { id: solutionId(), kind: resourceKind, name: resourceName.trim(), requirements: requirements.trim(), quantity: n, unit: unit.trim() }] }); setPage('solutions');
-          }))}
+
         </>}
         {page === 'offer' && active && <>
           <Text style={styles.subtitle}>Comparar · {active.resources.find(r => r.id === resourceId)?.name}</Text>
@@ -319,7 +315,7 @@ export function IncidentSolutionsPanel({ scope, incident, onStatus, onClose, onE
         {page === 'providers' && <>
           <Text style={styles.subtitle}>Mis proveedores habituales</Text>
           {input('Buscar proveedor', providerSearch, setProviderSearch)}
-          {providers.filter(p => p.name.toLocaleLowerCase('es').includes(providerSearch.toLocaleLowerCase('es'))).map(p => <View key={p.id} style={styles.card}>
+          {providers.filter(p => p.name.toLocaleLowerCase('es').includes(providerSearch.toLocaleLowerCase('es'))).map(p => <View key={p.id} style={cardStyle}>
             <Text style={styles.label}>{p.name}</Text><Text style={styles.text}>{p.website}</Text><Text style={styles.note}>{p.preferences}</Text>
             {p.website && action('Abrir web del proveedor', () => run(async () => { await Linking.openURL(safeCommercialUrl(p.website!)); }))}
             {action('Editar proveedor', () => { setEditingId(p.id); setProviderName(p.name); setWebsite(p.website ?? ''); setPreferences(p.preferences); })}
@@ -331,7 +327,18 @@ export function IncidentSolutionsPanel({ scope, incident, onStatus, onClose, onE
           }), 'solution-provider-save')}
         </>}
       </ScrollView>
-      {keyboard.visible&&<GoPressable testID="solution-keyboard-done" busy={keyboard.dismissing} onPress={async()=>{if(!await keyboard.dismiss())setError('No se pudo ocultar el teclado. Puedes reintentar.');}} style={[styles.button,{marginHorizontal:16,marginBottom:8}]}><Text style={styles.buttonText}>Listo · ocultar teclado</Text></GoPressable>}
+      {page==='resource'&&active&&<View testID="solution-resource-save" style={[styles.resourceActions,hand==='left'?{paddingLeft:96,paddingRight:16}:{paddingLeft:16,paddingRight:96}]}>
+        {action('Guardar recurso', () => run(async () => {
+            const n = Number(quantity.replace(',', '.')); if (!resourceName.trim() || !Number.isFinite(n) || n <= 0) throw Error('Revisa el recurso y la cantidad.');
+            await updateProposal({ ...active, resources: [...active.resources, { id: solutionId(), kind: resourceKind, name: resourceName.trim(), requirements: requirements.trim(), quantity: n, unit: unit.trim() }] }); setPage('solutions');
+          }))}
+      </View>}
+      {page==='materials'&&<View testID="solution-resources-actions" style={[styles.resourceActions,hand==='left'?{paddingLeft:96,paddingRight:16}:{paddingLeft:16,paddingRight:96}]}>
+          {active&&action('Preparar en GO Compras',()=>{setActionKind('purchase');setPage('execute');},'solution-shopping')}
+          {action('Mis proveedores',()=>{setEditingId(null);setPage('providers');})}
+          {active&&action('Añadir recurso',()=>{setResourceName('');setRequirements('');setQuantity('1');setUnit('unidad');setPage('resource');},'solution-resource-new')}
+      </View>}
+      {keyboard.visible&&<GoPressable testID="solution-keyboard-done" busy={keyboard.dismissing} onPress={async()=>{if(!await keyboard.dismiss())setError('No se pudo ocultar el teclado. Puedes reintentar.');}} style={[styles.button,{marginHorizontal:16,marginBottom:8},(page==='materials'||page==='resource')&&(hand==='left'?{marginLeft:96}:{marginRight:96})]}><Text style={styles.buttonText}>Listo · ocultar teclado</Text></GoPressable>}
       <SpaceFloatingNavigation keyboardDismiss={false} screenKey="solutions" disabled={busy} onBack={() => { void back(); }} onExit={() => { if (keyboard.isActive()) {void keyboard.dismiss();return;} if (!busy) void mayDiscard().then(ok => { if (ok) onExit(); }); }} />
     </KeyboardAvoidingView>
   </Modal>;
@@ -342,6 +349,8 @@ const styles = StyleSheet.create({
   text: { color: '#213b54', fontSize: 15 }, note: { color: '#4d677c', fontSize: 13 }, label: { color: '#17365f', fontWeight: '700', fontSize: 14 },
   error: { color: '#b32638', fontSize: 15 }, card: { padding: 12, gap: 9, backgroundColor: '#f5faff', borderRadius: 12, borderWidth: 1, borderColor: '#d3e2ef' },
   input: { borderWidth: 1, borderColor: '#c4d6e5', borderRadius: 10, padding: 10, minHeight: 48, color: '#17365f', backgroundColor: '#fff', fontSize: 15 },
+  resourceCard: { padding:10,gap:6 },
+  resourceActions: { gap:8,paddingTop:4,paddingBottom:8,backgroundColor:'#fff' },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, dock: { gap: 8 },
   button: { minHeight: 46, paddingVertical: 11, paddingHorizontal: 13, backgroundColor: '#e5f1fc', borderColor: '#b3d2ee', borderWidth: 1, borderRadius: 11, justifyContent: 'center', alignItems: 'center' },
   buttonText: { color: '#17365f', fontSize: 15, fontWeight: '700', textAlign: 'center' },

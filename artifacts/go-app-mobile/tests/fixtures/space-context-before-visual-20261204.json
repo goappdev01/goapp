@@ -1,0 +1,59 @@
+{
+  "sha": "d02fba9930ad2e4e0a01a666150badea33ff3d0d",
+  "cases": [
+    {
+      "width": 320,
+      "diameter": 60.48,
+      "radius": 105.76,
+      "goDiameter": 96,
+      "centerX": 144,
+      "centerY": 144,
+      "minHeight": 288
+    },
+    {
+      "width": 360,
+      "diameter": 68.88,
+      "radius": 115,
+      "goDiameter": 96,
+      "centerX": 164,
+      "centerY": 157.44,
+      "minHeight": 314.88
+    },
+    {
+      "width": 375,
+      "diameter": 72.03,
+      "radius": 115,
+      "goDiameter": 96,
+      "centerX": 171.5,
+      "centerY": 159.015,
+      "minHeight": 318.03
+    },
+    {
+      "width": 390,
+      "diameter": 75.17999999999999,
+      "radius": 115,
+      "goDiameter": 96,
+      "centerX": 179,
+      "centerY": 160.59,
+      "minHeight": 321.18
+    },
+    {
+      "width": 414,
+      "diameter": 80,
+      "radius": 115,
+      "goDiameter": 96,
+      "centerX": 191,
+      "centerY": 163,
+      "minHeight": 326
+    },
+    {
+      "width": 430,
+      "diameter": 80,
+      "radius": 115,
+      "goDiameter": 96,
+      "centerX": 199,
+      "centerY": 163,
+      "minHeight": 326
+    }
+  ]
+}

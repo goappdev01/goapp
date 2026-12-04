@@ -82,6 +82,12 @@ export function spaceCaptureOrbitPositions(width: number, count: number = SPACE_
 
 /** Compact circle for contextual actions. Existing landing/capture geometry stays unchanged. */
 export function spaceContextOrbitLayout(width:number,count:number) {
-  const diameter=Math.min(80,Math.max(58,width*.21)),radius=Math.min(115,Math.max(86,(width-diameter-16)/2));
-  return {diameter,radius,goDiameter:Math.min(96,2*(radius-diameter/2-5)),centerX:width/2,centerY:radius+diameter/2+8,minHeight:2*radius+diameter+16};
+  // The contextual wheel alone uses the full viewport; its previous inset was 16px per side.
+  const referenceWidth=Math.max(1,width-32);
+  const baseDiameter=Math.min(80,Math.max(58,referenceWidth*.21));
+  const baseRadius=Math.min(115,Math.max(86,(referenceWidth-baseDiameter-16)/2));
+  const baseGo=Math.min(96,2*(baseRadius-baseDiameter/2-5));
+  const scale=Math.min(1.2,Math.max(1,width-16)/(2*baseRadius+baseDiameter));
+  const diameter=baseDiameter*scale,radius=baseRadius*scale,goDiameter=baseGo*scale;
+  return {diameter,radius,goDiameter,scale,centerX:width/2,centerY:radius+diameter/2+8*scale,minHeight:(2*baseRadius+baseDiameter+16)*scale};
 }

@@ -1,3 +1,4 @@
+import {SpaceSolutionsHeading} from './SpaceSingleLineText';
 import { useSpaceGoActivity } from '@/hooks/useSpaceGoActivity';
 import { SpaceIncidentStages,incidentStage,type IncidentStage } from './SpaceIncidentStages';
 import { router } from 'expo-router';
@@ -1266,7 +1267,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
             <Text style={{ color: '#17365f', fontSize: 15, fontWeight: '700' }}>Tarifas y contratación</Text></Pressable>
         </View>
       </View> : capturePage === 'incidents' && selected ? <View style={{ flex: 1, gap: 8 }}>
-        <Text style={styles.heading}>Incidencias / Soluciones</Text>
+        <SpaceSolutionsHeading compact gearClearance={false}/>
         <SpaceIncidentStages statuses={modelIncidents.filter(row=>row.space_id===selected.id).map(row=>row.record.status)} value={stageFilter} onChange={setStageFilter}/><ScrollView testID="space-incidents-list" ref={pageScroll}
         onScroll={event => { scrollOffsets.current.incidents = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={100}
         onContentSizeChange={() => pageScroll.current?.scrollTo({ y: scrollOffsets.current.incidents ?? 0, animated: false })}
