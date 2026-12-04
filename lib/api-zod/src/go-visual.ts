@@ -28,8 +28,20 @@ export type GoVisualDocument = z.infer<typeof goVisualDocumentSchema>;
 export type GoVisualZone = GoVisualDocument["zones"][number];
 export type GoVisualGroup = GoVisualDocument["groups"][number];
 export type GoVisualSelection = { documentId: string; revision: number; zones: { zoneId: string; offerMembershipIds: string[] }[] };
-const selectionSchema = z.object({ documentId: id, revision: z.number().int().nonnegative(),
+export const goVisualSelectionSchema = z.object({ documentId: id, revision: z.number().int().nonnegative(),
   zones: z.array(z.object({ zoneId: id, offerMembershipIds: ids }).strict()).max(10000) }).strict();
+export const goVisualQuoteIntentSchema = z.object({
+  version: z.literal(1), documentId: id, documentRevision: z.number().int().nonnegative(),
+  catalogRevision: z.number().int().nonnegative(), scope: catalogStructureScopeSchema,
+  targets: goVisualSelectionSchema.shape.zones,
+  requiresCanonicalQuote: z.literal(true),
+}).strict().superRefine((intent, ctx) => {
+  if (new Set(intent.targets.map(target => target.zoneId)).size !== intent.targets.length)
+    ctx.addIssue({ code: "custom", path: ["targets"], message: "Destinos repetidos" });
+  if (!intent.targets.some(target => target.offerMembershipIds.length))
+    ctx.addIssue({ code: "custom", path: ["targets"], message: "Selección vacía" });
+});
+export type GoVisualQuoteIntent = z.infer<typeof goVisualQuoteIntentSchema>;
 const fail = (code: string): never => { throw Error(code); };
 
 const zoneGeometryCommandSchema = z.discriminatedUnion("operation", [
@@ -139,7 +151,7 @@ export function visualGroupOffers(doc: GoVisualDocument, roots: readonly string[
 export function inspectGoVisualSelection(doc: GoVisualDocument, input: unknown, catalog: CatalogStructure) {
   if (JSON.stringify(doc.scope) !== JSON.stringify(catalog.scope)) fail("VISUAL_SCOPE_MISMATCH");
   if (doc.catalogRevision !== catalog.revision) fail("VISUAL_CATALOG_STALE");
-  const selection = selectionSchema.parse(input);
+  const selection = goVisualSelectionSchema.parse(input);
   if (selection.documentId !== doc.id || selection.revision !== doc.revision) fail("VISUAL_SELECTION_STALE");
   if (new Set(selection.zones.map(z => z.zoneId)).size !== selection.zones.length) fail("VISUAL_ZONE_DUPLICATE");
   const byZone = new Map(selection.zones.map(z => [z.zoneId, z.offerMembershipIds]));
@@ -192,12 +204,12 @@ export function cloneGoVisualSelection(doc: GoVisualDocument, input: GoVisualSel
 }
 
 /** Requests carry individual targets so repeated services are never silently deduplicated by legacy APIs. */
-export function goVisualQuoteIntent(doc: GoVisualDocument, input: GoVisualSelection, catalog: CatalogStructure) {
+export function goVisualQuoteIntent(doc: GoVisualDocument, input: GoVisualSelection, catalog: CatalogStructure): GoVisualQuoteIntent {
   const check = inspectGoVisualSelection(doc, input, catalog);
   if (!check.readyForQuote) fail("VISUAL_SELECTION_INCOMPLETE");
   if (!check.selection.zones.some(z => z.offerMembershipIds.length)) fail("VISUAL_SELECTION_EMPTY");
-  return { version: 1 as const, documentId: doc.id, documentRevision: doc.revision, catalogRevision: doc.catalogRevision,
-    scope: doc.scope, targets: check.selection.zones, requiresCanonicalQuote: true as const };
+  return goVisualQuoteIntentSchema.parse({ version: 1, documentId: doc.id, documentRevision: doc.revision, catalogRevision: doc.catalogRevision,
+    scope: doc.scope, targets: check.selection.zones, requiresCanonicalQuote: true });
 }
 
 /** One option operation for every client/editor. Single-choice groups replace their previous option. */
