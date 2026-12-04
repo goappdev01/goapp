@@ -1,3 +1,7 @@
+import { compatibleIncident } from './incidentCompatibility';
+import {SpaceSolutionsHeading} from './SpaceSingleLineText';
+import {useSpaceGoActivity} from '@/hooks/useSpaceGoActivity';
+import {SpaceIncidentStages,incidentStage,type IncidentStage} from './SpaceIncidentStages';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Image, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet,
   Text, TextInput, View } from "react-native";
@@ -12,6 +16,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { formatISODate } from "@/lib/time";
 import { useAdminAccess } from "@/contexts/GoAdminAccessContext";
 import { useGoView } from "@/contexts/GoViewContext";
+import { IncidentSolutionsPanel } from '../solutions/IncidentSolutionsPanel';
+import { incidentPresentation } from './incidentPresentation';
 import SpaceScene from "./SpaceScene.dom";
 import { SpacePlan2D } from "./SpacePlan2D";
 import { SpaceDateControl } from "./SpaceDateControl";
@@ -29,7 +35,7 @@ import { updateCommercialDemo } from "./commercialDemoStore";
 import { ROOM_LABELS, ROOM_SPAWNS, ROOM_VIEW_YAW } from "./rooms";
 import { localSpaceIncidentRepository, nextIncidentNumber } from "./incidentRepository";
 import { cacheHostedMedia, deleteHostedMedia, ensureHostedDemoSpace, loadHostedIncidents, loadHostedReferences,
-  putHostedIncident, uploadHostedMedia, enableHostedSpaceConfig, disableHostedSpaceConfig } from "./goSpaceGateway";
+  putHostedIncident, subscribeSpaceIncidentUpdates, uploadHostedMedia, enableHostedSpaceConfig, disableHostedSpaceConfig } from "./goSpaceGateway";
 import { locateModelIncident } from "./goSpaceGateway";
 import { copySpaceMedia, deleteSpaceMedia, spaceMediaExists, spaceMediaUri } from "./localMediaStore";
 import { localSpaceReferenceStore } from "./spaceReferenceStore";
@@ -59,6 +65,8 @@ export function GoEspaciosScreen() {
   const [verified, setVerified] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [openingFailed, setOpeningFailed] = useState(false);
+  const [stageFilter,setStageFilter]=useState<IncidentStage|null>(null);
+  const [solutionIncidentId, setSolutionIncidentId] = useState<string | null>(null);
   const [incidents, setIncidents] = useState<SpaceIncident[]>([]);
   const [hostedSpaceId, setHostedSpaceId] = useState<string | null>(null);
   const [hostedError, setHostedError] = useState("");
@@ -149,6 +157,7 @@ export function GoEspaciosScreen() {
     setSelectedReferenceId(null);
     setNewAttachments([]); setRemovedAttachments([]); setMissingMediaIds([]);
     setListOpen(false); setDocumentsOpen(false); setNoticesOpen(false);
+    setStageFilter(null); setFilter(previous => ({ ...previous, status: "todas" }));
     setViewMode('landing'); setCaptureOpen(true); setCaptureLocation(null);
   }, [access.userId]);
 
@@ -257,7 +266,17 @@ export function GoEspaciosScreen() {
     void updateCommercialDemo(access.userId, current => ({ ...current,
       usage: { ...current.usage, visits: current.usage.visits + 1 } })).catch(() => {});
   }, [allowed, access.userId]);
+  useEffect(() => subscribeSpaceIncidentUpdates?.(update => {
+    if (update.userId !== access.userId || update.spaceId !== hostedSpaceId) return;
+    const record = update.incident.record as SpaceIncident;
+    if (record?.anchor?.homeId !== 'go-espacios-demo-home' || !record.id) return;
+    const previous = hostedRevisions.current.get(record.id) ?? -1;
+    if (previous > update.incident.revision) return;
+    hostedRevisions.current.set(record.id, update.incident.revision);
+    setIncidents(current => [record, ...current.filter(row => row.id !== record.id)]);
+  }), [access.userId, hostedSpaceId]);
   const filtered = useMemo(() => filterIncidents(incidents, { ...filter, text: search }), [incidents, filter, search]);
+  const visibleIncidents = useMemo(() => filtered.filter(item => !stageFilter || incidentStage(item.status) === stageFilter), [filtered, stageFilter]);
   const notices = useMemo(() => deriveSpaceNotices(incidents, today), [incidents, today]);
   const unread = notices.filter(notice => !readNoticeIds.includes(notice.id)).length;
   const counters = incidentCounters(incidents, today);
@@ -267,6 +286,7 @@ export function GoEspaciosScreen() {
   const selectedPhoto = photoReferences.find(item => item.attachment.id === selectedReferenceId) ?? photoReferences[0];
 
   const begin = (nextAnchor: SurfaceAnchor, incident: SpaceIncident | null = null) => {
+    incident = incident ? compatibleIncident(incident) : null;
     setAnchor(nextAnchor); setEditing(incident);
     setDetailsOpen(false);
     const active = templateState.templates.find(item =>
@@ -304,7 +324,7 @@ export function GoEspaciosScreen() {
     if (event.kind === "surface") begin(event.anchor);
     else {
       const found = incidents.find(item => item.id === event.id);
-      if (found) begin(found.anchor, found);
+      if (found) { setSolutionIncidentId(found.id); setListOpen(true); }
     }
   };
   const persist = async (next: SpaceIncident[]) => {
@@ -518,6 +538,9 @@ export function GoEspaciosScreen() {
   };
   const transition = async (item: SpaceIncident, nextStatus: IncidentStatus) => {
     if (item.status === nextStatus) return;
+    if (nextStatus === 'resuelta' && !await new Promise<boolean>(resolve => Alert.alert('Confirmar resolución',
+      '¿Has comprobado que la incidencia está solucionada?', [{ text: 'Cancelar', style: 'cancel', onPress: () => resolve(false) },
+        { text: 'Confirmar', onPress: () => resolve(true) }], { cancelable: true, onDismiss: () => resolve(false) }))) return;
     if (item.templateDefinition && !item.templateDefinition.allowedStatuses.includes(nextStatus)) return;
     const next = incidents.map(row => row.id === item.id
       ? changeIncidentStatus(row, nextStatus, new Date().toISOString()) : row);
@@ -615,6 +638,8 @@ export function GoEspaciosScreen() {
     navigateIllustration("model"); setOverviewToken(value => value + 1);
   };
 
+  useSpaceGoActivity(allowed?access.userId:null,hostedSpaceId,incidents.map(row=>({id:row.id,status:row.status,versionId:row.anchor.modelVersion,updatedAt:row.updatedAt})),
+    async id=>{const item=incidents.find(row=>row.id===id);return item?persist(incidents.map(row=>row.id===id?changeIncidentStatus(row,'en_proceso',new Date().toISOString()):row)):false;},()=>setHostedError('El GO está registrado. Revisa la incidencia para actualizarla.'));
   if (!allowed && (access.checking || access.allowed && !access.unavailable && view.isAdminView && !loaded && !openingFailed))
     return <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
       <SpaceLoadingState active={focused} />
@@ -644,7 +669,7 @@ export function GoEspaciosScreen() {
         {sceneView}
       </View>}
       {viewMode === "plan" && <View style={{ flex: 1 }}>
-        <SpacePlan2D incidents={incidents} onRoom={enterRoomFromPlan} onIncident={focus} />
+        <SpacePlan2D incidents={incidents} onRoom={enterRoomFromPlan} onIncident={item => { setSolutionIncidentId(item.id); setListOpen(true); }} />
         <View style={styles.referenceBar}>
           <Pressable accessibilityRole="button" disabled={referenceBusy} onPress={offerPlanImport} style={styles.referenceButton}>
             <Text style={styles.primaryText}>+ Importar plano</Text></Pressable>
@@ -822,12 +847,17 @@ export function GoEspaciosScreen() {
             {editing ? <>
               <Text style={styles.fieldLabel}>Estado</Text>
               <View style={styles.chips}>{(incidentTemplate?.definition?.allowedStatuses ?? INCIDENT_STATUSES).map(value => <Pressable key={value} accessibilityRole="button"
-                accessibilityState={{ selected: status === value }} onPress={() => setStatus(value)}
+                accessibilityState={{ selected: status === value }} onPress={() => {
+                  if (['asignada','en_proceso'].includes(value) && !['asignada','en_proceso'].includes(status)) { Alert.alert('Iniciar gestión','Registra una actuación desde Ejecutar GO.'); return; }
+                  if (value !== 'resuelta' || status === 'resuelta') setStatus(value);
+                  else Alert.alert('Confirmar resolución', '¿Has comprobado que la incidencia está solucionada?', [
+                    { text: 'Cancelar', style: 'cancel' }, { text: 'Confirmar', onPress: () => setStatus('resuelta') }]);
+                }}
                 style={[styles.chip, status === value && styles.chipActive]}><Text style={styles.chipText}>{STATUS_LABELS[value]}</Text></Pressable>)}</View>
               <Text style={styles.meta}>Registrada: {new Date(editing.createdAt).toLocaleString("es-ES")}
                 {editing.resolvedAt ? ` · Resuelta: ${new Date(editing.resolvedAt).toLocaleString("es-ES")}` : ""}</Text>
               <Text style={styles.fieldLabel}>Historial de actuaciones</Text>
-              {[...editing.history].sort((a, b) => a.at.localeCompare(b.at)).map(event => <Text key={event.id} style={styles.detail}>
+              {[...(editing.history ?? [])].sort((a, b) => a.at.localeCompare(b.at)).map(event => <Text key={event.id} style={styles.detail}>
                 {new Date(event.at).toLocaleString("es-ES")} · {event.summary}</Text>)}
             </> : null}
             </>}
@@ -845,15 +875,16 @@ export function GoEspaciosScreen() {
 
     <Modal visible={listOpen} animationType="slide" onRequestClose={() => { setListOpen(false); }}>
       <View style={[styles.screen, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
-        <View style={styles.header}><Text style={styles.title}>Incidencias</Text></View>
-        <Text style={styles.summary}>Pendientes {counters.pending} · Urgentes {counters.urgent} · Vencidas {counters.overdue}</Text>
+        <View style={styles.header}><SpaceSolutionsHeading/></View>
+        <SpaceIncidentStages statuses={incidents.map(row => row.status)} value={stageFilter}
+          onChange={value => { setFilter(previous => ({ ...previous, status: 'todas' })); setStageFilter(value); }}/>
         <TextInput accessibilityLabel="Buscar incidencias" placeholder="Buscar por número, estancia o texto"
           placeholderTextColor="#607b91" value={search} onChangeText={setSearch} style={[styles.input, { marginHorizontal: 16 }]} />
         <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 170 }}>
           <SpaceChoicePicker label="Estado" value={filter.status}
             options={[{ value: "todas", label: "Todas" }, ...INCIDENT_STATUSES.map(value =>
               ({ value, label: STATUS_LABELS[value] }))]}
-            onChange={value => setFilter(previous => ({ ...previous, status: value as IncidentFilter["status"] }))} />
+            onChange={value => { setStageFilter(null); setFilter(previous => ({ ...previous, status: value as IncidentFilter["status"] })); }} />
           <SpaceChoicePicker label="Estancia" value={filter.room}
             options={[{ value: "todas", label: "Todas" }, ...(Object.keys(ROOM_LABELS) as RoomId[]).map(value =>
               ({ value, label: ROOM_LABELS[value] }))]}
@@ -876,24 +907,25 @@ export function GoEspaciosScreen() {
             onChange={value => setFilter(previous => ({ ...previous, to: value }))}
             open={filterDatePicker === "to"} onToggle={() => setFilterDatePicker(filterDatePicker === "to" ? null : "to")}
             onClose={() => setFilterDatePicker(null)} />
-          {!filtered.length && <Text style={styles.detail}>No hay incidencias para este filtro.</Text>}
-          {filtered.map(item => <View key={item.id} style={styles.listCard}>
+          {!visibleIncidents.length && <Text style={styles.detail}>No hay incidencias para este filtro.</Text>}
+          {visibleIncidents.map(item => <View key={item.id} style={[styles.listCard, { borderLeftWidth: 5, borderLeftColor: incidentPresentation(item.status).color }]}>
             <Text style={styles.cardTitle}>#{item.number} · {ROOM_LABELS[item.anchor.roomId]}</Text>
             <Text style={styles.listTitle}>{item.title}</Text>
             {!!item.description && <Text style={styles.detail}>{item.description}</Text>}
-            <Text style={styles.meta}>Creada {new Date(item.createdAt).toLocaleString("es-ES")} · {upper(item.priority)} · {STATUS_LABELS[item.status]}</Text>
+            <Text style={styles.meta}>Creada {new Date(item.createdAt).toLocaleString("es-ES")} · {upper(item.priority)} · {incidentPresentation(item.status).label} · {STATUS_LABELS[item.status]}</Text>
             <Text style={styles.meta}>{responsibleName(item.responsibleId)} · Actuación {item.plannedFor ?? "sin fecha"} · Límite {item.dueOn ?? "sin fecha"}</Text>
             {!!item.resolvedAt && <Text style={styles.meta}>Resuelta {new Date(item.resolvedAt).toLocaleString("es-ES")}</Text>}
             <View style={styles.actions}>
               <Pressable accessibilityRole="button" onPress={() => focus(item)} style={styles.secondary}><Text style={styles.primaryText}>Ir a ubicación</Text></Pressable>
               <Pressable accessibilityRole="button" onPress={() => { setListOpen(false); begin(item.anchor, item); }} style={styles.secondary}><Text style={styles.primaryText}>Editar</Text></Pressable>
+              <Pressable accessibilityRole="button" onPress={() => setSolutionIncidentId(item.id)} style={styles.primary}><Text style={styles.primaryText}>Soluciones y materiales</Text></Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel={`Consultar con GO IA la incidencia ${item.number}`}
                 onPress={() => { setListOpen(false); router.push({ pathname: "/", params: {
                   spaceIncident: item.id, spaceContextToken: String(Date.now()) } }); }} style={styles.secondary}>
                 <Text style={styles.primaryText}>Consultar GO IA</Text></Pressable>
               {item.status !== "resuelta" ? <>
                 {item.status !== "en_proceso" && (!item.templateDefinition || item.templateDefinition.allowedStatuses.includes("en_proceso"))
-                  && <Pressable accessibilityRole="button" disabled={saving} onPress={() => transition(item, "en_proceso")} style={styles.secondary}><Text style={styles.primaryText}>En proceso</Text></Pressable>}
+                  && <Pressable accessibilityRole="button" disabled={saving} onPress={() => setSolutionIncidentId(item.id)} style={styles.secondary}><Text style={styles.primaryText}>Gestionar con GO</Text></Pressable>}
                 {(!item.templateDefinition || item.templateDefinition.allowedStatuses.includes("resuelta"))
                   && <Pressable accessibilityRole="button" disabled={saving} onPress={() => transition(item, "resuelta")} style={styles.primary}><Text style={styles.primaryText}>Resolver</Text></Pressable>}
               </> : (!item.templateDefinition || item.templateDefinition.allowedStatuses.includes("reabierta"))
@@ -901,6 +933,19 @@ export function GoEspaciosScreen() {
             </View>
           </View>)}
         </ScrollView>
+        {solutionIncidentId && hostedSpaceId && access.userId && incidents.find(row => row.id === solutionIncidentId) && (() => {
+          const item = incidents.find(row => row.id === solutionIncidentId)!;
+          return <IncidentSolutionsPanel key={item.id} scope={{ userId: access.userId!, organizationId: null,
+            spaceId: hostedSpaceId, incidentId: item.id, versionId: item.anchor.modelVersion }} incident={item}
+            aiIncidentId={item.id} onExecuteGo={token=>{setSolutionIncidentId(null);setListOpen(false);router.push({pathname:'/',params:{goModuleRequest:token}});}}
+            onGoToPoint={()=>{setSolutionIncidentId(null);focus(item);}} onEditIncident={()=>{setSolutionIncidentId(null);setListOpen(false);begin(item.anchor,item);}}
+            onStatus={async status => {
+              if (item.templateDefinition && !item.templateDefinition.allowedStatuses.includes(status)) return false;
+              return persist(incidents.map(row => row.id === item.id ? changeIncidentStatus(row, status, new Date().toISOString()) : row));
+            }} onClose={() => setSolutionIncidentId(null)} onExit={() => { setSolutionIncidentId(null); exitModule(); }}
+            onGoAi={() => { setSolutionIncidentId(null); setListOpen(false); router.push({ pathname: '/', params: {
+              spaceIncident: item.id, spaceContextToken: String(Date.now()) } }); }} />;
+        })()}
         <SpaceFloatingNavigation screenKey="incidents" onBack={() => { setListOpen(false); }}
           onExit={() => { setListOpen(false); exitModule(); }} />
       </View>

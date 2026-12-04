@@ -3,7 +3,7 @@ export const SPACE_ORBIT_ACTIONS = [
   { id: "capture", label: "Capturar espacio", icon: "video" },
   { id: "videos", label: "Vídeos", icon: "film" },
   { id: "plan", label: "Planos", icon: "map" },
-  { id: "incidents", label: "Incidencias", icon: "alert-circle" },
+  { id: "incidents", label: "Incidencias / Soluciones", icon: "alert-circle" },
   { id: "photos", label: "Fotografías", icon: "image" },
   { id: "documents", label: "Documentos", icon: "file-text" },
   { id: "calendar", label: "Calendario", icon: "calendar" },
@@ -15,7 +15,7 @@ export const SPACE_CAPTURE_ORBIT_ACTIONS = [
 ] as const;
 
 /** Labels are deliberate whole-word lines, never an arbitrary wrap inside a word. */
-export const spaceOrbitLabelLines = (label: string) => label.trim().split(/\s+/);
+export const spaceOrbitLabelLines = (label: string) => label.includes(' / ') ? [label.split(' / ')[0], '/ ' + label.split(' / ').slice(1).join(' / ')] : label.trim().split(/\s+/);
 
 export type SpaceOrbitAction = typeof SPACE_ORBIT_ACTIONS[number]["id"];
 export type SpaceViewMode = "landing" | "spaces" | "plans" | "model" | "plan" | "photos";
@@ -78,4 +78,16 @@ export function spaceCaptureOrbitPositions(width: number, count: number = SPACE_
     return { ...action, x: layout.centerX + Math.cos(angle) * layout.radius,
       y: layout.centerY + Math.sin(angle) * layout.radius };
   });
+}
+
+/** Compact circle for contextual actions. Existing landing/capture geometry stays unchanged. */
+export function spaceContextOrbitLayout(width:number,count:number) {
+  // The contextual wheel alone uses the full viewport; its previous inset was 16px per side.
+  const referenceWidth=Math.max(1,width-32);
+  const baseDiameter=Math.min(80,Math.max(58,referenceWidth*.21));
+  const baseRadius=Math.min(115,Math.max(86,(referenceWidth-baseDiameter-16)/2));
+  const baseGo=Math.min(96,2*(baseRadius-baseDiameter/2-5));
+  const scale=Math.min(1.2,Math.max(1,width-16)/(2*baseRadius+baseDiameter));
+  const diameter=baseDiameter*scale,radius=baseRadius*scale,goDiameter=baseGo*scale;
+  return {diameter,radius,goDiameter,scale,centerX:width/2,centerY:radius+diameter/2+8*scale,minHeight:(2*baseRadius+baseDiameter+16)*scale};
 }

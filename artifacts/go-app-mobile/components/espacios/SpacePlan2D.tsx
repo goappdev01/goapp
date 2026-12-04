@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Text, View } from "react-native";
 import Svg, { Circle, Line, Rect, Text as SvgText } from "react-native-svg";
 import { ROOM_LABELS } from "./rooms";
+import { incidentPresentation, INCIDENT_MARKER_SCALE } from './incidentPresentation';
 import type { RoomId, SpaceIncident } from "./spatialTypes";
 
 type Props = { incidents: SpaceIncident[]; onRoom: (room: RoomId) => void; onIncident: (incident: SpaceIncident) => void };
@@ -42,7 +43,7 @@ export function SpacePlan2D({ incidents, onRoom, onIncident }: Props) {
         {[[1.35, 2], [5.4, 2], [8.5, 2], [10.5, 2], [1.45, 7]].map(([x, z]) =>
           <Line key={`${x}-${z}`} x1={x} y1={z} x2={x + 1} y2={z} stroke="#132235" strokeWidth={0.15} />)}
         {incidents.map(item => <Circle key={item.id} cx={item.anchor.point.x} cy={item.anchor.point.z}
-          r={0.14} fill={pressedIncident === item.id ? "#ffffff" : item.status === "resuelta" ? "#41d49b" : "#ffbb42"}
+          r={0.14 * INCIDENT_MARKER_SCALE} fill={incidentPresentation(item.status).color} opacity={pressedIncident === item.id ? .65 : 1}
           stroke="#FFFFFF" strokeWidth={0.05}
           onPressIn={() => setPressedIncident(item.id)} onPressOut={() => setPressedIncident(null)}
           onPress={() => onIncident(item)} />)}

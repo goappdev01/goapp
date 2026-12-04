@@ -7,7 +7,8 @@ const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(
 export const sameModelIncident = (left: unknown, right: unknown) =>
   JSON.stringify(canonical(left)) === JSON.stringify(canonical(right));
 
-export const incidentPinColor = (status: string) => status === "resuelta" ? 0x15945b : 0xf3ad23;
+import { incidentPresentation } from './incidentPresentation';
+export const incidentPinColor = (status: string) => incidentPresentation(status).numeric;
 import type { HostedModelIncident, HostedSpaceCalendarEvent } from './goSpaceGateway';
 
 

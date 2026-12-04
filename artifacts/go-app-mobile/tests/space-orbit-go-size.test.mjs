@@ -35,7 +35,7 @@ test('GO and its eight satellites keep a circular orbit at every viewport size',
 test('orbit labels use complete words on deliberate lines and Calendar has its own short name',()=>{
   assert.equal(SPACE_ORBIT_ACTIONS.find(action=>action.id==='calendar').label,'Calendario');
   for(const action of SPACE_ORBIT_ACTIONS){const lines=spaceOrbitLabelLines(action.label);
-    assert.equal(lines.join(' '),action.label);assert.ok(lines.length<=2);assert.ok(lines.every(line=>!line.includes(' ')));}
+    assert.equal(lines.join(' '),action.label);assert.ok(lines.length<=2);assert.ok(lines.every(line=>!line.includes(' ')||line.startsWith('/ ')));}
 });
 test('the circle uses the lower floor and keeps a usable part of each orbit beside either floating pair',()=>{
   for(const width of [320,390,430])for(const height of [420,600,900]){

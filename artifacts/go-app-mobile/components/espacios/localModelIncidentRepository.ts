@@ -1,3 +1,4 @@
+import { legacyModelAnchorValid } from './incidentCompatibility';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { LocalStoragePort } from './incidentRepositoryCore';
 import type { HostedModelIncident, ModelIncidentRecord } from './goSpaceGateway';
@@ -24,7 +25,7 @@ export function createLocalModelIncidentRepository(storage: LocalStoragePort) {
     if (!raw) return { version: 1, rows: [], commands: {} };
     const value = JSON.parse(raw) as Document;
     if (value.version !== 1 || !Array.isArray(value.rows) || !value.commands
-      || value.rows.some(row => row.space_id !== spaceId || !validSpatialAnchor(row.record.spatialAnchor)))
+      || value.rows.some(row => row.space_id !== spaceId || (!validSpatialAnchor(row.record?.spatialAnchor) && !legacyModelAnchorValid(row.record?.anchor))))
       throw Error('No se pudo leer el registro local. Los datos se conservan para revisión.');
     return value;
   }
@@ -66,7 +67,7 @@ export function createLocalModelIncidentRepository(storage: LocalStoragePort) {
         if ((current?.revision ?? -1) !== expectedRevision)
           throw Error('La incidencia ha cambiado. Ábrela de nuevo; el borrador se conserva.');
         if (current && (copy.createdAt !== current.record.createdAt || copy.detectedOn !== current.record.detectedOn
-          || !sameModelIncident(copy.spatialAnchor, current.record.spatialAnchor)))
+          || (current.record.spatialAnchor ? !sameModelIncident(copy.spatialAnchor, current.record.spatialAnchor) : (!sameModelIncident(copy.anchor,current.record.anchor) || copy.spatialAnchor.location.mode !== 'mesh3d' || !sameModelIncident(copy.spatialAnchor.location.point,current.record.anchor.point) || !sameModelIncident(copy.spatialAnchor.location.normal,current.record.anchor.normal) || !sameModelIncident(copy.spatialAnchor.location.camera,current.record.anchor.camera)))))
           throw Error('La fecha de detección y la ubicación original se conservan.');
         if (doc.rows.some(row => row.id !== copy.id && row.record.number === copy.number)) throw Error('El número de incidencia ya existe.');
         const row: HostedModelIncident = { id: copy.id, space_id: spaceId, record: copy,
