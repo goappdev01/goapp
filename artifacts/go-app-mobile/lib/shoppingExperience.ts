@@ -1,5 +1,5 @@
 import {SHOPPING_ENTRANCES} from "./shoppingTaxonomy";
-import { SHOPPING_QUANTITY_ERROR, isShoppingQuantity, shoppingEditor, shoppingEstimate, shoppingId, shoppingName, shoppingQuantity, suggestShoppingCategory, type ShoppingCategory, type ShoppingDocument, type ShoppingItem, type ShoppingOperation, type ShoppingUnit } from "./shoppingNote";
+import { shoppingBudgetProjection, shoppingPresentationPrice, SHOPPING_QUANTITY_ERROR, isShoppingQuantity, shoppingEditor, shoppingEstimate, shoppingId, shoppingName, shoppingQuantity, suggestShoppingCategory, type ShoppingCategory, type ShoppingDocument, type ShoppingItem, type ShoppingOperation, type ShoppingUnit } from "./shoppingNote";
 
 /** The eight visual entrances cover the existing catalog without changing stored categories. */
 export const SHOPPING_ORBITS = SHOPPING_ENTRANCES.filter(o=>o.id!=="home");
@@ -84,10 +84,16 @@ export function shoppingRoute(doc:ShoppingDocument,map?:ShoppingIndoorMap){
     navigationAvailable:false as const,unknown:result.filter(s=>!s.aisle).length};
 }
 
-type CommandResult={message:string;operations?:ShoppingOperation[];confirm?:boolean;route?:boolean};
+type CommandResult={message:string;operations?:ShoppingOperation[];confirm?:boolean;route?:boolean;switchListName?:string;suggestions?:boolean};
 /** Deliberately bounded local commands. No generated products, aisles, prices or remote writes. */
-export function shoppingCommand(doc:ShoppingDocument,text:string):CommandResult{
+export function shoppingCommand(doc:ShoppingDocument,text:string,context?:{catalog?:ShoppingDocument}):CommandResult{
   const raw=text.trim(),normalized=shoppingName(raw);
+  const format=(values:Record<string,number>)=>Object.entries(values).map(([c,v])=>v.toLocaleString("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2})+" "+c).join(" + ")||"Sin precios";
+  if(/^(?:presupuesto|mi presupuesto|cuanto presupuesto queda|consultar presupuesto)$/.test(normalized)){const p=shoppingBudgetProjection(doc);return {message:(p.budget?"Presupuesto: "+format({[p.budget.currency]:p.budget.amount})+". ":"Sin presupuesto objetivo. ")+"Carrito: "+format(p.cart.totals)+". Pendiente: "+format(p.pending.totals)+". Proyección: "+format(p.total.totals)+(p.partial?". Total parcial; hay precios o monedas pendientes.":".")};}
+  if(/^(?:favoritos|mis favoritos|mostrar favoritos|consultar favoritos)$/.test(normalized)){const items=(context?.catalog||doc).items.filter(i=>i.favorite&&!i.catalogHidden);return {message:items.length?"Favoritos: "+items.map(i=>[i.name,i.brand,i.format].filter(Boolean).join(" · ")).join("; ")+".":"Todavía no tienes favoritos."};}
+  const switchList=raw.match(/^(?:cambia(?:r)? (?:de )?lista (?:a )?|abre (?:la )?lista )(.+)$/i);if(switchList)return {message:"Buscando tu lista.",switchListName:switchList[1].trim()};
+  if(/^(?:prepara(?:r)? (?:la )?(?:proxima|siguiente) compra)$/.test(normalized))return {message:"Revisa las sugerencias antes de añadir productos.",suggestions:true};
+  const queryPrice=raw.match(/^(?:precio de|consultar precio de) (.+)$/i);if(queryPrice){const matches=doc.items.filter(i=>shoppingName(i.name)===shoppingName(queryPrice[1]));if(matches.length!==1)return {message:matches.length?"Hay varias presentaciones. Elige la ficha concreta.":"No encuentro ese producto en tu lista."};const p=shoppingPresentationPrice(matches[0],doc.store);return {message:p?"Precio anotado: "+format({[p.currency]:p.price})+" · "+p.store+" · "+p.observedOn+". No es un precio actual garantizado.":"No hay un precio conocido para esta presentación y establecimiento."};}
   if(/^(?:cuanto llevo|gasto|total de compra|cuanto he gastado)$/.test(normalized)){
     const estimate=shoppingEstimate(doc,true),amount=Object.entries(estimate.totals).map(([currency,value])=>`${value.toLocaleString("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2})} ${currency}`).join(" + ")||"0,00 EUR";
     return{message:`Compra cogida con precio: ${amount}${estimate.unknown?`. ${estimate.unknown} productos sin precio.`:"."}`};

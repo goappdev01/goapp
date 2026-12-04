@@ -145,7 +145,8 @@ async function browse(ui,p,walkEveryCategory=false){
 async function refuseSaveAndRetainSelection(ui){
   await ui.tap('shopping-orbit-bakery');await ui.tap('shopping-subgroup-0');await ui.tap(pan);
   await ui.tap(pan+'-plus');await ui.tap(pan+'-plus');await ui.tap('shopping-catalog-save');await ui.idle();
-  assert.ok(ui.hosts.has('shopping-error'));assert.match(ui.container.textContent,/lista|destino|selección/i);
+  assert.ok(ui.hosts.has('shopping-create-to-save'));assert.match(ui.container.textContent,/nueva lista/i);
+  await ui.tap('shopping-create-to-save-cancel');
   assert.equal(ui.hosts.get(pan).accessibilityState.checked,true);
   assert.equal(ui.hosts.get(pan+'-quantity-value').children,3);
   assert.doesNotMatch(ui.container.textContent,/Selección guardada/);

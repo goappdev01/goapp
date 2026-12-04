@@ -1,56 +1,31 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {createRequire} from 'node:module';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
 import {shoppingFixture,shoppingUI} from './helpers/shopping-fixture.mjs';
 const h=createRequire(import.meta.url)('./helpers/unified-note-fixture.cjs'),layout=h.load('lib/shoppingScreenLayout.ts');
-for(const width of [296,366,406,720])for(const fontScale of [1,1.5,2])test(`thumb arc within actual width ${width}, text ${fontScale}, mirrored without clipped actions`,()=>{
- const right=layout.shoppingThumbMenu(width,fontScale,'right'),left=layout.shoppingThumbMenu(width,fontScale,'left');
- assert.equal(right.offsets.length,5);assert.deepEqual(Array.from(right.widths),Array.from(left.widths));assert.ok(right.widths.every(w=>w>=44));
- for(let i=0;i<5;i++){assert.ok(right.offsets[i]>=width*.3-.001,"right-hand controls stay in the reachable 70 percent");assert.ok(left.offsets[i]+left.widths[i]<=width*.7+.001,"left-hand mirror stays in its reachable 70 percent");assert.ok(right.offsets[i]+right.widths[i]<=width);assert.ok(Math.abs(right.offsets[i]+left.offsets[i]+right.widths[i]-width)<.001);}
- assert.ok(right.offsets[0]>=right.offsets[1]&&right.offsets[1]>=right.offsets[2]&&right.offsets[2]>=right.offsets[3]);
+const flat=value=>Object.assign({},...(Array.isArray(value)?value:[value]).filter(Boolean));
+test('equal circular actions stay in bounds, do not overlap and mirror on phones and tablets',()=>{
+ for(const width of [296,366,406,720])for(const count of [1,2,3,4,5]){
+  const a=layout.shoppingListOrbitLayout(width,count,'right'),b=layout.shoppingListOrbitLayout(width,count,'left');
+  assert.ok(a.width<=width);assert.ok(a.diameter>=44);assert.equal(a.diameter,b.diameter);
+  for(let i=0;i<count;i++){const p=a.points[i];assert.ok(p.x>=-.001&&p.y>=-.001);assert.ok(p.x+a.diameter<=a.width+.001&&p.y+a.diameter<=a.height+.001);assert.ok(Math.abs(p.x+b.points[i].x+a.diameter-a.width)<.001);assert.equal(p.y,b.points[i].y);
+   for(let j=0;j<i;j++){const q=a.points[j];assert.ok(Math.hypot(p.x-q.x,p.y-q.y)>a.diameter+1);assert.ok(Math.abs(p.x-q.x)>=a.diameter||Math.abs(p.y-q.y)>=a.diameter);}
+  }
+ }
 });
-for(const handedness of ['left','right'])test(`Mis listas ${handedness}: no footer column or explanatory paragraph, voluntary floating position supported`,async()=>{
- const f=await shoppingFixture();let ui;try{
-  await f.open();ui=await shoppingUI(f,{width:390,handedness,startList:false});await ui.tap('shopping-manage-lists');
-  assert.equal(ui.hosts.has('shopping-navigation-space'),false);assert.equal(ui.hosts.get('shopping-dock-content').style,undefined);
-  const nav=()=>ui.hosts.get('shopping-navigation-frame');assert.equal(nav().screenKey,'shopping-lists');assert.equal(nav().allowUserOverlap,true);assert.equal(nav().handedness,handedness);
-  assert.ok(!ui.container.textContent.includes('Guardado en este dispositivo'));
-  const ids=['shopping-list-create','shopping-list-rename','shopping-list-share','shopping-list-delete'];
-  assert.deepEqual(h.React.Children.toArray(ui.hosts.get('shopping-lists-thumb-menu').children).map(c=>c.props.children.props.testID),ids);
-  await ui.run(()=>ui.hosts.get('shopping-lists-editor').onLayout({nativeEvent:{layout:{width:300}}}));
-  const geometry=layout.shoppingThumbMenu(300,1,handedness);
-  for(let i=0;i<4;i++){const s=ui.hosts.get('shopping-lists-action-'+i).style;assert.equal(s.width,geometry.widths[i]);assert.equal(s.marginLeft,geometry.offsets[i]);}
-  const flat=style=>Object.assign({},...style.filter(Boolean));
-  for(const id of ids){const style=flat(ui.hosts.get(id).style);assert.equal(style.borderRadius,27);assert.equal(style.minHeight,56);assert.equal(style.shadowOpacity,.1);}
-  assert.equal(flat(ui.hosts.get('shopping-primary-actions').style).paddingLeft,geometry.offsets[4]);assert.equal(flat(ui.hosts.get('shopping-list').style).width,geometry.widths[4]);
-  await ui.run(()=>ui.hosts.get('shopping-thumb-controls').onLayout({nativeEvent:{layout:{height:56}}}));assert.equal(nav().initialBottom,64,'automatic initial position measures the small real footer');
-  await ui.run(()=>{ui.hosts.get('shopping-list-name').onChangeText('Semana');ui.keyboard.show();});assert.equal(ui.hosts.get('shopping-back').keyboardVisible,true);
-  await ui.tap('shopping-back');assert.equal(ui.keyboard.visible,false);assert.equal(ui.hosts.get('shopping-list-name').value,'Semana');await ui.tap('shopping-list-create');assert.equal(f.disk.rows.filter(r=>r.note?.title==='Semana').length,1);
+for(const handedness of ['left','right'])test(`Mis listas ${handedness}: circles and readable complete labels replace the staircase`,async()=>{
+ const f=await shoppingFixture();let ui;try{ui=await shoppingUI(f,{width:390,handedness});await ui.tap('shopping-list');
+  for(const id of ['shopping-list-create','shopping-list-rename','shopping-list-share','shopping-list-delete','shopping-list']){const s=flat(ui.hosts.get(id).style);assert.equal(s.width,s.height);assert.equal(s.borderRadius,s.width/2);const label=ui.hosts.get(id+'-label');assert.equal(label.numberOfLines,1);assert.equal(label.adjustsFontSizeToFit,true);}
+  assert.equal(ui.hosts.get('shopping-navigation-frame').handedness,handedness);assert.equal(ui.hosts.has('shopping-navigation-space'),false);assert.equal(flat(ui.hosts.get('shopping-list-name').style).width,290);assert.equal(ui.hosts.has('shopping-list-action-measure-0'),false);
+  await ui.run(()=>ui.hosts.get('shopping-list-name').onChangeText('Semana'));await ui.tap('shopping-list-create');assert.equal(f.disk.rows.filter(r=>r.note?.title==='Semana').length,1);assert.ok(ui.hosts.has('shopping-seven-orbits'));
  }finally{await ui?.close();f.disk.close();}
 });
-
-test('native text measurements produce individually fitted pills and a fifth Lista step, not equal-width rectangles',async()=>{
- const f=await shoppingFixture();let ui;try{
-  await f.open();ui=await shoppingUI(f,{width:390,startList:false});await ui.tap('shopping-manage-lists');
-  const measured=[76,84,70,98,36];
-  await ui.run(()=>{for(let i=0;i<5;i++)ui.hosts.get('shopping-list-action-measure-'+i).onTextLayout({nativeEvent:{lines:[{width:measured[i]}]}});});
-  const geometry=layout.shoppingThumbMenu(366,1,'right',measured),flat=s=>Object.assign({},...s.filter(Boolean));
-  assert.deepEqual(Array.from(geometry.widths),[100,108,94,122,86]);
-  for(let i=0;i<4;i++){assert.equal(ui.hosts.get('shopping-lists-action-'+i).style.width,geometry.widths[i]);assert.equal(ui.hosts.get('shopping-lists-action-'+i).style.marginLeft,geometry.offsets[i]);}
-  assert.equal(flat(ui.hosts.get('shopping-list').style).width,86);
-  assert.equal(flat(ui.hosts.get('shopping-primary-actions').style).paddingLeft,geometry.offsets[4]);
-  assert.ok(geometry.offsets.every((x,i)=>i===0||x<=geometry.offsets[i-1]),'the arc descends toward the 70 percent reach limit');
-  const choice=[...ui.hosts.entries()].find(([id])=>id.startsWith('shopping-list-select-'))[1];
-  for(const style of [flat(choice.style),flat(ui.hosts.get('shopping-list-name').style)]){assert.equal(style.width,366*.7);assert.ok(Math.abs(style.marginLeft-366*.3)<.001);assert.equal(style.borderRadius,27);}
- }finally{await ui?.close();f.disk.close();}
+test('without an active list all five orbit actions remain visible, with unavailable operations disabled',async()=>{
+ const f=await shoppingFixture();let ui;try{ui=await shoppingUI(f,{startList:false});await ui.tap('shopping-manage-lists');assert.ok(ui.hosts.has('shopping-list-create'));for(const id of ['shopping-list-rename','shopping-list-share','shopping-list-delete','shopping-list'])assert.equal(ui.hosts.get(id).disabled,true);}finally{await ui?.close();f.disk.close();}
 });
-
-test('pill labels fit a single line inside their existing button without altering the measured arc',async()=>{
- const f=await shoppingFixture();let ui;try{
-  await f.open();ui=await shoppingUI(f,{width:320,fontScale:2,startList:false});await ui.tap('shopping-manage-lists');
-  const flat=s=>Object.assign({},...s.filter(Boolean));
-  const ids=['shopping-list-create','shopping-list-rename','shopping-list-share','shopping-list-delete'];
-  const before=ids.map((_,i)=>({...ui.hosts.get('shopping-lists-action-'+i).style}));
-  for(const id of ids){const label=ui.hosts.get(id+'-label');assert.equal(label.numberOfLines,1);assert.equal(label.adjustsFontSizeToFit,true);assert.equal(label.minimumFontScale,.7);assert.equal(flat(label.style).flexShrink,1);assert.equal(flat(label.style).maxWidth,'100%');}
-  await ui.run(()=>ui.hosts.get('shopping-list-name').onChangeText('Texto de prueba'));
-  for(let i=0;i<4;i++)assert.deepEqual({...ui.hosts.get('shopping-lists-action-'+i).style},before[i]);
+test('rename, sharing and confirmed soft deletion preserve identities and products',async()=>{
+ const f=await shoppingFixture();let ui;try{const first=await f.open();await f.add('Pan común');const second=await f.api().createShoppingList(f.disk.scope,f.disk.active,'Otra');ui=await shoppingUI(f);await ui.tap('shopping-list');await ui.tap('shopping-list-select-'+first.id);await ui.tap('shopping-list');
+  await ui.run(()=>ui.hosts.get('shopping-list-name').onChangeText('Renombrada'));await ui.tap('shopping-list-rename');assert.equal(f.disk.rows.find(r=>r.id===first.id).note.title,'Renombrada');await ui.tap('shopping-list-share');assert.ok(ui.calls.some(c=>c[0]==='share'&&c[1].message.includes('Renombrada')));
+  await ui.tap('shopping-list-delete');const alert=ui.alerts.at(-1);assert.equal(alert.title,'Eliminar lista');assert.ok(!f.disk.rows.find(r=>r.id===first.id).deleted);await ui.run(()=>alert.buttons.find(b=>b.text==='ELIMINAR').onPress());await ui.idle();assert.equal(f.disk.rows.find(r=>r.id===first.id).deleted,true);assert.ok(f.disk.rows.some(r=>r.id===second.id&&!r.deleted));assert.equal(f.disk.rows.find(r=>r.id===first.id).note.shopping.items.length,1);
  }finally{await ui?.close();f.disk.close();}
 });
