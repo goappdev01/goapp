@@ -4,9 +4,9 @@ import type { TaskScope } from "./goTaskReminders";
 import { assertTaskUser } from "./goTaskAccess";
 import { readGoLog } from "./goLogStore";
 import { buildNoteEntry, isNoteEntry, noteDraft, noteInScope } from "./unifiedNotes";
-import { applyShoppingOperation, emptyShopping, legacyShoppingCandidates, shoppingEditor, shoppingId, shoppingName, sameShoppingPresentation, suggestShoppingCategory, validateShopping, type ShoppingOperation } from "./shoppingNote";
+import { applyShoppingOperation, emptyShopping, legacyShoppingCandidates, shoppingEditor, shoppingId, shoppingName, sameShoppingPresentation, suggestShoppingCategory, validateShopping, type ShoppingOperation, type ShoppingDocument } from "./shoppingNote";
 import { readShoppingRecoveryHistory, applyShoppingRecovery, selectShoppingList, syncShopping, updateShoppingLog, inspectShopping } from "./shoppingSync";
-import type { ShoppingRecoveryReview, ShoppingRecoveryChoices } from "./shoppingRecovery";
+import { sameShoppingValue, type ShoppingRecoveryReview, type ShoppingRecoveryChoices } from "./shoppingRecovery";
 
 export const shoppingNoteId=(scope:TaskScope)=>"shopping_note:"+encodeURIComponent(scope.userId)+":"+encodeURIComponent(scope.context);
 const activeListKey=(scope:TaskScope)=>shoppingNoteId(scope)+":active_list";
@@ -131,6 +131,15 @@ export async function runShoppingOperation(scope:TaskScope,active:()=>boolean,op
     let changed=applyListOperation(rows,scope,previous,op);
     if(op.type==="preferences"){
       for(const row of rows.filter(row=>row.id!==previous.id&&!row.deleted&&row.estado!=="rechazado"&&noteInScope(row,scope)&&row.note?.shopping))changed={...applyListOperation(changed.entries,scope,row,op),result:changed.result};
+    }
+    if(op.type==="price"||op.type==="saveItem"){
+      const updates=changed.result.note!.shopping!.items.flatMap(item=>{const before=previous.note!.shopping!.items.find(i=>i.id===item.id);const prices=item.prices.filter(p=>!before?.prices.some(old=>old.id===p.id));return prices.length?[{item,prices}]:[];});
+      if(updates.length)changed={...changed,entries:changed.entries.map(row=>{
+        if(row.id===previous.id||row.deleted||row.estado==="rechazado"||!noteInScope(row,scope)||!row.note?.shopping)return row;
+        const shopping=JSON.parse(JSON.stringify(row.note.shopping)) as ShoppingDocument;let appended=false;
+        for(const target of shopping.items)for(const update of updates)if(sameShoppingPresentation(target,update.item))for(const price of update.prices){const existing=target.prices.find(p=>p.id===price.id);if(existing&&!sameShoppingValue(existing,price))throw Error("Esta observación de precio tiene dos versiones. Se conservan para revisión.");if(!existing){target.prices.push(JSON.parse(JSON.stringify(price)));appended=true;}}
+        if(!appended)return row;shopping.operations=[...shopping.operations,op.operationId+":priceHistory"].slice(-200);validateShopping(shopping);return {...row,note:{...row.note,revision:row.note.revision+1,shopping}};
+      })};
     }
     if(op.type==="favorite"){
       const target=changed.result.note!.shopping!.items.find(i=>"id" in op?i.id===op.id:i.id===op.product.id||i.name===op.product.name&&i.category===op.product.category);

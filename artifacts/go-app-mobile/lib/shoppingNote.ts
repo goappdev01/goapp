@@ -128,7 +128,7 @@ export function validateShopping(doc:ShoppingDocument):void {
   if(doc.checkouts!==undefined&&(!Array.isArray(doc.checkouts)||doc.checkouts.some(p=>typeof p.store!=="string"||![p.x,p.y].every(Number.isFinite))))throw Error("La caja guardada no es válida.");
   const validMoney=(value:ShoppingBudget)=>value&&Number.isFinite(value.amount)&&value.amount>=0&&value.amount<=1e9&&/^[A-Z]{3}$/.test(value.currency);
   if(doc.budget!==undefined&&!validMoney(doc.budget))throw Error("Revisa el presupuesto y su moneda.");
-  if(doc.preferences!==undefined&&(typeof doc.preferences.updatePrices!=="boolean"||typeof doc.preferences.recommendations!=="boolean"||!["metric","us"].includes(doc.preferences.measureSystem)))throw Error("Revisa las preferencias de compra.");
+  if(doc.preferences!==undefined&&(!doc.preferences||typeof doc.preferences.updatePrices!=="boolean"||typeof doc.preferences.recommendations!=="boolean"||!["metric","us"].includes(doc.preferences.measureSystem)))throw Error("Revisa las preferencias de compra.");
   if(doc.dismissedSuggestions!==undefined&&(!Array.isArray(doc.dismissedSuggestions)||doc.dismissedSuggestions.some(key=>typeof key!=="string")))throw Error("Las sugerencias guardadas no son válidas.");
   if(doc.purchases?.some(p=>p.receipt!==undefined&&!validMoney(p.receipt)))throw Error("Revisa el importe declarado del ticket.");
   const ids=new Set<string>();
@@ -274,7 +274,7 @@ export function applyShoppingOperation(current:ShoppingDocument,op:ShoppingOpera
       const p:ShoppingPrice={id:op.observationId,store:priceStore,price:op.value,origin:"user",currency:previous?.currency||"EUR",observedOn:localShoppingDate(),purchaseUnit:i.unit,perPresentation:true,...(i.packageQuantity!==undefined&&!isShoppingMeasure(i.unit)?{packageQuantity:i.packageQuantity,packageUnit:i.packageUnit}:{}),
         brand:i.brand??previous?.brand??"",format:i.format??previous?.format??""};
       p.product=i.name;p.variety=i.variety||"";p.brand=i.brand??i.prices.at(-1)?.brand??"";p.format=i.format??i.prices.at(-1)?.format??"";
-      i.prices.push(p);i.selectedPriceId=p.id;break;
+      i.prices.push(p);i.selectedPriceId=p.id;i.catalogStamp=Date.now();break;
     }
     case "location": {item(op.id);if(!doc.store)throw Error("Selecciona un supermercado.");if(typeof op.aisle!=="string")throw Error("Ubicación inválida.");doc.locations=(doc.locations||[]).filter(l=>l.store!==doc.store||l.itemId!==op.id);if(op.aisle.trim())doc.locations.push({store:doc.store,itemId:op.id,aisle:op.aisle.trim()});break;}
     case "preferences": doc.preferences={...op.value};break;

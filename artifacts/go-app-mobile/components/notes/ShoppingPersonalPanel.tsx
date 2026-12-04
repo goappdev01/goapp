@@ -4,6 +4,7 @@ import { GoPressable } from "@/components/ui/GoPressable";
 import { localShoppingDate, shoppingBudgetProjection, shoppingOptionalAmount, shoppingPreferences, shoppingQuantity, type ShoppingCatalogReference, type ShoppingDocument, type ShoppingItem, type ShoppingOperation } from "@/lib/shoppingNote";
 import { shoppingRecommendations } from "@/lib/shoppingRecommendations";
 import { comparePrivateShoppingBaskets } from "@/lib/shoppingComparison";
+import { ShoppingTesoDirectory } from "./ShoppingTesoDirectory";
 import { canPrepareShoppingRating, makeShoppingTesoDraft } from "@/lib/shoppingTeso";
 export type ShoppingPersonalMode="preferences"|"finish"|"suggestions"|"compare"|"teso";
 type Operation=ShoppingOperation extends infer O?O extends ShoppingOperation?Omit<O,"operationId">:never:never;
@@ -87,7 +88,7 @@ export function ShoppingPersonalPanel({mode,doc,sources,context,item,busy,handed
   </>}
   {mode==="teso"&&item&&<>
    <Text accessibilityRole="header" style={s.heading}>{directory?"Valoraciones públicas":"Valorar calidad alimentaria"}</Text>
-   {directory?<><Text style={s.text}>El directorio público está pendiente de habilitación. No se están consultando ni publicando valoraciones.</Text>{button("Volver al borrador","shopping-rating-directory-back",()=>setDirectory(false))}</>:<>
+   {directory?<><ShoppingTesoDirectory/>{button("Volver al borrador","shopping-rating-directory-back",()=>setDirectory(false))}</>:<>
     <Text style={s.strong}>{item.name}</Text><Text style={s.text}>{[item.brand,item.format,item.variety].filter(Boolean).join(" · ")}</Text>
     <Text style={s.hint}>Opinión voluntaria, no certificación sanitaria. Los significados oficiales TESO están pendientes.</Text>
     {!canPrepareShoppingRating(context)?<Text style={s.text}>Las empresas solo pueden consultar valoraciones públicas cuando se habilite el directorio.</Text>:ratingPreview?<>

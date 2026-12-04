@@ -67,3 +67,33 @@ test('native optional details save a U.S. measure in compatible metric fields an
   await ui.tap('shopping-edit-'+p.id);await ui.tap('shopping-editor-details');assert.equal(ui.hosts.get('shopping-measure-quantity').value,'1');assert.equal(f.doc().items[0].unit,'paquetes');
  }finally{await ui?.close();f.disk.close();}
 });
+
+test('new private prices are reusable across existing lists without changing their quantities or chosen observations',async()=>{
+ const f=await shoppingFixture();try{
+  const first=await f.open(),p=await f.add('Precio compartido',{price:'2,50',pricePerPresentation:true}),api=f.api(),second=await api.createShoppingList(f.disk.scope,f.disk.active,'Otra compra');await api.runShoppingOperation(f.disk.scope,f.disk.active,{type:'addCatalog',operationId:'copy-price',products:[{id:p.id,name:p.name,category:p.category,sourceListId:first.id,quantity:4}]},second.id);
+  const oldChoice=f.disk.rows.find(r=>r.id===first.id).note.shopping.items[0].selectedPriceId;await api.runShoppingOperation(f.disk.scope,f.disk.active,{type:'price',id:p.id,value:3,unit:p.unit,observationId:'shared-observation',operationId:'new-observation'},second.id);
+  const a=f.disk.rows.find(r=>r.id===first.id).note.shopping.items[0],b=f.disk.rows.find(r=>r.id===second.id).note.shopping.items[0];assert.equal(a.quantity,1);assert.equal(b.quantity,4);assert.equal(a.prices.length,2);assert.equal(b.prices.length,2);assert.equal(a.selectedPriceId,oldChoice);assert.equal(b.selectedPriceId,'shared-observation');assert.equal(a.prices[1].store,b.prices[1].store);assert.equal(a.prices[1].origin,'user');
+ }finally{f.disk.close();}
+});
+
+test('native favorites from another list can be selected together, adjusted and saved with one stable identity per product',async()=>{
+ const f=await shoppingFixture();let ui;try{
+  const source=await f.open(),a=await f.add('Favorito de casa',{favorite:true,quantity:'3',price:'2,50',pricePerPresentation:true}),b=await f.add('Segundo favorito',{favorite:true}),api=f.api(),target=await api.createShoppingList(f.disk.scope,f.disk.active,'Celebración');
+  ui=await shoppingUI(f);await ui.tap('shopping-more');await ui.tap('shopping-favorites');assert.ok(ui.hosts.has('shopping-favorite-item-'+a.id));assert.doesNotMatch(ui.container.textContent,/Aún no tienes favoritos/);await ui.tap('shopping-favorites-all');assert.equal(f.doc().items.length,0);await ui.run(()=>ui.alerts.at(-1).buttons.find(x=>x.text==='SELECCIONAR').onPress());await ui.tap('shopping-favorite-item-'+a.id+'-plus');await ui.tap('shopping-catalog-save');assert.ok(ui.hosts.has('shopping-seven-orbits'));
+  const saved=f.disk.rows.find(r=>r.id===target.id).note.shopping;assert.equal(saved.items.length,2);assert.equal(saved.items.find(i=>i.id===a.id).quantity,2);assert.equal(saved.items.find(i=>i.id===a.id).prices[0].price,2.5);assert.equal(saved.items.find(i=>i.id===b.id).selected,true);assert.equal(f.disk.rows.find(r=>r.id===source.id).note.shopping.items[0].quantity,3);
+  await ui.tap('shopping-list');await ui.tap('shopping-more');await ui.tap('shopping-favorites');await ui.tap('shopping-favorites-all');await ui.run(()=>ui.alerts.at(-1).buttons.find(x=>x.text==='SELECCIONAR').onPress());assert.equal(saved.items.length,2);assert.equal(f.doc().items.length,2);
+ }finally{await ui?.close();f.disk.close();}
+});
+
+test('native comparison shows partial private baskets and existing GO commands navigate only an unambiguous owned list',async()=>{
+ const f=await shoppingFixture();let ui;try{
+  const first=await f.open();await f.run({type:'store',value:'Tienda A'});const p=await f.add('Producto comparado',{price:'2',pricePerPresentation:true,store:'Tienda A'});await f.run({type:'store',value:'Tienda B'});await f.run({type:'price',id:p.id,value:3,unit:p.unit,observationId:'price-b'});await f.add('Sin precio');const second=await f.api().createShoppingList(f.disk.scope,f.disk.active,'Otra compra');await f.api().chooseShoppingList(f.disk.scope,f.disk.active,first.id);
+  ui=await shoppingUI(f);await ui.tap('shopping-more');await ui.tap('shopping-compare');assert.ok(ui.hosts.has('shopping-comparison-Tienda A'));assert.ok(ui.hosts.has('shopping-comparison-Tienda B'));assert.match(ui.container.textContent,/1 de 2 productos con precio/);assert.match(ui.container.textContent,/No es una cesta completa/);assert.doesNotMatch(ui.container.textContent,/más barat/);await ui.tap('shopping-back');await ui.tap('shopping-go');await ui.run(()=>ui.hosts.get('shopping-command').onChangeText('cambia de lista a Otra compra'));await ui.tap('shopping-command-send');assert.equal((await f.open()).id,second.id);assert.equal(f.doc().items.length,0);
+ }finally{await ui?.close();f.disk.close();}
+});
+
+test('business scope can consult the pending directory but cannot write even a private TESO draft',async()=>{
+ const f=await shoppingFixture();let ui;try{
+  f.disk.scope.context='demo:BUSINESS:synthetic';await f.open();const p=await f.add('Producto de empresa');ui=await shoppingUI(f,{goView:{view:'BUSINESS',isAdminView:false}});await ui.run(()=>ui.hosts.get('shopping-details-'+p.id).onLongPress());await ui.tap('shopping-rating-'+p.id);assert.match(ui.container.textContent,/empresas solo pueden consultar/);assert.equal(ui.hosts.has('shopping-rating-review'),false);assert.equal(ui.hosts.has('shopping-rating-save'),false);await ui.tap('shopping-rating-directory');assert.ok(ui.hosts.has('shopping-rating-directory-pending'));const before=JSON.stringify(f.disk.rows);await assert.rejects(f.run({type:'tesoDraft',id:p.id,value:{}}),/empresas solo pueden consultar/);assert.equal(JSON.stringify(f.disk.rows),before);
+ }finally{await ui?.close();f.disk.close();}
+});

@@ -13,7 +13,7 @@ export function shoppingRecommendations(lists:{id:string;doc:ShoppingDocument}[]
  const result:ShoppingSuggestion[]=[];
  for(const {item,sourceListId}of candidates.values()){
   if(active.items.some(i=>i.selected&&sameShoppingPresentation(i,item)))continue;
-  const history=[...purchases.values()].flatMap(p=>{const found=p.items.find(i=>matches(i,item)&&isShoppingQuantity(i.quantity));return found?[{id:p.id,date:p.date,quantity:found.quantity}]:[];}).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
+  const history=[...purchases.values()].flatMap(p=>{const found=p.items.find(i=>matches(i,item)&&i.selected&&i.bought&&isShoppingQuantity(i.quantity));return found?[{id:p.id,date:p.date,quantity:found.quantity}]:[];}).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
   const distinct=[...new Map(history.map(p=>[p.date,p])).values()];if(distinct.length<3)continue;
   const recent=distinct.slice(-6),intervals=recent.slice(1).map((p,i)=>day(p.date)-day(recent[i].date)).sort((a,b)=>a-b);
   const intervalDays=intervals[Math.floor(intervals.length/2)];if(intervalDays<1||intervals.some(n=>Math.abs(n-intervalDays)>Math.max(2,intervalDays*.5)))continue;

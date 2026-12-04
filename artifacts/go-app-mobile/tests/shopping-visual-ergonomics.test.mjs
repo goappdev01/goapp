@@ -83,7 +83,7 @@ test('Mis listas keeps every list and active indication; compact actions disting
   assert.match(ui.container.textContent,/Activa/);assert.equal(ui.hosts.get('shopping-lists-scroll').contentContainerStyle.justifyContent,'flex-end');
   assert.equal(style(ui.hosts.get('shopping-list-name').style).fontSize,14);
   assert.equal(style(ui.hosts.get('shopping-list-delete').style).backgroundColor,'#fff2f2');
-  assert.ok(style(ui.hosts.get('shopping-list-create').style).minHeight>=44);
+  const createStyle=style(ui.hosts.get('shopping-list-create').style);assert.ok((createStyle.minHeight??createStyle.height)>=44);
   await ui.run(()=>{ui.hosts.get('shopping-list-name').onChangeText('Borrador conservado');ui.keyboard.show();});await ui.tap('shopping-back');
   assert.equal(ui.hosts.get('shopping-list-name').value,'Borrador conservado');assert.equal(f.disk.rows.length,11);
  }finally{await ui?.close();f.disk.close();}

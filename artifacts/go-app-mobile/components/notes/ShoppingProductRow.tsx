@@ -92,7 +92,7 @@ export function ShoppingProductRow({item,doc,handedness,disabled,onOperation,onE
       {facts.totalContent&&<Text testID={"shopping-total-content-"+item.id} style={s.meta}>{facts.totalContent.quantity.toLocaleString("es-ES",{maximumFractionDigits:9})+" "+facts.totalContent.unit+" en total"}</Text>}
       {facts.per100&&<Text testID={"shopping-unit-price-"+item.id} style={s.meta}>{facts.per100.value.toLocaleString("es-ES",{maximumFractionDigits:4})+" "+(price?.currency||"EUR")+" / "+facts.per100.unit}</Text>}
       {facts.normalized?.unit==="unidad"&&<Text style={s.meta}>{facts.normalized.value.toLocaleString("es-ES",{maximumFractionDigits:4})+" "+(price?.currency||"EUR")+" / unidad"}</Text>}
-      {price&&<Text style={s.meta}>{(price.origin==="user"?"Anotado por ti":price.origin==="business"?"Fuente comercio":price.origin==="estimate"?"Estimación":"Origen no verificado")+" · "+price.observedOn+" · "+price.store}</Text>}
+      {price&&<Text style={s.meta}>{(price.origin==="user"?"Anotado por ti":price.origin==="business"?"Comercio declarado":price.origin==="estimate"?"Estimación":"Origen no verificado")+" · "+price.observedOn+" · "+price.store}</Text>}
       {onRating&&<GoPressable testID={"shopping-rating-"+item.id} onPress={onRating} style={s.removeAction}><Text style={s.meta}>{ratingReadOnly?"Consultar valoraciones":"Valorar calidad alimentaria"}</Text></GoPressable>}
       <View style={[s.row,{flexWrap:"wrap"}]}>
         <Text style={s.meta}>{item.favorite?"Favorito · ":""}{item.usual?"Habitual":"Ocasional"}</Text>

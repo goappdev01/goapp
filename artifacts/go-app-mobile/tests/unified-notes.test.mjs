@@ -186,7 +186,7 @@ test('COMPRAS V1: horizontal gestures do not claim vertical scroll and touch edi
   await f.open();const pan=await f.add('Pan'),gel=await f.add('Gel');await f.run({type:'draft',draft:{...f.model.shoppingEditor(),name:'Otro',category:'other'}});
   ui=await shoppingUI(f);const gesture=()=>ui.gestures.get('shopping-item-'+pan.id+'-swipe').pan;
   assert.deepEqual(Array.from(gesture().failOffsetYValue),[-15,15]);
-  await ui.run(()=>{const g=gesture();g.onBeginHandler();g.onStartHandler();g.onEndHandler({translationX:75,velocityX:0},true);g.onFinalizeHandler({},true);});await ui.idle();assert.equal(f.doc().items.find(i=>i.id===pan.id).bought,true);
+  await ui.run(()=>{const g=gesture();g.onBeginHandler();g.onStartHandler();g.onEndHandler({translationX:75,velocityX:0},true);g.onFinalizeHandler({},true);});await ui.idle();assert.equal(f.doc().items.find(i=>i.id===pan.id).selected,true);assert.equal(f.doc().items.find(i=>i.id===pan.id).bought,false);
   await ui.run(()=>{const g=gesture();g.onBeginHandler();g.onStartHandler();g.onEndHandler({translationX:-80,velocityX:0},true);g.onFinalizeHandler({},true);});assert.equal(ui.alerts.at(-1).title,'Retirar de esta lista');
   await ui.tap('shopping-details-'+gel.id);assert.equal(ui.hosts.get('shopping-field-name').value,'Gel');assert.equal(ui.alerts.length,1);
   await saveShopping(ui,f);assert.equal(f.doc().pendingEditor.name,'Otro');
@@ -342,8 +342,8 @@ test('COMPRAS redesign UI: GO runs permitted commands, history snapshots remain 
   ui=await shoppingUI(f);await ui.tap('shopping-go');
   const order=async text=>{await ui.run(()=>ui.hosts.get('shopping-command').onChangeText(text));await ui.tap('shopping-command-send');};
   await order('Añade 2 kg de manzanas');assert.equal(f.doc().items.length,1);await order('Cantidad de manzanas a 1,5');assert.equal(f.doc().items[0].quantity,2);
-  await order('Marca cogido manzanas');assert.equal(f.doc().items[0].bought,true);await ui.tap('shopping-list');await ui.tap('shopping-more');await ui.tap('shopping-finish');await ui.run(()=>ui.alerts.at(-1).buttons.find(b=>b.text==='GUARDAR').onPress());await ui.idle();
-  assert.equal(f.doc().purchases.length,1);await ui.tap('shopping-history');assert.match(ui.container.textContent,/manzanas/);await ui.tap('shopping-list');
+  await order('Marca cogido manzanas');assert.equal(f.doc().items[0].bought,true);await ui.tap('shopping-list');await ui.tap('shopping-finish');await ui.tap('shopping-finish-confirm');
+  assert.equal(f.doc().purchases.length,1);await ui.tap('shopping-more');await ui.tap('shopping-history');assert.match(ui.container.textContent,/manzanas/);await ui.tap('shopping-list');
   await ui.run(()=>f.run({type:'select',id:f.doc().items[0].id,value:true}));await ui.idle();await ui.tap('shopping-edit-'+f.doc().items[0].id);await ui.input('brand','Pendiente');await ui.tap('shopping-list');assert.equal(ui.hosts.has('shopping-resume-draft'),false);await ui.tap('shopping-more');await ui.tap('shopping-resume-draft');assert.equal(ui.hosts.get('shopping-field-brand').value,'Pendiente');
   await f.disk.reopen();assert.equal(f.doc().purchases[0].items[0].quantity,2);
  }finally{if(ui)await ui.close();f.disk.close();}
@@ -393,15 +393,15 @@ test('COMPRAS: history stores only picked products and repeats only chosen snaps
   await f.open();
   const a=await f.add('Agua',{price:'1,25'}),b=await f.add('Pan',{price:'2'}),pending=await f.add('Manzanas');
   await f.run({type:'bought',id:a.id,value:true});await f.run({type:'bought',id:b.id,value:true});
-  ui=await shoppingUI(f);await ui.tap('shopping-more');await ui.tap('shopping-finish');
-  assert.match(ui.alerts.at(-1).message,/Los pendientes seguirán en la lista/);
-  await ui.run(()=>ui.alerts.at(-1).buttons.find(button=>button.text==='GUARDAR').onPress());await ui.idle();
+  ui=await shoppingUI(f);await ui.tap('shopping-finish');
+  assert.match(ui.container.textContent,/Los pendientes y favoritos se conservan/);
+  await ui.tap('shopping-finish-confirm');
   const purchase=f.doc().purchases[0],historical=JSON.stringify(purchase);
   assert.deepEqual(Array.from(purchase.items,i=>i.id),[a.id,b.id]);
   assert.equal(f.doc().items.find(i=>i.id===pending.id).selected,true);
   assert.equal(purchase.items[0].prices[0].price,1.25);
   await ui.run(()=>f.run({type:'delete',id:a.id,confirmed:true}));await ui.idle();
-  await ui.tap('shopping-history');await ui.tap('shopping-history-repeat-'+purchase.id);
+  await ui.tap('shopping-more');await ui.tap('shopping-history');await ui.tap('shopping-history-repeat-'+purchase.id);
   await ui.tap('shopping-history-select-'+a.id);await ui.tap('shopping-history-add');
   await ui.run(()=>f.run({type:'repeatPurchase',purchaseId:purchase.id,ids:[a.id,a.id]}));
   await f.disk.reopen();
