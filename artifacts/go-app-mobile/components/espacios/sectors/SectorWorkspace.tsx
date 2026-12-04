@@ -205,7 +205,7 @@ export default function SectorWorkspace({
     () => (raw && actor ? visibleWorkspace(raw, actor.id) : null),
     [raw, actor],
   );
-  const authorized = access.allowed && access.userId === userId;
+  const authorized = access.allowed && !access.checking && !access.unavailable && access.userId === userId;
   const run = useCallback(
     async (
       type: string,

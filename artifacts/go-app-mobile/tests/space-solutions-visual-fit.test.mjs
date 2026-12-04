@@ -35,7 +35,7 @@ test('context orbit enlarges the accepted baseline together, fits narrow iPhones
   assert.ok(Math.sqrt(2)*after.radius>=after.diameter,'separate touch circles');
  }
 });
-test('rendered wheel retains gold centre and circle ratios with small upper icons and full-sized labels',async()=>{
+test('rendered wheel retains gold centre and circles with centred text and no satellite icons',async()=>{
  for(const before of baseline.cases)for(const height of [568,667,844]){
   const f=await fixture('orbit',before.width,1,height),m=spaceContextOrbitLayout(before.width,4),factor=m.scale;
   near(f.get('visual-wheel').style.height,m.minHeight);
@@ -47,7 +47,7 @@ test('rendered wheel retains gold centre and circle ratios with small upper icon
    await f.settle(()=>p.onPress());
   }
   assert.deepEqual(f.calls,['manual','execute','materials','tracking']);
-  const icons=f.props().filter(p=>p.name);assert.equal(icons.length,4);for(const icon of icons){assert.ok(icon.size>=12*factor&&icon.size<=16*factor);assert.equal(icon.style.position,'absolute');near(icon.style.top,6*factor);}
+  const icons=f.props().filter(p=>p.name);assert.equal(icons.length,0);for(const id of ['manual','execute','materials','tracking']){const style=f.get('visual-'+id).style;assert.equal(style.paddingTop,0);assert.equal(style.paddingBottom,0);assert.equal(style.justifyContent,'center');}
   const labels=f.props().filter(p=>p.label);for(const label of labels)near(label.fontSize,14*factor);
   near(f.get('visual-go-identity').size,(before.goDiameter-8)*factor);await f.close();
  }

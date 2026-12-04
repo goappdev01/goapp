@@ -14,7 +14,7 @@ export function SectorOrbit({
   entries: readonly {
     id: string;
     label: string;
-    icon: string;
+    icon?: string;
     color?: string;
   }[];
   onSelect: (id: string) => void | Promise<unknown>;

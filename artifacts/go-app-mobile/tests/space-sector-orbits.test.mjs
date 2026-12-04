@@ -1,9 +1,11 @@
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
   spaceSectorOrbitLayout,
   spaceOrbitLabelLines,
   spaceOrbitLayout,
+  spaceOrbitPositions,
 } from "../components/espacios/spaceOrbit.ts";
 import { sectorAreaActions } from "../components/espacios/sectors/sectorAreaActions.ts";
 import { SPACE_SECTORS } from "../components/espacios/sectors/sectorConfig.ts";
@@ -94,4 +96,9 @@ test("new count-aware layout does not change the approved eight-orbit geometry",
     a.radius,
     Math.min(169, Math.max(78, (390 - a.diameter - 8) / 2)),
   );
+});
+
+test("simple entry retains the exact original pre-sectorial geometry and eight actions from GitHub d0155b22",()=>{
+const baseline=JSON.parse(readFileSync(new URL("./fixtures/space-simple-before-sectors-20261204.json",import.meta.url),"utf8"));
+assert.equal(baseline.commit,"d0155b22");for(const item of baseline.cases){assert.deepEqual(spaceOrbitLayout(item.width,item.height),item.layout);assert.deepEqual(spaceOrbitPositions(item.width,item.height),item.positions);}
 });

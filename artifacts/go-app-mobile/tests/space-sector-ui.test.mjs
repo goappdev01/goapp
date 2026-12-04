@@ -1,3 +1,4 @@
+import * as experienceConfig from "../components/espacios/sectors/spaceExperiences.ts";
 import * as orbitGeometry from "../components/espacios/spaceOrbit.ts";
 import * as areaConfig from "../components/espacios/sectors/sectorAreaActions.ts";
 import { test } from "node:test";
@@ -562,6 +563,23 @@ test("general entry renders nine colored orbital sectors, keeps search and saved
       },
     };
   let dismissed = 0;
+  const adminState = {
+    userId: scope.userId,
+    allowed: true,
+    checking: false,
+    unavailable: false,
+  };
+  const original = (p) =>
+    React.createElement(h.names.View, {
+      ...p,
+      testID: "original-space-screen",
+      userId: adminState.userId,
+    });
+  const advanced = (p) =>
+    React.createElement(h.names.View, {
+      ...p,
+      testID: "advanced-sector-screen",
+    });
   const { default: Entry } = evaluate(
     "components/espacios/sectors/SpaceSectorEntry.tsx",
     {
@@ -574,11 +592,7 @@ test("general entry renders nine colored orbital sectors, keeps search and saved
         useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
       },
       "@/contexts/GoAdminAccessContext": {
-        useAdminAccess: () => ({
-          userId: scope.userId,
-          allowed: true,
-          checking: false,
-        }),
+        useAdminAccess: () => adminState,
       },
       "@/contexts/GoViewContext": { useGoView: () => ({ isAdminView: true }) },
       "@/components/ui/GoNavigationHand": {
@@ -593,6 +607,7 @@ test("general entry renders nine colored orbital sectors, keeps search and saved
       "../SpaceRepresentationSwitch": representation(h),
       "./SectorOrbit": orbit(h),
       "./sectorConfig": { SPACE_SECTORS },
+      "./spaceExperiences": experienceConfig,
       "./SectorUI": components,
       "./spacePerformance": {
         beginSpaceTiming() {},
@@ -600,8 +615,8 @@ test("general entry renders nine colored orbital sectors, keeps search and saved
         measureNextSpaceFrame: () => () => {},
         setSpaceTimingOwner: () => false,
       },
-      "./SectorWorkspace": { __esModule: true, default: h.names.View },
-      "../GoEspaciosScreen": { GoEspaciosScreen: h.names.View },
+      "./SectorWorkspace": { __esModule: true, default: advanced },
+      "../GoEspaciosScreen": { GoEspaciosScreen: original },
     },
   );
   const m = await mount(Entry, {}),
@@ -623,7 +638,37 @@ test("general entry renders nine colored orbital sectors, keeps search and saved
     sectors.find((s) => s.accessibilityLabel === "Promotoras").onPress(),
   );
   assert.equal(dismissed, 1);
-  assert.ok(props().some((p) => p.sectorId === "promotoras"));
+  const find = (label) => props().find((p) => p.accessibilityLabel === label),
+    byId = (id) => props().find((p) => p.testID === id);
+  assert.ok(find("OPCIÓN SIMPLE"));
+  assert.ok(find("OPCIÓN AVANZADA"));
+  assert.equal(byId("advanced-sector-screen"), undefined);
+  await m.settle(() => find("OPCIÓN SIMPLE").onPress());
+  assert.equal(byId("original-space-screen").userId, scope.userId);
+  assert.equal(byId("advanced-sector-screen"), undefined);
+  await m.settle(() => byId("original-space-screen").onBack());
+  assert.ok(find("OPCIÓN SIMPLE"));
+  await m.settle(() => find("OPCIÓN AVANZADA").onPress());
+  assert.equal(byId("advanced-sector-screen").sectorId, "promotoras");
+  assert.equal(byId("advanced-sector-screen").userId, scope.userId);
+  await m.settle(() => byId("advanced-sector-screen").onLegacy());
+  assert.equal(byId("original-space-screen").userId, scope.userId);
+  await m.settle(() => byId("original-space-screen").onBack());
+  assert.ok(
+    byId("advanced-sector-screen"),
+    "shared space entry returns to the same advanced level",
+  );
+  await m.settle(() => byId("advanced-sector-screen").onBack());
+  assert.ok(find("OPCIÓN SIMPLE"));
+  adminState.checking = true;
+  await m.render({});
+  assert.equal(byId("advanced-sector-screen"), undefined);
+  assert.equal(find("OPCIÓN AVANZADA"), undefined);
+  adminState.checking = false;
+  adminState.allowed = false;
+  await m.render({});
+  assert.equal(find("OPCIÓN AVANZADA"), undefined);
+  assert.equal(byId("original-space-screen"), undefined);
   await m.close();
 });
 

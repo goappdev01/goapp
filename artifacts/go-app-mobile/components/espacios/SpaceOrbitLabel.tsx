@@ -7,7 +7,7 @@ export function useSpaceOrbitTypography(
   diameter: number,
   labels: readonly string[],
 ) {
-  const base = diameter >= 95 ? 20 : 18,
+  const base = diameter >= 95 ? 24 : 22,
     words = [...new Set(labels.flatMap(spaceOrbitLabelLines))];
   const signature = words.join("|");
   const [widths, setWidths] = useState<Record<string, number>>({});
@@ -24,8 +24,8 @@ export function useSpaceOrbitTypography(
   }, [signature, base]);
   const measured = Math.max(0, ...words.map((word) => widths[word] ?? 0));
   const fontSize = measured
-    ? Math.min(base, (base * (diameter - 6)) / measured) * 0.98
-    : Math.min(base, (diameter - 6) / 6.4);
+    ? Math.min(base, (base * (diameter - 4)) / measured)
+    : Math.min(base, (diameter - 4) / 5.5);
   return {
     base,
     fontSize,

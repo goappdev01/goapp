@@ -60,7 +60,8 @@ const todayLocal = () => {
 const goBack = () => { if (router.canGoBack()) router.back(); else router.replace("/"); };
 const exitModule = () => router.replace("/");
 
-export function GoEspaciosScreen() {
+export function GoEspaciosScreen({ onBack }: { onBack?: () => void } = {}) {
+  const returnToEntry = onBack ?? goBack;
   const { incident: linkedIncidentId } = useLocalSearchParams<{ incident?: string }>();
   const access = useAdminAccess(), view = useGoView(), insets = useSafeAreaInsets();
   const openedCalendarIncident = useRef<string | null>(null);
@@ -650,14 +651,14 @@ export function GoEspaciosScreen() {
   if (!allowed && (access.checking || access.allowed && !access.unavailable && view.isAdminView && !loaded && !openingFailed))
     return <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
       <SpaceLoadingState active={focused} />
-      <SpaceFloatingNavigation screenKey="opening" backLabel="Volver a GO" onBack={goBack} onExit={exitModule} />
+      <SpaceFloatingNavigation screenKey="opening" backLabel="Volver a GO" onBack={returnToEntry} onExit={exitModule} />
     </View>;
   if (!allowed) return <View style={[styles.denied, { paddingTop: insets.top + 24 }]}>
     <Text style={styles.title}>GO Espacios</Text>
     <Text style={styles.detail}>{openingFailed
       ? "No se pudo abrir GO Espacios. Vuelve a intentarlo."
       : "No tienes acceso a GO Espacios con esta sesión."}</Text>
-    <Pressable accessibilityRole="button" onPress={goBack} style={styles.primary}><Text style={styles.primaryText}>Volver a GO</Text></Pressable>
+    <Pressable accessibilityRole="button" onPress={returnToEntry} style={styles.primary}><Text style={styles.primaryText}>Volver a GO</Text></Pressable>
   </View>;
 
   return <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
@@ -733,7 +734,7 @@ export function GoEspaciosScreen() {
       else { setViewMode('landing'); setIllustrationTrail([]); setCaptureOpen(true); }
     }} onExit={exitModule} />}
     {access.userId && <SpaceCapturePanel visible={captureOpen && focused} userId={access.userId} purpose={capturePurpose} initialLocation={captureLocation}
-      onClose={goBack}
+      onClose={returnToEntry}
       onExit={() => { setCaptureOpen(false); exitModule(); }}
       onExternal={(action, spaceId) => {
         if (action === 'calendar') { router.push({ pathname: '/', params: {

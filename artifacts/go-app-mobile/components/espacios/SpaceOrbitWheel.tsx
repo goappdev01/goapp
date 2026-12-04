@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from "react";
 import { View, Text, useWindowDimensions } from "react-native";
 import { GoPressable as Pressable } from "@/components/ui/GoPressable";
-import { Feather } from "@expo/vector-icons";
+import type { Feather } from "@expo/vector-icons";
 import { GoAiIdentity } from "@/components/ai/GoAiIdentity";
 import { SpaceOrbitLabel, useSpaceOrbitTypography } from "./SpaceOrbitLabel";
 import {
@@ -16,7 +16,7 @@ import {
 export type OrbitAction = {
   id: string;
   label: string;
-  icon: React.ComponentProps<typeof Feather>["name"];
+  icon?: React.ComponentProps<typeof Feather>["name"];
   color?: string;
 };
 type Props = {
@@ -184,19 +184,10 @@ export function SpaceOrbitWheel({
               alignItems: "center",
               justifyContent: "center",
               paddingHorizontal: 2 * visualScale,
-              paddingTop: 16 * visualScale,
-              paddingBottom: 3 * visualScale,
+              paddingTop: 0,
+              paddingBottom: 0,
             }}
           >
-            <Feather
-              name={action.icon}
-              size={
-                Math.max(12, Math.min(16, (diameter / visualScale) * 0.16)) *
-                visualScale
-              }
-              style={{ position: "absolute", top: 6 * visualScale }}
-              color={isSector ? (action.color ?? "#17365f") : "#17365f"}
-            />
             <SpaceOrbitLabel
               label={action.label}
               {...typography}

@@ -66,11 +66,12 @@ export function spaceOrbitLayout(width: number, height: number) {
     2 * (radius - diameter / 2 - 2),
   );
   const centerX = width / 2;
-  // Centre the complete orbit in the available working surface.
+  // Preserve the original simple experience at the lower floor. Sector wheels centre separately.
   // Floating controls occupy a lateral patch, never a full-width exclusion band.
   const bottomInset = 16;
   const minHeight = 2 * radius + diameter + bottomInset + 16;
-  const centerY = Math.max(minHeight, height) / 2;
+  const centerY =
+    Math.max(minHeight, height) - radius - diameter / 2 - bottomInset;
   return { diameter, radius, goDiameter, centerX, centerY, minHeight };
 }
 

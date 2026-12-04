@@ -25,6 +25,7 @@ import { SpaceAsyncBoundary } from "./SpaceAsyncBoundary";
 import { SpaceLoadingState } from "../SpaceLoadingState";
 import { SpaceFloatingNavigation } from "../SpaceFloatingNavigation";
 import { SectorOrbit } from "./SectorOrbit";
+import { PROMOTER_EXPERIENCES, type SpaceExperience } from "./spaceExperiences";
 import { SPACE_SECTORS } from "./sectorConfig";
 import { SectorButton, SectorInput, ui } from "./SectorUI";
 import {
@@ -53,7 +54,13 @@ function SpaceSectorEntry() {
   const [query, setQuery] = useState(""),
     [sector, updateSector] = useState<string | null>(null),
     [legacy, updateLegacy] = useState(!!params.incident);
+  const [experience, updateExperience] = useState<SpaceExperience | null>(null);
   const [navigating, startNavigation] = useTransition();
+  const setExperience = useCallback(
+    (value: SpaceExperience | null) =>
+      startNavigation(() => updateExperience(value)),
+    [startNavigation],
+  );
   const setSector = useCallback(
     (value: React.SetStateAction<string | null>) =>
       startNavigation(() => updateSector(value)),
@@ -85,6 +92,7 @@ function SpaceSectorEntry() {
   useEffect(() => {
     setSector(access.userId ? (retained.get(access.userId) ?? null) : null);
     setLegacy(!!params.incident);
+    setExperience(null);
     account.current = access.userId;
   }, [access.userId, params.incident]);
   useEffect(() => {
@@ -102,7 +110,16 @@ function SpaceSectorEntry() {
     }
   }, [access.allowed, view.isAdminView]);
   const exit = () => router.replace("/");
-  const allowed = access.allowed && view.isAdminView && !!access.userId;
+  const allowed =
+    access.allowed &&
+    !access.checking &&
+    !access.unavailable &&
+    view.isAdminView &&
+    !!access.userId;
+  const backFromOriginal = () => {
+    setLegacy(false);
+    if (experience === "simple") setExperience(null);
+  };
   const frame = (content: React.ReactNode) => (
     <View style={ui.screen}>
       {content}
@@ -126,12 +143,74 @@ function SpaceSectorEntry() {
       <SpaceAsyncBoundary
         key={chunkAttempt}
         onRetry={() => setChunkAttempt((n) => n + 1)}
-        onBack={() => setLegacy(false)}
+        onBack={backFromOriginal}
       >
         <Suspense fallback={<SpaceLoadingState />}>
-          <LegacyView />
+          <LegacyView onBack={backFromOriginal} />
         </Suspense>
       </SpaceAsyncBoundary>,
+    );
+  if (sector === "promotoras" && experience !== "advanced" && allowed)
+    return frame(
+      <View
+        testID="space-promoter-experiences"
+        style={[
+          ui.screen,
+          {
+            paddingTop: insets.top,
+            paddingBottom: insets.bottom,
+            paddingLeft: insets.left,
+            paddingRight: insets.right,
+          },
+        ]}
+      >
+        <View style={ui.header}>
+          <Text style={[ui.heading, { paddingLeft: 58 }]}>Promotoras</Text>
+        </View>
+        <SectorOrbit
+          entries={PROMOTER_EXPERIENCES.filter(
+            (mode) =>
+              mode.audience !== "admin" ||
+              (access.allowed &&
+                !access.checking &&
+                !access.unavailable &&
+                view.isAdminView),
+          )}
+          testPrefix="space-promoter-level"
+          busy={navigating}
+          onGoAi={() =>
+            router.push({
+              pathname: "/",
+              params: {
+                openSpaceAi: "espacios",
+                spaceAiToken: String(Date.now()),
+              },
+            })
+          }
+          onSelect={(id) => {
+            if (id === "simple") {
+              setExperience("simple");
+              setLegacy(true);
+            } else if (
+              id === "advanced" &&
+              access.allowed &&
+              !access.checking &&
+              !access.unavailable &&
+              view.isAdminView
+            )
+              setExperience("advanced");
+          }}
+        />
+        <SpaceFloatingNavigation
+          screenKey="promoter-experiences"
+          onBack={() => {
+            retained.delete(access.userId!);
+            setSector(null);
+            setExperience(null);
+          }}
+          onExit={exit}
+        />
+      </View>,
     );
   if (sector && allowed)
     return frame(
@@ -157,6 +236,10 @@ function SpaceSectorEntry() {
             userId={access.userId!}
             sectorId={sector}
             onBack={() => {
+              if (sector === "promotoras") {
+                setExperience(null);
+                return;
+              }
               retained.delete(access.userId!);
               setSector(null);
             }}
@@ -216,6 +299,7 @@ function SpaceSectorEntry() {
           if (!allowed) return;
           beginSpaceTiming("sector-navigation");
           retained.set(access.userId!, id);
+          setExperience(null);
           setSector(id);
         }}
       />
