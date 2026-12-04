@@ -139,13 +139,15 @@ export async function listShoppingLists(scope:TaskScope,active:()=>boolean):Prom
   for(const row of lists)validateShopping(row.note!.shopping!);
   return lists;
 }
-export async function createShoppingList(scope:TaskScope,active:()=>boolean,name:string):Promise<GoEntry>{
+export async function createShoppingList(scope:TaskScope,active:()=>boolean,name:string,options?:{favorite?:boolean;unique?:boolean}):Promise<GoEntry>{
   await check(scope,active);if(!name.trim())throw Error("Escribe un nombre para la lista.");
   const entry=await updateShoppingLog(scope,active,async rows=>{
     await check(scope,active);
+    if(options?.unique&&rows.some(row=>noteInScope(row,scope)&&row.note?.shopping&&!row.deleted&&row.estado!=="rechazado"
+      &&shoppingName(row.note.title)===shoppingName(name)))throw Error("Ya existe una lista activa con ese nombre.");
     const draft={...noteDraft(),title:name.trim(),content:"Lista personal de compra",destination:"pending" as const};
     if(rows.some(row=>row.id===draft.id))throw Error("El identificador de la lista ya existe.");
-    const created=buildNoteEntry(draft,scope);created.note!.shopping=emptyShopping();
+    const created=buildNoteEntry(draft,scope);created.note!.shopping={...emptyShopping(),...(options?.favorite ? {favorite:true} : {})};
     return {entries:[created,...rows],result:created};
   });
   const saved=await verified(entry,undefined,scope,active);await selectShoppingList(scope,active,saved.id);return saved;

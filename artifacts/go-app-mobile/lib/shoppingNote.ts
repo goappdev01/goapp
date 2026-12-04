@@ -19,7 +19,7 @@ export type ShoppingPrice = {
 export type ShoppingItem = {
   id:string; revision:number; name:string; category:ShoppingCategory; quantity:number; unit:ShoppingUnit;
   packageQuantity?:number; packageUnit?:MeasureUnit; bought:boolean; usual:boolean; selected:boolean;
-  order:number; notes:string; preferredStore?:string; prices:ShoppingPrice[]; selectedPriceId?:string;
+  order:number; notes:string; preferredStore?:string; intent?:"wish"|"consider"; prices:ShoppingPrice[]; selectedPriceId?:string;
   brand?:string; variety?:string; format?:string; favorite?:boolean; customCatalog?:boolean; catalogHidden?:boolean; catalogStamp?:number;
 };
 /** Raw input is deliberately retained: an unfinished decimal is not a committed item. */
@@ -31,7 +31,7 @@ export type ShoppingEditorDraft = {
 };
 export type ShoppingDocument = {
   version:1; categoryOrder:ShoppingCategory[]; collapsed:ShoppingCategory[]; items:ShoppingItem[];
-  operations:string[]; pendingEditor?:ShoppingEditorDraft; store?:string;
+  operations:string[]; favorite?:boolean; budget?:{amount:number;currency:string}; pendingEditor?:ShoppingEditorDraft; store?:string;
   purchases?:{id:string; date:string; store:string; items:ShoppingItem[]}[];
   locations?:{store:string; itemId:string; aisle:string; x?:number; y?:number}[];
   checkouts?:{store:string; x:number; y:number}[];
@@ -40,10 +40,13 @@ export type ShoppingDocument = {
 export function sameShoppingPresentation(a:ShoppingItem,b:ShoppingItem){return a.id===b.id||a.category===b.category&&shoppingName(a.name)===shoppingName(b.name)&&shoppingName(a.brand??"")===shoppingName(b.brand??"")&&shoppingName(a.format??"")===shoppingName(b.format??"")&&shoppingName(a.variety??"")===shoppingName(b.variety??"")&&a.unit===b.unit&&a.packageQuantity===b.packageQuantity&&a.packageUnit===b.packageUnit;}
 export type ShoppingCatalogReference={name:string;category:ShoppingCategory;id?:string;sourceListId?:string;quantity?:number};
 export type ShoppingCommandChange = {type:"saveItem";draft:ShoppingEditorDraft} | {type:"quantity";id:string;value:number}
-  | {type:"select"|"bought";id:string;value:boolean};
+  | {type:"select"|"bought"|"favorite";id:string;value:boolean}
+  | {type:"listFavorite";value:boolean} | {type:"budget";amount:number;currency:string}
+  | {type:"intent";id:string;value:"wish"|"consider"} | {type:"reorderItems";category:ShoppingCategory;ids:string[]}
+  | {type:"considerItem";draft:ShoppingEditorDraft;value:"wish"|"consider"};
 export type ShoppingOperation = { operationId:string } & (
   {type:"addCatalog"; products:ShoppingCatalogReference[]} |
-  {type:"command";revision:number;changes:ShoppingCommandChange[]} |
+  {type:"command";revision:number;changes:ShoppingCommandChange[]} | ShoppingCommandChange |
   {type:"saveItem"; draft:ShoppingEditorDraft} | {type:"draft"; draft?:ShoppingEditorDraft} |
   {type:"bought"; id:string; value:boolean} | {type:"select"; id:string; value:boolean} |
   {type:"quantity"; id:string; value:number} | {type:"delete"; id:string; confirmed:true} |
@@ -105,6 +108,9 @@ const checkSize = (quantity:unknown,unit:unknown) => {
   if(!positive(quantity)||!unitValid(unit)||unit==="paquetes")throw Error("Indica tamaño y unidad verificables del envase.");
 };
 export function validateShopping(doc:ShoppingDocument):void {
+  if (doc?.favorite !== undefined && typeof doc.favorite !== "boolean" || doc?.budget !== undefined
+    && (!positive(doc.budget?.amount) || doc.budget.amount > 1_000_000 || !/^[A-Z]{3}$/.test(doc.budget.currency)))
+    throw Error("El presupuesto o favorito de la lista no es válido.");
   if(doc?.version!==1||!Array.isArray(doc.items)||!Array.isArray(doc.operations)||doc.operations.some(id=>typeof id!=="string")
     ||!Array.isArray(doc.categoryOrder)||doc.categoryOrder.length!==12||new Set(doc.categoryOrder).size!==12||doc.categoryOrder.some(c=>!categoryValid(c))
     ||!Array.isArray(doc.collapsed)||doc.collapsed.some(c=>!categoryValid(c)))throw Error("La compra guardada no es válida. Se conserva sin modificar.");
@@ -118,6 +124,7 @@ export function validateShopping(doc:ShoppingDocument):void {
     if(!item.id||ids.has(item.id)||!Number.isInteger(item.revision)||item.revision<1||typeof item.name!=="string"||!item.name.trim()
       ||!categoryValid(item.category)||!positive(item.quantity)||!unitValid(item.unit)||!Number.isFinite(item.order)
       ||[item.bought,item.usual,item.selected].some(v=>typeof v!=="boolean")||typeof item.notes!=="string"||!Array.isArray(item.prices))throw Error("Hay un artículo inválido. No se ha cambiado la lista.");
+    if(item.intent!==undefined&&!["wish","consider"].includes(item.intent))throw Error("La intención de compra no es válida.");
     if([item.brand,item.variety,item.format].some(v=>v!==undefined&&typeof v!=="string")||item.favorite!==undefined&&typeof item.favorite!=="boolean")throw Error("La presentación guardada no es válida.");
     if([item.customCatalog,item.catalogHidden].some(v=>v!==undefined&&typeof v!=="boolean")||item.catalogStamp!==undefined&&!Number.isFinite(item.catalogStamp))throw Error("El catálogo personal no es válido.");
     ids.add(item.id); checkSize(item.packageQuantity,item.packageUnit);
@@ -193,7 +200,7 @@ export function applyShoppingOperation(current:ShoppingDocument,op:ShoppingOpera
   if(!op.operationId||typeof op.operationId!=="string")throw Error("Falta el identificador de operación.");
   if(current.operations.includes(op.operationId))return current;
   if(op.type==="command"){
-    if(!Array.isArray(op.changes)||!op.changes.length||op.changes.length>60||op.changes.some(change=>!change||!["saveItem","quantity","select","bought"].includes(change.type)))throw Error("Orden de compras no válida.");
+    if(!Array.isArray(op.changes)||!op.changes.length||op.changes.length>60||op.changes.some(change=>!change||!["saveItem","quantity","select","bought","favorite","listFavorite","budget","intent","considerItem","reorderItems"].includes(change.type)))throw Error("Orden de compras no válida.");
     const next=op.changes.reduce((doc,change,index)=>applyShoppingOperation(doc,{...change,operationId:op.operationId+":"+index} as ShoppingOperation),current);
     return {...next,operations:[...current.operations,op.operationId].slice(-200)};
   }
@@ -229,7 +236,22 @@ export function applyShoppingOperation(current:ShoppingDocument,op:ShoppingOpera
     case "saveItem": {const next=editorItem(op.draft,doc);doc.items=doc.items.some(i=>i.id===next.id)?doc.items.map(i=>i.id===next.id?next:i):[...doc.items,next];if(doc.pendingEditor?.id===next.id)delete doc.pendingEditor;break;}
     // Status and participation do not conflict with an editor: saveItem retains their current values.
     case "bought": {if(typeof op.value!=="boolean")throw Error("Estado inválido.");item(op.id).bought=op.value;break;}
-    case "select": {if(typeof op.value!=="boolean")throw Error("Selección inválida.");item(op.id).selected=op.value;break;}
+    case "select": {
+      if(typeof op.value!=="boolean")throw Error("Selección inválida.");
+      const selected=item(op.id);selected.selected=op.value;if(op.value)delete selected.intent;break;
+    }
+    case "listFavorite": if(typeof op.value!=="boolean")throw Error("Favorito inválido.");doc.favorite=op.value;break;
+    case "budget": doc.budget={amount:op.amount,currency:op.currency};break;
+    case "intent": {
+      const current=item(op.id);
+      if(!current.selected)current.intent=op.value;
+      break;
+    }
+    case "considerItem": {
+      if(doc.items.some(row=>row.id===op.draft.id))throw Error("La ficha del producto cambió.");
+      doc.items.push({...editorItem({...op.draft,catalogOnly:true},doc),intent:op.value});
+      break;
+    }
     case "quantity": {if(!isShoppingQuantity(op.value))throw Error(SHOPPING_QUANTITY_ERROR);const i=item(op.id);i.quantity=op.value;i.revision++;break;}
     case "catalogVisibility": {if(typeof op.hidden!=="boolean")throw Error("Visibilidad inválida.");const i=item(op.id);i.catalogHidden=op.hidden;i.catalogStamp=Date.now();i.revision++;break;}
     case "store": if(typeof op.value!=="string")throw Error("Supermercado inválido.");doc.store=op.value.trim();break;

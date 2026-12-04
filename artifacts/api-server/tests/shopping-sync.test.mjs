@@ -19,9 +19,11 @@ test('shopping API checks the authenticated owner, isolates reads and uses revis
     server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
     const base=`http://127.0.0.1:${server.address().port}/shopping`,owner='11111111-1111-4111-8111-111111111111';
     process.env.SUPABASE_URL='https://supabase.invalid';process.env.SUPABASE_PUBLISHABLE_KEY='public-key';
+    let admin=false;
     const calls=[];globalThis.fetch=async(url,init)=>{
       const target=new URL(url);calls.push({target,init});
       if(target.pathname==='/auth/v1/user')return Response.json({id:owner});
+      if(target.pathname==='/rest/v1/admin_memberships')return Response.json(admin?[{user_id:owner,active:true,level:'owner',permissions:[]}]:[]);
       if(target.pathname==='/rest/v1/go_shopping_snapshots')return Response.json([]);
       if(target.pathname==='/rest/v1/rpc/go_shopping_save')return Response.json(1);
       throw Error('Unexpected remote request');
@@ -42,6 +44,17 @@ test('shopping API checks the authenticated owner, isolates reads and uses revis
     assert.equal(rpc.init.headers.Authorization,auth.Authorization);
     assert.equal(JSON.parse(rpc.init.body).p_expected,0);
     assert.equal((await write({context:'demo:USER',expectedRevision:0,lists:[row,row],activeListId:'list-1'})).status,400);
+    const favorite={...row,taskContext:'live:ADMIN',note:{shopping:{version:1,favorite:true,budget:{amount:50,currency:'EUR'}}}};
+    assert.equal((await original.fetch(base+'?context=live%3AADMIN',{headers:auth})).status,403);
+    assert.equal((await original.fetch(base+'?context%5B%5D=live%3AADMIN',{headers:auth})).status,400);
+    assert.equal((await write({context:'live:ADMIN',expectedRevision:0,lists:[favorite]})).status,403);
+    assert.equal((await write({context:'demo:USER',expectedRevision:0,lists:[{...favorite,taskContext:'demo:USER'}]})).status,403);
+    admin=true;
+    assert.equal((await original.fetch(base+'?context=live%3AADMIN',{headers:auth})).status,200);
+    assert.equal((await write({context:'live:ADMIN',expectedRevision:0,lists:[favorite]})).status,200);
+    const favoriteRpc=calls.filter(call=>call.target.pathname==='/rest/v1/rpc/go_shopping_save').at(-1);
+    assert.deepEqual(JSON.parse(favoriteRpc.init.body).p_lists,[favorite]);
+
   }finally{
     if(server)await new Promise(resolve=>server.close(resolve));globalThis.fetch=original.fetch;
     if(original.url===undefined)delete process.env.SUPABASE_URL;else process.env.SUPABASE_URL=original.url;
