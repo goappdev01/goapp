@@ -34,7 +34,7 @@ import { updateCommercialDemo } from "./commercialDemoStore";
 import { ROOM_LABELS, ROOM_SPAWNS, ROOM_VIEW_YAW } from "./rooms";
 import { localSpaceIncidentRepository, nextIncidentNumber } from "./incidentRepository";
 import { cacheHostedMedia, deleteHostedMedia, ensureHostedDemoSpace, loadHostedIncidents, loadHostedReferences,
-  putHostedIncident, uploadHostedMedia, enableHostedSpaceConfig, disableHostedSpaceConfig } from "./goSpaceGateway";
+  putHostedIncident, subscribeSpaceIncidentUpdates, uploadHostedMedia, enableHostedSpaceConfig, disableHostedSpaceConfig } from "./goSpaceGateway";
 import { locateModelIncident } from "./goSpaceGateway";
 import { copySpaceMedia, deleteSpaceMedia, spaceMediaExists, spaceMediaUri } from "./localMediaStore";
 import { localSpaceReferenceStore } from "./spaceReferenceStore";
@@ -265,6 +265,15 @@ export function GoEspaciosScreen() {
     void updateCommercialDemo(access.userId, current => ({ ...current,
       usage: { ...current.usage, visits: current.usage.visits + 1 } })).catch(() => {});
   }, [allowed, access.userId]);
+  useEffect(() => subscribeSpaceIncidentUpdates?.(update => {
+    if (update.userId !== access.userId || update.spaceId !== hostedSpaceId) return;
+    const record = update.incident.record as SpaceIncident;
+    if (record?.anchor?.homeId !== 'go-espacios-demo-home' || !record.id) return;
+    const previous = hostedRevisions.current.get(record.id) ?? -1;
+    if (previous > update.incident.revision) return;
+    hostedRevisions.current.set(record.id, update.incident.revision);
+    setIncidents(current => [record, ...current.filter(row => row.id !== record.id)]);
+  }), [access.userId, hostedSpaceId]);
   const filtered = useMemo(() => filterIncidents(incidents, { ...filter, text: search }), [incidents, filter, search]);
   const visibleIncidents = useMemo(() => filtered.filter(item => !stageFilter || incidentStage(item.status) === stageFilter), [filtered, stageFilter]);
   const notices = useMemo(() => deriveSpaceNotices(incidents, today), [incidents, today]);
@@ -313,7 +322,7 @@ export function GoEspaciosScreen() {
     if (event.kind === "surface") begin(event.anchor);
     else {
       const found = incidents.find(item => item.id === event.id);
-      if (found) begin(found.anchor, found);
+      if (found) { setSolutionIncidentId(found.id); setListOpen(true); }
     }
   };
   const persist = async (next: SpaceIncident[]) => {
@@ -658,7 +667,7 @@ export function GoEspaciosScreen() {
         {sceneView}
       </View>}
       {viewMode === "plan" && <View style={{ flex: 1 }}>
-        <SpacePlan2D incidents={incidents} onRoom={enterRoomFromPlan} onIncident={focus} />
+        <SpacePlan2D incidents={incidents} onRoom={enterRoomFromPlan} onIncident={item => { setSolutionIncidentId(item.id); setListOpen(true); }} />
         <View style={styles.referenceBar}>
           <Pressable accessibilityRole="button" disabled={referenceBusy} onPress={offerPlanImport} style={styles.referenceButton}>
             <Text style={styles.primaryText}>+ Importar plano</Text></Pressable>

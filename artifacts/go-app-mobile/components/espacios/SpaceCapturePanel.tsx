@@ -14,7 +14,7 @@ import { cacheHostedMedia, createPrivateCaptureSpace, loadHostedCaptureMedia, lo
   loadPrivateCaptureSpaces, uploadHostedMedia, loadSpaceReconstructionJobs,
   refreshSpaceReconstructionJob, saveSpaceReconstructionResult, startSpaceReconstruction,
   reconstructionRetryAvailable,
-  openSpaceReconstructionModel, loadModelIncidents, saveModelIncident,
+  openSpaceReconstructionModel, loadModelIncidents, saveModelIncident, subscribeSpaceIncidentUpdates,
   prepareSpaceSplat, spaceSplatStatus,
   type HostedModelIncident, type ModelIncidentRecord, type PrivateCaptureSpace,
   type SpaceReconstructionJob } from "./goSpaceGateway";
@@ -140,7 +140,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
   const preferences = useRef<WorkspacePreferences>({ activeSpaceId: null, models: {} });
   const initializedAccount = useRef('');
   const [reloadToken, setReloadToken] = useState(0);
-  const [playerSource, setPlayerSource] = useState<{ uri: string; name: string } | null>(null);
+  const [playerSource, setPlayerSource] = useState<{ uri: string; name: string; assetId?:string } | null>(null);
   const [fileSource, setFileSource] = useState<{ uri: string; item: SpaceAttachment } | null>(null);
   const [incidentSearch, setIncidentSearch] = useState('');
   const [incidentStatus, setIncidentStatus] = useState('all');
@@ -210,6 +210,21 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
     return () => { live = false; };
   }, [visible, userId, reloadToken]);
 
+  useEffect(() => subscribeSpaceIncidentUpdates?.(update => {
+    if (update.userId !== userId || update.spaceId !== selectedId) return;
+    const row = update.incident as HostedModelIncident;
+    if (!row.record?.spatialAnchor || !validSpatialAnchor(row.record.spatialAnchor)) return;
+    setModelIncidents(current => current.some(item => item.id === row.id && item.revision > row.revision) ? current
+      : [{ ...row, space_id: update.spaceId }, ...current.filter(item => item.id !== row.id)]);
+  }), [userId, selectedId]);
+
+  useEffect(() => {
+    if (!visible || !selectedId || !['photos','plans','player'].includes(capturePage)) return;
+    let live = true;
+    loadModelIncidents(userId, selectedId).then(rows => { if (live) setModelIncidents(current => [...rows.map(row => { const newer = current.find(item => item.id === row.id && item.revision > row.revision); return newer ?? row; }), ...current.filter(row => !rows.some(item => item.id === row.id))]); })
+      .catch(() => { if (live) setError('No se pudieron consultar las incidencias de este archivo. Vuelve a abrirlo para reintentar.'); });
+    return () => { live = false; };
+  }, [visible, userId, selectedId, capturePage]);
   const selectSpace = async (id: string) => {
     if (busy || loading || !accessibleActiveSpace(listedSpaces, id)) return;
     const next = { ...preferences.current, activeSpaceId: id };
@@ -429,7 +444,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
       if (packet.kind === "ready") { setModelState("ready"); setError(""); return; }
       if (packet.kind === "incident" && typeof packet.value === "string") {
         const row = modelIncidents.find(item => item.id === packet.value);
-        if (row) void editModelIncident(row);
+        if (row) setSolutionIncidentId(row.id);
         return;
       }
       if (packet.kind !== "selection" || !packet.value || typeof packet.value !== "object") return;
@@ -858,7 +873,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
       const uri = await spaceMediaExists(userId, item) ? spaceMediaUri(userId, item)
         : await cacheHostedMedia(userId, spaceId, item);
       if (!uri) throw Error('No se pudo abrir el vídeo. El original se conserva.');
-      if (isActive(userId, spaceId)) { setPlayerSource({ uri, name: item.name }); setCapturePage('player'); }
+      if (isActive(userId, spaceId)) { setPlayerSource({ uri, name: item.name, assetId:item.id }); setCapturePage('player'); }
     } catch (cause) { if (isActive(userId, spaceId)) setError(errorText(cause)); }
     finally { setBusy(false); }
   };
@@ -1232,7 +1247,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
       {selected && filePage && <View style={{ flex: 1, display: capturePage === filePage ? 'flex' : 'none' }}>
         <SpaceFilesPanel key={`${userId}:${selected.id}:${filePage}`} userId={userId} spaceId={selected.id}
           usage={filePage === 'plans' ? 'plan' : filePage === 'photos' ? 'photo' : 'document'}
-          onLayer={onFileLayer} onDemo={mode => onExternal?.(mode === '2d' ? 'illustration2d' : 'illustration3d')} onOpen={async item => {
+          incidents={spaceIncidents.map(row => ({id:row.id,status:row.record.status,anchor:row.record.spatialAnchor}))} onIncident={setSolutionIncidentId} onLayer={onFileLayer} onDemo={mode => onExternal?.(mode === '2d' ? 'illustration2d' : 'illustration3d')} onOpen={async item => {
             const spaceId = selected.id;
             const uri = await cacheHostedMedia(userId, spaceId, item.attachment);
             if (isActive(userId, spaceId)) { setFileSource({ uri, item: item.attachment }); setCapturePage('file'); }
@@ -1249,7 +1264,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
           <Feather name="settings" size={18} color="#17365f" /><Text style={styles.tabText}>Gestión</Text>
         </Pressable>
       </View> : capturePage === 'player' && playerSource ? <View style={{ flex: 1, paddingBottom: 150 }}>
-        <SpaceVideoPlayer key={playerSource.uri} {...playerSource} />
+        <SpaceVideoPlayer key={playerSource.uri} {...playerSource} spaceId={selectedId ?? ''} incidents={spaceIncidents.map(row=>({id:row.id,status:row.record.status,anchor:row.record.spatialAnchor}))} onIncident={setSolutionIncidentId} />
       </View> : capturePage === 'file' && fileSource ? <SpaceDocumentPreview {...fileSource} name={fileSource.item.name}
         onShare={() => share(fileSource.item)} /> : selected && ['plans', 'photos', 'documents'].includes(capturePage) ? null
       : capturePage === 'incident' && point ? <ScrollView keyboardShouldPersistTaps="handled"

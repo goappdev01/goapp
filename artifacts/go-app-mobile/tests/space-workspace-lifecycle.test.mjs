@@ -53,6 +53,8 @@ const stageComponents = evaluate('components/espacios/SpaceIncidentStages.tsx', 
   '../ui/GoPressable': stagePressable, './SpaceSingleLineText': stageText,
   './incidentPresentation': evaluate('components/espacios/incidentPresentation.ts') });
 
+const incidentUpdates = evaluate('components/espacios/spaceIncidentUpdates.ts');
+gateway.subscribeSpaceIncidentUpdates = incidentUpdates.subscribeSpaceIncidentUpdates;
 const imports = {
   'react-native': rn, '@react-native-async-storage/async-storage': memory,
   '@/components/ui/GoPressable': { GoPressable: press }, '@expo/vector-icons': { Feather: () => null },
@@ -480,4 +482,20 @@ test('a list stage never hides saved markers when opening the incident model', a
     assert.deepEqual(selectedStages(), ['pending'], 'visiting a point preserves the list selection');
     assert.deepEqual(incidentCardIds(), ['stage-reabierta', 'stage-pendiente']);
   } finally { await f.close(); }
+});
+
+test('acknowledged changes from another management screen refresh markers and counts without navigation',async()=>{
+ const f=await stageFixture();try{
+  const original=stageRows()[0];
+  await flush(()=>incidentUpdates.notifySpaceIncidentUpdate({userId:'unrelated',spaceId:salon,incident:{...original,revision:1,record:{...original.record,status:'resuelta'}}}));
+  assert.deepEqual(stageCounts(),[2,2,1]);
+  // The actual authenticated fixture owner is captured by the repository's next save.
+  await flush(()=>get('space-solutions-stage-pendiente').onPress());
+  await flush(()=>get('space-solutions-panel').onStatus('en_proceso'));
+  const userId=f.saves[0].accountId;
+  await flush(()=>incidentUpdates.notifySpaceIncidentUpdate({userId,spaceId:salon,incident:{...original,revision:2,record:{...original.record,status:'resuelta'}}}));
+  assert.deepEqual(stageCounts(),[1,2,2]);
+  await flush(()=>incidentUpdates.notifySpaceIncidentUpdate({userId,spaceId:salon,incident:original}));
+  assert.deepEqual(stageCounts(),[1,2,2],'stale acknowledgements never revert colors');
+ }finally{await f.close();}
 });
