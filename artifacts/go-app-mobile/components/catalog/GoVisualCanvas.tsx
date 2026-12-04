@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Image, PanResponder, ScrollView, Text, View, type ImageSourcePropType } from "react-native";
+import { Image, PanResponder, ScrollView, Text, TextInput, View, type ImageSourcePropType } from "react-native";
 import Svg, { Ellipse, Polygon, Rect } from "react-native-svg";
 import { GoPressable } from "@/components/ui/GoPressable";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { cloneGoVisualSelection, goVisualQuoteIntent, hitGoVisualZone, inspectGoVisualSelection,
-  setGoVisualOffer, visualGroupOffers, visualSurfaceLayout,
+  setGoVisualOffer, visualGroupOffers, visualSurfaceLayout, editGoVisualGeometry,
+  type GoVisualGeometryCommand,
   type CatalogEditorItem, type CatalogStructure, type GoVisualDocument, type GoVisualSelection } from "@workspace/api-zod";
 
 export type GoVisualCanvasProps = {
@@ -16,6 +17,9 @@ export type GoVisualCanvasProps = {
   mode?: "client" | "editor";
   /** Only provided by an authorized editor host. This component grants no editing permission. */
   onDocumentChange?: (document: GoVisualDocument) => Promise<void>;
+  /** Existing host supplies stable IDs and its standard confirmation dialog. */
+  createZoneId?: () => string;
+  confirmRemoveZones?: (zoneIds: readonly string[]) => Promise<boolean>;
 };
 const ink = "#172B4D", gold = "#F4CA52";
 const labelStyle = { color: ink, fontSize: 15 } as const;
@@ -23,10 +27,11 @@ const button = { minHeight: 48, minWidth: 48, padding: 10, borderRadius: 12, bor
 
 /** Shared image/plan canvas. Uses the same selection/clone rules for every sector and editor. */
 export function GoVisualCanvas({ document: doc, catalog, items, selection, imageSource, height = 340,
-  onSelectionChange, onDocumentChange, onReview, mode = "client" }: GoVisualCanvasProps) {
+  onSelectionChange, onDocumentChange, onReview, createZoneId, confirmRemoveZones, mode = "client" }: GoVisualCanvasProps) {
   const { lang } = useLanguage(), label = (es: string, en: string) => lang === "en" ? en : es;
   const [width, setWidth] = useState(0), [targets, setTargets] = useState<string[]>([]), [multiple, setMultiple] = useState(false);
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const [zoneName, setZoneName] = useState("");
   const [preview, setPreview] = useState<{ zoneId: string; x: number; y: number } | null>(null);
   const previewRef = useRef<typeof preview>(null);
   const pending = useRef(false), epoch = useRef(0), history = useRef<GoVisualSelection[]>([]);
@@ -42,6 +47,9 @@ export function GoVisualCanvas({ document: doc, catalog, items, selection, image
     catch { return { readyForQuote: false, issues: [], invalid: true }; }
   }, [doc, selection, catalog]);
   const selectedZones = doc.zones.filter(z => targets.includes(z.id));
+  const targetsHaveChoices = selection.zones.some(z => targets.includes(z.zoneId) && z.offerMembershipIds.length > 0);
+  const editing = mode === "editor" && !!onDocumentChange && doc.state === "draft" && !inspection.invalid;
+  useEffect(() => { setZoneName(selectedZones.length === 1 ? selectedZones[0].name : ""); }, [targets.join("|"), doc]);
   const offers = selectedZones.length ? visualGroupOffers(doc, selectedZones[0].groupIds)
     .filter(id => selectedZones.every(z => visualGroupOffers(doc, z.groupIds).includes(id))) : [];
   const fail = () => setError(label("No se pudo aplicar el cambio. Tu selección se conserva; vuelve a intentarlo.", "The change could not be applied. Your selection is retained; try again."));
@@ -58,12 +66,25 @@ export function GoVisualCanvas({ document: doc, catalog, items, selection, image
     if (JSON.stringify(acknowledgement) !== JSON.stringify(next)) throw Error("VISUAL_DRAFT_NOT_ACKNOWLEDGED");
     if (undo) history.current.pop(); else history.current.push(previous);
   });
+  const editGeometry = (command: GoVisualGeometryCommand) => execute(async () => {
+    if (!editing) return;
+    const ticket = epoch.current;
+    await onDocumentChange!(editGoVisualGeometry(doc, command));
+    if (ticket === epoch.current && command.operation === "remove") {
+      history.current = []; setTargets(previous => previous.filter(id => !command.zoneIds.includes(id)));
+    }
+  });
+  const resize = (axis: "width" | "height", delta: number) => {
+    const zone = selectedZones[0]; if (!zone) return;
+    const value = Math.min(1 - zone.box[axis === "width" ? "x" : "y"], zone.box[axis] * (1 + delta));
+    return editGeometry({ operation: "geometry", zoneId: zone.id, box: { ...zone.box, [axis]: value } });
+  };
   const choose = (zoneId: string) => {
     if (busy) return;
     setTargets(previous => multiple ? previous.includes(zoneId) ? previous.filter(id => id !== zoneId) : [...previous, zoneId] : [zoneId]);
   };
   const handlers = PanResponder.create({
-    onMoveShouldSetPanResponder: (event, gesture) => mode === "editor" && !!onDocumentChange && !busy
+    onMoveShouldSetPanResponder: (event, gesture) => editing && !busy
       && targets.length === 1 && event.nativeEvent.touches.length === 1 && Math.abs(gesture.dx) + Math.abs(gesture.dy) > 6,
     onPanResponderGrant: () => {
       const z = selectedZones[0]; cancelled.current = false;
@@ -81,9 +102,9 @@ export function GoVisualCanvas({ document: doc, catalog, items, selection, image
     onPanResponderRelease: () => {
       const start = drag.current; drag.current = null;
       const position = previewRef.current; previewRef.current = null;
-      if (start?.moved && position && !cancelled.current && onDocumentChange) {
-        const next = { ...doc, zones: doc.zones.map(z => z.id === position.zoneId ? { ...z, box: { ...z.box, x: position.x, y: position.y } } : z) };
-        void execute(() => onDocumentChange(next));
+      if (start?.moved && position && !cancelled.current && editing) {
+        const zone = doc.zones.find(z => z.id === position.zoneId)!;
+        void editGeometry({ operation: "geometry", zoneId: zone.id, box: { ...zone.box, x: position.x, y: position.y } });
       }
       setPreview(null);
     },
@@ -121,10 +142,49 @@ export function GoVisualCanvas({ document: doc, catalog, items, selection, image
       {doc.zones.map(z => <GoPressable key={z.id} testID={"visual-target-" + z.id} accessibilityRole="button" accessibilityState={{ selected: targets.includes(z.id) }}
         disabled={busy || inspection.invalid} onPress={() => choose(z.id)} style={[button, { backgroundColor: targets.includes(z.id) ? gold : "#FFFFFF" }]}><Text style={labelStyle}>{z.name}</Text></GoPressable>)}
     </ScrollView>
+    {editing && <View testID="visual-editor-tools" style={{ gap: 8 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+        {createZoneId && <GoPressable testID="visual-add-zone" disabled={busy} onActionError={fail} onPress={() => editGeometry({ operation: "add", id: createZoneId(),
+          name: label("Zona ", "Target ") + (doc.zones.length + 1), shape: "rectangle", box: { x: .3, y: .3, width: .25, height: .25 }, groupIds: [] })}
+          style={button}><Text style={labelStyle}>{label("Nueva zona", "New target")}</Text></GoPressable>}
+        {selectedZones.length === 1 && createZoneId && <GoPressable testID="visual-duplicate-zone" disabled={busy} onActionError={fail} onPress={() => {
+          const zone = selectedZones[0]; return editGeometry({ operation: "duplicate", zoneId: zone.id, newId: createZoneId(), name: zone.name,
+            box: { ...zone.box, x: Math.min(1 - zone.box.width, zone.box.x + .03), y: Math.min(1 - zone.box.height, zone.box.y + .03) } });
+        }} style={button}><Text style={labelStyle}>{label("Duplicar zona", "Duplicate target")}</Text></GoPressable>}
+        {selectedZones.length > 0 && confirmRemoveZones && <GoPressable testID="visual-remove-zones" disabled={busy || targetsHaveChoices} onPress={() => execute(async () => {
+          if (targetsHaveChoices) return;
+          const ids = [...targets], ticket = epoch.current;
+          if (!await confirmRemoveZones(ids) || ticket !== epoch.current) return;
+          // Remove only empty preview rows first. A failed geometry edit cannot erase selected offers.
+          if (selection.zones.some(z => ids.includes(z.zoneId))) {
+            const nextSelection = { ...selection, zones: selection.zones.filter(z => !ids.includes(z.zoneId)) };
+            const acknowledgement = await onSelectionChange(nextSelection);
+            if (ticket !== epoch.current) return;
+            if (JSON.stringify(acknowledgement) !== JSON.stringify(nextSelection)) throw Error("VISUAL_DRAFT_NOT_ACKNOWLEDGED");
+          }
+          await onDocumentChange!(editGoVisualGeometry(doc, { operation: "remove", zoneIds: ids }));
+          if (ticket === epoch.current) { history.current = []; setTargets([]); }
+        })} style={button}><Text style={labelStyle}>{label("Eliminar zonas", "Remove targets")}</Text></GoPressable>}
+      </View>
+      {targetsHaveChoices && <Text style={labelStyle}>{label("Retira las opciones elegidas antes de eliminar estas zonas.", "Remove the selected options before deleting these targets.")}</Text>}
+      {selectedZones.length === 1 && <>
+        <TextInput testID="visual-zone-name" accessibilityLabel={label("Nombre de la zona", "Target name")} value={zoneName} onChangeText={setZoneName}
+          editable={!busy} multiline style={[button, labelStyle, { backgroundColor: "#FFFFFF" }]} />
+        <GoPressable testID="visual-rename-zone" disabled={busy || zoneName.trim() === selectedZones[0].name || !zoneName.trim()}
+          onPress={() => editGeometry({ operation: "rename", zoneId: selectedZones[0].id, name: zoneName })} style={button}>
+          <Text style={labelStyle}>{label("Aplicar nombre", "Apply name")}</Text></GoPressable>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+          {([ ["width", .1, "Más ancho", "Wider"], ["width", -.1, "Menos ancho", "Narrower"],
+            ["height", .1, "Más alto", "Taller"], ["height", -.1, "Menos alto", "Shorter"] ] as const).map(([axis, delta, es, en]) =>
+            <GoPressable key={axis + delta} testID={"visual-size-" + axis + (delta > 0 ? "-plus" : "-minus")} disabled={busy}
+              onPress={() => resize(axis, delta)} style={button}><Text style={labelStyle}>{label(es, en)}</Text></GoPressable>)}
+        </View>
+      </>}
+    </View>}
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
       <GoPressable testID="visual-multiple" accessibilityRole="checkbox" accessibilityState={{ checked: multiple }} disabled={busy}
         onPress={() => { setMultiple(v => !v); setTargets([]); }} style={button}><Text style={labelStyle}>{label("Seleccionar varias", "Select several")}</Text></GoPressable>
-      {history.current.length > 0 && <GoPressable testID="visual-undo" disabled={busy} onPress={() => apply(history.current.at(-1)!, true)} style={button}><Text style={labelStyle}>{label("Deshacer", "Undo")}</Text></GoPressable>}
+      {history.current.length > 0 && <GoPressable testID="visual-undo" disabled={busy} onPress={() => apply(history.current.at(-1)!, true)} style={button}><Text style={labelStyle}>{label("Deshacer selección", "Undo selection")}</Text></GoPressable>}
       {targets.length > 1 && <GoPressable testID="visual-clone" disabled={busy} onPress={() => {
         try { return apply(cloneGoVisualSelection(doc, selection, catalog, targets[0], targets.slice(1))); }
         catch { fail(); }

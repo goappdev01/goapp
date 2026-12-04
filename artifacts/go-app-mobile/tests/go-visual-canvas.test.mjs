@@ -12,10 +12,11 @@ const doc={version:1,id:'canvas',revision:1,catalogRevision:1,scope,state:'draft
  groups:[{id:'color',name:'Color',offerMembershipIds:['red','blue'],childGroupIds:[],min:0,max:1}],rules:[],
  zones:['one','two'].map((id,i)=>({id,name:id,box:{x:i*.5,y:0,width:.4,height:.4},shape:'rectangle',groupIds:['color'],compatibilityKey:'nail'}))};
 const initial=()=>({documentId:'canvas',revision:1,zones:[]});
-async function fixture({change=async n=>n,mode='client'}={}){
- const records=new Map(),calls={changes:[],documents:[],reviews:[]};let currentDoc=structuredClone(doc),value=initial();
+async function fixture({change=async n=>n,mode='client',confirm=async()=>true,edit=async n=>n,published=false,createId}={}){
+ const records=new Map(),calls={changes:[],documents:[],reviews:[],confirmations:[]};let currentDoc=structuredClone(doc),value=initial(),nextId=0;
+ if(published)currentDoc.state='published';
  const native=name=>props=>{const key=React.useId();records.set(key,props);return React.createElement('div',{'data-native':name,'data-record':key},typeof props.children==='function'?props.children({pressed:false}):props.children);};
- const natives=Object.fromEntries(['View','Text','Image','ScrollView','Pressable','ActivityIndicator'].map(n=>[n,native(n)]));
+ const natives=Object.fromEntries(['View','Text','TextInput','Image','ScrollView','Pressable','ActivityIndicator'].map(n=>[n,native(n)]));
  const {runGoPressAction}=evaluate('components/ui/goPressAction.ts');
  const {GoPressable}=evaluate('components/ui/GoPressable.tsx',{'react-native':{...rn,...natives,Alert:{alert(){throw Error('Unexpected generic alert');}}},'./goPressAction':{runGoPressAction}});
  const {GoVisualCanvas}=evaluate('components/catalog/GoVisualCanvas.tsx',{'react-native':{...rn,...natives,PanResponder:{create:pan=>({panHandlers:pan})}},
@@ -24,13 +25,14 @@ async function fixture({change=async n=>n,mode='client'}={}){
  const container=dom.createElement('div'),root=createRoot(container);
  const render=()=>root.render(React.createElement(GoVisualCanvas,{document:currentDoc,catalog,items,selection:value,height:300,mode,
   onSelectionChange:async next=>{calls.changes.push(next);const ack=await change(next);value=ack;render();return ack;},
-  onDocumentChange:async next=>{calls.documents.push(next);currentDoc=next;render();},onReview:async intent=>{calls.reviews.push(intent);}}));
+  onDocumentChange:async next=>{calls.documents.push(next);currentDoc=await edit(next);render();},onReview:async intent=>{calls.reviews.push(intent);},
+  createZoneId:createId??(()=>`added-${++nextId}`),confirmRemoveZones:async ids=>{calls.confirmations.push(ids);return confirm(ids);}}));
  const settle=fn=>React.act(async()=>{await fn?.();for(let i=0;i<12;i++)await Promise.resolve();});
  const nodes=n=>[n,...n.childNodes.flatMap(nodes)];
  const props=()=>nodes(container).map(n=>records.get(n.attributes?.['data-record'])).filter(Boolean);
  const get=id=>{const p=props().find(p=>p.testID===id);assert.ok(p,'Missing '+id);return p;};
  await settle(render);await settle(()=>get('go-visual-surface').onLayout({nativeEvent:{layout:{width:300}}}));
- return{calls,get,settle,container,props,value:()=>JSON.parse(JSON.stringify(value)),async press(id){await settle(()=>get(id).onPress({nativeEvent:{}}));},async close(){await settle(()=>root.unmount());}};
+ return{calls,get,settle,container,props,value:()=>JSON.parse(JSON.stringify(value)),document:()=>JSON.parse(JSON.stringify(currentDoc)),async press(id){await settle(()=>get(id).onPress({nativeEvent:{}}));},async close(){await settle(()=>root.unmount());}};
 }
 
 test('real shared canvas selects an offer, replaces a single-choice group and emits a quote intent without a price',async()=>{
@@ -70,4 +72,40 @@ test('editor drag commits on release only, clamps to image bounds and cancels mu
 test('client viewing does not capture drag gestures belonging to the parent scroll',async()=>{
  const f=await fixture();try{await f.press('visual-target-one');assert.equal(f.get('go-visual-surface').onMoveShouldSetPanResponder({nativeEvent:{touches:[{}]}},{dx:0,dy:80}),false);
  }finally{await f.close();}
+});
+
+test('editor adds, names, resizes and duplicates zones without copying canonical products',async()=>{
+ const f=await fixture({mode:'editor'});try{await f.press('visual-add-zone');assert.equal(f.document().zones.length,3);
+ await f.press('visual-target-added-1');await f.settle(()=>f.get('visual-zone-name').onChangeText('Left hand detail'));
+ await f.press('visual-rename-zone');assert.equal(f.document().zones[2].name,'Left hand detail');
+ await f.press('visual-size-width-plus');assert.ok(Math.abs(f.document().zones[2].box.width-.275)<1e-10);
+ await f.press('visual-duplicate-zone');assert.equal(f.document().zones.length,4);assert.equal(catalog.memberships.length,2);
+ assert.deepEqual(f.document().zones[3].groupIds,[]);assert.equal(f.document().zones[3].name,'Left hand detail');
+ }finally{await f.close();}
+});
+
+test('zone removal needs host confirmation and cannot erase choices silently',async()=>{
+ let confirmed=false;const f=await fixture({mode:'editor',confirm:async()=>confirmed});
+ try{await f.press('visual-target-one');await f.press('visual-remove-zones');assert.equal(f.document().zones.length,2);assert.equal(f.calls.documents.length,0);
+ await f.press('visual-offer-red');assert.equal(f.get('visual-remove-zones').disabled,true);
+ await f.press('visual-remove-zones');assert.equal(f.calls.confirmations.length,1);assert.deepEqual(f.value().zones[0].offerMembershipIds,['red']);
+ await f.press('visual-offer-red');confirmed=true;await f.press('visual-remove-zones');assert.equal(f.document().zones.length,1);assert.deepEqual(f.value().zones,[]);
+ assert.equal(f.document().groups.length,1);assert.equal(catalog.memberships.length,2);
+ }finally{await f.close();}
+});
+
+test('failed geometry edits retain the original document and retry; published documents remain immutable',async()=>{
+ let failed=true;const f=await fixture({mode:'editor',edit:async next=>{if(failed)throw Error('fixture write failure');return next;}});
+ try{await f.press('visual-target-one');await f.press('visual-size-height-plus');assert.equal(f.document().zones[0].box.height,.4);assert.ok(f.get('visual-action-error'));
+ failed=false;await f.press('visual-size-height-plus');assert.ok(Math.abs(f.document().zones[0].box.height-.44)<1e-10);
+ }finally{await f.close();}
+ const published=await fixture({mode:'editor',published:true});try{await published.press('visual-target-one');assert.equal(published.props().some(p=>p.testID==='visual-editor-tools'),false);
+ assert.equal(published.get('go-visual-surface').onMoveShouldSetPanResponder({nativeEvent:{touches:[{}]}},{dx:50,dy:0}),false);
+ }finally{await published.close();}
+});
+
+test('a host ID failure reports a contextual error without creating a partial zone',async()=>{
+ const f=await fixture({mode:'editor',createId:()=>{throw Error('fixture ID source unavailable');}});
+ try{await f.press('visual-add-zone');assert.equal(f.document().zones.length,2);assert.equal(f.calls.documents.length,0);assert.ok(f.get('visual-action-error'));}
+ finally{await f.close();}
 });
