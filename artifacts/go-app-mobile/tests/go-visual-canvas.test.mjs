@@ -12,8 +12,8 @@ const doc={version:1,id:'canvas',revision:1,catalogRevision:1,scope,state:'draft
  groups:[{id:'color',name:'Color',offerMembershipIds:['red','blue'],childGroupIds:[],min:0,max:1}],rules:[],
  zones:['one','two'].map((id,i)=>({id,name:id,box:{x:i*.5,y:0,width:.4,height:.4},shape:'rectangle',groupIds:['color'],compatibilityKey:'nail'}))};
 const initial=()=>({documentId:'canvas',revision:1,zones:[]});
-async function fixture({change=async n=>n,mode='client',confirm=async()=>true,edit=async n=>n,published=false,createId,extraGroups=0}={}){
- const records=new Map(),calls={changes:[],documents:[],reviews:[],confirmations:[]};let currentDoc=structuredClone(doc),value=initial(),nextId=0;
+async function fixture({change=async n=>n,mode='client',confirm=async()=>true,edit=async n=>n,published=false,createId,extraGroups=0,document=doc,selection=initial(),renderSurface,imageSource,width=300,height=300}={}){
+ const records=new Map(),calls={changes:[],documents:[],reviews:[],confirmations:[]};let currentDoc=structuredClone(document),value=structuredClone(selection),nextId=0;
  if(published)currentDoc.state='published';
  currentDoc.groups.push(...Array.from({length:extraGroups},(_,i)=>({id:'extra-'+i,name:'Group '+i,offerMembershipIds:['red'],childGroupIds:[],min:0,max:1})));
  const native=name=>props=>{const key=React.useId();records.set(key,props);return React.createElement('div',{'data-native':name,'data-record':key},typeof props.children==='function'?props.children({pressed:false}):props.children);};
@@ -25,7 +25,7 @@ async function fixture({change=async n=>n,mode='client',confirm=async()=>true,ed
   'react-native-svg':{__esModule:true,default:natives.View,Ellipse:natives.View,Rect:natives.View,Polygon:natives.View},'@/components/ui/GoPressable':{GoPressable},
   '@/contexts/LanguageContext':{useLanguage:()=>({lang:'es'})},'@workspace/api-zod':visual});
  const container=dom.createElement('div'),root=createRoot(container);
- const render=()=>root.render(React.createElement(GoVisualCanvas,{document:currentDoc,catalog,items,selection:value,height:300,mode,
+ const render=()=>root.render(React.createElement(GoVisualCanvas,{document:currentDoc,catalog,items,selection:value,height,mode,renderSurface,imageSource,
   onSelectionChange:async next=>{calls.changes.push(next);const ack=await change(next);value=ack;render();return ack;},
   onDocumentChange:async next=>{calls.documents.push(next);currentDoc=await edit(next);render();},onReview:async intent=>{calls.reviews.push(intent);},
   createZoneId:createId??(()=>`added-${++nextId}`),confirmRemoveZones:async ids=>{calls.confirmations.push(ids);return confirm(ids);}}));
@@ -33,7 +33,7 @@ async function fixture({change=async n=>n,mode='client',confirm=async()=>true,ed
  const nodes=n=>[n,...n.childNodes.flatMap(nodes)];
  const props=()=>nodes(container).map(n=>records.get(n.attributes?.['data-record'])).filter(Boolean);
  const get=id=>{const p=props().find(p=>p.testID===id);assert.ok(p,'Missing '+id);return p;};
- await settle(render);await settle(()=>get('go-visual-surface').onLayout({nativeEvent:{layout:{width:300}}}));
+ await settle(render);await settle(()=>get('go-visual-surface').onLayout({nativeEvent:{layout:{width}}}));
  return{calls,get,settle,container,props,value:()=>JSON.parse(JSON.stringify(value)),document:()=>JSON.parse(JSON.stringify(currentDoc)),async press(id){await settle(()=>get(id).onPress({nativeEvent:{}}));},async close(){await settle(()=>root.unmount());}};
 }
 
@@ -121,5 +121,65 @@ test('new zones link existing groups through search, reuse their offers and prot
  assert.equal(f.get('visual-group-extra-499').disabled,true);await f.press('visual-group-extra-499');assert.deepEqual(f.document().zones[2].groupIds,['extra-499']);
  await f.press('visual-offer-red');await f.press('visual-group-extra-499');assert.deepEqual(f.document().zones[2].groupIds,[]);
  assert.equal(catalog.memberships.length,2);assert.equal(f.document().groups.length,501);
+ }finally{await f.close();}
+});
+
+const partialFixture=()=>({document:{...structuredClone(doc),groups:[
+ {id:'options',name:'Options',offerMembershipIds:[],childGroupIds:['color','shape'],min:0,max:null},
+ {id:'color',name:'Color',offerMembershipIds:['red'],childGroupIds:[],min:0,max:1},
+ {id:'shape',name:'Shape',offerMembershipIds:['blue'],childGroupIds:[],min:0,max:1},
+ {id:'unlinked',name:'Unlinked',offerMembershipIds:['red'],childGroupIds:[],min:0,max:1},
+],zones:doc.zones.map(zone=>({...structuredClone(zone),groupIds:['options']}))},
+ selection:{...initial(),zones:[{zoneId:'one',offerMembershipIds:['red']},{zoneId:'two',offerMembershipIds:['blue']}]}});
+const chooseCloneTargets=async f=>{await f.press('visual-multiple');await f.press('visual-target-one');await f.press('visual-target-two');};
+
+test('partial cloning uses reachable existing groups, preserves other choices and undo restores the exact draft',async()=>{
+ const f=await fixture(partialFixture());try{const before=f.value();await chooseCloneTargets(f);await f.press('visual-clone-partial-open');
+ assert.deepEqual(f.get('visual-clone-groups-list').data.map(group=>group.id),['options','color','shape']);
+ assert.equal(f.get('visual-clone-apply').disabled,true);await f.press('visual-clone-group-color');await f.press('visual-clone-apply');
+ assert.deepEqual(f.value().zones.find(zone=>zone.zoneId==='two').offerMembershipIds,['blue','red']);
+ assert.deepEqual(f.value().zones.find(zone=>zone.zoneId==='one').offerMembershipIds,['red']);
+ await f.press('visual-undo');assert.deepEqual(f.value(),before);
+ await f.press('visual-clone');assert.deepEqual(f.value().zones.find(zone=>zone.zoneId==='two').offerMembershipIds,['red']);
+ }finally{await f.close();}
+});
+
+test('cancelled group copying and changed targets do not apply or retain a pending group choice',async()=>{
+ const f=await fixture(partialFixture());try{const before=f.value();await chooseCloneTargets(f);await f.press('visual-clone-partial-open');
+ await f.press('visual-clone-group-color');await f.press('visual-clone-cancel');assert.deepEqual(f.value(),before);assert.equal(f.calls.changes.length,0);
+ assert.equal(f.props().some(p=>p.testID==='visual-clone-groups'),false);await f.press('visual-clone-partial-open');
+ assert.equal(f.get('visual-clone-group-color').accessibilityState.checked,false);await f.press('visual-clone-group-shape');
+ await f.press('visual-target-two');assert.equal(f.props().some(p=>p.testID==='visual-clone-groups'),false);
+ await f.press('visual-target-two');await f.press('visual-clone-partial-open');assert.equal(f.get('visual-clone-apply').disabled,true);
+ assert.deepEqual(f.value(),before);assert.equal(f.calls.changes.length,0);
+ }finally{await f.close();}
+});
+
+test('partial copying locks duplicates, rejects a failed acknowledgement and retries without losing the prior draft',async()=>{
+ const data=partialFixture();let release,fail=true;const done=new Promise(resolve=>release=resolve);
+ const f=await fixture({...data,change:async next=>{if(fail){await done;return data.selection;}return next;}});
+ try{await chooseCloneTargets(f);await f.press('visual-clone-partial-open');await f.press('visual-clone-group-color');
+ await f.settle(()=>{const button=f.get('visual-clone-apply');button.onPress({nativeEvent:{}});button.onPress({nativeEvent:{}});});
+ assert.equal(f.calls.changes.length,1);assert.equal(f.get('visual-clone-apply').accessibilityState.busy,true);
+ assert.equal(f.get('visual-clone-cancel').disabled,true);assert.equal(f.get('visual-clone-group-color').disabled,true);
+ await f.settle(()=>release());assert.deepEqual(f.value(),data.selection);assert.ok(f.get('visual-action-error'));
+ assert.equal(f.get('visual-clone-apply').accessibilityState.busy,false);assert.equal(f.props().some(p=>p.testID==='visual-undo'),false);
+ fail=false;await f.press('visual-clone-apply');assert.deepEqual(f.value().zones[1].offerMembershipIds,['blue','red']);
+ await f.press('visual-undo');assert.deepEqual(f.value(),data.selection);
+ }finally{release();await f.close();}
+});
+
+test('host artwork stays inside the aspect-fit surface without intercepting targets or replacing the image',async()=>{
+ const layouts=[],imageSource={uri:'fixture:image'};
+ const f=await fixture({width:200,height:300,imageSource,renderSurface:layout=>{layouts.push({...layout});return React.createElement('svg',{'data-host-artwork':true});}});
+ try{const expected={x:0,y:50,width:200,height:200},slot=f.get('visual-custom-surface');
+ assert.deepEqual(layouts.at(-1),expected);assert.equal(slot.pointerEvents,'none');
+ assert.deepEqual({...slot.style},{position:'absolute',left:0,top:50,width:200,height:200});
+ assert.ok(f.props().some(p=>p.source===imageSource&&p.resizeMode==='contain'&&p.pointerEvents==='none'));
+ const zone=f.get('visual-zone-one').style({pressed:false})[0];assert.equal(zone.top,50);assert.equal(zone.width,80);
+ await f.press('visual-zone-one');assert.equal(f.get('visual-zone-one').accessibilityState.selected,true);
+ await f.settle(()=>f.get('go-visual-surface').onLayout({nativeEvent:{layout:{width:400}}}));
+ assert.deepEqual(layouts.at(-1),{x:50,y:0,width:300,height:300});assert.equal(f.get('visual-custom-surface').style.left,50);
+ assert.equal(f.get('visual-zone-one').style({pressed:false})[0].left,50);
  }finally{await f.close();}
 });
