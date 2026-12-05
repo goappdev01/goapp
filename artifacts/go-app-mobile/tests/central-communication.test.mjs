@@ -7,7 +7,7 @@ const require=createRequire(import.meta.url),h=require('./helpers/unified-note-f
 const bundle=await build({entryPoints:['../../lib/api-zod/src/index.ts'],bundle:true,format:'esm',platform:'node',write:false});
 const contract=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
 
-function fixture({chat, extraThreads=[], deviceContacts=[], localChats=[]}={}){
+function fixture({chat, extraThreads=[], deviceContacts=[], localChats=[], emptyThread=false}={}){
  const scope={userId:'synthetic-admin',context:'live:ADMIN'};
  const booking={id:'booking-test',customerId:scope.userId,startInstant:'2036-07-14T16:30:00Z',status:'CONFIRMED',changeRevision:2,
   receipt:{businessName:'Taller Sur',businessWhatsapp:'+34910000091',serviceName:'Ajuste'},
@@ -32,7 +32,7 @@ function fixture({chat, extraThreads=[], deviceContacts=[], localChats=[]}={}){
     changeBookingRequest:async(id,decision,details)=>{calls.push([decision,id,details]);return {...booking,changeProposal:undefined,changeRevision:3};}},
   '@/data/goMessages':{readBookingConversations:async(owner,id,context,options)=>{
     assert.equal(owner,scope.userId);assert.equal(context,null);optionsUsed.push(options);
-    return [{...thread,counterpartId:recipient},...extraThreads].filter(row=>!id||id===row.bookingId);
+    return [{...thread,counterpartId:recipient},...extraThreads].filter(row=>id?id===row.bookingId:!emptyThread);
   },readLocalChatConversations:async owner=>{assert.equal(owner,scope.userId);return localChats;},deliverBookingMessage:async(owner,id,text,kind,options)=>{
     assert.equal(owner,scope.userId);assert.equal(kind,'text');optionsUsed.push(options);
     calls.push(['go',id,text]);if(failedReceipt)throw Error('sin justificante');
@@ -131,9 +131,10 @@ test('CHAT resolves a verified current thread or upcoming appointment and requir
  assert.deepEqual(opened.calls,[]);
  assert.match((await opened.run('Confirmo enviar este mensaje')).answer,/guardado en Comunicación GO/);
  assert.deepEqual(opened.calls,[['go','booking-test','llego en cinco minutos']]);
- const home=fixture({chat:{}});
+ const home=fixture({chat:{},emptyThread:true});
  assert.match((await home.run('Busca a la persona de mi próxima cita')).answer,/Taller Sur.*Chat GO/);
  assert.match((await home.run('Escribe a la persona de mi próxima cita diciendo que cambio de plan')).answer,/Enviar por GO a Yolanda.*cambio de plan/s);
+ assert.match((await home.run('Vale')).answer,/Confirmo enviar este mensaje/);
  assert.match((await home.run('Cancela la comunicación')).answer,/descartado/);
  assert.match((await home.run('Confirmo enviar este mensaje')).answer,/No hay/);
  assert.deepEqual(home.calls,[]);

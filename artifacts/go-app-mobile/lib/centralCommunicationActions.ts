@@ -101,13 +101,14 @@ export function createCentralCommunicationActions(scope: TaskScope, active: () =
     const correction = text.match(/^(?:corrige|cambia|reescribe) (?:el |mi )?(?:texto|mensaje) (?:a|por)\s*[: ,]*([^]+)$/i);
     const proposal = n.match(decision);
     const chat = chatOptions?.context();
-    const chatSearch = chat ? n.match(/^(?:busca(?:me)?|encuentra|quien (?:tengo|esta) en)\s+(.+)$/) : null;
+    const chatSearch = chat ? text.match(/^(?:busca(?:me)?|búscame|encuentra|[¿ ]*qui[eé]n (?:tengo|est[aá]) en)\s+(.+)$/i) : null;
+    const shortConfirm = !!chat && !!draft && /^(?:si|vale|confirma|confirmo|envialo|adelante)$/.test(n);
     const chatReply = chat ? text.match(/^(?:d[ií]le|resp[oó]nde(?:le)?)\s+que\s+([^]+)$/i) : null;
     const select = n.match(/^(?:lee(?:me)? (?:exactamente )?(?:el |la )?|(?:selecciona|elige) (?:el |la )?)(?:mensaje |ficha |propuesta )?(primero|primera|segundo|segunda|tercero|tercera|cuarto|cuarta|quinto|quinta|sexto|sexta|septimo|septima|octavo|octava|\d+)$/);
     const replay = /^(?:repite(?: la lectura)?|lee(?:lo|la) completo|lee(?:me)? (?:el |la )?(?:mensaje|ficha|propuesta) complet[oa])$/.test(n);
     const isRead = read.test(n) && subject.test(n);
     const isWrite = !!chatReply || reply.test(n) && (/\b(?:mensaje|whatsapp|nota de voz)\b/.test(n) || /^responde(?:le)?\b/.test(n) || !!chat && /\b(?:diciendo|con el texto)\b/.test(n));
-    if (!confirm && !cancel && !correction && !proposal && !select && !replay && !isRead && !isWrite && !chatSearch) {
+    if (!confirm && !cancel && !correction && !proposal && !select && !replay && !isRead && !isWrite && !chatSearch && !shortConfirm) {
       if (draft || selected || shown.length || chatSelection || chatChoices.length) reset();
       return null;
     }
@@ -134,7 +135,8 @@ export function createCentralCommunicationActions(scope: TaskScope, active: () =
     }
     const matchName = (name: string, target: string) => named(name) === target || named(name).startsWith(target + " ");
     async function resolveRecipients(target: string) {
-      const name = named(target).replace(/^(?:(?:el |la |mi )?contacto (?:de )?|a )/, "");
+      const contactName = target.trim().replace(/^(?:(?:el |la |mi )?contacto (?:de )?|a )/i, "").replace(/[.!?;,]+$/, "");
+      const name = named(contactName);
       const appointments = /\b(?:citas?|visitas?|calendario)\b/.test(name);
       if (appointments) {
         const [rows, threads] = await Promise.all([bookings(), inbox()]);
@@ -154,16 +156,19 @@ export function createCentralCommunicationActions(scope: TaskScope, active: () =
       check();
       const matches: ChatRecipient[] = threads.filter(thread => matchName(thread.contactName, name))
         .map(thread => ({ name: thread.contactName, thread }));
-      const seenPhones = new Set(threads.filter(thread => matchName(thread.contactName, name))
-        .map(thread => verifiedWhatsAppNumber(thread.contactPhone)).filter(Boolean));
+      const seen = new Set(matches.flatMap(({ thread }) => {
+        const phone = verifiedWhatsAppNumber(thread?.contactPhone);
+        return thread && phone ? [named(thread.contactName) + ":" + phone] : [];
+      }));
       for (const recipient of locals.filter(row => matchName(row.name, name))) {
         const phone = recipient.contact?.phone;
-        if (phone && seenPhones.has(phone)) continue;
-        if (phone) seenPhones.add(phone);
+        const key = named(recipient.name) + ":" + phone;
+        if (phone && seen.has(key)) continue;
+        if (phone) seen.add(key);
         matches.push(recipient);
       }
       if (!matches.length && chatOptions && name) {
-        const contacts = await chatOptions.findDeviceContacts(name, true);
+        const contacts = await chatOptions.findDeviceContacts(contactName, true);
         check();
         matches.push(...contacts.filter(contact => matchName(contact.name, name)).map(contact => normalizeContact("device", contact)));
       }
@@ -174,7 +179,13 @@ export function createCentralCommunicationActions(scope: TaskScope, active: () =
       recipient.thread ? "Chat GO" : recipient.contact?.phone || recipient.booking && verifiedWhatsApp(recipient.booking) ? "Borrador de WhatsApp disponible" : "Sin chat GO activo",
       recipient.contact?.phone && "teléfono terminado en " + recipient.contact.phone.slice(-4),
     ].filter(Boolean).join(" · ");
-    function chooseRecipient(recipient: ChatRecipient, message?: ChatMessage) {
+    async function chooseRecipient(recipient: ChatRecipient, message?: ChatMessage) {
+      // The inbox lists threads with a message. The booking lookup also verifies an empty authorized thread.
+      if (recipient.booking && !recipient.thread && !message?.whatsapp) {
+        const threads = await inbox(recipient.booking.id);
+        check();
+        if (threads.length === 1 && threads[0].bookingId === recipient.booking.id) recipient = { ...recipient, thread: threads[0] };
+      }
       chatSelection = recipient;
       chatChoices = [];
       chatMessage = undefined;
@@ -230,6 +241,7 @@ export function createCentralCommunicationActions(scope: TaskScope, active: () =
         reset();
         throw Error("Comunicación por GO IA requiere acceso ADMIN autorizado.");
       }
+      if (shortConfirm && draft) return reviews(draft);
       if (cancel) { draft = null; chatMessage = undefined; chatChoices = []; return safeReply("Borrador descartado."); }
       if (confirm) {
         const reviewed = draft;
@@ -305,11 +317,11 @@ export function createCentralCommunicationActions(scope: TaskScope, active: () =
         return reviews(draft);
       }
       draft = null;
-      if (chatSearch) return presentRecipients(await resolveRecipients(chatSearch[1]));
+      if (chatSearch) return await presentRecipients(await resolveRecipients(chatSearch[1]));
       if (select) {
         const index = /^\d+$/.test(select[1]) ? Number(select[1]) - 1 : ordinals.indexOf(select[1].replace(/a$/, "o"));
         if (chatChoices.length) return chatChoices[index]
-          ? chooseRecipient(chatChoices[index], chatMessage)
+          ? await chooseRecipient(chatChoices[index], chatMessage)
           : safeReply("Elige uno de los destinatarios mostrados.");
         return shown[index] ? readItem(shown[index]) : safeReply("Consulta primero la bandeja y elige una de las referencias mostradas.");
       }
@@ -338,11 +350,11 @@ export function createCentralCommunicationActions(scope: TaskScope, active: () =
           const whatsapp = /\bwhatsapp\b/.test(channel);
           const message = { body, whatsapp };
           if (target && !/^(?:este contacto|esta persona|el contacto seleccionado)$/i.test(target)) {
-            return presentRecipients(await resolveRecipients(target), message);
+            return await presentRecipients(await resolveRecipients(target), message);
           }
           const recipient = await currentChatRecipient();
-          if (recipient) return chooseRecipient(recipient, message);
-          if (chatChoices.length) return presentRecipients(chatChoices, message);
+          if (recipient) return await chooseRecipient(recipient, message);
+          if (chatChoices.length) return await presentRecipients(chatChoices, message);
           return safeReply("Indica el contacto o la cita para preparar el mensaje.");
         }
         if (/\bwhatsapp\b/.test(channel)) {
