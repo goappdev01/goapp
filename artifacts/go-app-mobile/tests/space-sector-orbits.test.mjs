@@ -100,5 +100,5 @@ test("new count-aware layout does not change the approved eight-orbit geometry",
 
 test("simple entry retains the exact original pre-sectorial geometry and eight actions from GitHub d0155b22",()=>{
 const baseline=JSON.parse(readFileSync(new URL("./fixtures/space-simple-before-sectors-20261204.json",import.meta.url),"utf8"));
-assert.equal(baseline.commit,"d0155b22");for(const item of baseline.cases){assert.deepEqual(spaceOrbitLayout(item.width,item.height),item.layout);assert.deepEqual(spaceOrbitPositions(item.width,item.height),item.positions);}
+assert.equal(baseline.commit,"d0155b22");for(const item of baseline.cases){assert.deepEqual(spaceOrbitLayout(item.width,item.height),item.layout);const positions=spaceOrbitPositions(item.width,item.height);assert.equal(positions.find(p=>p.id==="documents").label,"Doc");assert.deepEqual(positions.map(p=>p.id==="documents"?{...p,label:"Documentos"}:p),item.positions);}
 });

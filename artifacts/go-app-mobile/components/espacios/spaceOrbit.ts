@@ -5,7 +5,7 @@ export const SPACE_ORBIT_ACTIONS = [
   { id: "plan", label: "Planos", icon: "map" },
   { id: "incidents", label: "Incidencias / Soluciones", icon: "alert-circle" },
   { id: "photos", label: "Fotografías", icon: "image" },
-  { id: "documents", label: "Documentos", icon: "file-text" },
+  { id: "documents", label: "Doc", icon: "file-text" },
   { id: "calendar", label: "Calendario", icon: "calendar" },
 ] as const;
 

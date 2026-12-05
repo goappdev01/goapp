@@ -23,9 +23,11 @@ export function useSpaceOrbitTypography(
     );
   }, [signature, base]);
   const measured = Math.max(0, ...words.map((word) => widths[word] ?? 0));
+  // The text lives inside the circle border and padding: reserve those 8 px plus a 4 px safety inset.
+  const usableWidth = Math.max(1, diameter - 12);
   const fontSize = measured
-    ? Math.min(base, (base * (diameter - 4)) / measured)
-    : Math.min(base, (diameter - 4) / 5.5);
+    ? Math.min(base, (base * usableWidth) / measured)
+    : Math.min(base, usableWidth / 5.5);
   return {
     base,
     fontSize,
