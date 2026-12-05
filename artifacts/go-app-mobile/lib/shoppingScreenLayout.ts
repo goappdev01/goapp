@@ -38,15 +38,20 @@ export function clipShoppingContent(content:Rect,viewport:Rect):Rect{
     height:Math.max(0,Math.min(content.y+content.height,viewport.y+viewport.height)-y)};
 }
 
-/** Compact text-sized pills follow the thumb arc inside the nearest 70%. */
-export function shoppingThumbMenu(availableWidth:number,fontScale:number,handedness:"left"|"right",measuredText?:readonly number[]){
-  const available=Math.max(0,availableWidth),reach=available*.7;
-  const labels=["Crear lista","Renombrar","Compartir","Eliminar lista","Lista"];
-  const widths=labels.map((label,i)=>Math.min(reach,Math.max(44,(measuredText?.[i]??label.length*14*.62*fontScale)+24+(i===4?26:0))));
-  const positions=[1,.82,.58,.28,0];
-  const right:number[]=[];
-  widths.forEach((width,i)=>right.push(Math.min(i?right[i-1]:available,available-reach+Math.max(0,reach-width)*positions[i])));
-  return {widths,offsets:right.map((x,i)=>handedness==="left"?available-widths[i]-x:x),formWidth:reach,formLeft:handedness==="left"?0:available-reach};
+/** Equal circles on one regular ring; short menus stay compact and mirror with handedness. */
+export function shoppingListOrbitLayout(availableWidth:number,count:number,handedness:"left"|"right"){
+  const width=Math.max(160,Math.min(400,availableWidth)),diameter=Math.max(44,Math.min(104,width*.315));
+  const radius=(width-diameter)/2,height=count<=2?diameter+16:width;
+  const points=Array.from({length:count},(_,index)=>{
+    const angle=-Math.PI/2+index*2*Math.PI/count;
+    const x=count===1?(width-diameter)/2:count===2?(width-diameter*2-12)/2+index*(diameter+12):radius+radius*Math.cos(angle);
+    const y=count<=2?8:radius+radius*Math.sin(angle);
+    return {x:handedness==="left"?width-diameter-x:x,y};
+  });
+  // Keep the rectangular native press targets disjoint too, including the central GO.
+  const nearestAxis=Math.min(...points.map(p=>Math.max(Math.abs(p.x+diameter/2-width/2),Math.abs(p.y+diameter/2-height/2))));
+  const centerDiameter=Math.max(44,Math.min(96,nearestAxis*2-diameter-8));
+  return {width,height,diameter,points,center:{x:(width-centerDiameter)/2,y:(height-centerDiameter)/2,diameter:centerDiameter}};
 }
 
 /** Tight conservative bands protect circular hit areas without excluding their entire square. */

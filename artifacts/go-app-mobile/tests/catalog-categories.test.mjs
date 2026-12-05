@@ -16,7 +16,7 @@ async function fixture(initial,{ai=async rows=>rows.map(row=>({id:row.id,categor
  const components=Object.fromEntries(['View','Text','TextInput','TouchableOpacity','Modal','ScrollView','Pressable','KeyboardAvoidingView'].map(name=>[name,native(name)]));
  components.Platform={OS:'ios'};components.StyleSheet={create:x=>x,absoluteFill:{position:'absolute',top:0,bottom:0,left:0,right:0}};
  const pan=()=>{const v={handlers:{},enabled(value){v.active=value;return v;},activateAfterLongPress(value){v.delay=value;return v;},minDistance(){return v;},runOnJS(){return v;}};for(const name of ['onStart','onUpdate','onEnd','onFinalize'])v[name]=fn=>{v.handlers[name]=fn;return v;};return v;};
- const {CatalogCategoryOrganizer}=evaluate('components/empresa/CatalogCategoryOrganizer.tsx',{
+ const {CatalogCategoryOrganizer}=evaluate('components/empresa/CatalogCategoryOrganizer.tsx',{'@/components/booking-assistant/GoAiLimitNotice':{GoAiLimitNotice:p=>p.children({indicator:null,notice:null})},
   '@/components/ai/GoAiIdentity':{GoAiIdentity:()=>null},
   'react-native':components,'@expo/vector-icons':{Feather:()=>null},'react-native-gesture-handler':{Gesture:{Pan:pan},GestureDetector:({gesture,children})=>{gestures.set(children.props.testID,gesture);return children;},GestureHandlerRootView:components.View},
   'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:44,bottom:34,left:0,right:0})},'@/components/ui/GoPressable':{GoPressable:components.Pressable},

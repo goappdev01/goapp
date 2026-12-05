@@ -1,0 +1,192 @@
+{
+  "schema": 1,
+  "date": "2026-12-04",
+  "scope": "residual differences only; historical audit reused; no new functional card executed",
+  "development": "f5f1df48abcc14bc4e3a83ab0489d1ec760074ee",
+  "baselineAccepted": "2603d911295ae226dbc55dbbe133d11099cba61a",
+  "historicalPreservation": {
+    "recoveryBranches": 54,
+    "recoveredFiles": 743,
+    "worktreesAuditedPreviously": 131,
+    "historicalInventoryRepeated": false
+  },
+  "incrementalPreservation": {
+    "checkpoints": 5,
+    "bundleBytes": 54373,
+    "verified": true,
+    "prerequisite": "f5f1df48abcc14bc4e3a83ab0489d1ec760074ee",
+    "oldBackupsRetained": true
+  },
+  "ownedWorktreesChecked": 4,
+  "unpublishedFunctionalSourceChangesFound": 0,
+  "generatedFilesRetained": 3,
+  "goappStashesAtReview": 0,
+  "ports": [
+    {
+      "pc": "PC1",
+      "port": 8088,
+      "branch": "codex/pc1-dev-8088-20261204",
+      "sha": "d7f1c8873cf6cecb4f47cc27e5fcb664cebb4cd5",
+      "developmentBase": "f5f1df48abcc14bc4e3a83ab0489d1ec760074ee",
+      "apiSha256": "fc9301e21a928599f85f4b6240c5fc5d4d5910e6dad3bf8bcde9417c298494af",
+      "osProcessVerified": true,
+      "proofMode": "prior complete bundle/source proof reused, current HEAD and API unchanged",
+      "sourceChecks": 10,
+      "allSourceChecksMatch": true,
+      "javascriptShaVerified": true,
+      "javascriptApiVerified": true,
+      "physical": "owner confirmed access/authentication; new shopping functionality QA not inferred"
+    },
+    {
+      "pc": "PC1",
+      "port": 8089,
+      "branch": "codex/pc1-dev-metro-reactivation-20261204",
+      "sha": "d7f1c8873cf6cecb4f47cc27e5fcb664cebb4cd5",
+      "developmentBase": "f5f1df48abcc14bc4e3a83ab0489d1ec760074ee",
+      "apiSha256": "fc9301e21a928599f85f4b6240c5fc5d4d5910e6dad3bf8bcde9417c298494af",
+      "osProcessVerified": true,
+      "proofMode": "prior complete bundle/source proof reused, current HEAD and API unchanged",
+      "sourceChecks": 10,
+      "allSourceChecksMatch": true,
+      "javascriptShaVerified": true,
+      "javascriptApiVerified": true,
+      "physical": "owner confirmed access/authentication; new shopping functionality QA not inferred"
+    },
+    {
+      "pc": "PC2",
+      "port": 8088,
+      "branch": "codex/pc2-dev-8088-20261204",
+      "sha": "d7f1c8873cf6cecb4f47cc27e5fcb664cebb4cd5",
+      "developmentBase": "f5f1df48abcc14bc4e3a83ab0489d1ec760074ee",
+      "apiSha256": "fc9301e21a928599f85f4b6240c5fc5d4d5910e6dad3bf8bcde9417c298494af",
+      "osProcessVerified": false,
+      "proofMode": "fresh peer bundle/source comparison; peer HEAD unchanged during check",
+      "sourceChecks": 8,
+      "allSourceChecksMatch": true,
+      "javascriptShaVerified": true,
+      "javascriptApiVerified": true,
+      "physical": "owner confirmed access/authentication; new shopping functionality QA not inferred"
+    },
+    {
+      "pc": "PC2",
+      "port": 8089,
+      "branch": "codex/pc2-dev-8089-20261204",
+      "sha": "5f695202a505073031a9154d47f9b27fe2aa2b70",
+      "developmentBase": "f5f1df48abcc14bc4e3a83ab0489d1ec760074ee",
+      "apiSha256": "fc9301e21a928599f85f4b6240c5fc5d4d5910e6dad3bf8bcde9417c298494af",
+      "osProcessVerified": false,
+      "proofMode": "fresh peer bundle/source comparison; peer HEAD unchanged during check",
+      "sourceChecks": 8,
+      "allSourceChecksMatch": true,
+      "javascriptShaVerified": true,
+      "javascriptApiVerified": true,
+      "physical": "owner confirmed access/authentication; new shopping functionality QA not inferred"
+    }
+  ],
+  "prs": [
+    {
+      "number": 73,
+      "sha": "d7f1c8873cf6cecb4f47cc27e5fcb664cebb4cd5",
+      "state": "draft",
+      "role": "shared development Metro support",
+      "tests": {
+        "localReported": 15,
+        "ci": "safeguards success"
+      },
+      "disposition": "review and responsible authorization; deployment coordination required"
+    },
+    {
+      "number": 74,
+      "sha": "c0ffa4aace0cf64361d8cc1391b8c7f1c7441137",
+      "state": "draft",
+      "role": "partial GO VISUAL shared component and contract",
+      "tests": {
+        "core": 23,
+        "react": 11,
+        "sharedTypes": true,
+        "mobileTypes": true,
+        "apiTypes": true,
+        "ci": "safeguards success"
+      },
+      "disposition": "keep isolated and published; no commercial completion claim"
+    },
+    {
+      "number": 75,
+      "sha": "5f695202a505073031a9154d47f9b27fe2aa2b70",
+      "state": "draft",
+      "role": "PC2 shopping save/list preview",
+      "includes": 73,
+      "tests": {
+        "reportedBy": "PC2",
+        "regressions": 107,
+        "finalChecks": 11,
+        "ci": "safeguards success"
+      },
+      "disposition": "coordinate as dependent on PR73; functional physical/central QA pending"
+    },
+    {
+      "number": 76,
+      "sha": "ab8c9a06cc816c813fb64ea3520fd41f9d36d503",
+      "state": "draft",
+      "role": "PC2 decimal pricing",
+      "parent": "f5f1df48abcc14bc4e3a83ab0489d1ec760074ee",
+      "independentOf75": true,
+      "tests": {
+        "reportedBy": "PC2",
+        "directed": 39,
+        "ci": "safeguards success"
+      },
+      "disposition": "review with combined shopping behavior; no integration by PC1"
+    },
+    {
+      "number": 77,
+      "sha": "d46bb5975ad1d87737156e5e93eed63eb61d2d7e",
+      "state": "draft",
+      "role": "PC2 private basket comparison preparation",
+      "parent": "ab8c9a06cc816c813fb64ea3520fd41f9d36d503",
+      "includes": 76,
+      "tests": {
+        "reportedBy": "PC2",
+        "directed": 25,
+        "mobileTypes": true
+      },
+      "disposition": "keep partial; no UI/API or shared publication activated"
+    },
+    {
+      "number": 72,
+      "sha": "512a578200bd3e08745aed9d14caa54dff1f3307",
+      "state": "draft",
+      "role": "historical documentary record",
+      "disposition": "untouched; filter/adapt to DEV before proposing integration"
+    }
+  ],
+  "newDependencyOrMigrationFiles": 0,
+  "mergesPerformed": 0,
+  "deploymentsPerformed": 0,
+  "centralSqlExecuted": false,
+  "privateUserDataReadOrMerged": false,
+  "pc2Modified": false,
+  "approvedMetrosRestarted": false,
+  "demo": {
+    "remoteTag": "go-espacios-demo-miguel-20261203",
+    "commit": "6465aa047b68c42a118b8aca2fdd627c2ffdb3da",
+    "frozen": true,
+    "privateArchivePartsPreviouslyVerified": 92,
+    "privateArchiveBytes": 1820760282,
+    "remotePrivateCopyVerified": false,
+    "phoneLocalIncidentsExportVerified": false,
+    "newPhysicalModelTestClaimed": false
+  },
+  "limitations": [
+    "PC2 OS/PIDs/unpublished working changes inaccessible directly; read-only residual report requested in PR75",
+    "Railway Git deployment binding not accessed; PC2 reports desarrollo auto-deploys DEV; Nelson confirmation required before merge",
+    "existing central migrations/activation state not queried or changed",
+    "old broad-suite fixture failures not rerun or claimed fixed",
+    "physical ADMIN version reading not newly repeated",
+    "PC3 exact published preview branch awaiting confirmation",
+    "PC1 5185 had no listener; not started or changed; no cause attributed"
+  ],
+  "coordination": "https://github.com/goappdev01/goapp/pull/75#issuecomment-7402375962",
+  "nextAction": "responsible review and authorization before any development integration; do not move Trello cards automatically",
+  "observedPortsAt": "2026-12-04T05:33:24.979Z"
+}

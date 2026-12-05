@@ -16,7 +16,7 @@ function nativeFixture() {
     latest: predicate => rendered.findLast(({ props }) => predicate(props))?.props,
     native: {
       ...life.rn,
-      ...Object.fromEntries(['View', 'Text', 'TouchableOpacity', 'TextInput'].map(name => [name, component(name)])),
+      ...Object.fromEntries(['View', 'Text', 'TouchableOpacity', 'TextInput', 'Pressable'].map(name => [name, component(name)])),
       Dimensions: { get: () => ({ width: 320, height: 568 }) },
       PanResponder: { create: handlers => ({ panHandlers: handlers }) },
     },
@@ -88,6 +88,7 @@ test('compact opacity control updates its label, accessible value and real previ
 test('compact handedness buttons retain selection, persistence, center base and unrelated size controls', async () => {
   const f = nativeFixture(), stored = new Map(), writes = [], errors = [];
   let fail = false, handedness = 'right', toggles = 0, size = 'estandar';
+  let kai, stopped = false;
   const storage = {
     getItem: async key => stored.get(key) ?? null,
     setItem: async (key, value) => { if (fail) throw Error('Local storage unavailable'); stored.set(key, value); writes.push([key, value]); },
@@ -102,6 +103,8 @@ test('compact handedness buttons retain selection, persistence, center base and 
     '@/components/booking-assistant/GoAiPreferences': { GoAiPreferences: () => null },
     '@/components/perfil/GoAlertsSettings': { GoAlertsSettings: () => null },
     '@/components/ui/GoCloseButton': { GoCloseButton: () => null },
+    '@/components/ui/GoPressable': { GoPressable: f.native.Pressable },
+    '@/components/dev/GoBuildVersion': { GoBuildVersion: () => null },
     '@/components/dev/GoDevPanel': { GoDevPanel: () => null },
     '../DraggableFAB': { DraggableFAB: ({ children }) => children },
     '@expo/vector-icons': { Feather: () => null },
@@ -124,6 +127,7 @@ test('compact handedness buttons retain selection, persistence, center base and 
       visible: true, onClose() {}, handedness: hand,
       toggleHandedness: () => { toggles++; setHand(value => value === 'right' ? 'left' : 'right'); },
       uiScale: scale, setUiScale: setScale, userMarket: 'es', userRegion: '',
+      kaiListening: kai,
       showToast: (...args) => errors.push(args),
     });
   }
@@ -189,6 +193,20 @@ test('compact handedness buttons retain selection, persistence, center base and 
     await React.act(async () => { sizeButton.onPress(); });
     assert.equal(size, 'grande');
     assert.equal(stored.get('go_ui_scale_v1'), 'grande');
+    assert.ok(!host.textContent.includes('Kai escucha'), 'The row is absent without ADMIN access');
+    const kaiSwitch = () => f.latest(p => p.accessibilityLabel === 'Kai escucha');
+    kai = { available: false, enabled: false, phase: 'idle', unavailable: 'Requiere una compilación propia de GO.' };
+    await render();
+    assert.equal(kaiSwitch().disabled, true);
+    assert.equal(kaiSwitch().accessibilityState.checked, false);
+    assert.match(host.textContent, /Requiere una compilación propia/);
+    kai = { available: true, enabled: true, phase: 'listening', stop: () => { stopped = true; } };
+    await render();
+    assert.equal(kaiSwitch().accessibilityState.checked, true);
+    assert.match(host.textContent, /Micrófono activo/);
+    const stop = f.latest(p => React.Children.toArray(p.children)[0]?.props?.children === 'Detener escucha');
+    await React.act(async () => stop.onPress());
+    assert.ok(stopped);
   } finally {
     await React.act(async () => root.unmount());
   }

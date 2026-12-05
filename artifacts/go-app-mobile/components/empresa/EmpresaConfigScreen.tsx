@@ -1,3 +1,8 @@
+import { RealisticBookingPanel } from "@/components/booking/RealisticBookingPanel";
+import { useAdminAccess } from "@/contexts/GoAdminAccessContext";
+import { useGoView } from "@/contexts/GoViewContext";
+import { PickupBusinessPanel } from "./PickupBusinessPanel";
+import { useBookingModulePublication } from "@/hooks/useBookingModulePublication";
 import type { ScrollViewInstance, TextInputInstance, ViewInstance } from "react-native";
 import { businessSpaceMetrics, businessControlScrollDelta, type BusinessControlRect } from "@/lib/businessSpaceLayout";
 import { BusinessWorkHoursSwitch } from "@/components/ui/BusinessWorkHoursSwitch";
@@ -368,7 +373,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
   const { t, lang } = useLanguage();
   const { config, loaded, loadError, reloadConfig, updateConfig, resetToSubActivity, demo, waitForConfigSave } = useBusinessConfig();
   const STEPS = buildStepsCfg(t, SECTORS.find(s=>s.id===config.sectorId)?.color ?? businessActivityTheme(config.sectorId).accent,
-    businessActivityUsesFloorPlan(config.sectorId));
+    businessActivityUsesFloorPlan(config.sectorId)).map(step => config.sectorId === "alimentacion" && step.persistedStep === 4 ? {...step,label:"Recogida",title:"Preparación y recogida",subtitle:"Franjas y capacidad del establecimiento"} : step);
   const theme = businessActivityTheme(config.sectorId, SECTORS.find(s=>s.id===config.sectorId)?.color);
   const {styles:c, color:activityColor, foreground:activityForeground} = businessActivityPresentation(baseConfigStyles,theme);
   const { catalog, locationReturn, consumeLocationReturn } = useOwnerBusinessDemo();
@@ -907,7 +912,7 @@ export function EmpresaConfigScreen({ onBack, onExit, navigationScreenKey = "emp
             {currentStep === 1 && <StepUbicacion onFocusField={compactFooter ? revealProfessional : undefined} />}
             {currentStep === 2 && <StepHorario key={config.businessId ?? "draft"} currentSector={currentSector} onManageConflicts={onManageCalendarConflicts} />}
             {currentStep === 3 && <StepServicios currentSector={currentSector} saveRef={stepSaveRef} />}
-            {currentStep === 4 && <StepEspacios currentSector={currentSector} saveRef={stepSaveRef} onRevealProfessional={revealProfessional} onRevealField={revealSpaceField} />}
+            {currentStep === 4 && (config.sectorId === "alimentacion" ? <StepPickup color={theme.accent} /> : <StepEspacios currentSector={currentSector} saveRef={stepSaveRef} onRevealProfessional={revealProfessional} onRevealField={revealSpaceField} />)}
             {step.key === "reservas" && <StepReservas saveRef={stepSaveRef} />}
             {step.key === "plano" && <StepPlano currentSector={currentSector} onOpenEditor={openFloorEditor} />}
             {step.key === "publicar" && (
@@ -2122,7 +2127,7 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional, onRevealFi
           config, plan: config.businessId ? await loadFloorPlan(config.businessId) : null,
           bookings: isCloudId(config.businessId) ? await getLiveBusinessBookings(config.businessId!, who!.userId) : [], reservations: [],
         };
-        if (!demo && data.plan) data.reservations = await loadReservations(data.plan.id) as typeof data.reservations;
+        if (!demo && data.plan) data.reservations = await loadReservations(data.plan.id, config.businessId) as typeof data.reservations;
         return businessDemoGroupReservationState(data, id);
       };
       const linked = await inspect();
@@ -3085,6 +3090,7 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
 
   return (
     <View>
+      {config.sectorId !== "alimentacion" && <>
       <View style={c.sectionCard}>
         <Text style={c.sectionLabel}>{t("biz_services_offered")}</Text>
         {!!associatedCatalog.error &&
@@ -3201,6 +3207,9 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
       {!demo && <BookingResourcesEditor resources={config.bookingResources ?? []} services={localSvcs}
         onSave={bookingResources => updateConfig({ bookingResources })} />}
 
+      </>}
+      {config.sectorId === "alimentacion" && <Text style={{color:TEXT}}>Catálogo opcional. También puedes admitir encargos escritos por el cliente.</Text>}
+
       {/* ── OCR Import section ───────────────────────────────────────────────── */}
       <View style={c.importCard}>
         {/* Divider */}
@@ -3265,6 +3274,15 @@ function StepServicios({ currentSector, saveRef }: { currentSector: Sector | nul
 // ═══════════════════════════════════════════════════════════════════════════════
 // PASO 5 — RESERVAS
 // ═══════════════════════════════════════════════════════════════════════════════
+
+/** Loaded only for food; ordinary wizard steps retain their original hooks and timing. */
+function StepPickup({color}:{color:string}) {
+  const {config}=useBusinessConfig();
+  const {remoteInternalAccess}=useBookingModulePublication(true);
+  return remoteInternalAccess && config.businessId
+    ? <PickupBusinessPanel key={config.businessId} businessId={config.businessId} color={color}/>
+    : <Text>La recogida está pendiente de habilitación interna.</Text>;
+}
 
 function StepReservas({ saveRef }: { saveRef: StepSaveRef }) {
   const {styles:c, color:activityColor, foreground:activityForeground} = useBusinessActivityPresentation(baseConfigStyles);
@@ -3339,6 +3357,8 @@ function StepPlano({
 }) {
   const {styles:c, color:activityColor, foreground:activityForeground} = useBusinessActivityPresentation(baseConfigStyles);
   const { t } = useLanguage();
+  const admin = useAdminAccess(), goView = useGoView();
+  const [realistic, setRealistic] = useState(false);
   const color = currentSector?.color ?? activityColor(PURPLE);
 
   return (
@@ -3351,7 +3371,10 @@ function StepPlano({
         <Feather name="map" size={20} color={activityForeground} />
         <Text style={[c.bigBtnTxt,{color:activityForeground}]}>{t("biz_layout_btn")}</Text>
       </GoPressable>
-
+      {__DEV__ && admin.allowed && admin.isOwner && !admin.checking && goView.isBusinessPreview && <GoPressable testID="business-open-realistic-3d" onPress={() => setRealistic(true)} style={[c.bigBtn, { backgroundColor: color }]}>
+        <Feather name="box" size={20} color={activityForeground} /><Text style={[c.bigBtnTxt,{color:activityForeground}]}>Modo realista 3D</Text>
+      </GoPressable>}
+      {realistic && <RealisticBookingPanel onClose={() => setRealistic(false)} />}
     </View>
   );
 }

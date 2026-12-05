@@ -28,7 +28,7 @@ function fixture(version=1){
  const policy=load('src/lib/bookingGapPolicy.ts',{'./supabase':upstream});
  function route(file,method,route){
   const routes=new Map(),router={};for(const m of ['get','post','patch','delete','use'])router[m]=(...args)=>routes.set(m+':'+args[0],args.at(-1));
-  load('src/routes/'+file+'.ts',{'express':{Router:()=>router},'../lib/supabase':upstream,'../lib/bookingGapPolicy':policy,
+  load('src/routes/'+file+'.ts',{'express':{Router:()=>router},'../lib/supabase':upstream,'../lib/bookingGapPolicy':policy,'../middleware/requireAdmin':{},
     '../lib/bookingDesignSelections':{prepareBookingDesignNotes:async(_req,_res,_business,_services,notes)=>({ok:true,notes})},
     '../lib/catalogStructureActivation':{catalogStructureEditorEnabled:()=>state.structureActive}});
   return routes.get(method+':'+route);

@@ -6,7 +6,9 @@ const responder=evaluate('lib/calendarCloseResponder.ts',{'react-native':rn,'./c
 export const presentation=evaluate('data/goEntryPresentation.ts');
 const components=evaluate('components/GoEntryDetails.tsx',{
  '@expo/vector-icons':{Feather:native('Feather')},
+ '../constants/colors':evaluate('constants/colors.ts'),
  'react-native':{...rn,TouchableOpacity:native('TouchableOpacity')},
+ '../constants/colors':evaluate('constants/colors.ts'),
  '@/data/goEntryPresentation':presentation,
  '@/data/reservationCardPolicy':evaluate('data/reservationCardPolicy.ts'),
  '@/contexts/LanguageContext':{useLanguage:()=>({lang:'es',t:k=>k})},

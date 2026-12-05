@@ -8,7 +8,7 @@ const nodes=t=>!t||typeof t!=='object'?[]:[t,...(t.children??[]).flatMap(nodes)]
 const tick=()=>new Promise(setImmediate);
 function fixture(respond){
  let cursor=0,slots=[],effects=[],receive,options,starts=0,keyboardVisible=false;const scopes=[],dispatched=[],accepted=[],closed=[],events=new Map(),dimensions={width:390,height:844};
- const React={createElement:(type,props,...children)=>({type,props:props??{},children:children.flat(Infinity)}),
+ const React={createElement:(type,props,...children)=>({type,props:props??{},children:(type==='GoAiLimitNotice'?[children[0]({indicator:{type:'AiNoticeToggle',props:{},children:[]},notice:null})]:children).flat(Infinity)}),
   useState(value){const i=cursor++;slots[i]??={value:typeof value==='function'?value():value};return[slots[i].value,v=>{slots[i].value=typeof v==='function'?v(slots[i].value):v;}];},
   useRef:value=>React.useState({current:value})[0],
   useEffect(fn,deps){const i=cursor++,old=slots[i];if(!old||deps.some((v,k)=>!Object.is(v,old.deps[k]))){slots[i]={deps};effects.push(()=>{old?.cleanup?.();slots[i].cleanup=fn();});}}};
@@ -93,7 +93,7 @@ test('central GO sits above back in one mirrored draggable column; preferences o
   assert.equal(group.props.style.flexDirection,'column');assert.equal(group.props.style.alignItems,'center');assert.equal(group.children[1].type,'GoCloseButton');
   assert.equal(floating.props.width,64);assert.equal(floating.props.height,136);assert.equal(floating.props.handedness,handedness);
   assert.equal(nodes(tree).some(n=>n.props.testID==='central-ai-settings-panel'),false);
-  const warning=nodes(tree).find(n=>n.type==='GoAiLimitNotice');assert.equal(warning.props.dismissible,true);assert.equal(warning.props.appearance,'light');
+  const warning=nodes(tree).find(n=>n.type==='GoAiLimitNotice');assert.equal(warning.props.visible,true);assert.equal(warning.props.appearance,'light');
   nodes(tree).find(n=>n.props.testID==='central-ai-settings-toggle').props.onPress();tree=f.render();
   assert.ok(nodes(tree).find(n=>n.props.testID==='central-ai-settings-panel'));assert.equal(nodes(tree).find(n=>n.type==='GoNavigationFloating').props.pointerEvents,'none');
   nodes(tree).find(n=>n.props.testID==='central-ai-settings-toggle').props.onPress();tree=f.render();assert.equal(nodes(tree).some(n=>n.props.testID==='central-ai-settings-panel'),false);
@@ -136,13 +136,81 @@ test('contextual GO reviews dictated text before sending it to the action', asyn
  assert.deepEqual(requests,['Apunta una nota corregida']);
 });
 
-test('central landscape and keyboard keep a short mirrored dock, hide the expanded footer inside settings',()=>{
+test('iPhone keyboard dictation focuses the existing composer once and sends only the edited draft', async () => {
+ const requests=[];
+ const f=fixture(async text=>{requests.push(text);return {answer:'Respuesta de GO'};});
+ f.props.consultation={...f.props.consultation,compactConversation:true,voiceEnabled:false,keyboardDictation:true,reviewVoiceText:true};
+ let tree=f.render();
+ let focusCount=0;
+ input(tree).props.ref.current={focus:()=>{focusCount++;}};
+ tree.props.onShow();
+ assert.equal(focusCount,0,'opening without the voice action leaves the keyboard closed');
+ f.props.listenRequest=42;
+ tree=f.render();
+ tree.props.onShow();
+ tree.props.onShow();
+ assert.equal(focusCount,1);
+ assert.equal(f.voiceStarts,0);
+ const dictate=nodes(tree).find(node=>node.props.accessibilityLabel==='Dictar con el teclado');
+ dictate.props.onPress();
+ assert.equal(focusCount,2);
+ input(tree).props.onChangeText('Borrador dictado');
+ tree=f.render();
+ input(tree).props.onChangeText('Borrador corregido');
+ assert.deepEqual(requests,[]);
+ send(f.render()).props.onPress();
+ await tick();
+ assert.deepEqual(requests,['Borrador corregido']);
+});
+
+test('the native GO request keeps previous text and only extends the draft on recognition', async () => {
+ const requests=[];
+ const f=fixture(async text=>{requests.push(text);return {answer:'Respuesta de GO'};});
+ f.props.listenRequest=43;
+ f.props.consultation={...f.props.consultation,compactConversation:true,voiceEnabled:true,reviewVoiceText:true};
+ let tree=f.render();
+ tree.props.onShow();
+ assert.equal(f.voiceStarts,1);
+ input(tree).props.onChangeText('Buenos días.');
+ f.render();
+ f.receive('Quiero hacer una consulta.');
+ tree=f.render();
+ assert.equal(input(tree).props.value,'Buenos días. Quiero hacer una consulta.');
+ assert.deepEqual(requests,[]);
+ send(tree).props.onPress();
+ await tick();
+ assert.deepEqual(requests,['Buenos días. Quiero hacer una consulta.']);
+});
+
+test('central landscape and keyboard keep a short mirrored dock, keep the header notice separate from settings',()=>{
  for(const handedness of ['left','right'])for(const landscape of [false,true]){
   const f=fixture(async()=>({answer:'Respuesta'}));f.props.handedness=handedness;if(landscape){f.dimensions.width=844;f.dimensions.height=390;}
   f.props.consultation={...f.props.consultation,navigationKey:'central-assistant',compactConversation:true,settings:'Voice preferences'};f.render();let tree=f.render();if(!landscape){f.keyboard(true);tree=f.render();}
   const floating=nodes(tree).find(node=>node.type==='GoNavigationFloating'),group=nodes(tree).find(node=>node.props.testID==='support-assistant-thumb-controls');assert.equal(floating.props.height,64);assert.equal(floating.props.width,136);assert.equal(group.props.style.flexDirection,handedness==='left'?'row-reverse':'row');
-  const warning=nodes(tree).find(node=>node.type==='GoAiLimitNotice');assert.equal(warning.props.compact,true);if(landscape)assert.equal(warning.props.visible,false);assert.equal(typeof warning.props.onOpenDetails,'function');
-  warning.props.onOpenDetails();tree=f.render();assert.ok(nodes(tree).find(node=>node.props.testID==='central-ai-settings-panel'));const editor=nodes(tree).find(node=>node.props.testID==='support-assistant-composer'),footer=nodes(tree).find(node=>node.children.includes(editor));assert.equal(footer.props.style.display,'none');
+  const warning=nodes(tree).find(node=>node.type==='GoAiLimitNotice');assert.equal(warning.props.visible,true);
+  assert.ok(nodes(tree).find(node=>node.type==='AiNoticeToggle'));
+  nodes(tree).find(node=>node.props.testID==='central-ai-settings-toggle').props.onPress();tree=f.render();assert.ok(nodes(tree).find(node=>node.props.testID==='central-ai-settings-panel'));const editor=nodes(tree).find(node=>node.props.testID==='support-assistant-composer'),footer=nodes(tree).find(node=>node.children.includes(editor));assert.equal(footer.props.style.display,'none');
   const gear=nodes(tree).find(node=>node.props.testID==='central-ai-settings-toggle');assert.ok(gear.props.style.width>=56);assert.equal(gear.props.accessibilityState.expanded,true);gear.props.onPress();tree=f.render();assert.equal(nodes(tree).some(node=>node.props.testID==='central-ai-settings-panel'),false);
  }
+});
+
+test('the golden GO starts a native dialogue on presentation, interrupts a reply and has a separate end control', () => {
+ const events=[];
+ const f=fixture();
+ f.props.listenRequest=99;
+ f.props.consultation={...f.props.consultation,compactConversation:true,voiceEnabled:true,voiceDialogue:{
+  state:{phase:'idle'},start:()=>events.push('start'),interrupt:()=>events.push('interrupt'),stop:()=>events.push('end'),
+ }};
+ let tree=f.render();
+ tree.props.onShow();
+ tree.props.onShow();
+ assert.deepEqual(events,['start']);
+ assert.equal(f.voiceStarts,0);
+ f.props.consultation.voiceDialogue.state={phase:'speaking'};
+ tree=f.render();
+ nodes(tree).find(n=>n.props.accessibilityLabel==='Interrumpir y volver a escuchar').props.onPress();
+ nodes(tree).find(n=>n.props.testID==='central-ai-end-dialogue').props.onPress();
+ input(tree).props.onFocus();
+ assert.deepEqual(events,['start','interrupt','end','end']);
+ assert.ok(input(tree).props.editable);
 });

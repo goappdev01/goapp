@@ -1,11 +1,11 @@
-const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process'),os=require('node:os');
+const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process'),os=require('node:os'),crypto=require('node:crypto');
 const git=(cwd,...args)=>cp.execFileSync(process.env.GO_SYNC_GIT||'git',args,{cwd,encoding:'utf8',timeout:20000,windowsHide:true,stdio:['ignore','pipe','pipe']}).trim();
 function readBuildInfo(root,port){
- let sha='unavailable',branch='unavailable',mainBase=null,dirty=true;
+ let sha='unavailable',branch='unavailable',developmentBase=null,dirty=true;
  try{
   sha=git(root,'rev-parse','HEAD');if(!/^[a-f0-9]{40}$/.test(sha))throw Error('Invalid commit');
   try{branch=git(root,'symbolic-ref','--short','-q','HEAD');}catch{branch='detached';}
-  try{mainBase=git(root,'merge-base','HEAD','origin/main');}catch{}
+  try{developmentBase=git(root,'merge-base','HEAD','origin/desarrollo');}catch{}
   const status=cp.execFileSync(process.env.GO_SYNC_GIT||'git',['status','--porcelain=v1','-uall'],{cwd:root,encoding:'utf8',timeout:20000,windowsHide:true});
   dirty=status.split(/\r?\n/).some(line=>{
    if(!line)return false;const name=line.slice(3);
@@ -15,7 +15,9 @@ function readBuildInfo(root,port){
   });
  }catch{const fromBuild=process.env.EAS_BUILD_GIT_COMMIT_HASH;if(/^[a-f0-9]{40}$/.test(fromBuild??'')){sha=fromBuild;branch='build';dirty=false;}}
  const host=os.hostname().toUpperCase(),machine=host==='DESKTOP-CES4UCF'?'PC1':host==='DESKTOP-D05P009'?'PC2':'local';
- return {schema:1,sha,branch,mainBase,dirty,machine,port:Number(port)||null};
+ const api=process.env.EXPO_PUBLIC_API_URL;
+ const apiSha256=api?crypto.createHash('sha256').update(api).digest('hex'):null;
+ return {schema:1,sha,branch,developmentBase,apiSha256,dirty,machine,port:Number(port)||null};
 }
 function writeBuildInfo(mobile,port){
  const info=readBuildInfo(path.resolve(mobile,'../..'),port??process.env.RCT_METRO_PORT);

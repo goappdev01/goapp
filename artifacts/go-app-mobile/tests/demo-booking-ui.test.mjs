@@ -9,8 +9,9 @@ const ts = createRequire(path.join(process.cwd(),"package.json"))("typescript");
 const owner="11111111-1111-4111-8111-111111111111";
 const turn=async()=>{for(let i=0;i<15;i++)await new Promise(resolve=>setTimeout(resolve,0));};
 const compile=name=>ts.transpileModule(readFileSync(name,"utf8"),{compilerOptions:{ esModuleInterop: false, alwaysStrict: false,target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React}}).outputText;
-function pure(name,imports={}){const exports={};vm.runInNewContext(compile(name),{exports,require:key=>{if(key in imports)return imports[key];throw Error("Unexpected dependency "+key);},Date,Intl,Map,Set});return exports;}
-const storeModule=pure("data/businessDemoStore.ts"),repoModule=pure("data/demoBookingRepository.ts",{"./businessDemoStore":storeModule,"./bookingServices":pure("data/bookingServices.ts")});
+function pure(name,imports={}){const exports={};vm.runInNewContext(compile(name),{exports,require:key=>{if(key in imports)return imports[key];if(key==="@workspace/api-zod")return pure("../../lib/api-zod/src/pickup.ts");if(key==="@/data/hairSalonBaseCatalog")return pure("data/hairSalonBaseCatalog.ts");throw Error("Unexpected dependency "+key);},Date,Intl,Map,Set});return exports;}
+const sectorData=pure("data/goSectorData.ts",{"react":{},"@react-native-async-storage/async-storage":{},"@/data/goSectorTranslations":pure("data/goSectorTranslations.ts"),"@/data/hairSalonBaseCatalog":pure("data/hairSalonBaseCatalog.ts")});
+const storeModule=pure("data/businessDemoStore.ts",{"./goSectorData":sectorData}),repoModule=pure("data/demoBookingRepository.ts",{"./businessDemoStore":storeModule,"./bookingServices":pure("data/bookingServices.ts")});
 function fixture({clock,real=false,sectors,context="USER",ownerAccess=false,initialDateISO,viewport={width:390,height:844},insets={top:47,bottom:34,left:0,right:0}}={}){
   const keyboardEvents=new Map();
   const memory=new Map(),liveCalls=[],navigation=[],alerts=[],hooks=new Map(),cache=new Map();
@@ -41,7 +42,7 @@ function fixture({clock,real=false,sectors,context="USER",ownerAccess=false,init
   class BookingApiError extends Error{}
   const booking={BookingApiError,computeRefundInfo:()=>({isFree:true}),getAuthenticatedUserId:()=>live("getAuthenticatedUserId")};
   for(const name of ["cancelBooking","claimSlot","createHold","getAllSlots","getActivebusinesses","getBookableItems","getStaff","searchBusinesses","getMyBookings"])booking[name]=()=>live(name);
-  const mocks={"@/components/ui/GoPressable":{GoPressable:"GoPressable"},"./BookingDesignPhotos":{BookingDesignPhotos:"BookingDesignPhotos"},"@/data/bookingDesignChoice":pure("data/bookingDesignChoice.ts"),"@/components/ui/GoNavigationFloating":{GoNavigationFloating:"GoNavigationFloating"},"@/components/ui/GoCloseButton":{GoCloseButton:"GoCloseButton"},
+  const mocks={"@/components/ui/GoScreenModal":{GoScreenModal:"Modal"},"./BookingScreenBoundary":{BookingScreenBoundary:"BookingScreenBoundary"},"./PickupScreen":{PickupScreen:()=>null},"@/data/catalogMenu":pure("data/catalogMenu.ts"),"@/components/ui/GoPressable":{GoPressable:"GoPressable"},"./BookingDesignPhotos":{BookingDesignPhotos:"BookingDesignPhotos"},"@/data/bookingDesignChoice":pure("data/bookingDesignChoice.ts"),"@/components/ui/GoNavigationFloating":{GoNavigationFloating:"GoNavigationFloating"},"@/components/ui/GoCloseButton":{GoCloseButton:"GoCloseButton"},
     "@/components/ui/GoNavigationHand":{GoNavigationHand:{}},
     "@workspace/api-zod":modulePublicationPolicy,
     "@/hooks/useBookingModulePublication":loadModulePublicationHook(React,{context,owner:ownerAccess}),
@@ -84,7 +85,7 @@ function fixture({clock,real=false,sectors,context="USER",ownerAccess=false,init
   const Overlay=load("components/booking/BookingSearchOverlay.tsx").BookingSearchOverlay,MyList=load("components/booking/MyBookingsList.tsx").MyBookingsList;
   const props={visible:true,demoRepository:repo,initialBusinessId:store.businessId,initialDateISO,onClose(){navigation.push("close");},onBookingConfirmed(){liveCalls.push("real confirmed callback");},onHoldCreated(){liveCalls.push("real hold callback");},onGoToBooking(){liveCalls.push("real calendar");},onProviderSelected(){liveCalls.push("real provider");},onDemoGoToBooking(...args){navigation.push(args);}};
   const configure=async()=>{await store.updateConfig({businessName:"GO Peluquería Prueba",sectorId:"belleza",subId:"peluqueria",address:"Dirección DEMO",activeDays:[0,1,2,3,4],services:[{name:"Corte DEMO",duration:30,price:12}],plantillaItems:[{id:"pro",count:1,label:"Puesto",staffNames:["Raul 1 GO PRUEBA"],staffServices:[["Corte DEMO"]]}],completedSteps:[0,1,2,3,4,5,6,7]});await store.saveFloorPlan({id:store.planId,businessId:store.businessId,updatedAt:1,elements:[{id:"puesto",label:"Raul 1 GO PRUEBA",type:"silla",reservable:true,status:"disponible",x:10,y:20,width:30,height:40,capacity:1}]});};
-  return{store,repo,liveCalls,navigation,alerts,render,Overlay,MyList,props,configure,keyboardEvents,accent:load("components/booking/BookingSearchOverlay.tsx").bookingCategoryAccent};
+  return{store,repo,memory,liveCalls,navigation,alerts,render,Overlay,MyList,props,configure,keyboardEvents,accent:load("components/booking/BookingSearchOverlay.tsx").bookingCategoryAccent};
 }
 // These positive scenarios require the selected professional to offer the
 // exact services introduced by each fixture, not an implicit all-services grant.
@@ -94,7 +95,7 @@ async function setReservableServices(f,services,patch={}){
 }
 function nodes(tree){if(!tree||typeof tree!=="object")return[];return[tree,...(tree.children??[]).flatMap(nodes)];}
 function text(tree){if(typeof tree==="string"||typeof tree==="number")return String(tree);return(tree?.children??[]).map(text).join(" ");}
-function button(tree,label){return nodes(tree).find(node=>node.type==="TouchableOpacity"&&text(node).includes(label));}
+function button(tree,label){return nodes(tree).find(node=>["TouchableOpacity","GoPressable"].includes(node.type)&&text(node).includes(label));}
 function input(tree){return nodes(tree).find(node=>node.type==="TextInput");}
 async function services(f){f.render(f.Overlay,f.props);await turn();f.render(f.Overlay,f.props);await turn();return f.render(f.Overlay,f.props);}
 async function selectSlot(f){let tree=await services(f);await button(tree,"Corte DEMO").props.onPress();tree=f.render(f.Overlay,f.props);await button(tree,"save").props.onPress();tree=f.render(f.Overlay,f.props);await button(tree,"Raul 1 GO PRUEBA").props.onPress();f.render(f.Overlay,f.props);await turn();tree=f.render(f.Overlay,f.props);assert.ok(button(tree,"09:00"),text(tree));await button(tree,"09:00").props.onPress();return f.render(f.Overlay,f.props);}
@@ -558,4 +559,28 @@ test('changing time retains a historical design read-only even when its photo is
 
 test('Uñas without photographs can reserve the same service without any chosen design',async()=>{
  const f=fixture({ownerAccess:true,context:'ADMIN'});await f.configure();await setReservableServices(f,[{name:'Manicura sin fotos',duration:45,price:25}],{subId:'unas'});let tree=await services(f);await button(tree,'Manicura sin fotos').props.onPress();tree=f.render(f.Overlay,f.props);await button(tree,'save').props.onPress();tree=f.render(f.Overlay,f.props);await button(tree,'Raul 1 GO PRUEBA').props.onPress();f.render(f.Overlay,f.props);await turn();tree=f.render(f.Overlay,f.props);await button(tree,'09:00').props.onPress();tree=f.render(f.Overlay,f.props);await button(tree,'BIZ_CONFIRM_BOOKING_BTN').props.onPress();const saved=f.store.getSnapshot().bookings[0];assert.equal(saved.status,'CONFIRMED');assert.deepEqual(JSON.parse(JSON.stringify(saved.designSelections??[])),[]);assert.equal(saved.endDatetime,'2030-01-07T09:45:00');assert.deepEqual(f.liveCalls,[]);
+});
+
+
+test('approved calendar route follows actual confirmation immediately once and survives closing/reopening without duplicate cards',async()=>{
+ const f=fixture();await f.configure();f.props.openCalendarOnConfirmation=true;const published=[];
+ f.props.onBookingConfirmed=async booking=>{published.push(booking.id);assert.equal(f.repo.getCustomerEntries().length,1);};
+ let tree=await selectSlot(f);const confirm=nodes(tree).find(n=>n.props.onPress?.name==='handleConfirm').props.onPress;
+ await Promise.all([confirm(),confirm()]);tree=f.render(f.Overlay,f.props);
+ const data=f.store.getSnapshot(),booking=data.bookings[0];assert.equal(data.bookings.length,1);assert.equal(data.reservations.length,1);assert.equal(data.entries.length,1);assert.equal(booking.status,'CONFIRMED');
+ assert.equal(booking.serviceTitle,'Corte DEMO');assert.equal(booking.professionalName,'Raul 1 GO PRUEBA');assert.equal(booking.businessId,f.store.businessId);assert.equal(booking.startDatetime,'2030-01-07T09:00:00');
+ assert.deepEqual(published,[booking.id]);assert.equal(f.navigation[0][0],'2030-01-07');assert.equal(f.navigation[0][1],'09:00');assert.equal(f.navigation[0][2],f.repo.getCustomerEntries()[0].id);assert.deepEqual(f.navigation.slice(1),['close']);
+ const reopened=storeModule.createBusinessDemoStore({ownerUserId:owner,initialConfig:data.config,canUse:()=>true,storage:{getItem:async k=>f.memory.get(k)??null,setItem:async(k,v)=>f.memory.set(k,v)}});await reopened.load();const restored=repoModule.createDemoBookingRepository(reopened);
+ assert.equal((await restored.getMyBookings()).length,1);assert.equal(restored.getCustomerEntries().length,1);assert.equal(restored.getCustomerEntries()[0].id,f.navigation[0][2]);assert.equal(restored.getCustomerEntries()[0].dateISO,'2030-01-07');assert.equal(restored.getCustomerEntries()[0].time,'09:00');assert.deepEqual(f.liveCalls,[]);
+});
+test('unconfirmed and missing-persisted-card results never trigger automatic calendar success',async()=>{
+ for(const mode of ['pending','missing-card','rejected']){
+  const f=fixture();await f.configure();f.props.openCalendarOnConfirmation=true;f.props.onBookingConfirmed=async()=>{};let tree=await selectSlot(f);
+  const claim=f.repo.claimSlot.bind(f.repo);
+  if(mode==='rejected')f.repo.claimSlot=async()=>{throw new Error('Explicit confirmation failure fixture');};
+  else f.repo.claimSlot=async input=>{const result=await claim(input);if(mode==='pending')result.booking.status='PENDING';return result;};
+  if(mode==='missing-card')f.repo.getCustomerEntries=()=>[];
+  const confirm=nodes(tree).find(n=>n.props.onPress?.name==='handleConfirm').props.onPress;await confirm();tree=f.render(f.Overlay,f.props);
+  assert.equal(f.navigation.length,0);if(mode==='missing-card')assert.match(text(tree),/guardada.*abrir su ficha/);assert.deepEqual(f.liveCalls,[]);
+ }
 });

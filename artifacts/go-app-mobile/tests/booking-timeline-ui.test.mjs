@@ -152,6 +152,7 @@ function fixture(kind = "provider", overrides = {}) {
     throw new Error("Unexpected HTTP route " + parsed.pathname);
   };
   const auth = { readAuthSession: async () => ({ access_token: "test-only", user: { id: user } }),
+    captureAuthIdentity: async () => ({userId:user, epoch:0}), isAuthIdentityCurrent: async identity => identity.userId === user,
     fetchWithAuth: fetch, AuthSessionRequiredError: class extends Error {} };
   const apiScope = { exports: {}, Headers, URLSearchParams, Intl, Date: ScenarioClock, fetch,
     process: { env: { EXPO_PUBLIC_API_URL: "https://timeline.test.invalid/api" } }, console: { log() {}, warn() {}, error() {} },
@@ -215,7 +216,7 @@ function fixture(kind = "provider", overrides = {}) {
     { id: "legacy", emoji: "👤", staffNames: ["Fake local professional"], staffServices: [[]] },
   ], activeDays: [], daySchedules: {}, staffSchedules: {}, openFrom: "00:00", openTo: "00:01" };
   const timers = new Map(); let timerId = 0;
-  const modules = {"@/components/ui/GoNavigationFloating":{GoNavigationFloating:"GoNavigationFloating"},"@/components/ui/GoCloseButton":{GoCloseButton:"GoCloseButton"},
+  const modules = {"@/components/ui/GoScreenModal":{GoScreenModal:"Modal"},"./BookingScreenBoundary":{BookingScreenBoundary:"BookingScreenBoundary"},"./PickupScreen":{PickupScreen:()=>null},"@/components/ui/GoNavigationFloating":{GoNavigationFloating:"GoNavigationFloating"},"@/components/ui/GoCloseButton":{GoCloseButton:"GoCloseButton"},
     "@/components/ui/GoPressable": { GoPressable: "GoPressable" },
     "@/components/ui/GoNavigationHand": { GoNavigationHand: {} },
     "@workspace/api-zod": modulePublicationPolicy,

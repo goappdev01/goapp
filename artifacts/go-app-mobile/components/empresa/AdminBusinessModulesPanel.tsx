@@ -1,3 +1,4 @@
+import { GoPressable } from "@/components/ui/GoPressable";
 import React, { useContext, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, Text, TouchableOpacity, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
@@ -30,10 +31,11 @@ const progressLabel = (assessment: AdminModuleAssessment, official: boolean, en:
   ? en ? "To assess" : "Por evaluar"
   : `${assessment.percent}% · ${assessment.basis === "verified" ? en ? "Verified" : "Verificado" : en ? "Estimated" : "Estimado"}`;
 
-export function AdminBusinessModulesPanel({ modules, onInfo, onOpen, canOpen, onBackChange }: {
+export function AdminBusinessModulesPanel({ modules, onInfo, onOpen, canOpen, onBackChange, leadingModule }: {
   modules: readonly ModuloEmpresaDef[];
+  leadingModule?: React.ReactNode;
   onInfo: (module: { title: string; desc: string; scrollable?: boolean }) => void;
-  onOpen: (moduleKey: string) => void;
+  onOpen: (moduleKey: string) => void | Promise<boolean>;
   canOpen: (moduleKey: string) => boolean;
   onBackChange?: (back: (() => void) | null) => void;
 }) {
@@ -126,17 +128,18 @@ export function AdminBusinessModulesPanel({ modules, onInfo, onOpen, canOpen, on
     </View>
     {!!error && <Text accessibilityRole="alert" style={{ color: "#FFB8BE", fontSize: 14 }}>{error}</Text>}
     {!officialReady && !loading && <Text style={{ color: "#FFD38A", fontSize: 13 }}>{en ? "Official progress unavailable · read only" : "Sin lectura oficial · solo consulta"}</Text>}
+    {leadingModule}
     {ordered.map(({ module, assessment }) => <AdminModuleCard key={module.key} module={module} assessment={assessment} official={officialReady}
       en={en} canOpen={canOpen(module.key)} onOpen={() => onOpen(module.key)} onDetails={() => setDetailsKey(module.key)} />)}
   </ScrollView>;
 }
 
 function AdminModuleCard({ module, assessment, official, en, canOpen, onOpen, onDetails }: {
-  module: ModuloEmpresaDef; assessment: AdminModuleAssessment; official: boolean; en: boolean; canOpen: boolean; onOpen: () => void; onDetails: () => void;
+  module: ModuloEmpresaDef; assessment: AdminModuleAssessment; official: boolean; en: boolean; canOpen: boolean; onOpen: () => void | Promise<boolean>; onDetails: () => void;
 }) {
   const [size, setSize] = useState({ width: 0, height: 0 }), state = STATES[assessment.state], review = ADMIN_MODULE_REVIEW[module.key];
   const label = en ? (module.label_en ?? module.label) : module.label, percent = official ? assessment.percent : null;
-  const qualifier = percent === null ? en ? "To assess" : "Por evaluar" : assessment.basis === "estimated" ? en ? "Estimated" : "Estimado" : "";
+  const qualifier = progressLabel(assessment, official, en);
   return <View testID={"admin-module-card-" + module.key}
     onLayout={event => { const { width, height } = event.nativeEvent.layout; setSize(old => old.width === width && old.height === height ? old : { width, height }); }}
     style={{ position: "relative", backgroundColor: "#1A1B1F", borderRadius: 16, padding: 12, gap: 8 }}>
@@ -147,7 +150,12 @@ function AdminModuleCard({ module, assessment, official, en, canOpen, onOpen, on
         <Text accessibilityRole="header" style={{ color: "#FFFFFF", fontSize: 16, lineHeight: 21, fontWeight: "700" }}>{label}</Text>
         <Text numberOfLines={2} style={{ ...bodyText, fontSize: 13, lineHeight: 18 }}>{en ? module.desc_en : module.desc}</Text>
       </View>
-      <AdminProgressBadge size={52} percent={percent} color={state.color} label={progressLabel(assessment, official, en)} />
+      <GoPressable testID={"admin-module-arrow-" + module.key} accessibilityRole="button"
+        accessibilityLabel={(canOpen ? en ? "Open module " : "Abrir módulo " : en ? "Details of " : "Detalles de ") + label}
+        onPress={canOpen ? onOpen : onDetails}
+        style={{ width: 44, minHeight: 44, alignSelf: "center", alignItems: "center", justifyContent: "center" }}>
+        <Feather name="chevron-right" size={19} color="#8fb7e7" />
+      </GoPressable>
     </View>
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
       <Text style={{ color: state.color, fontSize: 13, lineHeight: 18, fontWeight: "700" }}>{assessment.state === "critical" ? "⚠ " : ""}{en ? state.en : state.label}</Text>
@@ -156,20 +164,20 @@ function AdminModuleCard({ module, assessment, official, en, canOpen, onOpen, on
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
       <TouchableOpacity testID={"admin-module-details-" + module.key} accessibilityRole="button" accessibilityLabel={(en ? "Details of " : "Detalles de ") + label}
         onPress={onDetails} style={actionStyle}><Text style={{ color: "#FFFFFF", fontSize: 14 }}>{en ? "Details" : "Detalles"}</Text></TouchableOpacity>
-      {canOpen && <TouchableOpacity testID={"admin-module-open-" + module.key} accessibilityRole="button" accessibilityLabel={(en ? "Open module " : "Abrir módulo ") + label}
+      {canOpen && <GoPressable testID={"admin-module-open-" + module.key} accessibilityRole="button" accessibilityLabel={(en ? "Open module " : "Abrir módulo ") + label}
         onPress={onOpen} style={{ ...actionStyle, flexDirection: "row", alignItems: "center", gap: 6 }}>
         <Text style={{ color: "#FFFFFF", fontSize: 14 }}>{en ? "Open module" : "Abrir módulo"}</Text>
         {review.mode === "demo" && <Text style={{ color: "#FFD38A", fontSize: 11 }}>DEMO</Text>}
         {review.mode === "test" && <Text style={{ color: "#BDD6FF", fontSize: 11 }}>{en ? "Test" : "Pruebas"}</Text>}
         <Feather name="arrow-up-right" size={14} color="#FFFFFF" />
-      </TouchableOpacity>}
+      </GoPressable>}
     </View>
   </View>;
 }
 
 function AdminModuleDetails({ module, assessment, official, en, bottom, canOpen, onOpen, canReview, onReview, onInfo }: {
   module: ModuloEmpresaDef; assessment: AdminModuleAssessment; official: boolean; en: boolean; bottom: number;
-  canOpen: boolean; onOpen: () => void; canReview: boolean; onReview: () => void;
+  canOpen: boolean; onOpen: () => void | Promise<boolean>; canReview: boolean; onReview: () => void;
   onInfo: (info: { title: string; desc: string; scrollable?: boolean }) => void;
 }) {
   const label = en ? (module.label_en ?? module.label) : module.label, state = STATES[assessment.state], review = ADMIN_MODULE_REVIEW[module.key];
@@ -182,7 +190,7 @@ function AdminModuleDetails({ module, assessment, official, en, bottom, canOpen,
     </View>
     <Text style={bodyText}>{en ? module.desc_en : module.desc}</Text>
     <Text style={{ ...bodyText, color: state.color, fontWeight: "700" }}>{en ? state.en : state.label}{assessment.state === "critical" ? " · ⚠" : ""} · {progressLabel(assessment, official, en)}</Text>
-    {canOpen && <TouchableOpacity accessibilityRole="button" onPress={onOpen} style={actionStyle}><Text style={{ color: "#FFFFFF", fontSize: 15 }}>{en ? "Open module" : "Abrir módulo"} · {MODE_LABEL[review.mode][en ? 1 : 0]} ↗</Text></TouchableOpacity>}
+    {canOpen && <GoPressable accessibilityRole="button" onPress={onOpen} style={actionStyle}><Text style={{ color: "#FFFFFF", fontSize: 15 }}>{en ? "Open module" : "Abrir módulo"} · {MODE_LABEL[review.mode][en ? 1 : 0]} ↗</Text></GoPressable>}
     <TouchableOpacity testID="admin-module-evaluate" disabled={!canReview} accessibilityRole="button" accessibilityState={{ disabled: !canReview }} onPress={onReview}
       style={{ ...actionStyle, opacity: canReview ? 1 : .5 }}><Text style={{ color: "#FFFFFF", fontSize: 15 }}>{en ? "Evaluation and history" : "Evaluación e historial"}</Text></TouchableOpacity>
     {!canReview && <Text style={{ ...bodyText, color: "#FFD38A" }}>{en ? "Evaluation requires confirmed official data." : "La evaluación requiere recuperar los datos oficiales."}</Text>}

@@ -15,6 +15,8 @@ export function useLandingOrbitDrag({ account, layout, enabled, parentGesture, o
 }) {
   const key = landingOrbitPositionKey(account, layout.alignment, layout.preset), signature = JSON.stringify(layout);
   const [loadedKey, setLoadedKey] = useState<string | null>(null), [dragging, setDragging] = useState(false);
+  const [position,setPosition] = useState<OrbitPoint>({x:0,y:0});
+  const publishPosition = (point:OrbitPoint) => setPosition(previous=>previous.x===point.x&&previous.y===point.y?previous:point);
   const preferred = useRef<{ key: string; record: OrbitPosition | null } | null>(null);
   const live = useRef({ key, layout, onError, signature, onRelease }); live.current = { key, layout, onError, signature, onRelease };
   const epoch = useRef(0), blockedPress = useRef(false), mounted = useRef(true);
@@ -27,7 +29,7 @@ export function useLandingOrbitDrag({ account, layout, enabled, parentGesture, o
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; epoch.current++; }; }, []);
   useEffect(() => {
     const revision = ++epoch.current;
-    preferred.current = null; started.value = false; x.value = 0; y.value = 0; setDragging(false);
+    preferred.current = null; started.value = false; x.value = 0; y.value = 0; publishPosition({x:0,y:0}); setDragging(false);
     if (!key) { setLoadedKey(null); return; }
     void store.read(key).then(async record => {
       if (record) return record;
@@ -38,7 +40,7 @@ export function useLandingOrbitDrag({ account, layout, enabled, parentGesture, o
     }).then(record => {
       if (revision !== epoch.current || live.current.key !== key || !mounted.current) return;
       preferred.current = { key, record };
-      const point = restoreLandingOrbitOffset(record, live.current.layout); x.value = point.x; y.value = point.y;
+      const point = restoreLandingOrbitOffset(record, live.current.layout); x.value = point.x; y.value = point.y; publishPosition(point);
       setLoadedKey(key);
     }).catch(() => {
       if (revision !== epoch.current || live.current.key !== key || !mounted.current) return;
@@ -51,7 +53,7 @@ export function useLandingOrbitDrag({ account, layout, enabled, parentGesture, o
     if (!ready || preferred.current?.key !== key) return;
     // Rotation, insets and text size clamp DISPLAY only, never overwrite the chosen record.
     started.value = false; setDragging(false);
-    const point = restoreLandingOrbitOffset(preferred.current.record, layout); x.value = point.x; y.value = point.y;
+    const point = restoreLandingOrbitOffset(preferred.current.record, layout); x.value = point.x; y.value = point.y; publishPosition(point);
   }, [signature, ready, key]);
   useEffect(() => {
     if (canDrag || !started.value) return;
@@ -65,7 +67,7 @@ export function useLandingOrbitDrag({ account, layout, enabled, parentGesture, o
   };
   const finish = (point: OrbitPoint, gestureKey: string | null, revision: number, geometry: string) => {
     if (!gestureKey || !isCurrent(gestureKey, revision, geometry)) return;
-    setDragging(false); blockedPress.current = true; live.current.onRelease?.();
+    publishPosition(point); setDragging(false); blockedPress.current = true; live.current.onRelease?.();
     const record = recordLandingOrbitPosition(live.current.layout, point);
     preferred.current = { key: gestureKey, record };
     void store.write(gestureKey, record).then(() => {
@@ -118,7 +120,11 @@ export function useLandingOrbitDrag({ account, layout, enabled, parentGesture, o
     const point = clampLandingOrbitOffset({x:x.value,y:y.value},limits);
     return {transform:[{translateX:point.x},{translateY:point.y}]};
   });
-  return { gesture, style, helpStyle, ready, dragging, enabled: canDrag, holdToMove: enabled,
+  const panelStyle = useAnimatedStyle(() => {
+    const point=clampLandingOrbitOffset({x:x.value,y:y.value},limits);
+    return {transform:[{translateY:point.y-position.y}]};
+  });
+  return { gesture, style, helpStyle, position, panelStyle, ready, dragging, enabled: canDrag, holdToMove: enabled,
     startTouch: () => { if (!started.value) blockedPress.current = false; },
     suppressTap: () => { blockedPress.current = true; },
     blocksTap: () => blockedPress.current || started.value };

@@ -32,19 +32,24 @@ export function GoScreenCloseSurface({ as: Root = View, handedness = "right", en
     return () => { pan.release(); release(); };
   }, [pan]);
   useLayoutEffect(() => { if (!active || !enabled) pan.release(); }, [active, enabled, pan]);
-  const set = useCallback((bounds: CloseGuideBounds) => { guide.current = bounds; }, []);
+  const set = useCallback((bounds: CloseGuideBounds) => {
+    const previous = guide.current;
+    if (previous && (previous.x !== bounds.x || previous.y !== bounds.y || previous.width !== bounds.width || previous.height !== bounds.height)) pan.release();
+    guide.current = bounds;
+  }, [pan]);
   const context = useMemo(() => ({ set, handedness }), [set, handedness]);
   return <CloseGuide.Provider value={context}><Root {...props} {...pan.panHandlers} onLayout={onLayout} /></CloseGuide.Provider>;
 }
 
 /** Same visual gradient as Calendar; measure its real parent rather than window coordinates. */
-export function GoScreenCloseGuide({ testID = "screen-close-guide" }: { testID?: string }) {
+export function GoScreenCloseGuide({ testID = "screen-close-guide", onBounds }: { testID?: string; onBounds?: (bounds: CloseGuideBounds) => void }) {
   const area = useContext(CloseGuide), view = useRef<React.ElementRef<typeof View>>(null);
   const measure = useCallback(() => {
     view.current?.measureInWindow((x, y, width, height) => {
-      area?.set({ x: x + (area.handedness === "right" ? width * .75 : 0), y: y + height * .5, width: width * .25, height: height * .5 });
+      const bounds = { x: x + ((area?.handedness ?? "right") === "right" ? width * .75 : 0), y: y + height * .5, width: width * .25, height: height * .5 };
+      area?.set(bounds); onBounds?.(bounds);
     });
-  }, [area]);
+  }, [area, onBounds]);
   useLayoutEffect(measure, [measure]);
   return <View ref={view} testID={testID + "-bounds"} collapsable={false} onLayout={measure} pointerEvents="none"
     accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={StyleSheet.absoluteFill}>

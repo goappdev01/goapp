@@ -27,7 +27,7 @@ export function floorPlanPersistenceSignature(plan: FloorPlan | null | undefined
   return JSON.stringify(stable({ ...content, elements: plan.elements.map(({ status: _status, ...element }) => element) }));
 }
 const revisions = new Map<string, number>();
-const preferenceKeys = new Set(["cal_density", "cal_show_hours", "go_cal_size_v1", "cal_day_night_mode_v1", "go_business_calendar_work_hours", "reservas_config_visible_v1"]);
+const preferenceKeys = new Set(["go_company_directory_reference_v1", "cal_density", "cal_show_hours", "go_cal_size_v1", "cal_day_night_mode_v1", "go_business_calendar_work_hours", "reservas_config_visible_v1"]);
 const demoClientSeeds: DemoBusinessClient[] = [
   { id: "demo-client-sol", name: "Cliente Sol · DEMO", favorite: true, observations: "Cliente habitual.", servicePreferences: "Corte corto." },
   { id: "demo-client-luna", name: "Cliente Luna · DEMO", favorite: false, observations: "Prefiere atención por la mañana.", servicePreferences: "Peinado natural." },
@@ -598,9 +598,16 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
     });
     configBatch = batch; configSave = batch.promise; return batch.promise;
   };
+  const freezeSnapshot = <T,>(value: T): T => {
+    if (value && typeof value === "object" && !Object.isFrozen(value)) {
+      for (const child of Object.values(value)) freezeSnapshot(child);
+      Object.freeze(value);
+    }
+    return value;
+  };
   const api = {
     ownerUserId, businessId, planId, documentKey: options.companyId ?? "legacy", reservationBookingId, get serverBookings(){ return usesServerBookings(); },
-    getSnapshot: () => snapshot,
+    getSnapshot: () => { assertAllowed(); return freezeSnapshot(snapshot); },
     // Validate an old document without entering its I/O queue (the remote adapter may already be loading that key).
     validateSnapshot: (raw: string) => { assertAllowed(); return clone(decode(raw)); },
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
@@ -823,15 +830,16 @@ export function getBusinessDemoSetupState(config: BusinessConfig, plan?: FloorPl
   requireField(1, located, "location");
   requireField(2, !!config.activeDays?.length, "activeDays");
   if (config.activeDays?.length) requireField(2, schedule, "schedule");
-  requireField(3, !!config.services?.length, "services");
-  for (const [index, service] of (config.services ?? []).entries()) {
+  const foodPickup = config.sectorId === "alimentacion";
+  if (!foodPickup) requireField(3, !!config.services?.length, "services");
+  for (const [index, service] of (foodPickup ? [] : config.services ?? []).entries()) {
     const field = (name: string) => name + ":" + (index + 1);
     requireField(3, !!service.name?.trim(), field("serviceName"));
     requireField(3, Number.isFinite(service.duration) && service.duration > 0, field("serviceDuration"));
     requireField(3, Number.isFinite(service.price) && service.price >= 0, field("servicePrice"));
     requireField(3, service.capacity === undefined || Number.isInteger(service.capacity) && service.capacity > 0, field("serviceCapacity"));
   }
-  requireField(4, !!config.plantillaItems?.some(item => item.count > 0), "spaces");
+  if (!foodPickup) requireField(4, !!config.plantillaItems?.some(item => item.count > 0), "spaces");
   requireField(5, marked.has(5), "bookingReview");
   for (const [index, value] of [config.paymentPolicy, config.approvalPolicy, config.cancelPolicy].entries())
     requireField(5, Number.isInteger(value) && value >= 0 && value <= (index === 0 || index === 2 ? 2 : 1), ["paymentPolicy", "approvalPolicy", "cancelPolicy"][index]);

@@ -5,15 +5,19 @@ type Options = {
   enabled: () => boolean;
   canClaim?: () => boolean;
   width: () => number;
+  height: () => number;
   handedness?: () => "right" | "left";
   /** A detail keeps the contact in its original lane and cannot navigate its parent. */
   detail?: boolean;
   onClose: () => void;
-  onCollapse?: () => void;
-  onOpenMonth?: () => void;
 };
 
-/** Calendar's existing responder: same quarter-width lane, activation and release rules. */
+/** Shared deliberate downward close. Height is the measured screen/sheet, in points. */
+export function screenCloseDistance(height: number): number {
+  return Number.isFinite(height) && height > 0 ? Math.max(180, Math.min(260, height * 0.25)) : Infinity;
+}
+
+/** Keep RN's original touch history; all gradient windows use this recognizer. */
 export function createCalendarCloseResponder(options: Options) {
   let touch: { identifier: number | string; timestamp: number; pageX: number; pageY: number;
     ticket: CalendarGestureTicket | null; granted: boolean } | null = null;
@@ -35,10 +39,12 @@ export function createCalendarCloseResponder(options: Options) {
     // PanResponder itself updates dy in its capture handler; do not claim there as well.
     onMoveShouldSetPanResponder: (event, g) => {
       if (!options.enabled() || options.canClaim?.() === false || !usable(event) || options.detail && !inLane(touch!.pageX)) return false;
-      if (Math.abs(g.dy) <= 12 || Math.abs(g.dy) <= Math.abs(g.dx)) return false;
+      if (g.dy <= 12 || g.dy <= Math.abs(g.dx)) return false;
       return inLane(event.nativeEvent.pageX);
     },
     onPanResponderGrant: event => { if (touch) touch.granted = options.enabled() && !!usable(event); },
+    onPanResponderStart: event => { if (event.nativeEvent.touches.length > 1) touch = null; },
+    onPanResponderMove: event => { if (event.nativeEvent.touches.length > 1) touch = null; },
     onPanResponderRelease: (event, g) => {
       if (!usable(event)) return;
       const origin = touch!; touch = null;
@@ -46,9 +52,7 @@ export function createCalendarCloseResponder(options: Options) {
       if (options.detail) event.stopPropagation();
       // RN resets dy on grant. Calendar already measures from the initial touch-down.
       const dy = origin.pageY == null ? g.dy : event.nativeEvent.pageY - origin.pageY;
-      if (dy > 140) options.onClose();
-      else if (dy > 50) options.onCollapse?.();
-      else if (dy < -50) options.onOpenMonth?.();
+      if (dy >= screenCloseDistance(options.height())) options.onClose();
     },
     onPanResponderTerminate: event => { if (matches(event)) touch = null; },
     onPanResponderReject: event => { if (matches(event)) touch = null; },

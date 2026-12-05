@@ -82,11 +82,27 @@ test('native playback completion prevents a late resume from leaving GO speaking
 test('provider failure preserves context and cannot manufacture a reply or erase remembered text',async()=>{
  const f=fixture(),a=f.model('A');await a.restore();a.setConsent(true);await a.respond('Historia');f.setResponse(async()=>{throw Error('Sin conexión');});await assert.rejects(()=>a.respond('Continúa'),/conexión/);assert.equal(a.messages.length,2);assert.equal(a.busy,false);
 });
-test('GOChat selects central AI only after a live ADMIN context, preserving approved screens otherwise',()=>{
- const calls=[],React={createElement:(type,props)=>({type,props})};let admin={allowed:false,userId:'A',checking:false,unavailable:false};
- const {GOChatScreen}=h.load('components/GOChatScreen.tsx',{'react':React,'./booking-assistant/BookingAssistantScreen':{BookingAssistantScreen:'booking'},'./GOChatLegacyScreen':{GOChatLegacyScreen:'legacy'},'@/contexts/GoAdminAccessContext':{useAdminAccess:()=>admin},'./booking-assistant/CentralAssistant':{CentralAssistant:'central'}});
- // h.load owns React; inspect returned React elements.
- assert.equal(GOChatScreen({visible:true}).type,'booking');admin={...admin,allowed:true};assert.equal(GOChatScreen({visible:true}).type,'central');admin.checking=true;assert.equal(GOChatScreen({visible:true}).type,'booking');
+test('GOChat selects central AI only after a live ADMIN context and resets organizer proposals on background',async()=>{
+ let admin={allowed:false,userId:'A',checking:false,unavailable:false},appChange,received,resets=0,legacy=0;
+ const {GOChatScreen}=h.load('components/GOChatScreen.tsx',{
+   'react-native':{AppState:{addEventListener:(_event,fn)=>{appChange=fn;return{remove(){appChange=null;}};}}},
+   '@/lib/sessionEvents':{onSessionChanged:()=>()=>{}},
+   './booking-assistant/BookingAssistantScreen':{BookingAssistantScreen:()=>{legacy++;return null;}},
+   './GOChatLegacyScreen':{GOChatLegacyScreen:'legacy'},'@/contexts/GoAdminAccessContext':{useAdminAccess:()=>admin},
+   './booking-assistant/CentralAssistant':{CentralAssistant:props=>{received=props;return null;}},
+ });
+ const host=h.document.createElement('div'),root=h.createRoot(host);
+ const organizerActions={key:'A:live:ADMIN',run:async text=>text==='aviso'?'propuesta':null,reset:()=>{resets++;}};
+ const deviceActions={key:organizerActions.key,run:async()=> 'flujo previo'};
+ const render=()=>h.settle(()=>root.render(h.React.createElement(GOChatScreen,{visible:true,organizerActions,deviceActions})));
+ try{
+   await render();assert.equal(legacy,1);
+   admin={...admin,allowed:true};await render();
+   assert.equal(await received.deviceActions.run('aviso'),'propuesta');
+   assert.equal(await received.deviceActions.run('chat'),'flujo previo');
+   appChange('background');assert.equal(resets,1);
+   admin={...admin,checking:true};await render();assert.equal(legacy,2);assert.equal(resets,2);
+ }finally{await h.settle(()=>root.unmount());}
 });
 
 test('central client rejects non-ADMIN and changed identities before/after transport, and requires HTTPS',async()=>{
@@ -178,4 +194,30 @@ test('structured selection is opt-in remembered, account-scoped and survives pro
  await a.respond('Reserva mañana a las 10');await idle();const reopened=f.model('A');await reopened.restore();assert.equal(reopened.bookingContext.requested.timeFrom,'10:00');
  const other=f.model('B');await other.restore();assert.equal(other.bookingContext,undefined);f.setResponse(async()=>{throw Error('Sin red');});await assert.rejects(()=>reopened.respond('Corte'),/Sin red/);assert.equal(reopened.bookingContext.requested.date,'2026-12-02');assert.equal(reopened.proposal,null);
  const privateSession=f.model('C');await privateSession.restore();privateSession.setConsent(true);f.setResponse(async()=>({answer:'Propuesta',bookingContext:bookingContext()}));await privateSession.respond('Reserva');await idle();assert.equal(f.disk.has(privateSession.key),false);
+});
+
+test('automatic dialogue reads once and recognition cannot confirm a reservation', async () => {
+ const f=fixture(),model=f.model('dialogue');
+ await model.restore();
+ model.setConsent(true);
+ const proposal={id:'11111111-1111-4111-8111-111111111111',summary:{business:'Local fixture',services:['Corte'],startsAt:'2026-12-02T09:00:00Z',endsAt:'2026-12-02T09:30:00Z',total:12,currency:'EUR',timezone:'Europe/Madrid'}};
+ let confirmations=0;
+ f.deps.confirm=async()=>{confirmations++;return{bookingId:'saved',status:'PENDING'};};
+ f.setResponse(async()=>({answer:'Revisa la propuesta',proposal}));
+ const result=await model.respond('Una cita',{voiceDialogue:true});
+ assert.deepEqual(f.spoken,[]);
+ const speaking=model.playDialogueResponse(result.answer);
+ assert.deepEqual(f.spoken,['Revisa la propuesta']);
+ f.speechCallbacks[0].onDone();
+ assert.equal(await speaking,true);
+ assert.match((await model.respond('Sí, confirmo',{voiceDialogue:true})).answer,/botón de confirmación/);
+ assert.equal(f.sent.length,1);
+ assert.equal(confirmations,0);
+ assert.equal(model.proposal.id,proposal.id);
+ const interrupted=model.playDialogueResponse('Interrumpida');
+ model.interrupt();
+ f.speechCallbacks[1].onDone();
+ assert.equal(await interrupted,false);
+ await model.confirmProposal();
+ assert.equal(confirmations,1);
 });

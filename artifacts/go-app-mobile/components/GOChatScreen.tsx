@@ -1,4 +1,6 @@
-import React from "react";
+import React, { useEffect, useMemo } from "react";
+import { AppState } from "react-native";
+import { onSessionChanged } from "@/lib/sessionEvents";
 import {
   BookingAssistantScreen,
   type BookingAssistantProps,
@@ -9,10 +11,33 @@ import {CentralAssistant,type CentralDemoBookingContext,type CentralDeviceAction
 
 // Preserve the previous assistant for future reactivation; V1 exposes reservations and existing personal actions.
 export const GO_BOOKING_ASSISTANT_V1 = true;
-export function GOChatScreen({spaceIncidentId,spaceWorkspace,boardId,onOpenBoard,demoBookings,deviceActions,...props}: BookingAssistantProps & {spaceIncidentId?:string|null;spaceWorkspace?:boolean;boardId?:string|null;onOpenBoard?:(id:string)=>void;demoBookings?:CentralDemoBookingContext;deviceActions?:CentralDeviceActions}) {
+type ScopedDeviceActions = CentralDeviceActions & { reset?: () => void };
+export function GOChatScreen({spaceIncidentId,spaceWorkspace,boardId,onOpenBoard,demoBookings,deviceActions,organizerActions,onOpenCatalogueGeneration,...props}: BookingAssistantProps & {spaceIncidentId?:string|null;spaceWorkspace?:boolean;boardId?:string|null;onOpenBoard?:(id:string)=>void;demoBookings?:CentralDemoBookingContext;deviceActions?:ScopedDeviceActions;organizerActions?:ScopedDeviceActions;onOpenCatalogueGeneration?:()=>void}) {
   const admin=useAdminAccess();
-  if(admin.allowed&&!!admin.userId&&!admin.checking&&!admin.unavailable&&!props.consultation)
-    return <CentralAssistant key={admin.userId} {...props} userId={admin.userId} spaceIncidentId={spaceIncidentId} spaceWorkspace={spaceWorkspace} boardId={boardId} onOpenBoard={onOpenBoard} demoBookings={demoBookings} deviceActions={deviceActions}/>;
+  const authorized = admin.allowed && !!admin.userId && !admin.checking && !admin.unavailable && !props.consultation;
+  useEffect(() => {
+    if (!organizerActions || !authorized || !props.visible || spaceIncidentId || spaceWorkspace || boardId) return;
+    const reset = () => organizerActions.reset?.();
+    const app = AppState.addEventListener("change", state => { if (state !== "active") reset(); });
+    const off = onSessionChanged(reset);
+    return () => { app.remove(); off(); reset(); };
+  }, [organizerActions, authorized, props.visible, spaceIncidentId, spaceWorkspace, boardId]);
+  const localActions = useMemo(() => {
+    if (!organizerActions) return deviceActions;
+    return {
+      key: organizerActions.key,
+      run: async (text: string, signal?: AbortSignal) => {
+        const answer = await organizerActions.run(text, signal);
+        if (answer !== null) {
+          deviceActions?.reset?.();
+          return answer;
+        }
+        return await deviceActions?.run(text, signal) ?? null;
+      },
+    };
+  }, [organizerActions, deviceActions]);
+  if(authorized&&admin.userId)
+    return <CentralAssistant key={admin.userId} {...props} userId={admin.userId} spaceIncidentId={spaceIncidentId} spaceWorkspace={spaceWorkspace} boardId={boardId} onOpenBoard={onOpenBoard} demoBookings={demoBookings} deviceActions={localActions} onOpenCatalogueGeneration={onOpenCatalogueGeneration}/>;
   return GO_BOOKING_ASSISTANT_V1 ? (
     <BookingAssistantScreen {...props} />
   ) : (

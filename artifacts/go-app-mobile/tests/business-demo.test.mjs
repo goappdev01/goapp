@@ -1,3 +1,4 @@
+import * as pickup from '../../../lib/api-zod/src/pickup.ts';
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -33,9 +34,10 @@ function loadPure(name, imports = {}) {
   const exports = {};
   vm.runInNewContext(compile(name), { exports, require: key => {
     if (key in imports) return imports[key];
+    if (key === "@workspace/api-zod" || key === "./pickup") return pickup;
     if (key === "./goSectorData") return loadPure("data/goSectorData.ts", { react: {}, "@react-native-async-storage/async-storage": {}, "@/data/goSectorTranslations": loadPure("data/goSectorTranslations.ts"), "@/data/hairSalonBaseCatalog": loadPure("data/hairSalonBaseCatalog.ts") });
     throw new Error("Unexpected runtime dependency: " + key);
-  }, console, Date: TestDate, Set, Map });
+  }, console, process:{env:{}}, Date: TestDate, Set, Map });
   return exports;
 }
 const storeModule = loadPure("data/businessDemoStore.ts");
@@ -122,7 +124,7 @@ test("normal or technical identities cannot use the DEMO store and IDs cannot ta
   const f = dataFixture(); f.authorize(false);
   await assert.rejects(f.store.load(), /no está autorizado/); assert.equal(f.reads.length, 0);
   f.authorize(true);
-  await assert.rejects(f.store.updateConfig({ businessId: other }), /empresa real/);
+  await assert.rejects(async()=>f.store.updateConfig({ businessId: other }), /empresa real/);
   await assert.rejects(f.store.loadFloorPlan("my_business"), /empresa real/);
   await assert.rejects(f.store.loadReservations("fp_real"), /plano ajeno/);
   await assert.rejects(f.store.saveFloorPlan({ ...floor(f.store), id: "fp_real" }), /plano ajeno/);
@@ -259,7 +261,7 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
     resetToSubActivity: (sectorId,subId) => data.store.transformConfig(config => ({ ...config, sectorId, subId })),
   });
   const imports = {
-    "@workspace/api-zod": {...modulePublicationPolicy,...loadPure("../../lib/api-zod/src/catalog-classification.ts")},
+    "@workspace/api-zod": {...pickup,...modulePublicationPolicy,...loadPure("../../lib/api-zod/src/catalog-classification.ts")},
     "@/lib/businessSpaceLayout": loadPure("lib/businessSpaceLayout.ts"),
     "@/hooks/useBookingModulePublication": loadModulePublicationHook(React, { context: "BUSINESS", owner: authorized }),
     react: { ...React, default: React }, "react-native": native,
@@ -314,7 +316,7 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
   function load(name) {
     if (cache.has(name)) return cache.get(name);
     const exports = {}; cache.set(name,exports);
-    vm.runInNewContext(compile(name, reactCompiler && ["contexts/GoBusinessConfigContext.tsx", "components/booking/GoReservasConfigScreen.tsx", "components/empresa/EmpresaConfigScreen.tsx"].includes(name)), { exports, console, Date, Set, Map, setTimeout: (callback, delay) => { const id = ++timerSequence; if (delay === 300) searchTimers.set(id, callback); if ([80,120,150,350].includes(delay)) floorTimers.set(id,callback); return id; }, clearTimeout(id) { searchTimers.delete(id); floorTimers.delete(id); },
+    vm.runInNewContext(compile(name, reactCompiler && ["contexts/GoBusinessConfigContext.tsx", "components/booking/GoReservasConfigScreen.tsx", "components/empresa/EmpresaConfigScreen.tsx"].includes(name)), { exports, __DEV__:false, console, process:{env:{}}, Date, Set, Map, setTimeout: (callback, delay) => { const id = ++timerSequence; if (delay === 300) searchTimers.set(id, callback); if ([80,120,150,350].includes(delay)) floorTimers.set(id,callback); return id; }, clearTimeout(id) { searchTimers.delete(id); floorTimers.delete(id); },
       setInterval: () => 1, clearInterval() {}, require(key) {
         if (realCompanyManager && key === "./DemoCompanyManager") return load("components/empresa/DemoCompanyManager.tsx");
         if (key === "@/hooks/useCatalogSources") return load("hooks/useCatalogSources.ts");
@@ -324,6 +326,8 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
         if (key in imports) return imports[key];
         if (key === "@/theme/businessActivityTheme") return load("theme/businessActivityTheme.ts");
         if (key === "@/theme/goAssistantColors") return load("theme/goAssistantColors.ts");
+        if(key === "./BookingScreenBoundary") return {BookingScreenBoundary:p=>p.children};
+        if (key === "./PickupBusinessPanel") return componentMocks; // Food has its own real component tests.
         if (key === "./CatalogAssociationManager") return { CatalogAssociationManager: () => null };
         if (key === "./CatalogPhotoButton") return { CatalogPhotoButton: () => null };
         if (key === "./PhysicalElementIcon" || key === "@/components/booking/PhysicalElementIcon") return load("components/booking/PhysicalElementIcon.tsx");
@@ -340,7 +344,7 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
         if (key === "./PartialPaymentSummary") return load("components/booking/PartialPaymentSummary.tsx");
         if (["./AdminBusinessModulesPanel", "./AdminModulesFrame", "./CommercialQrAdminPanel"].includes(key)) return componentMocks;
         if (key === "@/hooks/useGoNoteKeyboard") return { useGoNoteKeyboard: () => ({ visible:false,isActive:()=>false,dismiss:async()=>true }) };
-        if (key === "./BookingDiscountSection") return componentMocks;
+        if (key === "./BookingDiscountSection" || key === "./BookingDesignPhotos") return componentMocks;
         if (key === "./booking") return imports["@/data/booking"];
         if (key === "./catalogAssociations") return load("data/catalogAssociations.ts");
         if (key === "./serviceTiming") return load("data/serviceTiming.ts");
@@ -2476,7 +2480,8 @@ test('spaces visual: a compact corporate card contains each complete group and c
 test('spaces visual: the same shared group uses existing activity colors, with no sector-specific card implementation',async()=>{
  const flat=style=>Object.assign({},...(Array.isArray(style)?style.flat(Infinity):[style]).filter(Boolean));
  const sectors=loadPure('data/goSectorData.ts',{react:{},'@react-native-async-storage/async-storage':{},'@/data/goSectorTranslations':loadPure('data/goSectorTranslations.ts'),'@/data/hairSalonBaseCatalog':loadPure('data/hairSalonBaseCatalog.ts')}).SECTORS;
- for(const sector of sectors){const f=dataFixture();await f.store.updateConfig({sectorId:sector.id,subId:sector.subs[0].id,plantillaItems:[{id:'shared',label:'Grupo',count:1}]});const before=JSON.stringify(f.store.getSnapshot()),ui=configurationUI(f,4),{page}=ui.enterStep('StepEspacios'),block=nodes(page()).find(n=>n.props.testID==='space-group-block-shared');assert.equal(block.type.name,'BusinessSpaceGroup');assert.equal(block.props.color,sector.color);const card=ui.renderComponent(block.type,{...block.props,children:block.children});assert.equal(flat(card.props.style).borderColor,sector.color);assert.equal(flat(card.props.style).borderWidth,2);assert.equal(JSON.stringify(f.store.getSnapshot()),before);}
+ // Food has preparation capacity, not the physical space-group editor. Keep all nine original sectors here.
+ for(const sector of sectors.filter(sector=>sector.id!=='alimentacion')){const f=dataFixture();await f.store.updateConfig({sectorId:sector.id,subId:sector.subs[0].id,plantillaItems:[{id:'shared',label:'Grupo',count:1}]});const before=JSON.stringify(f.store.getSnapshot()),ui=configurationUI(f,4),{page}=ui.enterStep('StepEspacios'),block=nodes(page()).find(n=>n.props.testID==='space-group-block-shared');assert.equal(block.type.name,'BusinessSpaceGroup');assert.equal(block.props.color,sector.color);const card=ui.renderComponent(block.type,{...block.props,children:block.children});assert.equal(flat(card.props.style).borderColor,sector.color);assert.equal(flat(card.props.style).borderWidth,2);assert.equal(JSON.stringify(f.store.getSnapshot()),before);}
  // Travel already has this corporate color in GO; the shared frame accepts it
  // without creating a travel configuration flow or altering the sector catalogue.
  const travel=source('app/index.tsx').match(/viaje:\s*["'](#[0-9a-f]{6})["']/i)?.[1];assert.equal(travel,'#0d9488');const f=dataFixture(),ui=uiFixture(f),Group=ui.load('components/empresa/BusinessSpaceGroup.tsx').BusinessSpaceGroup;assert.equal(flat(ui.render(Group,{color:travel,children:'Viajes'}).props.style).borderColor,travel);
@@ -2571,3 +2576,11 @@ test("business recovery issues stay inside Empresa with an actionable retry, no 
  const retry=button(tree,'Reintentar sincronización');assert.ok(retry);await retry.props.onPress();assert.equal(retried,1);
  f.syncProblem=false;tree=ui.render(Panel,props);assert.equal(nodes(tree).some(n=>n.props.testID==='business-sync-problem'),false);assert.ok(component(tree,'EmpresaConfigScreen'));
 });
+
+test('food pickup has optional products and no staff/floor-plan requirement; beauty keeps service duration',()=>{
+ const base={...initial,businessName:'COMERCIO SINTÉTICO',address:'LOCALIDAD SINTÉTICA',sectorId:'alimentacion',subId:'pescaderia',completedSteps:[0,1,2,3,4,5,7]};
+ const food=storeModule.getBusinessDemoSetupState(base,null);assert.equal(food.missingFields[3].length,0);assert.equal(food.missingFields[4].length,0);assert.equal(food.stepOrder.includes(6),false);
+ const beauty=storeModule.getBusinessDemoSetupState({...base,sectorId:'belleza',subId:'peluqueria',services:[{name:'SERVICIO SINTÉTICO',duration:0,price:0}]},null);assert.ok(beauty.missingFields[3].some(x=>x.startsWith('serviceDuration')));assert.ok(beauty.missingFields[4].includes('spaces'));
+});
+
+test('food preparation uses the same wizard without asking for a physical space group',async()=>{const f=dataFixture();await f.store.updateConfig({sectorId:'alimentacion',subId:'pescaderia',completedSteps:[0,1,2,3]});const ui=configurationUI(f,4),{step}=ui.enterStep('StepPickup');assert.equal(step.type.name,'StepPickup');assert.equal(component(ui.render(),'StepEspacios'),undefined);});

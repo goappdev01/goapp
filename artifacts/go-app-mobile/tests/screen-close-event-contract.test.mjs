@@ -61,8 +61,8 @@ test('the installed SDK 58 PanResponder requires the original responder touchHis
           assert.equal(pan.onMoveShouldSetResponderCapture(event(0, 13, 30)), true);
           pan.onResponderGrant(current);
           pan.onResponderStart(current);
-          pan.onResponderMove(event(0, 55, 120));
-          const up = event(0, 55, 10, true);
+          pan.onResponderMove(event(0, 220, 120));
+          const up = event(0, 220, 10, true);
           pan.onResponderEnd(up);
           pan.onResponderRelease(up);
           pan.onTouchEndCapture(up);

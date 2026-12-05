@@ -7,7 +7,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import type { DemoBookingRepository } from "@/data/demoBookingRepository";
 
 /** Customer projection of the owner-local repository; never mounted with the personal agenda hooks. */
-export function DemoCustomerCalendar({ repository, focus, scrollToTodayToken, onPersonal, onGoToLanding, entries: suppliedEntries, onProposeChange, onDropBooking, onAcceptProposal, onRejectProposal, onOpenMessage,renderMessageScreen,onResolveEntry,canResolveEntry,handedness,dragEnabled,dragOverlayRef,toolsControl,viewMode,onViewModeChange,showHours=true,density="30min",calSizeKey,calDayNightMode }: {
+export function DemoCustomerCalendar({ repository, refreshError=false, focus, scrollToTodayToken, onPersonal, onGoToLanding, entries: suppliedEntries, onProposeChange, onDropBooking, onAcceptProposal, onRejectProposal, onOpenMessage,renderMessageScreen,onResolveEntry,canResolveEntry,handedness,dragEnabled,dragOverlayRef,toolsControl,viewMode,onViewModeChange,showHours=true,density="30min",calSizeKey,calDayNightMode }: {
   toolsControl?: React.ReactNode;
   viewMode?: "semana" | "mes_lineal" | "dia";
   onViewModeChange?: (view:"semana"|"mes_lineal"|"dia")=>void;
@@ -23,6 +23,7 @@ export function DemoCustomerCalendar({ repository, focus, scrollToTodayToken, on
   canResolveEntry?: (entry:GoEntry)=>boolean;
   handedness?: "left"|"right";
   repository: DemoBookingRepository;
+  refreshError?: boolean;
   entries?: GoEntry[];
   onProposeChange?: (entry:GoEntry)=>void;
   onDropBooking?: (entry:GoEntry, destination:{dateISO:string;time:string})=>void;
@@ -35,16 +36,17 @@ export function DemoCustomerCalendar({ repository, focus, scrollToTodayToken, on
 }) {
   const { lang } = useLanguage();
   const insets = useSafeAreaInsets();
-  const [entries, setEntries] = useState<GoEntry[]>(() => repository.getCustomerEntries());
+  const [entries, setEntries] = useState<GoEntry[]>(() => suppliedEntries ?? repository.getCustomerEntries());
   const [view, setView] = useState<"semana" | "mes_lineal" | "dia">("semana");
   const [month, setMonth] = useState(() => (focus?.dateISO ?? new Date().toISOString()).slice(0, 7));
   useEffect(() => {
+    if (suppliedEntries !== undefined) return;
     let active = true;
     const refresh = () => { if (active) setEntries(repository.getCustomerEntries()); };
     refresh();
     const unsubscribe = repository.store.subscribe(refresh);
     return () => { active = false; unsubscribe(); };
-  }, [repository]);
+  }, [repository, suppliedEntries === undefined]);
   useEffect(() => { if (focus) setMonth(focus.dateISO.slice(0, 7)); }, [focus?.token]);
   const cancel = async (id: string) => {
     const entry = repository.getCustomerEntries().find(value => value.id === id);
@@ -62,6 +64,7 @@ export function DemoCustomerCalendar({ repository, focus, scrollToTodayToken, on
       </View>
     </View>
     {toolsControl && <View testID="customer-calendar-tools-overlay" pointerEvents="box-none" style={{position:"absolute",top:insets.top+8,...(handedness==="left"?{left:Math.max(8,insets.left+8)}:{right:Math.max(8,insets.right+8)}),width:44,height:44,zIndex:20}}>{toolsControl}</View>}
+    {refreshError && <Text testID="customer-calendar-refresh-warning" accessibilityRole="alert" style={{color:"#FFD36C",paddingHorizontal:16,paddingVertical:6,fontSize:12}}>{lang==="en"?"Reservations could not be refreshed. Saved reservations are shown.":"No se pudieron actualizar las reservas. Se muestran las guardadas."}</Text>}
     <AgendaBoard dragEnabled={dragEnabled} dragOverlayRef={dragOverlayRef} onDropBooking={onDropBooking} onGoToLanding={onGoToLanding} renderMessageScreen={renderMessageScreen} onOpenMessage={onOpenMessage} onResolveEntry={onResolveEntry} canResolveEntry={canResolveEntry} handedness={handedness} goLog={suppliedEntries ?? entries} embedded viewMode={viewMode ?? view} calViewMonth={month} showHours={showHours} density={density} calSizeKey={calSizeKey} calDayNightMode={calDayNightMode}
       selectedDateISO={focus?.dateISO} scrollToTodayToken={scrollToTodayToken} scrollToDateToken={focus} highlightEntryId={focus?.entryId}
       onChangeMonth={direction => { const [year, value] = month.split("-").map(Number); const date = new Date(year, value - 1 + direction, 1, 12); setMonth(String(date.getFullYear()) + "-" + String(date.getMonth() + 1).padStart(2, "0")); }}

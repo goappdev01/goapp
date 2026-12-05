@@ -1,9 +1,25 @@
 import { Alert, AppState, Linking, Platform } from "react-native";
+import type { PlaceDraft } from "@/data/contactPlaces";
 import { ensureForegroundLocationPermission, readForegroundPosition, type ForegroundLocationAdapter, type LocationReadOptions } from "./locationAccess";
 
 const activeOptions = (options: LocationReadOptions): LocationReadOptions => ({ ...options,
   isActive: () => AppState.currentState !== "background" && (!options.isActive || options.isActive()) });
 export const readDeviceLocation = (adapter: ForegroundLocationAdapter, options: LocationReadOptions = {}) => readForegroundPosition(adapter, activeOptions(options));
+export async function readCurrentMessagePlace(adapter: ForegroundLocationAdapter, options: LocationReadOptions = {}): Promise<PlaceDraft> {
+  const { coords } = await readDeviceLocation(adapter, { accuracy: adapter.Accuracy.Balanced, ...options });
+  return {
+    title: "Estoy aquí",
+    source: "current",
+    coordinates: { latitude: Number(coords.latitude.toFixed(5)), longitude: Number(coords.longitude.toFixed(5)) },
+    approximate: coords.accuracy == null || coords.accuracy > 100 || undefined,
+  };
+}
+
+/** Recheck before releasing an existing snapshot, without requesting another permission or location fix. */
+export async function checkCurrentMessagePermission(adapter: ForegroundLocationAdapter, options: LocationReadOptions = {}) {
+  return ensureDeviceLocationPermission(adapter, { ...options, requestPermission: false });
+}
+
 /** Android geocoding needs authorization but does not need a GPS fix. */
 export const ensureDeviceLocationPermission = (adapter: ForegroundLocationAdapter, options: LocationReadOptions = {}) => ensureForegroundLocationPermission(adapter, activeOptions(options));
 

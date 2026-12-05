@@ -68,3 +68,15 @@ test('estimated hybrid surfaces persist their own version without migrating exis
   assert.equal(restored.length, 2);
   assert.deepEqual(await repo.load(other, space), []);
 });
+
+test('old local records can add a verified anchor on explicit edit without losing legacy fields or dates',async()=>{
+ const storage=fixture(),repo=createLocalModelIncidentRepository(storage),value={...record(),history:[{id:'h',summary:'Antes'}],comments:[{id:'c',text:'Original'}]};
+ await repo.put(user,space,value,-1,request);
+ const key=[...storage.data.keys()].find(k=>!k.endsWith(':index')),doc=JSON.parse(storage.data.get(key));delete doc.rows[0].record.spatialAnchor;delete doc.rows[0].record.detectedOn;storage.data.set(key,JSON.stringify(doc));
+ const loaded=(await repo.load(user,space))[0];assert.equal(loaded.record.spatialAnchor,undefined);
+ const next={...loaded.record,title:'Edición compatible',spatialAnchor:value.spatialAnchor};
+ const saved=await repo.put(user,space,next,0,'66666666-6666-4666-8666-666666666666');
+ assert.deepEqual(saved.record.anchor,value.anchor);assert.deepEqual(saved.record.history,value.history);assert.deepEqual(saved.record.attachments,value.attachments);assert.equal(saved.record.detectedOn,undefined);
+ const moved={...saved.record,spatialAnchor:{...value.spatialAnchor,location:{...value.spatialAnchor.location,point:{x:99,y:2,z:3}}}};
+ await assert.rejects(repo.put(user,space,moved,1,'77777777-7777-4777-8777-777777777777'),/ubicación/);
+});

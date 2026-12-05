@@ -16,7 +16,7 @@ for(const handedness of ['left','right'])for(const width of [320,390,430])test(`
   assert.equal(ui.hosts.get('shopping-search-navigation-clearance').style.width,56);
   assert.equal(ui.hosts.get('shopping-navigation-frame').width,56);assert.equal(ui.hosts.get('shopping-navigation-frame').height,120);assert.equal(ui.hosts.get('shopping-floating-buttons').style.flexDirection,'column');
   assert.equal(ui.hosts.get('shopping-navigation-frame').allowUserOverlap,false);
-  await ui.run(()=>ui.hosts.get('shopping-thumb-controls').onLayout({nativeEvent:{layout:{height:124}}}));assert.equal(ui.hosts.get('shopping-navigation-frame').initialBottom,70);
+  await ui.run(()=>ui.hosts.get('shopping-thumb-controls').onLayout({nativeEvent:{layout:{height:124}}}));assert.equal(ui.hosts.get('shopping-navigation-frame').initialBottom,8);
   await ui.tap('shopping-go-orbit-hit');assert.ok(ui.hosts.has('shopping-command'));assert.equal(ui.hosts.get('shopping-navigation-frame').allowUserOverlap,false);await ui.tap('shopping-back');
   await ui.tap('shopping-orbit-home');assert.ok(ui.hosts.has('shopping-products-scroll'));await ui.tap('shopping-back');
   await ui.tap('shopping-search-open');assert.ok(ui.hosts.has('shopping-product-search'));await ui.tap('shopping-back');
@@ -40,12 +40,12 @@ test('Landing floats avoid circle hit areas without excluding their square corne
   ui=await shoppingUI(f,{startList:false});
   ui.geometry.set('shopping-layout-frame',[0,0,390,844]);ui.geometry.set('shopping-add-screen',[0,160,390,540]);
   ui.geometry.set('shopping-seven-orbits',[12,200,366,366]);ui.geometry.set('shopping-orbit-home',[248,436,90,90]);
-  ui.geometry.set('shopping-shortcut-row',[12,700,366,44]);ui.geometry.set('shopping-primary-actions',[12,752,366,68]);ui.geometry.set('shopping-list-viewport',[0,0,0,0]);
+  ui.geometry.set('shopping-shortcut-row',[12,700,302,44]);ui.geometry.set('shopping-primary-actions',[12,752,366,68]);ui.geometry.set('shopping-list-viewport',[0,0,0,0]);
   await ui.run(()=>ui.hosts.get('shopping-thumb-controls').onLayout({nativeEvent:{layout:{height:124}}}));
   const rects=ui.hosts.get('shopping-navigation-frame').avoidRects;
   const home=rects.filter(r=>r.y>=344&&r.y<434&&r.x>=248&&r.x<=338);assert.equal(home.length,6);assert.ok(home.some(r=>r.width===90),'the widest part of OTROS remains protected');
-  assert.equal(rects.some(r=>r.x===12&&r.y===608&&r.width===366),false,'shortcuts no longer forbid a voluntary lower placement');
-  assert.equal(rects.some(r=>r.x===12&&r.y===660&&r.width===366),false,'the footer does not become an excluded column or row');
+  assert.ok(rects.some(r=>r.x===12&&r.y===608&&r.width===302),'protect search without excluding the side rail');
+  assert.ok(rects.some(r=>r.x===12&&r.y===660&&r.width===302),'protect both primary actions without a full-width exclusion');
   assert.equal(rects.some(r=>r.x===12&&r.y===108&&r.width===366&&r.height===366),false,'decorative full frame is not an obstacle');
 
  }finally{await ui?.close();f.disk.close();}

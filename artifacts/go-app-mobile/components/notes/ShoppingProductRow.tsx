@@ -1,3 +1,5 @@
+import { GoPressable } from "@/components/ui/GoPressable";
+import { shoppingProductFacts } from "@/lib/shoppingProductFacts";
 import {SwipeableRow} from "@/components/ui/SwipeableRow";
 import React, { useEffect, useRef, useState } from "react";
 import { Alert, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
@@ -6,11 +8,11 @@ import { Feather } from "@expo/vector-icons";
 import { isShoppingQuantity, SHOPPING_QUANTITY_ERROR, shoppingDecimal, shoppingId, shoppingPresentationPrice, shoppingQuantity, stepShoppingDraftQuantity, stepShoppingQuantity, type ShoppingDocument, type ShoppingItem, type ShoppingOperation } from "@/lib/shoppingNote";
 
 type Operation=ShoppingOperation extends infer O?O extends ShoppingOperation?Omit<O,"operationId">:never:never;
-export function ShoppingProductRow({item,doc,handedness,disabled,onOperation,onEdit,onRoute,onLocation,onRemove,dragHandle,contact}: {
+export function ShoppingProductRow({item,doc,handedness,disabled,onOperation,onEdit,onRoute,onLocation,onRemove,onRating,ratingReadOnly=false,dragHandle,contact}: {
   item:ShoppingItem;doc:ShoppingDocument;handedness:"left"|"right";disabled:boolean;
-  onOperation:(op:Operation)=>Promise<unknown>;onEdit:(quantity?:string)=>void;onRoute:()=>void;onLocation:()=>void;onRemove:()=>void;dragHandle?:React.ReactNode;contact?:{consumed:boolean;released:boolean};
+  onOperation:(op:Operation)=>Promise<unknown>;onEdit:(quantity?:string)=>void;onRoute:()=>void;onLocation:()=>void;onRemove:()=>void;onRating?:()=>void;ratingReadOnly?:boolean;dragHandle?:React.ReactNode;contact?:{consumed:boolean;released:boolean};
 }){
-  const price=shoppingPresentationPrice(item,doc.store);
+  const price=shoppingPresentationPrice(item,doc.store),facts=shoppingProductFacts(item,doc.store);
   const legacyQuantity=!isShoppingQuantity(item.quantity);
   const [quantity,setQuantity]=useState(String(item.quantity).replace(".",",")),[value,setValue]=useState(price?String(price.price):"");
   const [details,setDetails]=useState(false),[error,setError]=useState("");
@@ -20,7 +22,7 @@ export function ShoppingProductRow({item,doc,handedness,disabled,onOperation,onE
   useEffect(()=>{if(!quantityFocused.current){setQuantity(String(item.quantity).replace(".",","));setError("");}},[item.quantity]);
   useEffect(()=>{if(!priceFocused.current)setValue(price?String(price.price):"");},[price?.id,doc.store]);
   useEffect(()=>{priceFocused.current=false;setValue(price?String(price.price):"");},[doc.store]);
-  const apply=(op:Operation)=>{void onOperation(op).catch(e=>setError((e as Error).message));};
+  const apply=(op:Operation)=>onOperation(op).catch(e=>{setError((e as Error).message);});
   const commit=async(kind:"quantity"|"price")=>{
     setEditing(false);if(saving.current)return;const raw=kind==="quantity"?quantity:value;
     if(kind==="price"&&!raw.trim()){priceFocused.current=false;return;}
@@ -35,42 +37,42 @@ export function ShoppingProductRow({item,doc,handedness,disabled,onOperation,onE
       saving.current=false;
     }
   };
-  const icon=(name:React.ComponentProps<typeof Feather>["name"],label:string,onPress:()=>void,id?:string)=><TouchableOpacity testID={id} accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={()=>{if(!swipeContact.consumed)onPress();}} style={s.icon}><Feather name={name} size={19} color={name==="trash-2"?"#c52e38":"#39688f"}/></TouchableOpacity>;
+  const icon=(name:React.ComponentProps<typeof Feather>["name"],label:string,onPress:()=>void|Promise<unknown>,id?:string)=><GoPressable testID={id} accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={()=>{if(!swipeContact.consumed)return onPress();}} style={s.icon}><Feather name={name} size={19} color={name==="trash-2"?"#c52e38":"#39688f"}/></GoPressable>;
   const brand=item.brand??price?.brand;
   const changeQuantity=(direction:-1|1)=>{
     if(legacyQuantity){onEdit(stepShoppingDraftQuantity(quantity||String(item.quantity),direction));return;}
     try{const next=stepShoppingQuantity(quantity,direction);if(next===undefined)return;
-      setQuantity(next);setError("");apply({type:"quantity",id:item.id,value:shoppingQuantity(next)});
+      setQuantity(next);setError("");return apply({type:"quantity",id:item.id,value:shoppingQuantity(next)});
     }catch(e){setError((e as Error).message);}
   };
   const quantityControl=<View testID={"shopping-quantity-controls-"+item.id} style={s.quantityControls}>
-    <TouchableOpacity testID={"shopping-minus-"+item.id} accessibilityRole="button" accessibilityLabel={"Restar cantidad de "+item.name} disabled={disabled} hitSlop={{left:7,right:7}} onPress={()=>{if(!swipeContact.consumed)changeQuantity(-1);}} style={s.step}><Feather name="minus" size={18} color="#0876ca"/></TouchableOpacity>
-    {legacyQuantity?<TouchableOpacity testID={"shopping-quantity-"+item.id} accessibilityRole="button"
+    <GoPressable testID={"shopping-minus-"+item.id} accessibilityRole="button" accessibilityLabel={"Restar cantidad de "+item.name} disabled={disabled} hitSlop={{left:7,right:7}} onPress={()=>{if(!swipeContact.consumed)return changeQuantity(-1);}} style={s.step}><Feather name="minus" size={18} color="#0876ca"/></GoPressable>
+    {legacyQuantity?<GoPressable testID={"shopping-quantity-"+item.id} accessibilityRole="button"
       accessibilityLabel={`Corregir cantidad de ${item.name}: ${quantity}`} disabled={disabled} onPress={()=>{if(!swipeContact.consumed)onEdit();}} style={s.legacyQuantity}>
       <Text numberOfLines={1} style={s.quantityInput}>{quantity}</Text>
-    </TouchableOpacity>:<TextInput testID={"shopping-quantity-"+item.id} accessibilityLabel={"Cantidad de "+item.name} value={quantity} keyboardType="number-pad" selectTextOnFocus editable={!disabled}
+    </GoPressable>:<TextInput testID={"shopping-quantity-"+item.id} accessibilityLabel={"Cantidad de "+item.name} value={quantity} keyboardType="number-pad" selectTextOnFocus editable={!disabled}
       onFocus={()=>{quantityFocused.current=true;setEditing(true);}} onChangeText={text=>{if(/^\d*$/.test(text)){setQuantity(text);setError("");}else setError(SHOPPING_QUANTITY_ERROR);}} onEndEditing={()=>void commit("quantity")} style={s.quantityInput}/>}
-    <TouchableOpacity testID={"shopping-plus-"+item.id} accessibilityRole="button" accessibilityLabel={"Sumar cantidad de "+item.name} disabled={disabled} hitSlop={{left:7,right:7}} onPress={()=>{if(!swipeContact.consumed)changeQuantity(1);}} style={s.step}><Feather name="plus" size={18} color="#0876ca"/></TouchableOpacity>
+    <GoPressable testID={"shopping-plus-"+item.id} accessibilityRole="button" accessibilityLabel={"Sumar cantidad de "+item.name} disabled={disabled} hitSlop={{left:7,right:7}} onPress={()=>{if(!swipeContact.consumed)return changeQuantity(1);}} style={s.step}><Feather name="plus" size={18} color="#0876ca"/></GoPressable>
   </View>;
-  const routeButton=<TouchableOpacity testID={"shopping-ir-"+item.id} accessibilityRole="button" accessibilityLabel={"Ir a "+item.name} disabled={disabled} onPress={()=>{if(!swipeContact.consumed)onRoute();}} style={s.ir}><Feather name="navigation" size={20} color="#125caa"/></TouchableOpacity>;
-  const boughtButton=<TouchableOpacity testID={"shopping-bought-"+item.id} accessibilityRole="checkbox" accessibilityLabel={"Cogido: "+item.name} accessibilityState={{checked:item.bought,disabled:disabled||!item.selected}} disabled={disabled||!item.selected}
-    onPress={()=>{if(!swipeContact.consumed)apply({type:"bought",id:item.id,value:!item.bought});}} style={[s.check,item.bought&&s.checked]}><Feather name="check" size={24} color={item.bought?"#fff":"#64748b"}/></TouchableOpacity>;
+  const routeButton=<GoPressable testID={"shopping-ir-"+item.id} accessibilityRole="button" accessibilityLabel={"Ir a "+item.name} disabled={disabled} onPress={()=>{if(!swipeContact.consumed)onRoute();}} style={s.ir}><Feather name="navigation" size={20} color="#125caa"/></GoPressable>;
+  const boughtButton=<GoPressable testID={"shopping-bought-"+item.id} accessibilityRole="checkbox" accessibilityLabel={"Cogido: "+item.name} accessibilityState={{checked:item.bought,disabled:disabled||!item.selected}} disabled={disabled||!item.selected}
+    onPress={()=>{if(!swipeContact.consumed)return apply({type:"bought",id:item.id,value:!item.bought});}} style={[s.check,item.bought&&s.checked]}><Feather name="check" size={24} color={item.bought?"#fff":"#64748b"}/></GoPressable>;
   return <SwipeableRow testID={"shopping-item-"+item.id+"-swipe"} disabled={disabled||editing}
     onContactStart={()=>{swipeContact.consumed=false;swipeContact.released=false;}}
     onSwipeStart={()=>{swipeContact.consumed=true;}}
-    onSwipeRight={()=>{swipeContact.released=true;apply({type:"bought",id:item.id,value:true});}}
+    onSwipeRight={()=>{swipeContact.released=true;return apply({type:"select",id:item.id,value:true});}}
     onSwipeLeft={()=>{swipeContact.released=true;onRemove();}}
-    leftLabel="RETIRAR" leftIcon="trash-2" leftColor="#c52e38" rightLabel="COMPRADO" rightIcon="check" rightColor="#217a34" borderRadius={15}>
+    leftLabel="RETIRAR" leftIcon="trash-2" leftColor="#c52e38" rightLabel="SELECCIONAR" rightIcon="check" rightColor="#217a34" borderRadius={15}>
     <View testID={"shopping-item-"+item.id} style={[s.card,item.bought&&s.picked,!item.selected&&{opacity:.65}]}>
     <View testID={"shopping-product-info-"+item.id} style={s.productInfo}>
-      <TouchableOpacity testID={"shopping-details-"+item.id} accessibilityRole="button" accessibilityLabel={"Editar "+item.name} accessibilityHint="Mantener pulsado muestra más acciones" onPress={()=>{if(!swipeContact.consumed)onEdit();}} onLongPress={()=>{if(!swipeContact.consumed)setDetails(v=>!v);}} style={s.artwork}><Text style={s.artworkText}>{shoppingProductArt(item.name).art}</Text></TouchableOpacity>
+      <GoPressable testID={"shopping-details-"+item.id} accessibilityRole="button" accessibilityLabel={"Editar "+item.name} accessibilityHint="Mantener pulsado muestra más acciones" onPress={()=>{if(!swipeContact.consumed)onEdit();}} onLongPress={()=>{if(!swipeContact.consumed)setDetails(v=>!v);}} style={s.artwork}><Text style={s.artworkText}>{shoppingProductArt(item.name).art}</Text></GoPressable>
       <View style={{flex:1,minWidth:0}}>
-      <TouchableOpacity testID={"shopping-edit-"+item.id} accessibilityRole="button" accessibilityLabel={"Editar "+item.name} onPress={()=>{if(!swipeContact.consumed)onEdit();}}>
+      <GoPressable testID={"shopping-edit-"+item.id} accessibilityRole="button" accessibilityLabel={"Editar "+item.name} onPress={()=>{if(!swipeContact.consumed)onEdit();}}>
         <Text lineBreakStrategyIOS="standard" style={[s.name,item.bought&&s.boughtName]}>{item.name}</Text>
-      </TouchableOpacity>
+      </GoPressable>
       {!!brand&&<Text numberOfLines={1} style={s.brand}>{brand}</Text>}
     </View>
-      <TouchableOpacity testID={"shopping-favorite-"+item.id} accessibilityRole="checkbox" accessibilityLabel={"Favorito: "+item.name} accessibilityState={{checked:!!item.favorite}} disabled={disabled} onPress={()=>{if(!swipeContact.consumed)apply({type:"favorite",id:item.id,value:!item.favorite});}} style={[s.icon,item.favorite&&{backgroundColor:"#fff3c4",borderRadius:12}]}><Text allowFontScaling={false} style={{fontSize:26,color:"#FFD600",textShadowColor:"#A66D00",textShadowOffset:{width:0,height:0},textShadowRadius:1}}>{item.favorite?"★":"☆"}</Text></TouchableOpacity>
+      <GoPressable testID={"shopping-favorite-"+item.id} accessibilityRole="checkbox" accessibilityLabel={"Favorito: "+item.name} accessibilityState={{checked:!!item.favorite}} disabled={disabled} onPress={()=>{if(!swipeContact.consumed)return apply({type:"favorite",id:item.id,value:!item.favorite});}} style={[s.icon,item.favorite&&{backgroundColor:"#fff3c4",borderRadius:12}]}><Text allowFontScaling={false} style={{fontSize:26,color:"#FFD600",textShadowColor:"#A66D00",textShadowOffset:{width:0,height:0},textShadowRadius:1}}>{item.favorite?"★":"☆"}</Text></GoPressable>
       {icon("trash-2","Retirar "+item.name+" de esta lista",onRemove,"shopping-trash-"+item.id)}
     </View>
     <View testID={"shopping-product-main-row-"+item.id} style={[s.mainRow,{flexDirection:handedness==="left"?"row-reverse":"row"}]}>
@@ -83,9 +85,15 @@ export function ShoppingProductRow({item,doc,handedness,disabled,onOperation,onE
       </View>
       {quantityControl}{routeButton}{boughtButton}
     </View>
+    {item.selected&&item.bought&&doc.preferences?.updatePrices&&<Text testID={"shopping-price-invitation-"+item.id} style={s.meta}>Puedes corregir el precio en su campo, si lo deseas.</Text>}
     {!item.selected&&<Text style={s.meta}>Guardado fuera de esta compra</Text>}
     {!!error&&<Text accessibilityRole="alert" style={s.error}>{error}</Text>}
     {details&&<View style={{gap:6}}>
+      {facts.totalContent&&<Text testID={"shopping-total-content-"+item.id} style={s.meta}>{facts.totalContent.quantity.toLocaleString("es-ES",{maximumFractionDigits:9})+" "+facts.totalContent.unit+" en total"}</Text>}
+      {facts.per100&&<Text testID={"shopping-unit-price-"+item.id} style={s.meta}>{facts.per100.value.toLocaleString("es-ES",{maximumFractionDigits:4})+" "+(price?.currency||"EUR")+" / "+facts.per100.unit}</Text>}
+      {facts.normalized?.unit==="unidad"&&<Text style={s.meta}>{facts.normalized.value.toLocaleString("es-ES",{maximumFractionDigits:4})+" "+(price?.currency||"EUR")+" / unidad"}</Text>}
+      {price&&<Text style={s.meta}>{(price.origin==="user"?"Anotado por ti":price.origin==="business"?"Comercio declarado":price.origin==="estimate"?"Estimación":"Origen no verificado")+" · "+price.observedOn+" · "+price.store}</Text>}
+      {onRating&&<GoPressable testID={"shopping-rating-"+item.id} onPress={onRating} style={s.removeAction}><Text style={s.meta}>{ratingReadOnly?"Consultar valoraciones":"Valorar calidad alimentaria"}</Text></GoPressable>}
       <View style={[s.row,{flexWrap:"wrap"}]}>
         <Text style={s.meta}>{item.favorite?"Favorito · ":""}{item.usual?"Habitual":"Ocasional"}</Text>
         {icon("map-pin","Anotar pasillo de "+item.name,onLocation,"shopping-location-"+item.id)}

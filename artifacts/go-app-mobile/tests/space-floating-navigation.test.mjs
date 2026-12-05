@@ -5,6 +5,7 @@ import lifecycle from './helpers/react-lifecycle.cjs';
 const { evaluate, React } = lifecycle;
 const { SpaceFloatingNavigation } = evaluate('components/espacios/SpaceFloatingNavigation.tsx', {
   'react-native': { View: 'View' },
+  '../ui/GoKeyboardDismissControl': {GoKeyboardDismissControl:'GoKeyboardDismissControl'},
   '@/components/ui/GoCloseButton': { GoCloseButton: 'GoCloseButton' },
   '@/components/ui/GoNavigationFloating': { GoNavigationFloating: 'GoNavigationFloating' },
 });
@@ -14,8 +15,10 @@ test('GO Espacios keeps a shared lower navigation pair locked to the preferred s
     'documents', 'notices', 'commercial', 'templates'];
   for (const screenKey of screens) {
     const calls = [];
-    const pair = SpaceFloatingNavigation({ screenKey, onBack: () => calls.push('back'),
+    const surface = SpaceFloatingNavigation({ screenKey, onBack: () => calls.push('back'),
       onExit: () => calls.push('exit') });
+    const pair=React.Children.toArray(surface.props.children).find(child=>child.type==='GoNavigationFloating');
+    assert.ok(React.Children.toArray(surface.props.children).some(child=>child.type==='GoKeyboardDismissControl'));
     assert.equal(pair.type, 'GoNavigationFloating');
     assert.equal(pair.props.screenKey, 'go-espacios-navigation-v5');
     assert.equal(pair.props.buttonKey, 'navigation');

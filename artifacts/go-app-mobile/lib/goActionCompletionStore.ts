@@ -47,7 +47,7 @@ export function updateCompletionDocument(scope:CompletionScope,active:()=>boolea
   });
   queues.set(key,next);return next;
 }
-export async function decideCompletion(scope:CompletionScope,entry:CompletionEntry,status:Resolution,active:()=>boolean,at=Date.now(),explicit = false,currentEntry?:()=>CompletionEntry|undefined):Promise<CompletionDocument>{
+export async function decideCompletion(scope:CompletionScope,entry:CompletionEntry,status:Resolution,active:()=>boolean,at=Date.now(),explicit = false,currentEntry?:()=>CompletionEntry|undefined, verifyDocument?:(doc:CompletionDocument)=>void):Promise<CompletionDocument>{
   if((entry as CompletionEntry&{boardId?:string}).boardId){
     if(!active()||await getTaskUser()!==scope.userId||!active()||!ownedCompletionEntry(entry,scope))throw new Error("No se pudo verificar el propietario del tablero.");
     const matches=(explicit&&currentEntry?([currentEntry()].filter(Boolean) as CompletionEntry[]):getCompletionSource(scope)).filter(e=>completionKey(e)===completionKey(entry)&&ownedCompletionEntry(e,scope));
@@ -55,6 +55,7 @@ export async function decideCompletion(scope:CompletionScope,entry:CompletionEnt
     await writeBoardCompletion(scope,matches[0],status);
   }
   return updateCompletionDocument(scope,active,doc=>{
+    verifyDocument?.(doc);
     const rendered=explicit?currentEntry?.():undefined;
     const matches=(explicit&&currentEntry?(rendered?[rendered].filter(e=>ownedCompletionEntry(e,scope)):[]):getCompletionSource(scope)).filter(e=>completionKey(e)===completionKey(entry));
     const current=matches[0];
