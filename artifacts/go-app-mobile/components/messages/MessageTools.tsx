@@ -3,11 +3,12 @@ import { Image, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } fr
 import * as ImagePicker from "expo-image-picker";
 import * as DocumentPicker from "expo-document-picker";
 import * as Clipboard from "expo-clipboard";
+import { Feather } from "@expo/vector-icons";
+import { GoPressable } from "@/components/ui/GoPressable";
 import type { GoDirectMessage } from "../MessagesScreen";
 import { readLocationMessage } from "@/data/contactPlaces";
 import { GoToolAction } from "@/components/ui/GoToolRail";
 
-export const MESSAGE_ATTACHMENT_UNAVAILABLE = "No disponible hasta activar la conversación compartida";
 export type MessageAttachment = { id: string; uri: string; name: string; mimeType: string; size?: number; image: boolean };
 
 /** Native selections stay in this editor's memory. No upload, public URL or fake receipt.
@@ -47,21 +48,66 @@ export function useMessageAttachments(identity: string, visible: boolean) {
     } catch { if (active()) setError("No se pudo abrir el selector. Revisa el permiso en Ajustes y vuelve a intentarlo."); }
     finally { if (epoch.current === token) { lock.current = false; setBusy(false); } }
   };
-  return { items, busy, error, pick, remove: (id: string) => setDraft(previous => ({...previous,items:previous.items.filter(item => item.id !== id)})) };
+  const share = async (id: string) => {
+    const item = items.find(attachment => attachment.id === id);
+    if (!item || !visible) return;
+    const token = epoch.current;
+    const active = () => epoch.current === token && current.current.identity === identity && current.current.visible;
+    setError("");
+    try {
+      const Sharing = await import("expo-sharing");
+      const available = await Sharing.isAvailableAsync();
+      if (!active()) return;
+      if (!available) {
+        setError("Este dispositivo no puede compartir el adjunto. Puedes abrir el archivo desde su aplicación original.");
+        return;
+      }
+      await Sharing.shareAsync(item.uri, { mimeType: item.mimeType, dialogTitle: "Compartir adjunto" });
+    } catch {
+      if (active()) setError("No se pudo abrir la opción de compartir. Puedes volver a intentarlo.");
+    }
+  };
+  return { items, busy, error, pick, share, remove: (id: string) => setDraft(previous => ({...previous,items:previous.items.filter(item => item.id !== id)})) };
 }
 
-export function MessageAttachmentPreview({ items, onRemove }: { items: MessageAttachment[]; onRemove: (id: string) => void }) {
+export function MessageAttachmentMenu({ lang, handedness, busy, onPick, onShare, onLocation }: {
+  lang: string; handedness: "left" | "right"; busy: boolean;
+  onPick: (kind: "photo" | "document") => Promise<void>; onShare: () => void; onLocation: () => void;
+}) {
+  const english = lang === "en";
+  const actions = [
+    { id: "photo", label: english ? "Photo" : "Foto", icon: "image", onPress: () => onPick("photo") },
+    { id: "file", label: english ? "File" : "Archivo", icon: "file-text", onPress: () => onPick("document") },
+    { id: "share", label: english ? "Share" : "Compartir", icon: "share", onPress: onShare },
+    { id: "location", label: english ? "Location" : "Ubicación", icon: "map-pin", onPress: onLocation },
+  ] as const;
+  return <ScrollView bounces={false} keyboardShouldPersistTaps="handled"
+    contentContainerStyle={[s.menu, handedness === "left" ? { paddingLeft: 46 } : { paddingRight: 46 }]}>
+    {actions.map(action => <GoPressable key={action.id} testID={"message-tool-" + action.id}
+      accessibilityRole="button" accessibilityLabel={action.label} onPress={action.onPress} disabled={busy}
+      style={s.menuAction}>
+      <Feather name={action.icon} size={19} color="#273e4b" />
+      <Text style={s.menuLabel}>{action.label}</Text>
+    </GoPressable>)}
+  </ScrollView>;
+}
+
+export function MessageAttachmentPreview({ items, onRemove, onShare }: {
+  items: MessageAttachment[]; onRemove: (id: string) => void; onShare: (id: string) => Promise<void>;
+}) {
   if (!items.length) return null;
   return <View testID="message-attachment-preview" style={s.preview}>
-    <Text style={s.notice}>{MESSAGE_ATTACHMENT_UNAVAILABLE}. Adjuntos locales sin enviar; el borrador se conserva.</Text>
-    <ScrollView horizontal bounces={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8 }}>
-      {items.map(item => <View key={item.id} style={s.attachment}>
-        {item.image && <Image accessibilityLabel="Previsualización de fotografía" source={{ uri: item.uri }} style={{ width: 48, height: 48, borderRadius: 6 }} />}
-        <View style={{ flexShrink: 1, maxWidth: 180 }}><Text style={s.text}>{item.name}</Text>
-          <Text style={s.notice}>{item.mimeType} · {item.size === undefined ? "Tamaño no disponible" : `${Math.ceil(item.size / 1024)} KB`}</Text></View>
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel={"Retirar " + item.name} onPress={() => onRemove(item.id)} style={s.remove}><Text style={s.text}>Retirar</Text></TouchableOpacity>
-      </View>)}
-    </ScrollView>
+    <Text style={s.notice} accessibilityLiveRegion="polite">Adjuntos sin enviar. Puedes compartirlos desde el dispositivo.</Text>
+    {items.map(item => <View key={item.id} style={s.attachment}>
+      {item.image && <Image accessibilityLabel="Previsualización de fotografía" source={{ uri: item.uri }} style={{ width: 40, height: 40, borderRadius: 6 }} />}
+      <Text style={[s.text, { flex: 1 }]}>{item.name}</Text>
+      <GoPressable accessibilityRole="button" accessibilityLabel={"Compartir " + item.name} onPress={() => onShare(item.id)} style={s.remove}>
+        <Feather name="share" size={18} color="#273e4b" />
+      </GoPressable>
+      <GoPressable accessibilityRole="button" accessibilityLabel={"Retirar " + item.name} onPress={() => onRemove(item.id)} style={s.remove}>
+        <Feather name="x" size={18} color="#273e4b" />
+      </GoPressable>
+    </View>)}
   </View>;
 }
 
@@ -101,9 +147,12 @@ export function MessageSharePicker({ messages, canShare, onBack }: { messages: G
 }
 
 const s = StyleSheet.create({
+  menu: { flexDirection: "row", flexWrap: "wrap", gap: 4, padding: 6 },
+  menuAction: { flexBasis: "47%", flexGrow: 1, minHeight: 54, gap: 3, padding: 4, alignItems: "center", justifyContent: "center" },
+  menuLabel: { color: "#273e4b", fontSize: 13, fontWeight: "700", textAlign: "center" },
   text: { color: "#273e4b", fontSize: 13 }, notice: { color: "#4d5f69", fontSize: 12 },
-  preview: { paddingHorizontal: 10, paddingTop: 6, gap: 5, maxHeight: 145 },
+  preview: { paddingHorizontal: 10, paddingTop: 6, gap: 5 },
   attachment: { flexDirection: "row", alignItems: "center", gap: 6, padding: 6, borderWidth: 1, borderColor: "#b2bdc5", borderRadius: 12 },
-  remove: { minHeight: 44, minWidth: 44, justifyContent: "center", padding: 6 },
+  remove: { minHeight: 44, minWidth: 44, justifyContent: "center", alignItems: "center", padding: 6 },
   selection: { minHeight: 48, padding: 10, borderWidth: 1, borderColor: "#b2bdc5", borderRadius: 10 },
 });
