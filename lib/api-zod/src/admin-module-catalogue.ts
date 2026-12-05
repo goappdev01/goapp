@@ -167,6 +167,18 @@ export const ADMIN_BUSINESS_MODULES: ModuloEmpresaDef[] = [
 
   // ── MÓDULOS SOCIALES / HUMANOS ──────────────────────────────────────
   {
+    key: "compras", emoji: "🛒", label: "GO Compras", label_en: "GO Shopping", color: "#0879CA",
+    desc: "Supermercados, listas de compra y catálogo de productos por familias",
+    desc_en: "Supermarkets, shopping lists and product categories",
+    info: "Acceso al módulo GO Compras existente: selección de supermercado, catálogo por familias, productos y listas personales guardadas. Se reutilizan su identidad, almacenamiento y controles actuales. La apertura no crea una lista ni realiza compras, pagos o contrataciones. La validación integral del módulo sigue pendiente.",
+    info_en: "Access to the existing GO Shopping module: supermarket selection, product categories, products and saved personal lists. Existing identity, storage and controls are reused. Opening does not create a list or make purchases, payments or contracts. Full module validation remains pending.",
+    estado: "Interfaz existente · Validación integral pendiente",
+    estado_en: "Existing interface · Full validation pending",
+    chips: ["Supermercados", "Listas", "Productos", "Familias", "Favoritos"],
+    chips_en: ["Supermarkets", "Lists", "Products", "Categories", "Favourites"],
+    categoria: "sociales", scrollableInfo: true,
+  },
+  {
     key: "humanity",
     emoji: "🌍",
     label: "GO Humanity",
