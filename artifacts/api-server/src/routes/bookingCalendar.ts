@@ -22,7 +22,8 @@ const messages: Record<string, string> = {
 };
 
 /** Read the existing owner-scoped records when the optional source RPC is absent.
- * A local ID is accepted only when an owned settings row explicitly stores it.
+ * Canonical links require owned settings. Existing private owner documents may
+ * be classified as unlinked history, without becoming canonical businesses.
  * This does not create links or grant the private-booking write authority.
  */
 async function readBusinessSource(source: string, headers: Record<string, string>) {
@@ -46,7 +47,21 @@ async function readBusinessSource(source: string, headers: Record<string, string
     if (matches.length > 1) throw new Error("Ambiguous source linkage");
     business = businesses.find(b => b.id === matches[0]?.business_id);
   }
-  if (!business) return null;
+  if (!business) {
+    // Historical owner documents are already durable in DEV. A missing optional
+    // canonical-link RPC must not turn a verified, unlinked document into 501.
+    // This classification grants read preservation only, never booking authority.
+    const prefix = "demo_business_" + String(user.id).toLowerCase();
+    const document = source === prefix ? "legacy"
+      : source.startsWith(prefix + "_") && id(source.slice(prefix.length + 1)) ? source.slice(prefix.length + 1) : null;
+    if (document) {
+      const query = new URLSearchParams({ owner_id: "eq." + user.id, document_key: "eq." + document, select: "document_key", limit: "1" });
+      const records = await read("/rest/v1/go_owner_business_documents?" + query);
+      if (!Array.isArray(records) || records.length > 1 || records.some(row => row?.document_key !== document)) throw new Error("Invalid owner document acknowledgement");
+      if (records.length === 1) return { unlinkedOwnerDocument: true as const };
+    }
+    return null;
+  }
   try { new Intl.DateTimeFormat("en", { timeZone: business.timezone }); } catch { throw new Error("Invalid business timezone"); }
   const links = async (table: string, key: string) => {
     const rows = await read(`/rest/v1/${table}?${new URLSearchParams({ business_id: `eq.${business.id}`, select: "id,business_id,ui_metadata" })}`);
@@ -99,6 +114,10 @@ router.get("/booking-calendar-business", async (req, res) => {
     const code = String(body?.code ?? "");
     if (["PGRST202", "42883", "42P01"].includes(code)) {
       const existing = await readBusinessSource(source, headers);
+      if (existing && "unlinkedOwnerDocument" in existing) {
+        res.status(404).json({ code: "BOOKING_CALENDAR_BUSINESS_NOT_LINKED",
+          error: "Este negocio conserva sus reservas en su documento privado. El vínculo para nuevas reservas registradas todavía no está activado." }); return;
+      }
       if (existing) { res.json(existing); return; }
       res.status(id(source) ? 404 : 501).json({ code: id(source) ? "BOOKING_CALENDAR_BUSINESS_NOT_LINKED" : "BOOKING_CALENDAR_LINK_UNAVAILABLE",
         error: id(source) ? "Esta empresa no está disponible para esta cuenta." : "No se pudo consultar el vínculo de este negocio local. El servidor necesita recuperar su contrato de sincronización; se conservan los horarios y las reservas." }); return;
