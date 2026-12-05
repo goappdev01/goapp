@@ -107,7 +107,7 @@ router.post('/commerce/search',async(req,res)=>{
  if(b.allowExternal&&(typeof b.requestId!=='string'||!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(b.requestId))){res.status(400).json({error:'Identifica la consulta para evitar duplicados.'});return;}
  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),30000);const cancel=()=>abort.abort();res.on("close",cancel);
  try{res.json(await respondCentralCommerce(req.header('authorization'),b,abort.signal,b.requestId));}
- catch(e){res.status(e instanceof CentralAiError?e.status:502).json({error:e instanceof CentralAiError?e.message:'No se pudo completar la búsqueda. No se ha realizado ninguna compra.'});}finally{clearTimeout(timer);res.off('close',cancel);}
+ catch(e){res.status(e instanceof CentralAiError?e.status:502).json({error:e instanceof CentralAiError&&e.code==='AI_COMMERCE_QUERY'?e.message:'La búsqueda no está disponible o ha alcanzado su límite. No se ha realizado ninguna compra.'});}finally{clearTimeout(timer);res.off('close',cancel);}
 });
 router.post("/transcribe",(_req,res)=>{res.status(503).json({error:"Esta prueba no utiliza audio de pago. Puedes usar el dictado del teclado del dispositivo o escribir."});});
 router.post("/respond",async(req,res)=>{
