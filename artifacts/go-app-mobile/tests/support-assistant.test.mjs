@@ -8,7 +8,7 @@ const nodes=t=>!t||typeof t!=='object'?[]:[t,...(t.children??[]).flatMap(nodes)]
 const tick=()=>new Promise(setImmediate);
 function fixture(respond){
  let cursor=0,slots=[],effects=[],receive,options,starts=0,keyboardVisible=false;const scopes=[],dispatched=[],accepted=[],closed=[],events=new Map(),dimensions={width:390,height:844};
- const React={createElement:(type,props,...children)=>({type,props:props??{},children:children.flat(Infinity)}),
+ const React={createElement:(type,props,...children)=>({type,props:props??{},children:(type==='GoAiLimitNotice'?[children[0]({indicator:{type:'AiNoticeToggle',props:{},children:[]},notice:null})]:children).flat(Infinity)}),
   useState(value){const i=cursor++;slots[i]??={value:typeof value==='function'?value():value};return[slots[i].value,v=>{slots[i].value=typeof v==='function'?v(slots[i].value):v;}];},
   useRef:value=>React.useState({current:value})[0],
   useEffect(fn,deps){const i=cursor++,old=slots[i];if(!old||deps.some((v,k)=>!Object.is(v,old.deps[k]))){slots[i]={deps};effects.push(()=>{old?.cleanup?.();slots[i].cleanup=fn();});}}};
@@ -93,7 +93,7 @@ test('central GO sits above back in one mirrored draggable column; preferences o
   assert.equal(group.props.style.flexDirection,'column');assert.equal(group.props.style.alignItems,'center');assert.equal(group.children[1].type,'GoCloseButton');
   assert.equal(floating.props.width,64);assert.equal(floating.props.height,136);assert.equal(floating.props.handedness,handedness);
   assert.equal(nodes(tree).some(n=>n.props.testID==='central-ai-settings-panel'),false);
-  const warning=nodes(tree).find(n=>n.type==='GoAiLimitNotice');assert.equal(warning.props.dismissible,true);assert.equal(warning.props.appearance,'light');
+  const warning=nodes(tree).find(n=>n.type==='GoAiLimitNotice');assert.equal(warning.props.visible,true);assert.equal(warning.props.appearance,'light');
   nodes(tree).find(n=>n.props.testID==='central-ai-settings-toggle').props.onPress();tree=f.render();
   assert.ok(nodes(tree).find(n=>n.props.testID==='central-ai-settings-panel'));assert.equal(nodes(tree).find(n=>n.type==='GoNavigationFloating').props.pointerEvents,'none');
   nodes(tree).find(n=>n.props.testID==='central-ai-settings-toggle').props.onPress();tree=f.render();assert.equal(nodes(tree).some(n=>n.props.testID==='central-ai-settings-panel'),false);
@@ -136,13 +136,14 @@ test('contextual GO reviews dictated text before sending it to the action', asyn
  assert.deepEqual(requests,['Apunta una nota corregida']);
 });
 
-test('central landscape and keyboard keep a short mirrored dock, hide the expanded footer inside settings',()=>{
+test('central landscape and keyboard keep a short mirrored dock, keep the header notice separate from settings',()=>{
  for(const handedness of ['left','right'])for(const landscape of [false,true]){
   const f=fixture(async()=>({answer:'Respuesta'}));f.props.handedness=handedness;if(landscape){f.dimensions.width=844;f.dimensions.height=390;}
   f.props.consultation={...f.props.consultation,navigationKey:'central-assistant',compactConversation:true,settings:'Voice preferences'};f.render();let tree=f.render();if(!landscape){f.keyboard(true);tree=f.render();}
   const floating=nodes(tree).find(node=>node.type==='GoNavigationFloating'),group=nodes(tree).find(node=>node.props.testID==='support-assistant-thumb-controls');assert.equal(floating.props.height,64);assert.equal(floating.props.width,136);assert.equal(group.props.style.flexDirection,handedness==='left'?'row-reverse':'row');
-  const warning=nodes(tree).find(node=>node.type==='GoAiLimitNotice');assert.equal(warning.props.compact,true);if(landscape)assert.equal(warning.props.visible,false);assert.equal(typeof warning.props.onOpenDetails,'function');
-  warning.props.onOpenDetails();tree=f.render();assert.ok(nodes(tree).find(node=>node.props.testID==='central-ai-settings-panel'));const editor=nodes(tree).find(node=>node.props.testID==='support-assistant-composer'),footer=nodes(tree).find(node=>node.children.includes(editor));assert.equal(footer.props.style.display,'none');
+  const warning=nodes(tree).find(node=>node.type==='GoAiLimitNotice');assert.equal(warning.props.visible,true);
+  assert.ok(nodes(tree).find(node=>node.type==='AiNoticeToggle'));
+  nodes(tree).find(node=>node.props.testID==='central-ai-settings-toggle').props.onPress();tree=f.render();assert.ok(nodes(tree).find(node=>node.props.testID==='central-ai-settings-panel'));const editor=nodes(tree).find(node=>node.props.testID==='support-assistant-composer'),footer=nodes(tree).find(node=>node.children.includes(editor));assert.equal(footer.props.style.display,'none');
   const gear=nodes(tree).find(node=>node.props.testID==='central-ai-settings-toggle');assert.ok(gear.props.style.width>=56);assert.equal(gear.props.accessibilityState.expanded,true);gear.props.onPress();tree=f.render();assert.equal(nodes(tree).some(node=>node.props.testID==='central-ai-settings-panel'),false);
  }
 });

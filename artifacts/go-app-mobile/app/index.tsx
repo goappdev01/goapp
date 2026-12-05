@@ -163,6 +163,7 @@ import {
   formatCountdownLabel,
 } from "@/hooks/useReceptionCountdown";
 import { MessagesScreen } from "@/components/MessagesScreen";
+import { GoAiLimitNotice } from "@/components/booking-assistant/GoAiLimitNotice";
 import { CentralPersonalActions } from "@/components/booking-assistant/CentralPersonalActions";
 import { createCentralDeviceActions } from "@/lib/centralDeviceActions";
 import type { NoteActionsPresenter } from "@/components/notes/GoNoteEditor";
@@ -22953,8 +22954,10 @@ function HomeScreenContent() {
           Input multilinea que crece HACIA ARRIBA según se escribe (la
           tarjeta se ancla abajo y el TextInput va aumentando su altura),
           y botones "Cancelar" + "Te escucho" pegados a la derecha. */}
-      <BottomSheet
+      <GoAiLimitNotice visible={aiOpen} appearance="dark" uiScale={uiScale}>
+        {({ indicator, notice }) => <BottomSheet
         visible={aiOpen}
+        headerRight={indicator}
         onPanelHeightChange={setOverlayPanelHeight}
         onClose={() => {
           stopRecognition();
@@ -22968,6 +22971,7 @@ function HomeScreenContent() {
         compact
         dragToClose
       >
+        {notice}
         {audioUri&&<GoAudioPlayer testID="go-recording-player" appearance="dark" handedness={handedness} playing={isPlaying} rate={playbackRate}
           position={audioCurrentTime} duration={audioDuration} onToggle={togglePlayback} onSeek={seekAudioTo} onRate={cyclePlaybackRate} onClose={resetAudio}
           status={audioPlaybackError||(!audioDuration?"Pulsa reproducir para cargar el audio":undefined)} onActionError={()=>setAudioPlaybackError("No se pudo ajustar el audio grabado. Puedes reintentarlo.")}/>}
@@ -23024,7 +23028,8 @@ function HomeScreenContent() {
           {/* Minimizar */}
           <GoCloseButton level="panel" onPress={() => { stopRecognition(); resetAudio(); setAiListening(false); setAiOpen(false); }} hitSlop={8} activeOpacity={0.8} accessibilityLabel="Cerrar" style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: "#0e0e10", borderWidth: 1.2, borderColor: "rgba(255,255,255,0.22)", alignItems: "center", justifyContent: "center" }}/>
         </View>
-      </BottomSheet>
+        </BottomSheet>}
+      </GoAiLimitNotice>
 
       {/* AI SUMMARY — confirm / edit / cancel before applying */}
       <BottomSheet
@@ -25718,10 +25723,12 @@ function BottomSheet({
                       />
                       {compact ? (
                         <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", marginBottom: noteKeyboardScroll ? 4 : 8,
-                          ...(noteKeyboardScroll ? { flexWrap: "wrap", gap: 4 } : {}) }}>
+                          ...(noteKeyboardScroll ? { flexWrap: "wrap", gap: 4 } : {}),
+                          ...(headerRight ? { alignItems: "center", gap: 6 } : {}) }}>
                           <Text style={[styles.sheetTitle, { fontSize: 16, color: "#ffffff" }]} {...titleNoTranslate}>{title}</Text>
                           {subtitle && !noteKeyboardScroll ? <Text style={{ fontSize: 11, color: "#ffffff", fontWeight: "600", letterSpacing: 0.3,
-                            ...(noteKeyboardScroll ? { flexShrink: 1 } : {}) }} {...subtitleNoTranslate}>{subtitle}</Text> : null}
+                            ...(noteKeyboardScroll || headerRight ? { flexShrink: 1 } : {}) }} {...subtitleNoTranslate}>{subtitle}</Text> : null}
+                          {headerRight}
                         </View>
                       ) : (
                         <>
@@ -25902,7 +25909,10 @@ function BottomSheet({
                     containerBg && { backgroundColor: 'rgba(0,0,0,0.15)' },
                   ]}
                 />
-                {!!title && (
+                {headerRight ? <View style={{ flexDirection: "row", alignItems: "center" }}>
+                  <Text style={[styles.sheetTitle, { flex: 1, ...(compact ? { fontSize: 16, color: "#ffffff" } : {}) }]} {...titleNoTranslate}>{title}</Text>
+                  {headerRight}
+                </View> : !!title && (
                   <Text
                     style={[
                       styles.sheetTitle,

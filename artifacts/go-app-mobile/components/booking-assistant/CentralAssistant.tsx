@@ -8,7 +8,6 @@ import {onSessionChanged} from "@/lib/sessionEvents";
 import {useLanguage} from "@/contexts/LanguageContext";
 import {createDeviceSpeechRecognition,getDeviceSpeechRecognitionSupport} from "@/lib/deviceSpeechRecognition";
 import {BookingAssistantScreen,type BookingAssistantProps} from "./BookingAssistantScreen";
-import {useCentralNotice} from "@/hooks/useCentralNotice";
 import {Feather} from "@expo/vector-icons";
 import {Platform} from "react-native";
 import {GoAudioPlayer} from "@/components/ui/GoAudioPlayer";
@@ -44,7 +43,6 @@ export function CentralAssistant({userId,spaceIncidentId,spaceWorkspace,boardId,
     if(props.visible&&boardId&&model.consent){const revision=model.revision;void centralAssistantApi(userId,"/boards/proposal/current",{contextId:boardId,consent:true}).then(p=>model.restoreBoardProposal(p,revision)).catch(()=>setCloudError("No se pudo recuperar la propuesta de Tableros."));}
     return()=>{setCentralSpaceIncidentContext(userId,null);if(boardId)setCentralBoardContext(userId,null);};
   },[userId,spaceIncidentId,spaceWorkspace,boardId,props.visible,model,model.consent,model.ready,personal?.key]);
-  const noticeVisible=useCentralNotice(userId,props.visible);
   const personalReply=useRef("");
   const active=useRef({model,visible:props.visible});active.current={model,visible:props.visible};
   const demo = boardId || spaceIncidentId || spaceWorkspace ? undefined : demoBookings;
@@ -193,7 +191,7 @@ export function CentralAssistant({userId,spaceIncidentId,spaceWorkspace,boardId,
       </View>
     </View>}
   </View>;
-  return <BookingAssistantScreen {...props} consultation={{scopeKey:"central:"+userId+(personal?":"+personal.key:""),cancelRequest,title:personal?.title??"Conversa con GO",introduction:personal?.introduction??"Conversa sobre cualquier tema. Las reservas requieren revisar y confirmar su propuesta.",navigationKey:"central-assistant",sourceText:"",controls:personal?undefined:controls,conversationActions,settings,compactConversation:true,speaking:model.speaking,completed:model.completed,noticeVisible,
+  return <BookingAssistantScreen {...props} consultation={{scopeKey:"central:"+userId+(personal?":"+personal.key:""),cancelRequest,title:personal?.title??"Conversa con GO",introduction:personal?.introduction??"Conversa sobre cualquier tema. Las reservas requieren revisar y confirmar su propuesta.",navigationKey:"central-assistant",sourceText:"",controls:personal?undefined:controls,conversationActions,settings,compactConversation:true,speaking:model.speaking,completed:model.completed,
     messages:personal?undefined:localDeviceTurn ? [{id:"device-query",role:"user",text:localDeviceTurn.question},{id:"device-result",role:"assistant",text:localDeviceTurn.answer}] : localTurn ? [{id:"demo-query",role:"user",text:localTurn.question},{id:"demo-result",role:"assistant",text:localTurn.answer}] : model.messages.map((m,i)=>({...m,id:i})),
     messageAction:personal?undefined:message=>message.id==="device-result" ? <GoPressable testID="central-ai-replay-device" accessibilityRole="button" accessibilityLabel="Escuchar de nuevo esta respuesta" onPress={replayDevice} style={{minWidth:48,minHeight:48,alignSelf:"flex-start",justifyContent:"center"}}><Feather name="volume-2" size={22} color="#174D3C"/></GoPressable> : message.id==="demo-result" ? <View style={{gap:8}}>{localTurn?.suggestions.map(suggestion=><GoPressable key={suggestion.businessId}
       testID={`central-ai-demo-booking-${suggestion.businessId}`} accessibilityRole="button" disabled={demoPending} onPress={()=>demo?.open(suggestion)} style={{padding:12,borderWidth:1,borderColor:"#a9ceb5",borderRadius:10}}>
