@@ -6,7 +6,7 @@ import { changeBookingRequest, getLiveCustomerBookings, type Booking } from "@/d
 import { deliverBookingMessage, readBookingConversations, type BookingConversation } from "@/data/goMessages";
 import { localToday } from "./bookingAssistant";
 import { centralNoteInstruction } from "./centralNoteActions";
-import { awaitingCompletion, ownedCompletionEntry, pendingCompletion } from "./goActionCompletion";
+import { awaitingCompletion, ownedCompletionEntry, pendingCompletion, type CompletionEntry } from "./goActionCompletion";
 import { readCompletionDocument } from "./goActionCompletionStore";
 import { readGoLog } from "./goLogStore";
 import { goAccountIdentity, normalizePhoneForWhatsApp, resolveProposalDestination } from "./goMessageIdentity";
@@ -38,7 +38,7 @@ const place = (booking: Booking) => booking.receipt?.businessName || "Reserva GO
 const label = (item: Item) => `${item.kind} de ${item.from} · ${when(item.at)}`;
 const safeReply = (answer: string, speech?: string): LocalCommunicationReply => ({ answer, speech, plain: true });
 const available = (entry: GoEntry, scope: TaskScope) => ownedCompletionEntry(entry, scope) && !entry.deleted
-  && !entry.customerBooking && !entry.businessBooking && !entry.reservationId && !(entry as GoEntry & { boardId?: string }).boardId;
+  && !(entry as CompletionEntry).demoLocal && !entry.customerBooking && !entry.businessBooking && !entry.reservationId && !(entry as GoEntry & { boardId?: string }).boardId;
 const named = (value: string) => clean(value.replace(/[.!?;,]+$/, "")).replace(/^a\s+|^de\s+/, "");
 
 function dayFilter(n: string, today: string) {
@@ -293,7 +293,7 @@ async function ownedWhatsAppContacts(scope: TaskScope, contact: string) {
   const identity = goAccountIdentity(await readAuthSession());
   if (identity.userId !== scope.userId) throw Error("La sesión de Comunicación ha cambiado.");
   const rows = await readGoLog();
-  return rows.filter(entry => available(entry, scope) && !entry.demoLocal && !entry.recipients?.length && entry.estado !== "rechazado"
+  return rows.filter(entry => available(entry, scope) && !entry.recipients?.length && entry.estado !== "rechazado"
     && typeof entry.contactName === "string" && named(entry.contactName) === named(contact))
     .flatMap(entry => {
       const raw = (entry.kind === "received" ? entry.senderPhone : entry.receiverPhone) || entry.phone;
