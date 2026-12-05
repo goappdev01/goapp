@@ -44,7 +44,8 @@ export function offerTotal(offer: ProductOffer) {
     unit: 'unidades', bought: false, usual: false, selected: true, order: 0, notes: '',
     prices: [{ id: offer.id, store: offer.supplier, price: offer.unitPrice, currency: offer.currency,
       observedOn: offer.observedAt, purchaseUnit: 'unidades', perPresentation: true, brand: '', format: '' }] };
-  const subtotal = shoppingSubtotal(item).amount ?? null;
+  // GO Compras requires positive observations; an explicitly free solution offer is still a known zero.
+  const subtotal = offer.unitPrice === 0 ? 0 : shoppingSubtotal(item).amount ?? null;
   return { subtotal, total: subtotal === null || offer.shipping === null ? null : Math.round((subtotal + offer.shipping + Number.EPSILON) * 100) / 100 };
 }
 export function validateOffer(offer: ProductOffer) {

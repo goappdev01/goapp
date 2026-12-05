@@ -38,7 +38,7 @@ async function assistantToolsFixture({handedness='right',width=390,height=300}={
    '@/components/ai/GoAiIdentity':{GoAiIdentity:()=>null},
    '@/lib/goAiVisualState':{assistantActivity:()=>"available"},
    './GoChatMarkdown':{GoChatMarkdown:({text})=>React.createElement('span',null,text)},
-   './GoAiLimitNotice':{GoAiLimitNotice:()=>null},
+   './GoAiLimitNotice':{GoAiLimitNotice:p=>p.children({indicator:null,notice:null})},
    '@/components/ui/GoPressable':{GoPressable:runtime.TouchableOpacity},
    './ListeningIndicator':{ListeningIndicator:()=>null,listeningPlacement:()=>null},'./BookingAssistantPanels':panels,'./BookingAssistantUI':ui,
  });

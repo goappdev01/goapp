@@ -152,6 +152,7 @@ function fixture(kind = "provider", overrides = {}) {
     throw new Error("Unexpected HTTP route " + parsed.pathname);
   };
   const auth = { readAuthSession: async () => ({ access_token: "test-only", user: { id: user } }),
+    captureAuthIdentity: async () => ({userId:user, epoch:0}), isAuthIdentityCurrent: async identity => identity.userId === user,
     fetchWithAuth: fetch, AuthSessionRequiredError: class extends Error {} };
   const apiScope = { exports: {}, Headers, URLSearchParams, Intl, Date: ScenarioClock, fetch,
     process: { env: { EXPO_PUBLIC_API_URL: "https://timeline.test.invalid/api" } }, console: { log() {}, warn() {}, error() {} },
