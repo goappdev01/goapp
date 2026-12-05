@@ -18,7 +18,23 @@ const blocks = (booking: Booking, now: number) => ["CONFIRMED", "ACCEPTED", "COM
   || booking.status === "HOLD" && (!booking.holdExpiresAt || Date.parse(booking.holdExpiresAt) > now);
 const dateValid = isValidDemoLocalDate;
 type ClaimResult = { ok: true; booking: DemoBooking } | { ok: false; conflict: DemoBooking };
-type BookingInput = Omit<Booking, "id" | "status" | "holdExpiresAt" | "paymentStatus">;
+export type DemoBookingInput = Omit<Booking, "id" | "status" | "holdExpiresAt" | "paymentStatus">;
+type BookingInput = DemoBookingInput;
+
+/** An exact visual selection must never silently become “any resource”. */
+export class ExactBookingResourceError extends Error {
+  constructor(message: string, readonly code: "INVALID_RESOURCE_SELECTION" | "EXACT_RESOURCE_UNSUPPORTED") {
+    super(message); this.name = "ExactBookingResourceError";
+  }
+}
+const validateExactElementId = (id?: string) => {
+  if (id !== undefined && (!id.trim() || id !== id.trim()))
+    throw new ExactBookingResourceError("Selecciona un elemento válido del espacio.", "INVALID_RESOURCE_SELECTION");
+};
+const requireRegisteredResourceMapping = (id?: string) => {
+  validateExactElementId(id);
+  if (id !== undefined) throw new ExactBookingResourceError("La reserva de este elemento necesita una vinculación verificada con el motor de reservas.", "EXACT_RESOURCE_UNSUPPORTED");
+};
 
 /** Local-only facade for the existing customer booking screen. Nothing delegates to a live repository. */
 type RepositoryDisplayOptions = { includeIncomplete?: boolean; now?: () => number; customerIdentity?: () => Promise<{id:string;name:string;phone:string}> };
@@ -80,7 +96,8 @@ function createLocalDemoBookingRepository(store: BusinessDemoStore, options: Rep
   };
   // The local continuous adapter must never advertise a phased plan it cannot validate.
   const requireSupportedTiming=(config:BusinessConfig,ids:string[])=>{if(config.services.some(service=>ids.includes((service.catalogId??serviceId(service.name)))&&(service.timing?.configurationStatus==="pending"||service.timing?.mode==="phases"||!!service.timing?.professionalTimings)))throw new Error("Las reservas por fases requieren el motor de servidor; la DEMO local no confirma estos horarios.");};
-  const slotsFor = (data: BusinessDemoData, itemId: string, dateISO: string, id?: string, serviceIds = [itemId], peopleCount = 1): SlotWithStatus[] => {
+  const slotsFor = (data: BusinessDemoData, itemId: string, dateISO: string, id?: string, serviceIds = [itemId], peopleCount = 1, exactElementId?: string): SlotWithStatus[] => {
+    validateExactElementId(exactElementId);
     if (!dateValid(dateISO) || !businessFor(data) || !Number.isInteger(peopleCount) || peopleCount < 1 || peopleCount > 40) return [];
     if (serviceIds[0] !== itemId) return [];
     requireSupportedTiming(data.config,serviceIds);
@@ -92,8 +109,9 @@ function createLocalDemoBookingRepository(store: BusinessDemoStore, options: Rep
     for (const shift of shifts) for (let start=shift.from; start+item.durationMinutes<=shift.to; start+=item.durationMinutes) {
       const candidate = { startDatetime: iso(dateISO,start), endDatetime: iso(dateISO,start+item.durationMinutes), peopleCount };
       if (!isValidDemoLocalInterval(candidate.startDatetime, candidate.endDatetime, item.durationMinutes) || Date.parse(candidate.startDatetime) <= now() || seen.has(candidate.startDatetime)) continue; seen.add(candidate.startDatetime);
-      const available = resourceOptions(data,item,member,serviceIds).filter(resource => freeResource(data,item,candidate,resource.staff,undefined,resource.elementId,serviceIds));
-      slots.push({ startDatetime: candidate.startDatetime, endDatetime: candidate.endDatetime, availableUnits: available.length, totalUnits: resourceOptions(data,item,member,serviceIds).length,
+      const candidates = resourceOptions(data,item,member,serviceIds).filter(resource => exactElementId === undefined || resource.elementId === exactElementId);
+      const available = candidates.filter(resource => freeResource(data,item,candidate,resource.staff,undefined,resource.elementId,serviceIds));
+      slots.push({ startDatetime: candidate.startDatetime, endDatetime: candidate.endDatetime, availableUnits: available.length, totalUnits: candidates.length,
         isAvailable: available.length > 0, isBlocked: false });
     }
     return slots;
@@ -115,15 +133,21 @@ function createLocalDemoBookingRepository(store: BusinessDemoStore, options: Rep
     };
     if (index >= 0) data.reservations[index] = reservation; else data.reservations.push(reservation);
   };
-  const claim = async (input: Partial<DemoBooking> & BookingInput & { status: Booking["status"] }): Promise<ClaimResult> => {
+  const claim = async (input: Partial<DemoBooking> & BookingInput & { status: Booking["status"] }, exactElementId?: string): Promise<ClaimResult> => {
+    validateExactElementId(exactElementId);
+    if (exactElementId !== undefined && input.elementId !== undefined && input.elementId !== exactElementId)
+      throw new ExactBookingResourceError("El elemento seleccionado no coincide con la reserva. Revisa la selección.", "INVALID_RESOURCE_SELECTION");
     const participant = input.status === "CONFIRMED" ? await options.customerIdentity?.() : undefined;
     if (participant && participant.id !== store.ownerUserId) throw new Error("La cuenta ha cambiado. Vuelve a confirmar la reserva.");
     return store.transactBookings(data => {
+    if (store.serverBookings) requireRegisteredResourceMapping(exactElementId);
     requireBusiness(input.businessId);
     if (input.customerId !== store.ownerUserId) throw new Error("La reserva DEMO requiere el UUID de su propietario.");
     const serviceIds = bookingServiceIds(input);
     const designSelections = validateLocalBookingDesignSelections(servicesFor(data.config), serviceIds, input.notes, input.designSelections);
     const existing = input.id ? data.bookings.find(booking => booking.id === input.id) : undefined;
+    if (existing && exactElementId !== undefined && existing.elementId !== exactElementId)
+      throw new ExactBookingResourceError("No se puede cambiar el elemento de una reserva retenida al confirmarla.", "INVALID_RESOURCE_SELECTION");
     if (existing && (existing.bookableItemId !== input.bookableItemId || JSON.stringify(bookingServiceIds(existing)) !== JSON.stringify(bookingServiceIds(input)) || existing.startDatetime !== input.startDatetime || existing.endDatetime !== input.endDatetime
       || existing.staffId !== input.staffId || existing.elementId !== input.elementId || existing.unitsReserved !== input.unitsReserved
       || existing.peopleCount !== input.peopleCount || (existing.notes ?? "") !== (input.notes ?? "") || JSON.stringify(existing.designSelections ?? []) !== JSON.stringify(designSelections)))
@@ -154,9 +178,10 @@ function createLocalDemoBookingRepository(store: BusinessDemoStore, options: Rep
 
     const member = input.staffId ? staffFor(data.config).find(person => person.id === input.staffId) : undefined;
     if (input.staffId && !member) throw new Error("Profesional DEMO no disponible.");
-    const resource = freeResource(data,item,input,member,input.id,existing?.elementId,serviceIds);
+    const resource = freeResource(data,item,input,member,input.id,existing?.elementId ?? exactElementId,serviceIds);
     if (!resource) {
-      const conflict = data.bookings.find(booking => booking.id !== input.id && blocks(booking,now()) && overlap(booking,input));
+      const conflict = data.bookings.find(booking => booking.id !== input.id && blocks(booking,now()) && overlap(booking,input)
+        && (exactElementId === undefined || booking.elementId === exactElementId || member && booking.staffId === member.id));
       if (conflict) return { ok:false, conflict:clone(conflict) };
       throw new Error("Esta hora o puesto no está disponible en el horario configurado.");
     }
@@ -305,10 +330,10 @@ function createLocalDemoBookingRepository(store: BusinessDemoStore, options: Rep
       return { ...config, catalogProducts: [...(config.catalogProducts ?? []).filter(row => row.id !== item.id), clone(item)] };
     }),
     getStaff: async (id:string) => { requireBusiness(id); return staffFor((await store.load()).config).filter(person => person.active); },
-    getAllSlots: async (id:string,item:string,date:string,professional?:string,serviceIds?:string[],peopleCount?:number) => { requireBusiness(id); return slotsFor(await store.load(),item,date,professional,serviceIds,peopleCount); },
+    getAllSlots: async (id:string,item:string,date:string,professional?:string,serviceIds?:string[],peopleCount?:number,exactElementId?:string) => { requireBusiness(id); const data=await store.load(); if(store.serverBookings)requireRegisteredResourceMapping(exactElementId); return slotsFor(data,item,date,professional,serviceIds,peopleCount,exactElementId); },
     changeBooking,
-    createHold: (input:BookingInput) => claim({...input,status:"HOLD"}),
-    claimSlot: (input:DemoBooking) => claim(input),
+    createHold: (input:BookingInput,exactElementId?:string) => claim({...input,status:"HOLD"},exactElementId),
+    claimSlot: (input:DemoBooking,exactElementId?:string) => claim(input,exactElementId),
     cancelBooking: (id:string) => store.transactBookings(data=> { const booking=data.bookings.find(value=>value.id===id);
       if (!booking) return; if(booking.changeProposal)booking.changeHistory=[...(booking.changeHistory ?? []),{proposal:clone(booking.changeProposal),outcome:"cancelled",actor:"customer",at:now()}]; delete booking.changeProposal; booking.status="CANCELLED"; syncReservation(data,booking); }),
     cancelCustomerEntry: (reservationId:string, businessId = store.businessId) => store.transactBookings(data => {
@@ -340,7 +365,17 @@ export type DemoBookingRepository = ReturnType<typeof createLocalDemoBookingRepo
 export function createDemoBookingRepository(store:BusinessDemoStore,options:RepositoryDisplayOptions={}):DemoBookingRepository {
   const local=createLocalDemoBookingRepository(store,options);
   if(!store.serverBookings)return local;
-  return (require("./registeredBookingRepository") as typeof import("./registeredBookingRepository")).withRegisteredBookingAuthority(local,store,local.projectReservation);
+  const registered=(require("./registeredBookingRepository") as typeof import("./registeredBookingRepository")).withRegisteredBookingAuthority(local,store,local.projectReservation);
+  // The registered contract does not yet map arbitrary floor element IDs. Fail
+  // before making a request rather than dropping the selected physical resource.
+  return {...registered,
+    getAllSlots:(id,item,date,professional,serviceIds,peopleCount,exactElementId)=>{
+      requireRegisteredResourceMapping(exactElementId);
+      return registered.getAllSlots(id,item,date,professional,serviceIds,peopleCount);
+    },
+    createHold:(input,exactElementId)=>{requireRegisteredResourceMapping(exactElementId);return registered.createHold(input);},
+    claimSlot:(input,exactElementId)=>{requireRegisteredResourceMapping(exactElementId);return registered.claimSlot(input);},
+  };
 }
 
 
@@ -364,10 +399,10 @@ export function createDemoCatalogBookingRepository(catalog: import("./businessDe
     getBookableItems: id => forBusiness(id).getBookableItems(id), getStaff: id => forBusiness(id).getStaff(id),
     getCatalogItems: id => forBusiness(id).getCatalogItems(id),
     quoteCatalog: (id, roots, selected) => forBusiness(id).quoteCatalog(id, roots, selected),
-    getAllSlots: (id, item, date, professional, serviceIds, peopleCount) => forBusiness(id).getAllSlots(id, item, date, professional, serviceIds, peopleCount),
+    getAllSlots: (id, item, date, professional, serviceIds, peopleCount, exactElementId) => forBusiness(id).getAllSlots(id, item, date, professional, serviceIds, peopleCount, exactElementId),
     getAvailableDates: async (id,services,date,professional,days,peopleCount) => forBusiness(id).getAvailableDates(id,services,date,professional,days,peopleCount),
     changeBooking: (id,businessId,actor,operation,input) => forBusiness(businessId).changeBooking(id,businessId,actor,operation,input),
-    createHold: input => forBusiness(input.businessId).createHold(input), claimSlot: input => forBusiness(input.businessId).claimSlot(input),
+    createHold: (input,exactElementId) => forBusiness(input.businessId).createHold(input,exactElementId), claimSlot: (input,exactElementId) => forBusiness(input.businessId).claimSlot(input,exactElementId),
     cancelBooking: async id => (await forBooking(id)).cancelBooking(id),
     cancelCustomerEntry: async (id, businessId) => {
       const candidates = repositories().filter(value => (!businessId || value.businessId === businessId) && value.store.getSnapshot().reservations.some(reservation => reservation.id === id));
