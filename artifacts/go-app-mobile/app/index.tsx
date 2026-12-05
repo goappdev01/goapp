@@ -14550,6 +14550,9 @@ function HomeScreenContent() {
   }
 
   const goChatScreen = (<GOChatScreen
+        onOpenCatalogueGeneration={goView.isAdminView && adminAccess.isOwner && ownerDemo.loaded && ownerDemo.demo
+          ? () => { setGoChatOpen(false); setMessagesOpen(false); router.push("/go-visual-generar"); }
+          : undefined}
         deviceActions={centralDeviceActions}
         onGoToLanding={goDirectlyToLanding}
         visible={goChatOpen}
