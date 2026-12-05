@@ -10,7 +10,8 @@ const owner="11111111-1111-4111-8111-111111111111";
 const turn=async()=>{for(let i=0;i<15;i++)await new Promise(resolve=>setTimeout(resolve,0));};
 const compile=name=>ts.transpileModule(readFileSync(name,"utf8"),{compilerOptions:{ esModuleInterop: false, alwaysStrict: false,target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React}}).outputText;
 function pure(name,imports={}){const exports={};vm.runInNewContext(compile(name),{exports,require:key=>{if(key in imports)return imports[key];throw Error("Unexpected dependency "+key);},Date,Intl,Map,Set});return exports;}
-const storeModule=pure("data/businessDemoStore.ts"),repoModule=pure("data/demoBookingRepository.ts",{"./businessDemoStore":storeModule,"./bookingServices":pure("data/bookingServices.ts")});
+const sectorData=pure("data/goSectorData.ts",{"react":{},"@react-native-async-storage/async-storage":{},"@/data/goSectorTranslations":pure("data/goSectorTranslations.ts"),"@/data/hairSalonBaseCatalog":pure("data/hairSalonBaseCatalog.ts")});
+const storeModule=pure("data/businessDemoStore.ts",{"./goSectorData":sectorData}),repoModule=pure("data/demoBookingRepository.ts",{"./businessDemoStore":storeModule,"./bookingServices":pure("data/bookingServices.ts")});
 function fixture({clock,real=false,sectors,context="USER",ownerAccess=false,initialDateISO,viewport={width:390,height:844},insets={top:47,bottom:34,left:0,right:0}}={}){
   const keyboardEvents=new Map();
   const memory=new Map(),liveCalls=[],navigation=[],alerts=[],hooks=new Map(),cache=new Map();
@@ -41,7 +42,7 @@ function fixture({clock,real=false,sectors,context="USER",ownerAccess=false,init
   class BookingApiError extends Error{}
   const booking={BookingApiError,computeRefundInfo:()=>({isFree:true}),getAuthenticatedUserId:()=>live("getAuthenticatedUserId")};
   for(const name of ["cancelBooking","claimSlot","createHold","getAllSlots","getActivebusinesses","getBookableItems","getStaff","searchBusinesses","getMyBookings"])booking[name]=()=>live(name);
-  const mocks={"@/components/ui/GoPressable":{GoPressable:"GoPressable"},"./BookingDesignPhotos":{BookingDesignPhotos:"BookingDesignPhotos"},"@/data/bookingDesignChoice":pure("data/bookingDesignChoice.ts"),"@/components/ui/GoNavigationFloating":{GoNavigationFloating:"GoNavigationFloating"},"@/components/ui/GoCloseButton":{GoCloseButton:"GoCloseButton"},
+  const mocks={"@/components/ui/GoScreenModal":{GoScreenModal:"Modal"},"./BookingScreenBoundary":{BookingScreenBoundary:"BookingScreenBoundary"},"@/data/catalogMenu":pure("data/catalogMenu.ts"),"@/components/ui/GoPressable":{GoPressable:"GoPressable"},"./BookingDesignPhotos":{BookingDesignPhotos:"BookingDesignPhotos"},"@/data/bookingDesignChoice":pure("data/bookingDesignChoice.ts"),"@/components/ui/GoNavigationFloating":{GoNavigationFloating:"GoNavigationFloating"},"@/components/ui/GoCloseButton":{GoCloseButton:"GoCloseButton"},
     "@/components/ui/GoNavigationHand":{GoNavigationHand:{}},
     "@workspace/api-zod":modulePublicationPolicy,
     "@/hooks/useBookingModulePublication":loadModulePublicationHook(React,{context,owner:ownerAccess}),
