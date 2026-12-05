@@ -252,10 +252,11 @@ export async function readPersonalGoLog(): Promise<GoEntry[]> {
 }
 export function updatePersonalGoLog<T>(
   update: (entries: GoEntry[]) => { entries: GoEntry[]; result: T } | Promise<{ entries: GoEntry[]; result: T }>,
+  assertActive?: () => void,
 ): Promise<T> {
   return updateGoLog(entries => {
     if (entries.some(entry => typeof entry.id !== "string"))
       throw new Error("No se pudo leer tu agenda. No se ha modificado.");
     return update(entries);
-  });
+  }, assertActive);
 }

@@ -56,7 +56,7 @@ export function personalActionMissing(action: GoAction): string | null {
   return null;
 }
 export type PersonalResult = { entry: GoEntry; changed: boolean; kind: "event" | "task" | "list" };
-export async function savePersonalAction(raw: GoAction, listId?: string, scope?: TaskScope): Promise<PersonalResult> {
+export async function savePersonalAction(raw: GoAction, listId?: string, scope?: TaskScope, assertActive?: () => void): Promise<PersonalResult> {
   const action = goActionSchema.parse(raw);
   if (!["event", "task", "list"].includes(action.kind)) throw new Error("Acción personal no compatible.");
   if (action.kind !== "list" && action.operation !== "create") throw new Error("Este paso solo permite crear tareas o actividades.");
@@ -109,7 +109,7 @@ export async function savePersonalAction(raw: GoAction, listId?: string, scope?:
       entries: existing ? entries.map(old => old.id === entry.id ? entry : old) : [entry, ...entries],
       result: { entry, changed, kind: "list" as const },
     };
-  });
+  }, assertActive);
 }
 export function describePersonalResult(result: PersonalResult, operation?: GoAction["listOperation"]): string {
   const { entry } = result;

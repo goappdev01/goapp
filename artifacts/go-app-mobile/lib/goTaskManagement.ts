@@ -27,12 +27,13 @@ export function describeTask(entry: GoEntry): string {
   return [entry.notes || "Sin título", entry.dateISO ? entry.dateISO.split("-").reverse().join("/") : "Sin fecha",
     entry.time || "Sin hora", entry.estado].join(" · ");
 }
-export async function changeTask(selection: TaskSelection, expected: GoEntry, time?: string, confirmed = false): Promise<GoEntry> {
+export async function changeTask(selection: TaskSelection, expected: GoEntry, time?: string, confirmed = false,
+  changes?: { status?: "pendiente" | "aceptado" | "rechazado"; title?: string; assertActive: () => void }): Promise<GoEntry> {
   const { command, owner } = selection;
   if (!confirmed || command.operation === "read" || command.question)
     throw new Error("Revisa y confirma la acción antes de guardar.");
   if (command.times.length && (!time || !command.times.includes(time))) throw new Error("Elige la hora correcta.");
-  if (command.operation === "update" && !command.date && !command.time && !time && !command.clearDate && !command.clearTime)
+  if (command.operation === "update" && !command.date && !command.time && !time && !command.clearDate && !command.clearTime && !changes?.status && !changes?.title)
     throw new Error("Indica qué fecha u hora quieres cambiar.");
   await assertTaskUser(owner);
   return updatePersonalGoLog(async entries => {
@@ -46,10 +47,12 @@ export async function changeTask(selection: TaskSelection, expected: GoEntry, ti
     const entry: GoEntry = command.operation === "delete"
       ? { ...current, deleted: true, estado: "rechazado" }
       : { ...current,
+        ...(changes?.status ? { estado: changes.status } : {}),
+        ...(changes?.title ? { notes: changes.title } : {}),
         ...(command.clearDate ? { dateISO: "", date: "" } : command.date
           ? { dateISO: command.date, date: formatDayLetterSlash(new Date(command.date + "T12:00:00")) } : {}),
         ...(command.clearTime ? { time: "" } : (time || command.time) ? { time: time || command.time! } : {}),
       };
     return { entries: entries.map(old => old.id === entry.id ? entry : old), result: entry };
-  });
+  }, changes?.assertActive);
 }

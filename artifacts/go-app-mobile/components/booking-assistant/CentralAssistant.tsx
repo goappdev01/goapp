@@ -27,7 +27,7 @@ export type CentralDemoBookingContext = {
   open: (suggestion: DemoBookingSuggestion) => void;
 };
 
-export type CentralDeviceActions = { key: string; run: (text: string, signal?:AbortSignal) => Promise<string | null> };
+export type CentralDeviceActions = { key: string; run: (text: string, signal?:AbortSignal) => Promise<string | null>; reset?: () => void };
 
 export type PersonalGoActions = { key: string; title: string; introduction: string; run: (text: string) => Promise<string> };
 
@@ -73,7 +73,7 @@ export function CentralAssistant({userId,spaceIncidentId,spaceWorkspace,boardId,
   const localOnlyTurn=localDeviceTurn||localTurn;
   const deviceEpoch=useRef(0);
   const deviceFlight=useRef<AbortController|null>(null);
-  useEffect(()=>{setDeviceTurn(null);return()=>{deviceFlight.current?.abort();deviceEpoch.current++;model.stopSpeech();};},[deviceActions?.key,props.visible,model,boardId,spaceIncidentId,spaceWorkspace,personal?.key]);
+  useEffect(()=>{setDeviceTurn(null);return()=>{deviceFlight.current?.abort();deviceActions?.reset?.();deviceEpoch.current++;model.stopSpeech();};},[deviceActions?.key,props.visible,model,boardId,spaceIncidentId,spaceWorkspace,personal?.key]);
   const [devicePending,setDevicePending]=useState(false);
   const deviceScope=useRef(deviceActions?.key);deviceScope.current=deviceActions?.key;
   const [spaceRequest, setSpaceRequest] = useState<ReturnType<typeof spaceNavigationRequest>>(null);
@@ -93,7 +93,7 @@ export function CentralAssistant({userId,spaceIncidentId,spaceWorkspace,boardId,
     }).catch(error=>{if(current)setCloudError("No se pudo comprobar la disponibilidad de GO IA. Inténtalo de nuevo.");});
     return()=>{current=false;if(active.current.model===model)active.current.visible=false;model.interrupt();localRecognition.abort();};
   },[model,props.visible,userId,personal?.key]);
-  useEffect(()=>{const stop=()=>{deviceFlight.current?.abort();deviceEpoch.current++;demoFlight.current?.abort();model.interrupt();};const off=onSessionChanged(()=>{if(active.current.model===model)active.current.visible=false;setDemoTurn(null);composerScope.current=null;setComposerPrefill(undefined);stop();}),app=AppState.addEventListener("change",state=>{if(state!=="active")stop();});return()=>{off();app.remove();stop();};},[model]);
+  useEffect(()=>{const stop=()=>{deviceFlight.current?.abort();deviceActions?.reset?.();deviceEpoch.current++;demoFlight.current?.abort();model.interrupt();};const off=onSessionChanged(()=>{if(active.current.model===model)active.current.visible=false;setDemoTurn(null);composerScope.current=null;setComposerPrefill(undefined);stop();}),app=AppState.addEventListener("change",state=>{if(state!=="active")stop();});return()=>{off();app.remove();stop();};},[model,deviceActions]);
   const interruptConsultation = () => { deviceFlight.current?.abort();deviceEpoch.current++;setDevicePending(false);demoFlight.current?.abort(); model.interrupt(); };
   const interrupt = () => { interruptConsultation(); setCancelRequest(n => n + 1); };
   function showDemoReply(reply: NonNullable<typeof demoTurn>) {
