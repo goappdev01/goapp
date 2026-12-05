@@ -14508,11 +14508,12 @@ function HomeScreenContent() {
       keyboardHeight:kbHeight,safeTop:landingInformationInsets.top,offsetY:landingOffsetY,
       controls:[...closeHeaderObstacles,...landingInformationControls,landingNavigationCloseRect]});
   })();
-  // Read only: upper information may grow beside these controls; no orbital input changes.
-  const landingUpperPanelControls = [landingHumanityFixedRect, landingNavigationCloseRect,
-    // Keep the established upper accessory footprint clear; never move the blue settings control.
-    { x: screen.width - insets.right - 8 - closeHeaderHeight, y: landingInformationInsets.top,
-      width: closeHeaderHeight, height: closeHeaderHeight }];
+  // Use exactly the controls that are painted, not historical or hypothetical header slots.
+  const landingHumanityVisible = fullLandingArchitecture && !anyOverlayOpen && !rutasMode
+    && kbHeight === 0 && orbitSecondLevel === null && posReady;
+  const landingUpperPanelControls = [
+    ...(landingHumanityVisible ? [landingHumanityFixedRect] : []), landingNavigationCloseRect,
+  ];
   // Keep the approved header reservation: relocating QR must not shift panels or confirmations.
   const landingHeaderControls = [
     { x: closeQrX, y: closeQrY - landingOffsetY, width: closeQrSize, height: closeQrSize },
@@ -24938,7 +24939,7 @@ function HomeScreenContent() {
           onPress={()=>{Haptics.selectionAsync().catch(()=>{});return handleOpenAdmin();}}/>
       </View>}
       {/* HUMANITY retains its original slot whenever it fits. */}
-      {fullLandingArchitecture && !anyOverlayOpen && !rutasMode && kbHeight === 0 && orbitSecondLevel === null && posReady && (
+      {landingHumanityVisible && (
         renderLandingHumanity(landingHumanityFixedRect)
       )}
       {/* ── HUMANITY GO — módulos globales del sistema ──────────────── */}

@@ -111,23 +111,30 @@ function BoundedLandingCardContents(props: LandingCardProps) {
     headerHeight: hasHeader ? headerHeight : 0, headerGap: hasHeader ? props.headerGap ?? 0 : 0,
     footerHeight: 0, footerGap: 0, frameVerticalInset: 0, contentHeight: naturalHeight });
   const needsScroll = naturalHeight > sizing.bodyMaxHeight + 0.5;
+  // maxHeight alone lets an absolute native parent shrink the viewport before scrolling.
+  // Measure the unconstrained complete group, then give Yoga the exact fitting height.
+  const viewportHeight = naturalHeight > 0 ? Math.min(naturalHeight, sizing.bodyMaxHeight) : undefined;
+  const measureNaturalHeight = (height: number) => setNaturalHeight(old => old === height ? old : height);
   const scrollRef = React.useRef<import("react-native").ScrollViewInstance>(null);
   React.useEffect(() => { scrollRef.current?.scrollTo({ y: 0, animated: false }); }, [props.scrollKey]);
   const body = <View testID="landing-card-body" style={[props.contentContainerStyle, { flexShrink: 0 }]}
     onLayout={event => props.onHeight(event.nativeEvent.layout.height)}>{props.children}</View>;
   const contents = <ScrollView ref={scrollRef} key={props.scrollKey} contentInsetAdjustmentBehavior="never" automaticallyAdjustContentInsets={false} testID="landing-panel-scroll"
-    style={{ maxHeight: sizing.bodyMaxHeight, flexGrow: 0, flexShrink: 0, minHeight: 0 }}
+    style={{ height: viewportHeight, maxHeight: sizing.bodyMaxHeight, flexGrow: 0, flexShrink: 0, minHeight: 0 }}
     contentContainerStyle={{ flexGrow: 0 }} bounces={false} alwaysBounceVertical={false}
     overScrollMode="never" directionalLockEnabled nestedScrollEnabled
     scrollEnabled={needsScroll} showsVerticalScrollIndicator={needsScroll} keyboardShouldPersistTaps="handled"
-    onContentSizeChange={(_width, height) => setNaturalHeight(old => old === height ? old : height)}
+    onContentSizeChange={(_width, height) => measureNaturalHeight(height)}
     onTouchStartCapture={event => { start.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY }; moved.current = false; }}
     onTouchMoveCapture={event => { if (Math.abs(event.nativeEvent.pageX - start.current.x) > 8 || Math.abs(event.nativeEvent.pageY - start.current.y) > 8) moved.current = true; }}
     onScrollBeginDrag={() => { moved.current = true; }}
     onMomentumScrollBegin={() => { moved.current = true; }}>
     <Pressable testID="landing-panel-open" accessible={false}
       onPress={event => { event?.stopPropagation(); if (!moved.current) props.onOpen?.(); }}>
-      {renderFixedCard({ ...props, header: undefined, headerGap: 0, staticBody: false }, body)}
+      <View testID="landing-card-natural-group" style={{ flexShrink: 0 }}
+        onLayout={event => measureNaturalHeight(event.nativeEvent.layout.height)}>
+        {renderFixedCard({ ...props, header: undefined, headerGap: 0, staticBody: false }, body)}
+      </View>
     </Pressable>
   </ScrollView>;
   return <CompactBodySpace.Provider value={Infinity}>

@@ -60,3 +60,15 @@ Validación dirigida: 91 pruebas correctas (landing-upper-capacity, landing-bell
 Los fixtures heredados se actualizan para resolver los imports actuales, el contexto nextPanelKind y medir el cuerpo excluyendo la cabecera ahora fija. No se cambian los criterios funcionales. Se mantiene la limitación ya documentada de la batería global histórica: durante esta comprobación las aserciones antiguas de landing-completion-anchor sobre el texto de feedback también resultan incompatibles con la implementación previa, y su fixture completo no resuelve landingResponsiveLayout. No se modifica esa lógica ni se declara toda la suite histórica verde; ACCIONES tiene una regresión nueva aislada en landing-upper-capacity.
 
 Pendiente: comprobar físicamente en PC1 8089 los cuatro paneles con una ficha corta y otra extensa, confirmar el aprovechamiento superior y que Ajustes no tape información. No continuar tarjetas hasta aprobación expresa. 8088, GO Espacios, producción, base de datos y PC2 quedan intactos.
+
+## Corrección de la captura física posterior a 9b81dabf
+
+La captura del propietario muestra una ficha con acciones recortadas y espacio superior libre: la validación técnica anterior no bastaba para considerar resuelta la geometría física.
+
+Se detecta que landingUpperPanelControls reservaba siempre HUMANITY, mientras su JSX solo lo dibujaba bajo fullLandingArchitecture y otras condiciones. Un usuario autorizado puede ver ADMIN sin estar en esa vista, por lo que ambos hechos no son equivalentes. Ahora una misma variable landingHumanityVisible gobierna el render y su reserva. Se retira también el rectángulo hipotético del accesorio de configuración: no se reserva una posición que no se ha medido ni se mueve el botón azul de Expo Go.
+
+El desplazable medía mediante onContentSizeChange y tenía solo maxHeight. Ahora se mide además el grupo intrínseco completo, incluyendo todas las operaciones, mediante onLayout de un View sin contracción. Se asigna al viewport la altura explícita mínima entre ese contenido medido y el espacio realmente disponible. La ficha desbordada alcanza así el techo seguro sin depender de que el padre absoluto le conceda un alto intrínseco. Al reducir contenido o ampliar pantalla recupera su alto natural y desactiva scroll. No se elimina ninguna operación ni se estira ficticiamente su contenido.
+
+93 pruebas dirigidas correctas y TypeScript móvil correcto. Dos regresiones añadidas: modo sin HUMANITY visible aunque la cuenta esté autorizada; y medición del grupo completo que fuerza al viewport a ocupar exactamente la capacidad hasta el límite seguro, reajustándose cuando cambia pantalla o contenido. Las medidas siguen inyectadas en harness; no se presentan como una ejecución de Yoga/iPhone. Campana, órbitas y botones inferiores mantienen sus posiciones y las 60 geometrías aprobadas permanecen iguales. Reservas, Calendario, persistencia y GO Espacios no cambian.
+
+Pendiente validación física del resultado actualizado. El control flotante nativo de Expo Go no se reposiciona; su posición arrastrable no se considera un rectángulo conocido de GO.

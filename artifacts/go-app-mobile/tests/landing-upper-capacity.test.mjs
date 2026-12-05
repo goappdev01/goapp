@@ -97,3 +97,34 @@ test('ACCIONES uses one measured scroller and retains the original decision cont
   }finally{await React.act(()=>root.unmount());}
  }
 });
+
+
+test('the non-ADMIN surface from the physical report reserves no invisible HUMANITY or hypothetical settings rectangle',()=>{
+ for(const hand of ['left','right'])for(const device of h.devices.slice(0,4)){
+  const f=h.fixture(device,'estandar','USER',hand,{adminAccess:{userId:'owner-fixture',allowed:true,checking:false,unavailable:false}});
+  assert.equal(f.landingHumanityVisible,false);
+  assert.equal(f.landingUpperPanelControls.length,1);
+  assert.equal(f.landingUpperPanelControls[0],f.landingNavigationCloseRect);
+ }
+ const source=fs.readFileSync('app/index.tsx','utf8');
+ assert.match(source,/\{landingHumanityVisible && \(/,'render and reservation use exactly the same visibility predicate');
+});
+
+test('native full-group measurement gives the overflowing viewport an explicit height reaching the safe top',async()=>{
+ const props=new Map();let scroll;
+ function View(p){if(p.testID)props.set(p.testID,p);return React.createElement('div',{},p.children);}
+ const native={...rn,View,ScrollView:React.forwardRef((p,_ref)=>{scroll=p;return React.createElement('div',{},p.children);})};
+ const {LandingCardContents}=evaluate('components/landing/LandingContentViewport.tsx',{'react-native':native});
+ const root=createRoot(document.createElement('div'));
+ const draw=height=>React.act(()=>root.render(React.createElement(LandingCardContents,{boundedHeight:height,overflowing:false,onHeight(){},contentContainerStyle:{},adaptiveBody:{availableHeight:height,width:354,frameVerticalInset:0,headerObstacles:[]},header:React.createElement(rn.Text,{},'VISITA'),headerGap:4,footer:React.createElement(rn.Text,{},'ÚLTIMA ACCIÓN')},React.createElement(rn.Text,{},'Datos completos'))));
+ const measured=(key,height)=>React.act(()=>props.get(key).onLayout({nativeEvent:{layout:{height,width:354}}}));
+ try{
+  await draw(329);await measured('landing-card-header',26);await measured('landing-card-natural-group',450);
+  assert.equal(flat(scroll.style).height,299);assert.equal(scroll.scrollEnabled,true);
+  assert.equal(380-(flat(scroll.style).height+26+4),51,'overflow must reach the safe ceiling, not the invisible-header floor');
+  assert.ok(props.has('landing-card-operations'));
+  await draw(600);assert.equal(flat(scroll.style).height,450);assert.equal(scroll.scrollEnabled,false);
+  await measured('landing-card-natural-group',120);assert.equal(flat(scroll.style).height,120);assert.equal(scroll.scrollEnabled,false);
+  await draw(100);assert.equal(flat(scroll.style).height,70);assert.equal(scroll.scrollEnabled,true);
+ }finally{await React.act(()=>root.unmount());}
+});
