@@ -8,9 +8,9 @@ const owner='11111111-1111-4111-8111-111111111111',business='22222222-2222-4222-
 const sourceId='demo_business_'+owner;
 const source={businessId:business,sourceId,timezone:'Europe/Madrid',serviceLinks:[{id:service,sourceId:'local-service'}],staffLinks:[{id:professional,sourceId:'local-staff'}],bookingLinks:[]};
 class BookingApiError extends Error{constructor(message,status,code){super(message);this.status=status;this.code=code;}}
-function fixture(error){
+function fixture(error,rows=[]){
  const calls=[];let writes=0;
- const api={BookingApiError,getAuthenticatedUserId:async()=>owner,
+ const api={BookingApiError,getAuthenticatedUserId:async()=>owner,getLiveBusinessBookings:async()=>[],
   supabaseApiRequest:async(...args)=>{calls.push(['source',...args]);if(error)throw error;return source;},
   getOwnedBookableItems:async id=>{calls.push(['services',id]);return [{id:service,businessId:business,title:'Corte',active:true,visible:true}];},
   getOwnedStaff:async id=>{calls.push(['staff',id]);return [{id:professional,businessId:business,name:'Profesional',active:true,serviceIds:[service]}];},
@@ -19,7 +19,7 @@ function fixture(error){
  const scope={exports:{},Error,URLSearchParams,require(name){if(name==='./booking')return api;if(name==='./catalogAssociations')return {};if(name==='./businessDemoStore')return {};if(name==='./bookingTimeline')return {};throw Error(name);}};
  vm.runInNewContext(ts.transpileModule(readFileSync('data/registeredBookingRepository.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,scope);
  const base={getBookableItems:async()=>{throw Error('local fallback forbidden');},getStaff:async()=>{throw Error('local fallback forbidden');}};
- const store={ownerUserId:owner,businessId:sourceId};
+ const store={ownerUserId:owner,businessId:sourceId,load:async()=>{calls.push(["history"]);return {ownerUserId:owner,bookings:rows};}};
  return {repo:scope.exports.withRegisteredBookingAuthority(base,store,()=>{writes++;}),calls,get writes(){return writes;}};
 }
 test('registered services and professionals use authenticated source links and canonical IDs through availability',async()=>{
@@ -63,4 +63,21 @@ test('native booking requests require an explicit API and cannot fall through to
   delete scope.process.env.EXPO_PUBLIC_API_URL;
   if(os==='web')assert.equal(scope.exports.base(),'/api');else assert.throws(()=>scope.exports.base(),/LOGIN_API_UNCONFIGURED/);
  }
+});
+
+const history=()=>['CONFIRMED','CONFIRMED','CANCELLED'].map((status,i)=>({id:'historical-'+i,businessId:sourceId,customerId:owner,status,startDatetime:`2030-01-07T${10+i}:00:00`,endDatetime:`2030-01-07T${10+i}:30:00`}));
+test('verified unlinked history is reloaded before classification, retains cancellation and never gains write authority',async()=>{
+ const rows=history(),f=fixture(new BookingApiError('verified history',404,'BOOKING_CALENDAR_BUSINESS_NOT_LINKED'),rows);
+ for(let i=0;i<3;i++){const restored=await f.repo.getMyBookings(owner);assert.equal(restored.length,3);assert.equal(restored[2].status,'CANCELLED');}
+ assert.equal(f.calls[0][0],'history');assert.equal(f.calls.filter(c=>c[0]==='history').length,3);assert.equal(f.writes,0);
+ await assert.rejects(f.repo.claimSlot({status:'CONFIRMED',businessId:sourceId}),e=>e.code==='BOOKING_CALENDAR_BUSINESS_NOT_LINKED');assert.equal(f.writes,0);
+});
+test('failed refreshes remain errors and cannot mutate or replace previously saved history',async()=>{
+ for(const failure of [new BookingApiError('missing backend',501,'BOOKING_CALENDAR_LINK_UNAVAILABLE'),new BookingApiError('forbidden',403),new Error('offline')]){
+  const rows=history(),before=JSON.stringify(rows),f=fixture(failure,rows);await assert.rejects(f.repo.getMyBookings(owner));assert.equal(JSON.stringify(rows),before);assert.equal(f.writes,0);
+ }
+});
+test('an empty canonical response does not imply deletion of unresolved saved bookings or resurrect cancelled ones',async()=>{
+ const rows=history(),f=fixture(undefined,rows),before=JSON.stringify(rows);
+ const refreshed=await f.repo.getMyBookings(owner);assert.equal(refreshed.length,3);assert.equal(refreshed[2].status,'CANCELLED');assert.equal(JSON.stringify(rows),before);assert.equal(f.writes,0);
 });
