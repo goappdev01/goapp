@@ -18466,7 +18466,7 @@ function HomeScreenContent() {
                 onPress: () => {
                   Haptics.selectionAsync();
                   setOtrosOpen(false);
-                  setCalOpen(true);
+                  openCal();
                 },
               },
               // ─── CONTACTOS (67.5°) — entre VIAJE y FIESTA ────────────────
