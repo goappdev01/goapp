@@ -1,3 +1,5 @@
+import { BookingScreenBoundary } from "./BookingScreenBoundary";
+import { GoScreenModal as Modal } from "@/components/ui/GoScreenModal";
 import {GoPressable} from "@/components/ui/GoPressable";
 import {GoNavigationFloating} from "@/components/ui/GoNavigationFloating";
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
@@ -11,7 +13,6 @@ import {
   Animated,
   Dimensions,
   Keyboard,
-  Modal,
   PanResponder,
   Platform,
   ScrollView,
@@ -318,12 +319,14 @@ export type BookingSearchOverlayProps = {
   initialDemoPartySize?: number;
   /** Optional local calendar date to preselect without changing the existing booking steps. */
   initialDateISO?: string;
-  onDemoGoToBooking?: (dateISO: string, timeHHMM: string, entryId: string) => void;
+  onDemoGoToBooking?: (dateISO: string, timeHHMM: string, entryId: string) => void | Promise<void>;
   visible: boolean;
   onClose: () => void;
   /** ↓↓ Cierra TODO el flujo y vuelve al Landing directamente (sin pasos intermedios). */
   onDismissAll?: () => void;
-  onBookingConfirmed?: (booking: Booking, business: Business, item: BookableItem, professionalName?: string) => void;
+  onBookingConfirmed?: (booking: Booking, business: Business, item: BookableItem, professionalName?: string) => void | Promise<void>;
+  /** Use the existing calendar focus/glow after authoritative confirmation. */
+  openCalendarOnConfirmation?: boolean;
   /** The caller projects its calendar/list/Landing directly from the reservation repository. */
   canonicalCustomerBookings?: boolean;
   externalBorderColor?: string;
@@ -331,7 +334,7 @@ export type BookingSearchOverlayProps = {
   /** Llamado inmediatamente cuando se crea un HOLD — permite refrescar contadores sin esperar al polling */
   onHoldCreated?: () => void;
   /** Llamado al pulsar OK en RESERVA CONFIRMADA — cierra el overlay y navega al calendario */
-  onGoToBooking?: (dateISO: string, timeHHMM: string, entryId: string) => void;
+  onGoToBooking?: (dateISO: string, timeHHMM: string, entryId: string) => void | Promise<void>;
 };
 
 type Step = "search" | "item" | "professional" | "slots" | "hold" | "confirmed";
@@ -343,6 +346,7 @@ export function BookingSearchOverlay({
   onClose,
   onDismissAll,
   onBookingConfirmed,
+  openCalendarOnConfirmation = false,
   canonicalCustomerBookings = false,
   onProviderSelected,
   onHoldCreated,
@@ -472,7 +476,8 @@ export function BookingSearchOverlay({
   const [searching, setSearching] = useState(false);
   const [selectedBusiness, setSelectedBusiness] = useState<Business | null>(null);
   const [partyText, setPartyText] = useState("2");
-  const restaurantBooking = !demoRepository?.store.serverBookings && canonicalBookingActivity(selectedBusiness?.category) === "restaurante";
+  const serverBookings = demoRepository && selectedBusiness ? demoRepository.usesServerBookings(selectedBusiness.id) : !!demoRepository?.store.serverBookings;
+  const restaurantBooking = !serverBookings && canonicalBookingActivity(selectedBusiness?.category) === "restaurante";
   const partySize = restaurantBooking ? (changeSelection?.peopleCount ?? Number(partyText)) : 1;
   const validPartySize = Number.isInteger(partySize) && partySize >= 1 && partySize <= 40;
   const [recentBizs, setRecentBizs] = useState<Business[]>([]);
@@ -509,7 +514,7 @@ export function BookingSearchOverlay({
   // Anti-doble-reserva: true cuando claimSlot o isSlotOccupied detectan conflicto
   const [slotTakenError, setSlotTakenError] = useState(false);
 
-  const availabilityDays = getDaysRange(21, demoRepository && !demoRepository.store.serverBookings ? undefined : selectedBusiness?.timezone);
+  const availabilityDays = getDaysRange(21, demoRepository && !serverBookings ? undefined : selectedBusiness?.timezone);
   const daysWithInitialDate = withSelectedBookingDate(availabilityDays, isValidBookingDateISO(initialDateISO) ? initialDateISO : "");
   const days = withSelectedBookingDate(daysWithInitialDate, selectedDate);
 
@@ -738,12 +743,12 @@ export function BookingSearchOverlay({
   useEffect(() => {
     let current = true;
     setAvailableDates(null);
-    if (!visible || demoRepository && !demoRepository.getAvailableDates || step !== "slots" || !selectedBusiness || !selectedItem) return;
+    if (!visible || step !== "slots" || !selectedBusiness || !selectedItem) return;
     const staffId = selectedStaff && selectedStaff !== "none" ? selectedStaff.id : undefined;
     if (restaurantBooking && !validPartySize) return;
-    void (demoRepository?.getAvailableDates ? demoRepository.getAvailableDates(selectedBusiness.id, selectedServices.map(service => service.id), availabilityDays[0], staffId, availabilityDays.length).then(availableDates=>({availableDates})) : getTimelineAvailability(selectedBusiness.id, selectedServices.map(service => service.id), availabilityDays[0], staffId, { days: availabilityDays.length, datesOnly: true, ...(restaurantBooking ? { partySize } : {}), ...(changeSelection?{changeBookingId:changeSelection.bookingId}:{}) }))
+    void Promise.resolve().then(() => demoRepository ? demoRepository.getAvailableDates(selectedBusiness.id, selectedServices.map(service => service.id), availabilityDays[0], staffId, availabilityDays.length, restaurantBooking ? partySize : undefined).then(availableDates=>({availableDates})) : getTimelineAvailability(selectedBusiness.id, selectedServices.map(service => service.id), availabilityDays[0], staffId, { days: availabilityDays.length, datesOnly: true, ...(restaurantBooking ? { partySize } : {}), ...(changeSelection?{changeBookingId:changeSelection.bookingId}:{}) }))
       .then(result => { if (current) setAvailableDates(result.availableDates); })
-      .catch(error => { if (current) { setAvailableDates([]); setSlotError(error instanceof Error ? error.message : "No se pudieron consultar las fechas."); } });
+      .catch(error => { if (current) { setAvailableDates([]); setSlotError(error instanceof Error ? error.message : "No se pudo consultar la disponibilidad."); } });
     return () => { current = false; };
   }, [visible, step, selectionScope, demoRepository]);
 
@@ -762,7 +767,7 @@ export function BookingSearchOverlay({
     Keyboard.dismiss();
     Haptics.selectionAsync().catch(() => {});
     setSelectedBusiness(b);
-    setSelectedDate(isValidBookingDateISO(initialDateISO) ? initialDateISO : getDaysRange(1, demoRepository && !demoRepository.store.serverBookings ? undefined : b.timezone)[0]);
+    setSelectedDate(isValidBookingDateISO(initialDateISO) ? initialDateISO : getDaysRange(1, demoRepository && !demoRepository.usesServerBookings(b.id) ? undefined : b.timezone)[0]);
     setItems([]); setSelectedItem(null); setSelectedServiceIds([]);setDesignSelections([]);setDesignError(""); setSelectedServices([]); setSelectedStaff(null); setSlots([]);
     if (!demoRepository) {
       onProviderSelected?.(b);
@@ -976,7 +981,7 @@ export function BookingSearchOverlay({
         // A local HOLD may expire while its chosen slot is still free. Renew the
         // same selection internally; remote review IDs stay stable for retries.
         // Never replace an ID after an uncertain confirmation attempt.
-        if (demoRepository && !demoRepository.store.serverBookings && reviewHold.holdExpiresAt
+        if (demoRepository && !serverBookings && reviewHold.holdExpiresAt
           && Date.parse(reviewHold.holdExpiresAt) <= Date.now() && submittedHoldId.current !== reviewHold.id) {
           const {id,status,holdExpiresAt,paymentStatus,...selection}=reviewHold;
           const renewed=await demoRepository.createHold(selection);
@@ -1030,7 +1035,7 @@ export function BookingSearchOverlay({
       if (!result.ok) {
         // Expired local drafts already release capacity; cancelling one would
         // incorrectly project an unconfirmed draft into reservation history.
-        const expiredLocalHold=demoRepository && !demoRepository.store.serverBookings && reviewHold.holdExpiresAt
+        const expiredLocalHold=demoRepository && !serverBookings && reviewHold.holdExpiresAt
           && Date.parse(reviewHold.holdExpiresAt)<=Date.now();
         if(!expiredLocalHold)void cancelSelectedBooking(reviewHold.id).catch(() => {});
         setActiveHold(null);
@@ -1051,15 +1056,37 @@ export function BookingSearchOverlay({
         selectedStaff === null || selectedStaff === "none" ? undefined :
         selectedStaff.id;
       setActiveHold(null);
-      if (!demoRepository) {
-        onBookingConfirmed?.(confirmed, selectedBusiness, selectedItem, proNameForLog);
-        if (!canonicalCustomerBookings) syncBookingToGoLog(confirmed, selectedBusiness, selectedItem, proNameForLog, proIdForLog).catch(() => {});
+      if (!demoRepository || openCalendarOnConfirmation) {
+        try { await onBookingConfirmed?.(confirmed, selectedBusiness, selectedItem, proNameForLog); }
+        catch { setSlotError(lang === "en" ? "Your reservation is saved. Its calendar could not be refreshed yet." : "Tu reserva está guardada. No se pudo actualizar su calendario todavía."); }
+        if (!demoRepository && !canonicalCustomerBookings) syncBookingToGoLog(confirmed, selectedBusiness, selectedItem, proNameForLog, proIdForLog).catch(() => {});
       }
       goToStep("confirmed", "forward");
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      if (openCalendarOnConfirmation && ["CONFIRMED", "ACCEPTED"].includes(confirmed.status) && await openConfirmedBookingInCalendar(confirmed)) return;
+      if (["CONFIRMED", "ACCEPTED"].includes(confirmed.status)) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     } finally {
       confirmInFlight.current = false;
       setConfirming(false);
+    }
+  };
+
+  // This is the original calendar route, shared by automatic completion and OK.
+  // Read an existing persisted projection; never manufacture a local card.
+  const openConfirmedBookingInCalendar = async (booking: Booking): Promise<boolean> => {
+    if (!selectedBusiness || !selectedItem) return false;
+    try {
+      const savedEntry = demoRepository
+        ? demoRepository.getCustomerEntries().find(entry => (entry.bookingId === booking.id || entry.reservationId === booking.id) && entry.businessId === booking.businessId)
+        : customerBookingEntry(booking, selectedBusiness, selectedItem, proShortName ?? undefined);
+      if (!savedEntry?.dateISO || !savedEntry.time) throw new Error("Missing saved calendar entry");
+      const open = demoRepository ? onDemoGoToBooking : onGoToBooking;
+      if (!open) throw new Error("Missing calendar destination");
+      await open(savedEntry.dateISO, savedEntry.time, demoRepository || canonicalCustomerBookings ? savedEntry.id : `go_booking_cli_${booking.id}`);
+      handleClose();
+      return true;
+    } catch {
+      setSlotError(lang === "en" ? "Your reservation is saved. Its calendar could not be opened. You can try again." : "Tu reserva está guardada. No se pudo abrir su ficha. Puedes reintentarlo.");
+      return false;
     }
   };
 
@@ -1350,6 +1377,7 @@ export function BookingSearchOverlay({
 
   return (
     <Modal visible={visible} transparent={false} presentationStyle="fullScreen" animationType="none" onRequestClose={handleClose}>
+      <BookingScreenBoundary resetKey={visible} onBack={handleClose}>
       <View testID="booking-overlay-frame" style={[s.overlay, {
         paddingTop: insets.top,
         paddingBottom: keyboardVisible ? keyboardHeight : insets.bottom,
@@ -1991,7 +2019,7 @@ export function BookingSearchOverlay({
 
                   {/* Cancellation Policy — solo si el negocio tiene una política explícita */}
                   {changeSelection ? <View style={{gap:6}}><Text style={s.policyNote}>{lang==="en"?"Only a proposal is sent. The original reservation and recorded payments remain unchanged until agreement.":"Solo se envía una propuesta. La reserva original y los pagos registrados se mantienen hasta el acuerdo."}</Text>
-                    {(!demoRepository||demoRepository.store.serverBookings)&&<Text style={s.policyNote}>{lang==="en"?"This server currently negotiates date/time only. Changes to services, professional or price cannot be sent yet.":"Este servidor solo negocia fecha y hora. Los cambios de servicios, profesional o precio todavía no pueden enviarse."}</Text>}</View> : selectedBusiness.cancellationPolicy ? (() => {
+                    {(!demoRepository||serverBookings)&&<Text style={s.policyNote}>{lang==="en"?"This server currently negotiates date/time only. Changes to services, professional or price cannot be sent yet.":"Este servidor solo negocia fecha y hora. Los cambios de servicios, profesional o precio todavía no pueden enviarse."}</Text>}</View> : selectedBusiness.cancellationPolicy ? (() => {
                     const policy = selectedBusiness.cancellationPolicy;
                     const price  = summaryItem!.price;
                     const info   = computeRefundInfo(policy, activeHold!, price);
@@ -2139,8 +2167,10 @@ export function BookingSearchOverlay({
                   </Text>
                 </View>
 
+                {!!slotError && <Text accessibilityRole="alert" style={{ color: "#FF8C8C", textAlign: "center", marginBottom: 12 }}>{slotError}</Text>}
+
                 {/* Botón OK / Ver en calendario — único botón, hace todo */}
-                <TouchableOpacity
+                <GoPressable
                   style={{
                     width: "100%",
                     backgroundColor: "#22c55e",
@@ -2148,22 +2178,12 @@ export function BookingSearchOverlay({
                     alignItems: "center",
                     shadowColor: "#22c55e", shadowOpacity: 0.45, shadowRadius: 20, elevation: 10,
                   }}
-                  onPress={() => {
-                    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-                    if (confirmedBooking) {
-                      const savedEntry=demoRepository?.getCustomerEntries().find(entry=>entry.reservationId===confirmedBooking.id)??customerBookingEntry(confirmedBooking,selectedBusiness,selectedItem,proShortName??undefined);
-                      const dateISO=savedEntry.dateISO!,timeHHMM=savedEntry.time;
-                      if (demoRepository) onDemoGoToBooking?.(dateISO, timeHHMM, savedEntry.id);
-                      else onGoToBooking?.(dateISO, timeHHMM, canonicalCustomerBookings ? `go_booking_${confirmedBooking.id}` : `go_booking_cli_${confirmedBooking.id}`);
-                    }
-                    handleClose();
-                  }}
-                  activeOpacity={0.85}
+                  onPress={() => confirmedBooking ? openConfirmedBookingInCalendar(confirmedBooking) : undefined}
                 >
                   <Text style={{ color: "#050505", fontWeight: "900", fontSize: 18, letterSpacing: 1 }}>
                     {t("biz_ok_view_calendar")}
                   </Text>
-                </TouchableOpacity>
+                </GoPressable>
               </View>
             )}
 
@@ -2189,6 +2209,7 @@ export function BookingSearchOverlay({
         {step !== "confirmed" && !servicesFooterVisible && navigationControls}
 
       </View>
+      </BookingScreenBoundary>
     </Modal>
   );
 }

@@ -1,0 +1,9 @@
+# Calendario → Reservas
+
+La ruta original monta BookingSearchOverlay como hermano exterior del Modal nativo de Calendario; el buscador también usaba Modal nativo. Al abrir desde Calendario existen dos presentadores nativos simultáneos. El montaje controlado reproduce esa condición; el cambio mantiene un único presentador nativo mediante GoScreenHost/GoScreenModal ya existentes. El mismo código del buscador estaba en8088 y8089, y el origen/desarrollo anterior al cambio geométrico también contiene esa ruta. No se atribuye el fallo a la geometría del Landing ni a la animación del planeta. La manifestación exacta de iOS requiere confirmación física.
+
+El mismo buscador se renderiza dentro del host de Calendario cuando este está abierto y desde Landing cuando no lo está. Todos sus atributos y callbacks se compararon exactamente con desarrollo normalizando solo CRLF. No se duplica el motor ni cambian operaciones, importes o datos. Volver conserva el Calendario; el cierre general conserva su comportamiento anterior.
+
+Se añaden límites de error en el acceso y en su contenido presentado, y en el panel operativo empresarial: fallo visible con salida Volver; sin escrituras, cancelaciones ni éxito ficticio. Se reinician al comenzar otro intento. Los controles existentes del buscador siguen accesibles durante las cargas.
+
+Verificación: seis pruebas de montaje real React y host común, incluida reproducción anterior con dos modales, apertura/retorno/reapertura, salida tras error, Mensajes, detalle e IA; TypeScript móvil correcto. Suites antiguas de Calendario y demo-booking-ui no completan por dependencias ausentes en sus fixtures (bookingChangeAvailability/goSectorData), fuera de esta corrección; no se modifican para ocultarlo. Validación nativa iPhone y llamadas autenticadas reales pendientes. Sin base de datos, producción, PC2 ni modificaciones de GO Espacios o del diseño del Landing.

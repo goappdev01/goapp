@@ -257,7 +257,23 @@ function createLocalDemoBookingRepository(store: BusinessDemoStore, options: Rep
     syncReservation(data,booking);return clone(booking);
   });
   return {
-    ownerUserId:store.ownerUserId, businessId:store.businessId, store, projectReservation:syncReservation, getAvailableDates:undefined as undefined | ((businessId:string,services:string[],date:string,professional:string|undefined,days:number)=>Promise<string[]>),
+    ownerUserId:store.ownerUserId, businessId:store.businessId, store, projectReservation:syncReservation,
+    usesServerBookings: (id:string) => { requireBusiness(id); return store.serverBookings === true; },
+    // Use the same resource/schedule/occupancy checks as the local slot query.
+    // These are dates with verified bookable slots, never an invented date range.
+    getAvailableDates: async (id:string, serviceIds:string[], date:string, professional:string|undefined, days:number, peopleCount = 1): Promise<string[]> => {
+      requireBusiness(id);
+      if (!dateValid(date) || !Number.isInteger(days) || days < 1 || days > 90) throw new Error("El intervalo de fechas no es válido.");
+      const data = await store.load();
+      if (!serviceIds.length) return [];
+      const cursor = new Date(date + "T12:00:00"), available: string[] = [];
+      for (let offset = 0; offset < days; offset++) {
+        const day = [cursor.getFullYear(), String(cursor.getMonth()+1).padStart(2,"0"), String(cursor.getDate()).padStart(2,"0")].join("-");
+        if (slotsFor(data,serviceIds[0],day,professional,serviceIds,peopleCount).some(slot => slot.isAvailable)) available.push(day);
+        cursor.setDate(cursor.getDate()+1);
+      }
+      return available;
+    },
     getActiveBusinesses: async () => { const data=await store.load(), business=businessFor(data, options.includeIncomplete); return business ? [business] : []; },
     searchBusinesses: async (query:string) => { const data=await store.load(), business=businessFor(data, options.includeIncomplete); if (!business) return [];
       const text=normalized([business.name,business.category,data.config.sectorId,data.config.address,...data.config.services.map(service=>service.name)].join(" "));
@@ -337,13 +353,14 @@ export function createDemoCatalogBookingRepository(catalog: import("./businessDe
   };
   const selected = createDemoBookingRepository(catalog.getSelectedStore(), options);
   return { ...selected, store: { ...selected.store, subscribe: catalog.subscribe },
+    usesServerBookings: id => forBusiness(id).usesServerBookings(id),
     getActiveBusinesses: async () => (await Promise.all(repositories().map(repo => repo.getActiveBusinesses()))).flat(),
     searchBusinesses: async query => (await Promise.all(repositories().map(repo => repo.searchBusinesses(query)))).flat(),
     getBookableItems: id => forBusiness(id).getBookableItems(id), getStaff: id => forBusiness(id).getStaff(id),
     getCatalogItems: id => forBusiness(id).getCatalogItems(id),
     quoteCatalog: (id, roots, selected) => forBusiness(id).quoteCatalog(id, roots, selected),
     getAllSlots: (id, item, date, professional, serviceIds, peopleCount) => forBusiness(id).getAllSlots(id, item, date, professional, serviceIds, peopleCount),
-    getAvailableDates: selected.getAvailableDates ? (id,services,date,professional,days)=>forBusiness(id).getAvailableDates!(id,services,date,professional,days) : undefined,
+    getAvailableDates: async (id,services,date,professional,days,peopleCount) => forBusiness(id).getAvailableDates(id,services,date,professional,days,peopleCount),
     changeBooking: (id,businessId,actor,operation,input) => forBusiness(businessId).changeBooking(id,businessId,actor,operation,input),
     createHold: input => forBusiness(input.businessId).createHold(input), claimSlot: input => forBusiness(input.businessId).claimSlot(input),
     cancelBooking: async id => (await forBooking(id)).cancelBooking(id),
