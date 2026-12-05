@@ -25,6 +25,7 @@ export async function detailFixture({ handedness = 'right', platform = 'ios', st
   const surface = screenCloseSurface(native,ownership,guide);
   const api = evaluate('components/GoEntryDetails.tsx', { 'react-native': native, '@expo/vector-icons': { Feather: () => null },
     '@/contexts/LanguageContext': { useLanguage: () => ({ lang: 'es', t: k => k }) },
+    '../constants/colors': evaluate('constants/colors.ts'),
     '@/data/goEntryPresentation': evaluate('data/goEntryPresentation.ts'), '@/data/reservationCardPolicy': evaluate('data/reservationCardPolicy.ts'),
     '@/lib/calendarGestureOwnership': { calendarGestureOwnership: ownership },
     '@/lib/calendarCloseResponder': calendarCloseResponder,
