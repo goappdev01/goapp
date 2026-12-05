@@ -119,3 +119,7 @@ Verificación dirigida de esta continuación: TypeScript móvil correcto y 79 pr
 - spaceExperiences.ts versiona la configuración de los dos niveles y declara la audiencia ADMIN de la avanzada. Su futura publicación para clientes debe pasar por el registro central de módulos y permisos servidor; no hay una bandera local que amplíe permisos, editor de tarifas ni cobros.
 
 Verificación de las dos modalidades: TypeScript móvil y 80 pruebas dirigidas correctas. Incluyen 300 combinaciones geométricas, nueve casos iguales al commit original, selección de nivel, retorno desde los espacios compartidos y denegación/revalidación ADMIN. No se ejecutan reconstrucciones, migraciones ni escrituras sobre datos reales.
+
+## Recuperación de Metro 8089 · 05/12
+
+El proceso volvió a terminar con EMFILE al abrir three.module.js; otro intento anterior falló en el formateador de errores de HMR. La versión instalada lee fuentes y entradas BinaryFileStore mediante fs.promises, y recorre dependencias con Promise.all. Se acota la concurrencia de readFile/writeFile a 16 operaciones completas dentro del proceso Windows con RCT_METRO_PORT=8089. La instalación es idempotente, preserva argumentos y errores y no reintenta ni oculta fallos de disco. No cambia límites del sistema, permisos, dependencias, la API ni los demás Metros. Cuatro pruebas comprueban ráfagas de 1.000 operaciones, propagación de errores, identidad de buffers y exclusión de 8088/8090 y otras plataformas. La recuperación utiliza el arranque oficial, conservando rama y datos.
