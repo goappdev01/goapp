@@ -186,7 +186,7 @@ import { entryHeading, entryIdentity, entryIsReservation, entryMapsUrl, entryMes
 import { changeTask } from "@/lib/goTaskManagement";
 import { LandingPanelCommands } from "@/components/landing/LandingPanelCommands";
 import { compactLandingOrbit, landingOrbitSafeBounds, redistributeLandingLowerArc } from "@/components/landing/landingLowerArc";
-import { splitLandingAppointments, landingPanelFrames, landingActionPanelFrames, landingActionsBesideNote, landingScrollPanelSpace, placeLandingClose, landingCurrentEntry } from "@/components/landing/landingPanels";
+import { splitLandingAppointments, landingBellPanelFrames, landingPanelFrames, landingActionPanelFrames, landingActionsBesideNote, landingScrollPanelSpace, placeLandingClose, landingCurrentEntry } from "@/components/landing/landingPanels";
 import { fitLandingScale, landingPresetScale, landingDockBounds, landingContentFrame,
   landingContentWidth, landingActionGrid, landingContentBottom, clampLandingControlBottom, LANDING_SATELLITE_DEGREES, landingShoppingShortcut, landingFourthLevelSize, landingShoppingPreferred, fitLandingShoppingShortcut } from "@/components/landing/landingResponsiveLayout";
 import { LandingShoppingCart } from "@/components/landing/LandingShoppingCart";
@@ -14375,12 +14375,15 @@ function HomeScreenContent() {
   })();
   // Actual exterior shortcuts may extend above the main ring on narrow devices.
   // Raise only the existing information rows enough to clear those painted controls.
-  const landingDisplayPanels = landingActionPanelFrames(landingPanels,
-    compactLandingActive && !landingBaseFrame.virtual
-      ? Math.min(landingSelectorFloor ?? Infinity,...[landingSocialSlotRect,landingEspaciosRect,landingShoppingRect]
-        .filter((rect):rect is NonNullable<typeof rect>=>!!rect).map(rect=>rect.y-landingOffsetY-8))
-      : landingSelectorFloor,
-    !landingActionsSlot && landingHasActionSelector && (landingHasNext || landingHasChanges));
+  const landingDisplayPanels = (() => {
+    const panels=landingActionPanelFrames(landingPanels,landingSelectorFloor,
+      !landingActionsSlot && landingHasActionSelector && (landingHasNext || landingHasChanges));
+    const bell=compactLandingActive ? (compactLandingGeometry.obstacles.find(rect=>rect.key==='reminder') ?? compactLandingGeometry.obstacles.find(rect=>rect.key==='bell')) : null;
+    if(!bell)return panels;
+    return landingBellPanelFrames(panels,{bell,frame:landingFrame,screenHeight:screen.height,
+      keyboardHeight:kbHeight,safeTop:landingInformationInsets.top,offsetY:landingOffsetY,
+      controls:[...closeHeaderObstacles,...landingInformationControls,landingNavigationCloseRect]});
+  })();
   const qrBase = {
     company: { x: landingCenter.x + Math.cos(LANDING_SATELLITE_DEGREES.mas * Math.PI / 180) * microR - Math.max(44, microSz) / 2,
       y: landingCenter.y + landingOffsetY + Math.sin(LANDING_SATELLITE_DEGREES.mas * Math.PI / 180) * microR - Math.max(44, microSz) / 2,

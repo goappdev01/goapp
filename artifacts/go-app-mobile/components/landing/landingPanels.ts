@@ -102,7 +102,8 @@ export function landingScrollPanelSpace({ panel, frame, insets, titleBottom, con
   const x = panel.x + (frame.virtual ? frame.left : 0);
   const floor = panel.y + panel.height + (frame.virtual ? frame.top : 0) + offsetY;
   const obstacles = controls.filter(rect => rect.x < x + panel.width && rect.x + rect.width > x);
-  const safeTop = Math.max(insets.top + 4, titleBottom > 0 ? titleBottom + 4 : 0);
+  const safeTop = Math.max(insets.top + 4, titleBottom > 0 ? titleBottom + 4 : 0,
+    panel.y + (frame.virtual ? frame.top : 0) + offsetY);
   // The summary already excludes the header buttons horizontally; share that free lane.
   const top = Math.max(safeTop + (confirmationHeight > 0 ? confirmationHeight + confirmationGap : 0),
     ...obstacles.map(rect => rect.y + rect.height + 8));
@@ -131,4 +132,15 @@ export function landingActionsBesideNote(nodes: readonly (HumanityRect & {key:st
  // Stay beside NOTA, raising only enough to clear the neighbouring upper orbit.
  for(let lift=0;lift<=height/2;lift++){rect.y=note.y+(note.height-height)/2-lift;if(clear())return {...rect};}
  return null;
+}
+
+/** One lower anchor for all present/future upper panels. Inputs and frozen controls are never moved. */
+export function landingBellPanelFrames(panels: ReturnType<typeof landingPanelFrames>, {bell,frame,screenHeight,keyboardHeight=0,safeTop,controls=[],offsetY=0,gap=6}:{bell:HumanityRect;frame:LandingFrame;screenHeight:number;keyboardHeight?:number;safeTop:number;controls?:readonly HumanityRect[];offsetY?:number;gap?:number}) {
+ const originX=frame.virtual?frame.left:0,originY=(frame.virtual?frame.top:0)+offsetY;
+ const left=originX+panels.region.x,right=left+panels.region.width;
+ const floor=Math.min(bell.y-gap,screenHeight-Math.max(0,keyboardHeight)-gap,frame.virtual?originY+frame.height:Infinity);
+ const top=Math.max(safeTop,...controls.filter(r=>r.x<right&&r.x+r.width>left&&r.y<floor&&r.y+r.height>safeTop).map(r=>r.y+r.height+gap));
+ const commands={...panels.commands,y:floor-originY-panels.commands.height};
+ const region={...panels.region,y:top-originY,height:Math.max(0,commands.y-gap-(top-originY))};
+ return {commands,region,next:region,changes:region};
 }
