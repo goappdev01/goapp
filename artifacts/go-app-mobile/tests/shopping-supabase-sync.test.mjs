@@ -132,3 +132,12 @@ test('an authentication denial never opens the offline cache',async()=>{
     await assert.rejects(()=>sync(fixture.disk,fixture.model,denied).syncShopping(fixture.disk.scope,fixture.disk.active),/Sesión denegada/);
   }finally{fixture.disk.close();}
 });
+
+test('optional personal fields, original U.S. units and a finalized receipt survive the existing two-instance sync contract',async()=>{
+ const first=await shoppingFixture(),second=await h.diskFixture(),remote=remoteFixture();try{
+  await first.open();const p=await first.add('Documento compatible',{unit:'paquetes',measureQuantity:'1',measureUnit:'US gal',price:'2,50',pricePerPresentation:true,favorite:true});
+  await first.run({type:'preferences',value:{updatePrices:true,recommendations:false,measureSystem:'us'}});await first.run({type:'budget',value:{amount:50,currency:'EUR'}});await first.run({type:'bought',id:p.id,value:true});await first.run({type:'finish',confirmed:true,receipt:{amount:2.4,currency:'EUR'}});
+  await sync(first.disk,first.model,remote).syncShopping(first.disk.scope,first.disk.active);await sync(second,first.model,remote).syncShopping(second.scope,second.active);const a=first.disk.rows.find(r=>r.note?.shopping).note.shopping,b=second.rows.find(r=>r.note?.shopping).note.shopping;
+  assert.deepEqual(h.plain(b),h.plain(a));assert.equal(b.items[0].measureInput.unit,'US gal');assert.equal(b.items[0].packageUnit,'ml');assert.equal(b.purchases[0].receipt.amount,2.4);assert.equal(b.preferences.updatePrices,true);assert.equal(b.items[0].favorite,true);assert.equal(b.items[0].selected,false);
+ }finally{first.disk.close();second.close();}
+});
