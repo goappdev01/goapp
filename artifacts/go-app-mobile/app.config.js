@@ -16,14 +16,14 @@ module.exports = ({ config }) => {
   }
   const port = process.env.RCT_METRO_PORT;
   // The launcher may set a process-local Expo Go label without changing app identity.
-  const localName = (port === "8088" || port === "8089")
+  const localName = (port === "8088" || port === "8089" || port === "8090")
     ? process.env.GO_EXPO_DISPLAY_NAME?.trim()
     : undefined;
   if (localName) {
     return { ...config, name: localName };
   }
   const machine = EXPO_GO_MACHINES[hostname().toUpperCase()];
-  if (machine && (port === "8088" || port === "8089")) {
+  if (machine && (port === "8088" || port === "8089" || port === "8090")) {
     return { ...config, name: `GO APP ${port} ${machine}` };
   }
   const name = port === "8088"
