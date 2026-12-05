@@ -1,3 +1,4 @@
+import { FOOD_PICKUP_CATEGORIES } from "@workspace/api-zod";
 import type { FloorElementType } from "./floorPlan";
 /**
  * goSectorData.ts
@@ -56,6 +57,7 @@ export type Sector = {
 // Cambiar aquí → se propaga automáticamente a todas las pantallas.
 
 export const SECTORS: Sector[] = [
+  // Existing sector identities and order stay unchanged. Food is appended below.
   {
     id: "belleza", emoji: "💇", label: "Belleza", color: "#eab308", usesFloorPlan: true,
     desc: "Peluquerías, estética y bienestar personal",
@@ -177,6 +179,10 @@ export const SECTORS: Sector[] = [
     subs: [
       { id: "personalizado", emoji: "➕", name: "Configurar desde cero", desc: "Define tus propios espacios y servicios" },
     ],
+  },
+  { id: "alimentacion", emoji: "🛒", label: "Supermercados y alimentación", color: "#15803d", usesFloorPlan: false,
+    desc: "Encargos para recoger en comercios de alimentación",
+    subs: FOOD_PICKUP_CATEGORIES.map(c => ({ ...c, desc: "Encargos para recoger" })),
   },
 ];
 
