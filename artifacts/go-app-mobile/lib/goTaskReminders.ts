@@ -45,7 +45,8 @@ export function parseReminderCommand(text: string, today: string): ReminderComma
     || /^(?:avisame|recuerdame)\s+(?:\d|un[ao]?|dos|media)\b/.test(n);
   selector = selector.replace(/la que acabas de crear|la ultima tarea|esa tarea|esta tarea|la anterior/g, "")
     .replace(/\b(?:pon|ponme|anade|agrega|crea|cambia|modifica|actualiza|sustituye|elimina|borra|quita|suprime|cancela|consulta|muestra|ver|que|cual|cuando|tiene|tengo|hay|avisame|recuerdame|recordatorios?|avisos?|asociados?|a|antes|con|en|mi|mis|todas?|todos?|su|ese|esa|lo|el|una?|quiero|por favor|antelacion|y)\b/g, " ").replace(/\s+/g, " ").trim();
-  const selection = parseTaskCommand("Elimina la tarea " + selector, today)!;
+  const selection = parseTaskCommand("Elimina la tarea " + selector, today);
+  if (!selection) return null;
   const invalid = intervals.some(value => !validMinutes(value)) || /\b(?:despues|menos|negativ[oa])\b/.test(n);
   return {
     operation, query: selection.query, date: selection.selectorDate, contextual: contextual || (!selection.query && !selection.selectorDate && !selection.invalidSelector),
@@ -116,7 +117,8 @@ export function describeReminders(entry: GoEntry, reports: NativeReminderReport[
       || matching[0].at !== reminderDeliveryInstant(entry,minutes) || matching[0].at! <= Date.now()) return false;
     try {
       const signature: unknown = JSON.parse(matching[0].signature || "null");
-      return Array.isArray(signature) && signature.length === 4 && signature[0] === matching[0].at
+      return Array.isArray(signature) && (signature.length === 4 || signature.length === 6
+        && typeof signature[4] === "boolean" && ["standard", "high"].includes(signature[5])) && signature[0] === matching[0].at
         && signature[1] === Intl.DateTimeFormat().resolvedOptions().timeZone && signature[2] === (entry.notes || "Tarea")
         && typeof signature[3] === "boolean" && (entry.reminderSound !== false || signature[3] === false);
     } catch { return false; }
@@ -160,7 +162,7 @@ export async function changeReminder(command: ReminderCommand, expected: Reminde
         : current.reminderSilencedByRemoval ? { notificationsEnabled: true, reminderSilencedByRemoval: undefined } : {}),
     };
     return { entries: rows.map(row => row.id === entry.id ? entry : row), result: entry };
-  });
+  }, () => { if (!active()) throw Error("El contexto ha cambiado. Vuelve a solicitar el aviso."); });
   await assertReminderScope(scope, active);
   return saved;
 }

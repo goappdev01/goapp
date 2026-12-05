@@ -68,9 +68,9 @@ test('swipe owns its contact: right selects once, left and trash share safe remo
   await f.open();const milk=await f.add('Leche');ui=await shoppingUI(f);
   const row=()=>ui.gestures.get('shopping-item-'+milk.id+'-swipe').pan;
   assert.deepEqual(Array.from(row().failOffsetYValue),[-15,15]);
-  await ui.run(()=>{const g=row();g.onBeginHandler();g.onStartHandler();g.onEndHandler({translationX:85,velocityX:0},true);g.onFinalizeHandler({},true);});await ui.idle();assert.equal(f.doc().items[0].bought,true);
-  await ui.tap('shopping-bought-'+milk.id);assert.equal(f.doc().items[0].bought,true,'residual release cannot toggle the check');
-  await ui.run(()=>row().onBeginHandler());await ui.tap('shopping-bought-'+milk.id);assert.equal(f.doc().items[0].bought,false,'next physical touch works');
+  await ui.run(()=>{const g=row();g.onBeginHandler();g.onStartHandler();g.onEndHandler({translationX:85,velocityX:0},true);g.onFinalizeHandler({},true);});await ui.idle();assert.equal(f.doc().items[0].selected,true);assert.equal(f.doc().items[0].bought,false);
+  await ui.tap('shopping-bought-'+milk.id);assert.equal(f.doc().items[0].bought,false,'residual release cannot toggle the check');
+  await ui.run(()=>row().onBeginHandler());await ui.tap('shopping-bought-'+milk.id);assert.equal(f.doc().items[0].bought,true,'next physical touch works');
   await ui.run(()=>{const g=row();g.onBeginHandler();g.onStartHandler();g.onEndHandler({translationX:-85,velocityX:0},true);g.onFinalizeHandler({},true);});assert.equal(ui.alerts.length,1);
   await ui.run(()=>ui.alerts.at(-1).buttons[0].onPress?.());assert.equal(f.doc().items[0].selected,true);
   await ui.run(()=>row().onBeginHandler());await ui.tap('shopping-trash-'+milk.id);await ui.run(()=>ui.alerts.at(-1).buttons.find(b=>b.text==='RETIRAR').onPress());await ui.idle();

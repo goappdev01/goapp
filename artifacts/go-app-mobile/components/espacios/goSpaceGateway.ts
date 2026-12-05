@@ -1,3 +1,5 @@
+import { notifySpaceIncidentUpdate, subscribeSpaceIncidentUpdates } from './spaceIncidentUpdates';
+export { subscribeSpaceIncidentUpdates };
 import { supabaseApiRequest } from "@/data/booking";
 import * as FileSystem from "expo-file-system/legacy";
 import { captureAuthIdentity, ensureAuthSession, getAuthApiBase, isAuthIdentityCurrent } from "@/lib/authSession";
@@ -143,13 +145,15 @@ export async function saveModelIncident(userId: string, spaceId: string,
       && item.versionId === record.spatialAnchor.versionId && item.modelVersion === record.anchor.modelVersion
       && item.homeId === record.anchor.homeId);
     if (!model) throw Error('No se pudo verificar el modelo y los permisos del espacio. El borrador se conserva.');
-    return localModelIncidents.put(userId, spaceId, record, expectedRevision, requestId);
+    const saved = await localModelIncidents.put(userId, spaceId, record, expectedRevision, requestId);
+    notifySpaceIncidentUpdate({ userId, spaceId, incident: saved }); return saved;
   }
   const result = await checked<{ incident: HostedModelIncident }>(userId,
     `/${spaceId}/incidents/${encodeURIComponent(record.id)}`, { method: "PUT",
       body: JSON.stringify({ expectedRevision, requestId, record }) });
   if (result.incident?.id !== record.id || result.incident.space_id !== spaceId)
     throw Error("No se confirmó la incidencia espacial.");
+  notifySpaceIncidentUpdate({ userId, spaceId, incident: result.incident });
   return result.incident;
 }
 
@@ -276,6 +280,7 @@ export async function putHostedIncident(userId: string, spaceId: string, inciden
   if (result.incident?.id !== incident.id || result.incident.space_id !== spaceId
     || result.incident.record?.id !== incident.id || !Number.isSafeInteger(result.incident.revision))
     throw Error("No se pudo confirmar la incidencia alojada.");
+  notifySpaceIncidentUpdate({ userId, spaceId, incident: result.incident });
   return result.incident;
 }
 

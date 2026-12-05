@@ -4,6 +4,7 @@ import * as Clipboard from "expo-clipboard";
 import type { BoardCard } from "@workspace/api-zod";
 import { reminderTaskInstant } from "@/lib/goTaskReminders";
 import type { GoEntry } from "@/components/AgendaOperativa";
+import { BoardInstructionReview } from "./BoardInstructionReview";
 export function BoardTaskExtras({ card, owner, onChange, uuid }: { card: BoardCard; owner: string; onChange: (card: BoardCard) => void; uuid: () => string }) {
   const [instructions,setInstructions]=useState(""),[notice,setNotice]=useState("");
   const [result,setResult]=useState(""),[commit,setCommit]=useState("");
@@ -33,7 +34,9 @@ export function BoardTaskExtras({ card, owner, onChange, uuid }: { card: BoardCa
       {field("Nueva versión de instrucciones",instructions,setInstructions,true)}
       {button("Guardar versión en la ficha",()=>{if(!instructions.trim())return;onChange({...card,development:{...development,versions:[...development.versions,{id:uuid(),instructions:instructions.trim(),author:owner,at:Date.now()}]}});setInstructions("");})}
       {development.versions.map((version,i)=><View key={version.id} style={{gap:6}}><Text style={{color:"#bdcbe1"}}>Versión {i+1} · {new Date(version.at).toLocaleString()}</Text><Text selectable style={{color:"#fff"}}>{version.instructions}</Text>
-        {button("Copiar versión "+(i+1),()=>{void Clipboard.setStringAsync(version.instructions).then(()=>setNotice("Copiada al portapapeles; no enviada ni ejecutada.")).catch(()=>setNotice("No se pudo copiar."));})}</View>)}
+        {button("Copiar versión "+(i+1),()=>{void Clipboard.setStringAsync(version.instructions).then(()=>setNotice("Copiada al portapapeles; no enviada ni ejecutada.")).catch(()=>setNotice("No se pudo copiar."));})}
+        <BoardInstructionReview owner={owner} instructions={version.instructions} />
+      </View>)}
       {!!development.versions.length&&<>
         {field("Resultado manual (no confirma envío ni ejecución desde GO)",result,setResult,true)}
         {field("Commit de referencia (opcional)",commit,setCommit)}

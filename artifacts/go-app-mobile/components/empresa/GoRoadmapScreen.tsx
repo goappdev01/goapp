@@ -125,6 +125,7 @@ const ROADMAP_LABEL_EN: Record<string, string> = {
   actividades:     "Activities",
   eventos:         "Events",
   compras:         "Shopping",
+  go_calculator:   "GO Calculator",
   otro:            "Other",
   compartirS:      "Share",
   tengoQuieroS:    "Have / Want",
@@ -294,6 +295,7 @@ const ROADMAP_DESC_EN: Record<string, string> = {
   actividades:     "Leisure and cultural activities.",
   eventos:         "Discover and attend events.",
   compras:         "Shopping in local stores.",
+  go_calculator:   "Existing on-device GoCalculator engine. Module validation pending; not commercially enabled.",
   otro:            "Open category.",
   compartirS:      "Cross-cutting engine — share resources.",
   tengoQuieroS:    "Cross-cutting engine — exchange of needs.",
@@ -405,6 +407,7 @@ const ROOT_INFO_EN: Record<string, string> = {
 };
 
 const MODULE_INFO_EN: Record<string, string> = {
+  go_calculator: ROADMAP_DESC_EN.go_calculator,
   // GO HUMANITY (H1–H12)
   vulnerabilidad:
     "Vulnerabilidad groups the systems designed to detect real human needs and connect problems with possible solutions.\n\nIt includes areas such as GO Observatory, homeless people, hunger and other situations of risk or exclusion.\n\nIts goal is to improve the ability to observe, prioritise and coordinate help in an ethical and protected way.",
@@ -1113,7 +1116,17 @@ function nodeDesc(node: RoadmapNode, lang: string): string {
 }
 
 // ─── ÁRBOL COMPLETO ──────────────────────────────────────────────────────────
-const ROADMAP_TREE = GO_ROADMAP_TREE;
+// ADMIN-only informational reference. Do not change the canonical tree used by Boards/API.
+// Zero keeps the existing Pending state: available arithmetic is not acceptance of a commercial module.
+const ROADMAP_TREE: RoadmapNode[] = flattenNodes(GO_ROADMAP_TREE).some(node => node.key === "go_calculator")
+  ? GO_ROADMAP_TREE
+  : GO_ROADMAP_TREE.map(node => node.key !== "social" ? node : {
+      ...node,
+      children: [...(node.children ?? []), {
+        key: "go_calculator", emoji: "🧮", label: "Calculadora GO", color: node.color, progress: 0,
+        desc: "Motor local GoCalculator existente. Módulo pendiente de validación integral; sin habilitación comercial.",
+      }],
+    });
 
 const CHIPS_VISIBLE = 3;
 

@@ -27,6 +27,8 @@ import { GUIDANCE_NAMES, GUIDANCE_NAMES_EN } from "../../utils/guidance";
 import { COUNTRY_CONFIGS, MARKET_STORAGE_KEY, REGION_STORAGE_KEY, type Market } from "../../utils/countryConfig";
 import { GoAlertsSettings } from "@/components/perfil/GoAlertsSettings";
 import {GoAiPreferences} from "@/components/booking-assistant/GoAiPreferences";
+import { GoPressable } from "@/components/ui/GoPressable";
+import type { useKaiListening } from "@/hooks/useKaiListening";
 
 const GO_GOLD = "#C8A037";
 const BLUE    = "#4A80BD";
@@ -41,6 +43,8 @@ interface HerramientasPanelProps {
   landingVariantControls?: React.ReactNode;
   visible: boolean;
   onClose: () => void;
+  onDismiss?: () => void;
+  kaiListening?: ReturnType<typeof useKaiListening>;
   handedness: "left" | "right";
   toggleHandedness: () => void;
   uiScale: "compacto" | "estandar" | "grande";
@@ -67,7 +71,7 @@ interface HerramientasPanelProps {
 }
 
 export function HerramientasPanel({
-  visible, onClose, landingVariantControls, listTools, embedded=false,
+  visible, onClose, onDismiss, kaiListening, landingVariantControls, listTools, embedded=false,
   handedness, toggleHandedness,
   uiScale, setUiScale,
   shakeAiEnabled, setShakeAiEnabled,
@@ -509,6 +513,33 @@ export function HerramientasPanel({
             )}
           </View>
 
+          {kaiListening && <View style={[s.card, kaiListening.enabled && s.cardGold]}>
+            <View style={s.rowHeader}>
+              <View style={s.rowIconWrap}><Feather name="mic" size={13} color={BLUE} /></View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.rowTitle}>Kai escucha</Text>
+                <Text style={s.rowSub}>{kaiListening.unavailable ?? "Prueba local de hasta 10 segundos en Herramientas."}</Text>
+              </View>
+              <GoPressable accessibilityRole="switch" accessibilityLabel="Kai escucha"
+                accessibilityState={{ checked: kaiListening.enabled }}
+                disabled={!kaiListening.available} onPress={kaiListening.toggle}
+                style={{ minWidth: 48, minHeight: 44, alignItems: "center", justifyContent: "center" }}>
+                <View style={[s.toggleSwitch, kaiListening.enabled && s.toggleSwitchGold]}>
+                  <View style={[s.toggleThumb, { alignSelf: kaiListening.enabled ? "flex-end" : "flex-start" }]} />
+                </View>
+              </GoPressable>
+            </View>
+            {kaiListening.enabled && <GoPressable key={kaiListening.phase === "idle" ? "start" : "stop"} accessibilityRole="button"
+              onPress={kaiListening.phase === "idle" ? kaiListening.start : kaiListening.stop}
+              style={[s.subBtn, { marginTop: 10, paddingVertical: 12, minHeight: 44 }]}>
+              <Text style={s.subBtnTxt}>{kaiListening.phase === "idle" ? "Iniciar prueba de escucha" : "Detener escucha"}</Text>
+            </GoPressable>}
+            {kaiListening.phase !== "idle" && <Text accessibilityLiveRegion="polite" style={s.hintTxt}>
+              {kaiListening.phase === "listening" ? "Micrófono activo. Di «Kai»." : "Preparando el micrófono…"}
+            </Text>}
+            {kaiListening.status && <Text accessibilityRole="alert" style={s.hintTxt}>{kaiListening.status}</Text>}
+          </View>}
+
           {/* Automatización / Calendario */}
           <View style={s.card}>
             <View style={s.rowHeader}>
@@ -610,7 +641,7 @@ export function HerramientasPanel({
     </>);
   // Listados already owns the native presenter; keep its tools in that same host.
   return embedded ? <View testID="listados-tools-layer" style={{flex:1}}>{content}</View> : (
-    <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>{content}</Modal>
+    <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose} onDismiss={onDismiss}>{content}</Modal>
   );
 }
 

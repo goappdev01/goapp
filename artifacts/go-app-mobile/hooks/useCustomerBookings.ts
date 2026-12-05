@@ -35,6 +35,17 @@ export function useCustomerBookings(repository: DemoBookingRepository | undefine
                 setState({ entries: [], bookings: [], ownerId: null, loading: false, error: "" });
                 return;
             }
+            // Publish the same durable records to Calendar and Landing before a remote refresh.
+            // A different company's unavailable endpoint must not hide an acknowledged reservation.
+            if (repository?.getPersistedBookings) {
+                const saved = repository.getPersistedBookings(userId);
+                const entries = repository.getCustomerEntries().filter(entry => saved.some(b => b.id === entry.bookingId && b.customerId === userId))
+                    .map(entry => ({ ...entry, customerBooking: true as const, bookingId: String(entry.bookingId), ownerUserId: userId }));
+                const verifiedUser = await getAuthenticatedUserId();
+                if (!current() || verifiedUser !== userId) return;
+                setPublishedSource(repository);
+                setState({ entries, bookings: saved, ownerId: userId, loading: true, error: "" });
+            }
             const bookings = await (repository ? repository.getMyBookings(userId) : getLiveCustomerBookings());
             if (repository) {
                 const entries = repository.getCustomerEntries().filter(entry => bookings.some(b => b.id === (entry as GoEntryWithBooking).bookingId && b.customerId === userId)).map(entry => ({ ...entry, customerBooking: true as const, bookingId: (entry as GoEntryWithBooking).bookingId, ownerUserId: userId }));

@@ -4,9 +4,9 @@ import type { TaskScope } from "./goTaskReminders";
 import { assertTaskUser } from "./goTaskAccess";
 import { readGoLog } from "./goLogStore";
 import { buildNoteEntry, isNoteEntry, noteDraft, noteInScope } from "./unifiedNotes";
-import { applyShoppingOperation, emptyShopping, legacyShoppingCandidates, shoppingEditor, shoppingId, shoppingName, sameShoppingPresentation, suggestShoppingCategory, validateShopping, type ShoppingOperation } from "./shoppingNote";
+import { applyShoppingOperation, emptyShopping, legacyShoppingCandidates, shoppingEditor, shoppingId, shoppingName, sameShoppingPresentation, suggestShoppingCategory, validateShopping, type ShoppingOperation, type ShoppingDocument } from "./shoppingNote";
 import { readShoppingRecoveryHistory, applyShoppingRecovery, selectShoppingList, syncShopping, updateShoppingLog, inspectShopping } from "./shoppingSync";
-import type { ShoppingRecoveryReview, ShoppingRecoveryChoices } from "./shoppingRecovery";
+import { sameShoppingValue, type ShoppingRecoveryReview, type ShoppingRecoveryChoices } from "./shoppingRecovery";
 
 export const shoppingNoteId=(scope:TaskScope)=>"shopping_note:"+encodeURIComponent(scope.userId)+":"+encodeURIComponent(scope.context);
 const activeListKey=(scope:TaskScope)=>shoppingNoteId(scope)+":active_list";
@@ -82,49 +82,72 @@ export async function restoreShoppingNote(scope:TaskScope,active:()=>boolean,not
   });
   const saved=await verified(entry,undefined,scope,active);await selectShoppingList(scope,active,saved.id);return saved;
 }
+function applyListOperation(rows:GoEntry[],scope:TaskScope,previous:GoEntry,op:ShoppingOperation){
+  const old=previous.note!.shopping!;let shopping;
+  if(op.type==="saveItem"&&op.draft.catalogOnly&&!op.draft.expectedRevision){
+    const d=op.draft;const duplicate=rows.filter(row=>noteInScope(row,scope)&&row.note?.shopping).flatMap(row=>row.note!.shopping!.items).find(i=>i.id!==d.id&&!i.catalogHidden&&i.category===d.category&&shoppingName(i.name)===shoppingName(d.name)&&shoppingName(i.brand??"")===shoppingName(d.brand)&&shoppingName(i.format??"")===shoppingName(d.format)&&shoppingName(i.variety??"")===shoppingName(d.variety??"")&&i.unit===d.unit);
+    if(duplicate)throw Error("Este producto ya está en tu catálogo. Selecciónalo o edita su ficha, sin duplicarlo.");
+  }
+  if(old.operations.includes(op.operationId))return {entries:rows,result:previous};
+  if(op.type==="command"&&previous.note!.revision!==op.revision)throw Error("La lista cambió. Revisa los productos y vuelve a enviar la orden.");
+  if(op.type==="importLegacy"){
+    if(op.confirmed!==true||!op.names.length)throw Error("Selecciona y confirma los productos a incorporar.");
+    const source=rows.find(row=>row.id===op.sourceId&&isNoteEntry(row)&&noteInScope(row,scope)&&!row.deleted&&row.estado!=="rechazado"&&!row.note?.shopping);
+    if(!source)throw Error("La nota antigua ya no está disponible en esta cuenta.");
+    const candidates=legacyShoppingCandidates(source.note?.content??source.detail??"");
+    if(op.names.some(name=>!candidates.includes(name)))throw Error("La nota antigua cambió. Revisa su contenido antes de incorporar.");
+    shopping=old;
+    for(const [index,name] of op.names.entries()){
+      if(shopping.items.some(i=>shoppingName(i.name)===shoppingName(name)))continue;
+      const draft={...shoppingEditor(),name,category:suggestShoppingCategory(name,shopping)};
+      shopping=applyShoppingOperation(shopping,{type:"saveItem",operationId:op.operationId+":"+index,draft});
+    }
+    shopping={...shopping,operations:[...shopping.operations,op.operationId].slice(-200)};
+  }else if(op.type==="addCatalog"&&op.products.some(p=>p.sourceListId)||op.type==="favorite"&&"product" in op&&op.product.sourceListId){
+    const prepared:typeof old=JSON.parse(JSON.stringify(old));
+    const products=(op.type==="addCatalog"?op.products:[op.product]).map(product=>{
+      if(!product.sourceListId)return product;
+      const source=rows.find(row=>row.id===product.sourceListId&&noteInScope(row,scope)&&row.note?.shopping);
+      if(!source||rows.filter(row=>row.id===product.sourceListId).length!==1)throw Error("El catálogo no pertenece a esta cuenta o contexto.");validateShopping(source.note!.shopping!);
+      const item=source.note!.shopping!.items.find(item=>item.id===product.id);
+      if(!item||item.catalogHidden||item.name!==product.name||item.category!==product.category)throw Error("El producto personalizado cambió. Revisa el catálogo.");
+      const equivalent=prepared.items.find(i=>sameShoppingPresentation(i,item));
+      if(equivalent)return {...product,id:equivalent.id};
+      prepared.items.push({...JSON.parse(JSON.stringify(item)),selected:false,bought:false,order:Math.max(-1,...prepared.items.map(i=>i.order))+1});
+      return product;
+    });
+    shopping=applyShoppingOperation(prepared,op.type==="addCatalog"?{...op,products}:{...op,product:products[0]});
+  }else shopping=applyShoppingOperation(old,op);
+  const next={...previous,note:{...previous.note!,revision:previous.note!.revision+1,operationId:op.operationId,shopping}};
+  return {entries:rows.map(row=>row.id===next.id?next:row),result:next};
+}
 export async function runShoppingOperation(scope:TaskScope,active:()=>boolean,op:ShoppingOperation,listId?:string):Promise<GoEntry>{
   await check(scope,active);
   const entry=await updateShoppingLog(scope,active,async rows=>{
     await check(scope,active);const catalogWrite=op.type==="catalogVisibility"||(op.type==="saveItem"||op.type==="draft")&&op.draft?.catalogOnly===true;
     if(catalogWrite&&listId&&rows.filter(row=>row.id===listId).length!==1)throw Error("La lista del catálogo cambió o está duplicada. Se conserva sin modificar.");
     const previous=catalogWrite&&listId?rows.find(row=>row.id===listId&&noteInScope(row,scope)&&row.note?.shopping):canonical(rows,scope,listId);if(previous)validateShopping(previous.note!.shopping!);if(!previous)throw Error("Abre COMPRAS antes de añadir productos.");
-    const old=previous.note!.shopping!;let shopping;
-    if(op.type==="saveItem"&&op.draft.catalogOnly&&!op.draft.expectedRevision){
-      const d=op.draft;const duplicate=rows.filter(row=>noteInScope(row,scope)&&row.note?.shopping).flatMap(row=>row.note!.shopping!.items).find(i=>i.id!==d.id&&!i.catalogHidden&&i.category===d.category&&shoppingName(i.name)===shoppingName(d.name)&&shoppingName(i.brand??"")===shoppingName(d.brand)&&shoppingName(i.format??"")===shoppingName(d.format)&&shoppingName(i.variety??"")===shoppingName(d.variety??"")&&i.unit===d.unit);
-      if(duplicate)throw Error("Este producto ya está en tu catálogo. Selecciónalo o edita su ficha, sin duplicarlo.");
+    if(op.type==="tesoDraft"&&scope.context.includes("BUSINESS"))throw Error("Las empresas solo pueden consultar valoraciones.");
+    let changed=applyListOperation(rows,scope,previous,op);
+    if(op.type==="preferences"){
+      for(const row of rows.filter(row=>row.id!==previous.id&&!row.deleted&&row.estado!=="rechazado"&&noteInScope(row,scope)&&row.note?.shopping))changed={...applyListOperation(changed.entries,scope,row,op),result:changed.result};
     }
-    if(old.operations.includes(op.operationId))return {entries:rows,result:previous};
-    if(op.type==="command"&&previous.note!.revision!==op.revision)throw Error("La lista cambió. Revisa los productos y vuelve a enviar la orden.");
-    if(op.type==="importLegacy"){
-      if(op.confirmed!==true||!op.names.length)throw Error("Selecciona y confirma los productos a incorporar.");
-      const source=rows.find(row=>row.id===op.sourceId&&isNoteEntry(row)&&noteInScope(row,scope)&&!row.deleted&&row.estado!=="rechazado"&&!row.note?.shopping);
-      if(!source)throw Error("La nota antigua ya no está disponible en esta cuenta.");
-      const candidates=legacyShoppingCandidates(source.note?.content??source.detail??"");
-      if(op.names.some(name=>!candidates.includes(name)))throw Error("La nota antigua cambió. Revisa su contenido antes de incorporar.");
-      shopping=old;
-      for(const [index,name] of op.names.entries()){
-        if(shopping.items.some(i=>shoppingName(i.name)===shoppingName(name)))continue;
-        const draft={...shoppingEditor(),name,category:suggestShoppingCategory(name,shopping)};
-        shopping=applyShoppingOperation(shopping,{type:"saveItem",operationId:op.operationId+":"+index,draft});
+    if(op.type==="price"||op.type==="saveItem"){
+      const updates=changed.result.note!.shopping!.items.flatMap(item=>{const before=previous.note!.shopping!.items.find(i=>i.id===item.id);const prices=item.prices.filter(p=>!before?.prices.some(old=>old.id===p.id));return prices.length?[{item,prices}]:[];});
+      if(updates.length)changed={...changed,entries:changed.entries.map(row=>{
+        if(row.id===previous.id||row.deleted||row.estado==="rechazado"||!noteInScope(row,scope)||!row.note?.shopping)return row;
+        const shopping=JSON.parse(JSON.stringify(row.note.shopping)) as ShoppingDocument;let appended=false;
+        for(const target of shopping.items)for(const update of updates)if(sameShoppingPresentation(target,update.item))for(const price of update.prices){const existing=target.prices.find(p=>p.id===price.id);if(existing&&!sameShoppingValue(existing,price))throw Error("Esta observación de precio tiene dos versiones. Se conservan para revisión.");if(!existing){target.prices.push(JSON.parse(JSON.stringify(price)));appended=true;}}
+        if(!appended)return row;shopping.operations=[...shopping.operations,op.operationId+":priceHistory"].slice(-200);validateShopping(shopping);return {...row,note:{...row.note,revision:row.note.revision+1,shopping}};
+      })};
+    }
+    if(op.type==="favorite"){
+      const target=changed.result.note!.shopping!.items.find(i=>"id" in op?i.id===op.id:i.id===op.product.id||i.name===op.product.name&&i.category===op.product.category);
+      if(target)for(const row of changed.entries.filter(row=>row.id!==previous.id&&!row.deleted&&row.estado!=="rechazado"&&noteInScope(row,scope)&&row.note?.shopping)){
+        let copy=row;for(const item of row.note!.shopping!.items.filter(i=>sameShoppingPresentation(i,target))){const value=applyListOperation(changed.entries,scope,copy,{type:"favorite",id:item.id,value:op.value,operationId:op.operationId+":favorite:"+item.id});changed={entries:value.entries,result:changed.result};copy=value.result;}
       }
-      shopping={...shopping,operations:[...shopping.operations,op.operationId].slice(-200)};
-    }else if(op.type==="addCatalog"&&op.products.some(p=>p.sourceListId)||op.type==="favorite"&&"product" in op&&op.product.sourceListId){
-      const prepared:typeof old=JSON.parse(JSON.stringify(old));
-      const products=(op.type==="addCatalog"?op.products:[op.product]).map(product=>{
-        if(!product.sourceListId)return product;
-        const source=rows.find(row=>row.id===product.sourceListId&&noteInScope(row,scope)&&row.note?.shopping);
-        if(!source||rows.filter(row=>row.id===product.sourceListId).length!==1)throw Error("El catálogo no pertenece a esta cuenta o contexto.");validateShopping(source.note!.shopping!);
-        const item=source.note!.shopping!.items.find(item=>item.id===product.id);
-        if(!item||item.catalogHidden||item.name!==product.name||item.category!==product.category)throw Error("El producto personalizado cambió. Revisa el catálogo.");
-        const equivalent=prepared.items.find(i=>sameShoppingPresentation(i,item));
-        if(equivalent)return {...product,id:equivalent.id};
-        prepared.items.push({...JSON.parse(JSON.stringify(item)),selected:false,bought:false,order:Math.max(-1,...prepared.items.map(i=>i.order))+1});
-        return product;
-      });
-      shopping=applyShoppingOperation(prepared,op.type==="addCatalog"?{...op,products}:{...op,product:products[0]});
-    }else shopping=applyShoppingOperation(old,op);
-    const next={...previous,note:{...previous.note!,revision:previous.note!.revision+1,operationId:op.operationId,shopping}};
-    return {entries:rows.map(row=>row.id===next.id?next:row),result:next};
+    }
+    return changed;
   });
   return verified(entry,op.operationId,scope,active);
 }
@@ -139,16 +162,31 @@ export async function listShoppingLists(scope:TaskScope,active:()=>boolean):Prom
   for(const row of lists)validateShopping(row.note!.shopping!);
   return lists;
 }
-export async function createShoppingList(scope:TaskScope,active:()=>boolean,name:string):Promise<GoEntry>{
+export type ShoppingListCreation = {id:string;operation:Extract<ShoppingOperation,{type:"addCatalog"}>};
+export async function createShoppingList(scope:TaskScope,active:()=>boolean,name:string,options?:ShoppingListCreation|{favorite?:boolean;unique?:boolean}):Promise<GoEntry>{
+  const creation=options&&"operation" in options?options:undefined;
+  const preferencesOptions=options&&! ("operation" in options)?options:undefined;
   await check(scope,active);if(!name.trim())throw Error("Escribe un nombre para la lista.");
   const entry=await updateShoppingLog(scope,active,async rows=>{
     await check(scope,active);
-    const draft={...noteDraft(),title:name.trim(),content:"Lista personal de compra",destination:"pending" as const};
+    if(preferencesOptions?.unique&&rows.some(row=>noteInScope(row,scope)&&row.note?.shopping&&!row.deleted&&row.estado!=="rechazado"&&shoppingName(row.note.title)===shoppingName(name)))throw Error("Ya existe una lista activa con ese nombre.");
+    if(creation){
+      if(!creation.id||!creation.operation.operationId||creation.operation.type!=="addCatalog")throw Error("No se pudo identificar el guardado de la lista.");
+      const existing=rows.find(row=>row.id===creation.id);
+      if(existing){
+        const owned=canonical(rows,scope,creation.id);
+        if(!owned||owned.note!.title!==name.trim()||!owned.note!.shopping!.operations.includes(creation.operation.operationId))throw Error("El identificador ya pertenece a otra lista. Se conserva sin modificar.");
+        return {entries:rows,result:owned};
+      }
+    }
+    const draft={...noteDraft(),...(creation?{id:creation.id}:{}),title:name.trim(),content:"Lista personal de compra",destination:"pending" as const};
     if(rows.some(row=>row.id===draft.id))throw Error("El identificador de la lista ya existe.");
-    const created=buildNoteEntry(draft,scope);created.note!.shopping=emptyShopping();
-    return {entries:[created,...rows],result:created};
+    const created=buildNoteEntry(draft,scope);created.note!.shopping={...emptyShopping(),...(preferencesOptions?.favorite?{favorite:true}:{})};
+    const preferences=rows.find(row=>noteInScope(row,scope)&&!row.deleted&&row.note?.shopping?.preferences)?.note?.shopping?.preferences;
+    if(preferences)created.note!.shopping.preferences={...preferences};
+    return creation?applyListOperation([created,...rows],scope,created,creation.operation):{entries:[created,...rows],result:created};
   });
-  const saved=await verified(entry,undefined,scope,active);await selectShoppingList(scope,active,saved.id);return saved;
+  const saved=await verified(entry,creation?.operation.operationId,scope,active);await selectShoppingList(scope,active,saved.id);return saved;
 }
 export async function renameShoppingList(scope:TaskScope,active:()=>boolean,listId:string,name:string):Promise<GoEntry>{
   await check(scope,active);if(!name.trim())throw Error("Escribe un nombre para la lista.");

@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, PanResponder, Text, TouchableOpacity, View } from "react-native";
+import { AccessibilityInfo, PanResponder, Text, View } from "react-native";
+import { GoPressable } from "@/components/ui/GoPressable";
 
 type Props={name:string;art:string;status:string;checked?:boolean;disabled?:boolean;favorite?:boolean;favoriteDisabled?:boolean;
-  quantity?:number;onStepQuantity?:(direction:-1|1)=>void;onToggleFavorite?:()=>void;onChoose:()=>void;testID:string};
+  quantity?:number;onStepQuantity?:(direction:-1|1)=>void;onToggleFavorite?:()=>void|Promise<unknown>;onChoose:()=>void;testID:string};
 
 export function ShoppingCatalogChoice({name,art,status,checked=false,disabled=false,favorite=false,favoriteDisabled=false,quantity,onStepQuantity,onToggleFavorite,onChoose,testID}:Props){
   const latest=useRef({onChoose,disabled,consumed:false,childContact:false});latest.current={...latest.current,onChoose,disabled};
@@ -27,20 +28,20 @@ export function ShoppingCatalogChoice({name,art,status,checked=false,disabled=fa
   return <View testID={testID+"-swipe"} {...gesture.panHandlers} onTouchStart={()=>{latest.current.consumed=false;latest.current.childContact=false;}}>
     <View style={{minHeight:48,paddingHorizontal:9,paddingVertical:3,backgroundColor:highlight?"#d6f3df":checked?"#f1fbf4":"#fff",borderRadius:12,borderWidth:1,borderColor:checked?"#63ba81":"#dce7f2"}}>
       <View style={{minHeight:44,flexDirection:"row",alignItems:"center",gap:5}}>
-        <TouchableOpacity testID={testID} accessibilityRole="checkbox" accessibilityState={{checked,disabled}} disabled={disabled} accessibilityLabel={name+", "+status+(hasQuantity?", cantidad "+quantity:"")}
+        <GoPressable testID={testID} accessibilityRole="checkbox" accessibilityState={{checked,disabled}} disabled={disabled} accessibilityLabel={name+", "+status+(hasQuantity?", cantidad "+quantity:"")}
           onPressIn={()=>{latest.current.childContact=false;}} onPress={choose} style={{flex:1,minWidth:0,minHeight:44,flexDirection:"row",alignItems:"center",gap:7}}>
           <Text style={{fontSize:23,width:31,textAlign:"center"}}>{art}</Text>
           <Text style={{flex:1,minWidth:0,fontSize:15,fontWeight:"600",color:"#17365f"}}>{name}</Text>
-        </TouchableOpacity>
-        {!!onToggleFavorite&&<View onTouchStart={()=>{latest.current.childContact=true;}}><TouchableOpacity testID={testID+"-favorite"} accessibilityRole="checkbox" accessibilityLabel={"Favorito: "+name} accessibilityState={{checked:favorite,disabled:favoriteDisabled}} disabled={favoriteDisabled}
-          onPressIn={()=>{latest.current.childContact=true;}} onPress={()=>{if(!latest.current.consumed)onToggleFavorite();}} style={{width:44,minHeight:44,alignItems:"center",justifyContent:"center"}}><Text allowFontScaling={false} style={{fontSize:26,color:"#FFD600",textShadowColor:"#A66D00",textShadowOffset:{width:0,height:0},textShadowRadius:1}}>{favorite?"★":"☆"}</Text></TouchableOpacity></View>}
-        <TouchableOpacity testID={testID+"-select"} accessible={false} disabled={disabled} onPressIn={()=>{latest.current.childContact=false;}} onPress={choose} style={{minHeight:44,justifyContent:"center"}}><Text style={{fontSize:12,fontWeight:"700",color:checked?"#137b3a":"#1872b5"}}>{checked?"✓ ":"☐ "}{status}</Text></TouchableOpacity>
+        </GoPressable>
+        {!!onToggleFavorite&&<View onTouchStart={()=>{latest.current.childContact=true;}}><GoPressable testID={testID+"-favorite"} accessibilityRole="checkbox" accessibilityLabel={"Favorito: "+name} accessibilityState={{checked:favorite,disabled:favoriteDisabled}} disabled={favoriteDisabled}
+          onPressIn={()=>{latest.current.childContact=true;}} onPress={()=>{if(!latest.current.consumed)return onToggleFavorite();}} style={{width:44,minHeight:44,alignItems:"center",justifyContent:"center"}}><Text allowFontScaling={false} style={{fontSize:26,color:"#FFD600",textShadowColor:"#A66D00",textShadowOffset:{width:0,height:0},textShadowRadius:1}}>{favorite?"★":"☆"}</Text></GoPressable></View>}
+        <GoPressable testID={testID+"-select"} accessible={false} disabled={disabled} onPressIn={()=>{latest.current.childContact=false;}} onPress={choose} style={{minHeight:44,justifyContent:"center"}}><Text style={{fontSize:12,fontWeight:"700",color:checked?"#137b3a":"#1872b5"}}>{checked?"✓ ":"☐ "}{status}</Text></GoPressable>
       </View>
       {hasQuantity&&<View testID={testID+"-quantity"} onTouchStart={()=>{latest.current.childContact=true;}} style={{flexDirection:"row",alignItems:"center",justifyContent:"flex-end",gap:5,paddingTop:2}}>
         <Text style={{fontSize:12,color:"#266447",marginRight:4}}>Cantidad</Text>
-        <TouchableOpacity testID={testID+"-minus"} accessibilityRole="button" accessibilityLabel={"Reducir cantidad de "+name} accessibilityState={{disabled:quantity<=1}} disabled={quantity<=1} onPressIn={()=>{latest.current.childContact=true;}} onPress={()=>onStepQuantity?.(-1)} style={{width:44,minHeight:44,alignItems:"center",justifyContent:"center"}}><Text style={{fontSize:22,color:quantity<=1?"#729884":"#137b3a"}}>−</Text></TouchableOpacity>
+        <GoPressable testID={testID+"-minus"} accessibilityRole="button" accessibilityLabel={"Reducir cantidad de "+name} accessibilityState={{disabled:quantity<=1}} disabled={quantity<=1} onPressIn={()=>{latest.current.childContact=true;}} onPress={()=>onStepQuantity?.(-1)} style={{width:44,minHeight:44,alignItems:"center",justifyContent:"center"}}><Text style={{fontSize:22,color:quantity<=1?"#729884":"#137b3a"}}>−</Text></GoPressable>
         <Text testID={testID+"-quantity-value"} accessibilityLabel={"Cantidad "+quantity} style={{minWidth:28,textAlign:"center",fontSize:17,fontWeight:"700",color:"#17365f"}}>{quantity}</Text>
-        <TouchableOpacity testID={testID+"-plus"} accessibilityRole="button" accessibilityLabel={"Aumentar cantidad de "+name} accessibilityState={{disabled:quantity>=1e9}} disabled={quantity>=1e9} onPressIn={()=>{latest.current.childContact=true;}} onPress={()=>onStepQuantity?.(1)} style={{width:44,minHeight:44,alignItems:"center",justifyContent:"center"}}><Text style={{fontSize:22,color:quantity>=1e9?"#729884":"#137b3a"}}>+</Text></TouchableOpacity>
+        <GoPressable testID={testID+"-plus"} accessibilityRole="button" accessibilityLabel={"Aumentar cantidad de "+name} accessibilityState={{disabled:quantity>=1e9}} disabled={quantity>=1e9} onPressIn={()=>{latest.current.childContact=true;}} onPress={()=>onStepQuantity?.(1)} style={{width:44,minHeight:44,alignItems:"center",justifyContent:"center"}}><Text style={{fontSize:22,color:quantity>=1e9?"#729884":"#137b3a"}}>+</Text></GoPressable>
       </View>}
     </View>
   </View>;

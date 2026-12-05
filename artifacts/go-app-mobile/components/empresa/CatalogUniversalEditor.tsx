@@ -1,3 +1,4 @@
+import { GoAiLimitNotice } from "@/components/booking-assistant/GoAiLimitNotice";
 import { GoAiIdentity } from "@/components/ai/GoAiIdentity";
 import React, { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
@@ -39,8 +40,8 @@ export function CatalogUniversalEditor({scope,account,onCancel,onSaved}:{scope:C
   return <CatalogUniversalEditorScreen scope={scope} account={account} onCancel={onCancel} onSaved={onSaved} repository={repository}/>;
 }
 /** Injectable repository boundary for isolated UI tests; production always uses the authenticated adapter above. */
-export function CatalogUniversalEditorScreen({scope,account,onCancel,onSaved,repository}:{scope:CatalogStructureScope;account:string;onCancel:()=>void;onSaved:()=>Promise<void>;
-  repository:ReturnType<typeof createCatalogEditorRepository>}) {
+export function CatalogUniversalEditorScreen({scope,account,onCancel,onSaved,repository,localReview=false}:{scope:CatalogStructureScope;account:string;onCancel:()=>void;onSaved:()=>Promise<void>;
+  repository:ReturnType<typeof createCatalogEditorRepository>;localReview?:boolean}) {
   const controller=useMemo(()=>new CatalogEditorController(repository,nextId),[repository]);
   const state=useSyncExternalStore(controller.subscribe,controller.getSnapshot,controller.getSnapshot);
   const insets=useSafeAreaInsets(),hand=useContext(GoNavigationHand),{lang}=useLanguage(),{width}=useWindowDimensions();
@@ -118,10 +119,13 @@ export function CatalogUniversalEditorScreen({scope,account,onCancel,onSaved,rep
     <GestureHandlerRootView style={{flex:1,backgroundColor:"#F3F6FA"}}><View ref={drag.root} style={{flex:1,paddingTop:insets.top,paddingLeft:insets.left,paddingRight:insets.right}}
       onLayout={()=>{drag.end(false);drag.measure();}} {...(Platform.OS==="web"?{onPointerCancel:()=>drag.end(false),onPointerUp:()=>drag.end(true)}:{})}>
       <KeyboardAvoidingView style={{flex:1}} behavior={Platform.OS==="ios"?"padding":undefined}>
+        <GoAiLimitNotice visible={aiConsent||!!proposal} appearance="light">
+          {({ indicator, notice }) => <>
         <View style={{minHeight:52,flexDirection:"row",alignItems:"center",justifyContent:"space-between",paddingHorizontal:12}}><Text accessibilityRole="header" style={[text,{fontSize:21,fontWeight:"800",flex:1}]}>{heading}</Text>
+          {indicator}
           {!container&&!picker&&!proposal&&button("+ "+label("Grupo","Group"),()=>setContainer({kind:"group",name:""}),locked)}</View>
         {!!(error||state.error)&&<Text accessibilityRole="alert" style={{color:"#A32323",paddingHorizontal:12,paddingBottom:6}}>{error||state.error}</Text>}
-        {saved&&<Text accessibilityLiveRegion="polite" style={{color:"#22613A",paddingHorizontal:12}}>{label("Catálogo guardado","Catalogue saved")}</Text>}
+        {saved&&<Text accessibilityLiveRegion="polite" style={{color:"#22613A",paddingHorizontal:12}}>{localReview?label("Borrador local guardado","Local draft saved"):label("Catálogo guardado","Catalogue saved")}</Text>}
         <View ref={drag.viewport} style={{flex:1}} onLayout={drag.measure}>
           <ScrollView ref={drag.scroll} scrollEnabled={!drag.drag} keyboardShouldPersistTaps="handled" scrollEventThrottle={16} {...drag.scrollProps} contentContainerStyle={{padding:12,paddingBottom:28,gap:12}}>
             {state.busy&&!draft&&<Text style={text}>{label("Recuperando catálogo…","Loading catalogue…")}</Text>}
@@ -136,8 +140,11 @@ export function CatalogUniversalEditorScreen({scope,account,onCancel,onSaved,rep
                 commit(()=>controller.graph(g=>linkCatalogItem(g,item.id,picker.subgroupId,nextId())));setPicker(null);
               }))}
             </View>:proposal?<View style={{gap:8}}><Text style={text}>{label("Revisa antes de aplicar al borrador. No se ha guardado nada.","Review before applying to the draft. Nothing has been saved.")}</Text>
+              <View style={{gap:8}}>
+              {notice}
               {proposal.map(row=><View key={row.id} style={{borderWidth:1,borderColor:accent,padding:10,borderRadius:12}}><Text style={[text,{fontWeight:"700"}]}>{row.group} · {row.subgroup}</Text><Text style={text}>{draft?.items.find(i=>i.id===row.id)?.name}</Text></View>)}
               {button(label("Aplicar al borrador","Apply to draft"),()=>{commit(()=>controller.graph(g=>applyCatalogHierarchyProposal(g,proposal,nextId)));setProposal(null);})}
+              </View>
             </View>:draft?<>
               {aiConsent?<View style={{padding:12,borderWidth:1,borderColor:accent,borderRadius:12,gap:8}}>
                 <Text style={text}>{label("Al pulsar Proponer con GO IA autorizas el procesamiento de los nombres y descripciones seleccionados.","By pressing Propose with GO IA you authorise processing of the selected names and descriptions.")}</Text>
@@ -145,12 +152,15 @@ export function CatalogUniversalEditorScreen({scope,account,onCancel,onSaved,rep
                 {privacy&&<Text style={text}>{label("GO envía solo estos datos mediante su servidor al proveedor actual, OpenAI, para preparar una propuesta editable. Evita información personal innecesaria. Se utiliza store:false, que no garantiza retención cero. GO IA puede cometer errores. No se guardan fichas ni se realizan reservas al proponer.","GO sends only these data through its server to the current processor, OpenAI, to prepare an editable proposal. Avoid unnecessary personal data. store:false does not guarantee zero retention. GO IA may make mistakes. Proposing neither saves items nor makes bookings.")}</Text>}
                 {button(label("Proponer con GO IA","Propose with GO IA"),organize,locked,"#FFD43B")}
               </View>:null}
+              <View>
+              {notice}
               <CatalogStructureGrid graph={draft.graph} items={items} width={Math.max(180,width-insets.left-insets.right-24)} disabled={locked} collapsed={collapsed}
                 onToggle={id=>{if(!drag.canPress())return;setCollapsed(prev=>{const next=new Set(prev);if(next.has(id))next.delete(id);else next.add(id);return next;});}}
                 onRename={(kind,id)=>{if(!drag.canPress())return;const row=(kind==="group"?draft.graph.groups:draft.graph.subgroups).find(v=>v.id===id);if(row)setContainer({kind,id,name:row.name});}}
                 onAddSubgroup={parentId=>setContainer({kind:"subgroup",parentId,name:""})} onAddItem={subgroupId=>{setQuery("");setPicker({subgroupId});}}
                 onEditItem={(id,membershipId)=>{if(!drag.canPress())return;const item=draft.items.find(v=>v.id===id);if(item)setItemEdit({item:{...item,photos:[...item.photos]},membershipId});}}
                 drag={drag.bindings}/>
+              </View>
               {button(label("Archivados / sin asignar","Archived / unassigned"),()=>setArchives(v=>!v),locked)}
               {archives&&<View style={{gap:6}}>{[...draft.graph.groups.map(r=>({...r,kind:"group" as const})),...draft.graph.subgroups.map(r=>({...r,kind:"subgroup" as const}))].filter(r=>r.archived)
                 .map(row=>button(label("Recuperar ","Restore ")+row.name,()=>commit(()=>controller.graph(g=>archiveCatalogNode(g,row.kind,row.id,false))),locked))}
@@ -160,16 +170,18 @@ export function CatalogUniversalEditorScreen({scope,account,onCancel,onSaved,rep
         </View>
         {footer(<>{button(label("Cancelar","Cancel"),cancel,locked)}{!container&&!picker&&!proposal&&<>
           <GoPressable accessibilityRole="button" accessibilityLabel={label("Deshacer","Undo")} disabled={locked||!state.canUndo} onPress={()=>controller.undo()} style={action}><Feather name="rotate-ccw" size={24} color="#172B4D"/></GoPressable>
-          <GoPressable accessibilityRole="button" accessibilityLabel={label("Organizar con GO IA","Organize with GO IA")} busy={organizing} disabled={locked||!draft} onPress={()=>setAiConsent(v=>!v)} style={{width:54,height:54,borderRadius:27,alignItems:"center",justifyContent:"center"}}><GoAiIdentity size={54} activity={organizing?"processing":"available"}/></GoPressable>
+          {!localReview&&<GoPressable accessibilityRole="button" accessibilityLabel={label("Organizar con GO IA","Organize with GO IA")} busy={organizing} disabled={locked||!draft} onPress={()=>setAiConsent(v=>!v)} style={{width:54,height:54,borderRadius:27,alignItems:"center",justifyContent:"center"}}><GoAiIdentity size={54} activity={organizing?"processing":"available"}/></GoPressable>}
           <GoPressable accessibilityRole="button" accessibilityLabel={label("Guardar","Save")} busy={state.busy} disabled={locked||!draft||!!drag.drag} onPress={save} style={[action,{backgroundColor:accent}]}><Text style={{color:"#FFFFFF",fontWeight:"800"}}>{label("Guardar","Save")}</Text></GoPressable>
         </>}</>)}
+          </>}
+        </GoAiLimitNotice>
       </KeyboardAvoidingView>
       {drag.drag&&<View pointerEvents="none" style={{position:"absolute",left:drag.drag.x-drag.origin.current.x-drag.drag.grabX,top:drag.drag.y-drag.origin.current.y-drag.drag.grabY,
         width:Math.min(drag.drag.rect.width,260),minHeight:65,padding:12,borderWidth:2,borderColor:accent,borderRadius:14,backgroundColor:"#FFFFFF",transform:[{scale:1.04},{rotate:"-2deg"}],
         elevation:14,shadowColor:"#000",shadowOpacity:.25,shadowRadius:10,shadowOffset:{width:0,height:6}}}><Text style={[text,{fontWeight:"800"}]}>{draft?.items.find(i=>i.id===draft.graph.memberships.find(m=>m.id===drag.drag!.id)?.itemId)?.name
           ??draft?.graph.groups.find(g=>g.id===drag.drag!.id)?.name??draft?.graph.subgroups.find(g=>g.id===drag.drag!.id)?.name}</Text></View>}
     </View></GestureHandlerRootView>
-    {itemEdit&&<CatalogItemEditor value={itemEdit.item} scope={scope} activityType={state.base?.activity.activity||state.base?.activity.sector||itemEdit.item.kind}
+    {itemEdit&&<CatalogItemEditor localReview={localReview} value={itemEdit.item} scope={scope} activityType={state.base?.activity.activity||state.base?.activity.sector||itemEdit.item.kind}
       membership={draft?.graph.memberships.find(row=>row.id===itemEdit.membershipId)} subgroupId={itemEdit.subgroupId}
       operationalRules={state.base?.capabilities.operationalRules===true} ruleReferences={state.base?.ruleReferences}
       onCancel={()=>setItemEdit(null)} onSave={(item,offer)=>{
@@ -186,8 +198,8 @@ export function CatalogUniversalEditorScreen({scope,account,onCancel,onSaved,rep
   </GoScreenModal>;
 }
 
-function CatalogItemEditor({value,scope,activityType,membership,subgroupId,operationalRules,ruleReferences,onCancel,onSave,onUnlink,destinations,onLink}:{value:CatalogEditorItem;scope:CatalogStructureScope;activityType:string;
-  membership?:CatalogMembership;subgroupId?:string;operationalRules:boolean;ruleReferences?:import("@workspace/api-zod").CatalogEditorSnapshot["ruleReferences"];
+function CatalogItemEditor({value,scope,activityType,membership,subgroupId,operationalRules,ruleReferences,onCancel,onSave,onUnlink,destinations,onLink,localReview}:{value:CatalogEditorItem;scope:CatalogStructureScope;activityType:string;
+  membership?:CatalogMembership;subgroupId?:string;operationalRules:boolean;localReview?:boolean;ruleReferences?:import("@workspace/api-zod").CatalogEditorSnapshot["ruleReferences"];
   onCancel:()=>void;onSave:(item:CatalogEditorItem,offer:{restrictions?:CatalogRestrictions;priceOverride?:CatalogMembership["priceOverride"]})=>void;onUnlink?:()=>void;destinations:{id:string;name:string}[];onLink:(id:string,move:boolean,item:CatalogEditorItem)=>void}) {
   const [item,setItem]=useState(value),[price,setPrice]=useState(value.name&&value.price!==null?String(value.price):""),[duration,setDuration]=useState(value.name?String(value.duration):""),[error,setError]=useState("");
   const [offerOpen,setOfferOpen]=useState(!!membership?.priceOverride||!!membership?.restrictions),[offerPrice,setOfferPrice]=useState(membership?.priceOverride?(membership.priceOverride.amountCents/100).toFixed(2).replace(".00",""):"");
@@ -236,8 +248,8 @@ function CatalogItemEditor({value,scope,activityType,membership,subgroupId,opera
         <Text style={text}>{label("Precio","Price")} ({item.currency})</Text><TextInput style={input} value={price} onChangeText={setPrice} keyboardType="decimal-pad" accessibilityLabel={label("Precio","Price")}/>
         {item.kind==="service"&&<><Text style={text}>{label("Duración en minutos","Duration in minutes")}</Text><TextInput style={input} value={duration} onChangeText={setDuration} keyboardType="number-pad" accessibilityLabel={label("Duración","Duration")}/></>}
         <Text style={text}>{label("Descripción","Description")}</Text><TextInput style={[input,{minHeight:90,textAlignVertical:"top"}]} multiline value={item.description} onChangeText={description=>setItem({...item,description})} maxLength={1000} accessibilityLabel={label("Descripción","Description")}/>
-        <CatalogPhotoButton id={item.id} businessId={scope.businessId} title={item.name} type={activityType} photoUri={item.photos[0]} photoUris={item.photos} demo={scope.kind==="owner-document"}
-          ownerScope={scope.kind==="owner-document"?{document:scope.documentKey,ownerUserId:scope.ownerUserId}:undefined} onChange={(_uri,photos)=>setItem({...item,photos:photos??[]})}/>
+        {!localReview&&<CatalogPhotoButton id={item.id} businessId={scope.businessId} title={item.name} type={activityType} photoUri={item.photos[0]} photoUris={item.photos} demo={scope.kind==="owner-document"}
+          ownerScope={scope.kind==="owner-document"?{document:scope.documentKey,ownerUserId:scope.ownerUserId}:undefined} onChange={(_uri,photos)=>setItem({...item,photos:photos??[]})}/>}
         {scope.kind==="business"&&<GoPressable accessibilityRole="button" onPress={()=>confirm(item.private?label("Publicar ficha","Publish item"):label("Retirar de publicación","Unpublish item"),
           label("Se aplicará al guardar, respetando la publicación del establecimiento. Las reservas existentes se conservan.","Applied on Save, subject to the establishment's publication. Existing bookings are retained."),()=>setItem({...item,private:!item.private,active:item.private}))} style={action}>
           <Text style={text}>{item.private?label("Privada · Publicar ficha","Private · Publish item"):label("Retirar de publicación","Unpublish item")}</Text></GoPressable>}

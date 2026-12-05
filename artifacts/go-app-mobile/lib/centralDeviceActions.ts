@@ -7,7 +7,7 @@ import type { TaskScope } from "./goTaskReminders";
 
 /** Dispatch explicit personal requests into the same owned records as contextual GO.
  * Nothing is sent to a provider here. Null leaves ordinary conversation/reservation proposals untouched. */
-export function createCentralDeviceActions(scope: TaskScope, active: () => boolean) {
+export function createCentralDeviceActions(scope: TaskScope, active: () => boolean, options?: { shoppingOnly: boolean }) {
   let signal: AbortSignal | undefined;
   const permitted = () => active() && !signal?.aborted;
   const notes = centralNoteSession(scope, permitted);
@@ -26,7 +26,7 @@ export function createCentralDeviceActions(scope: TaskScope, active: () => boole
     const undo = /^(?:deshacer|deshaz)(?: (?:el )?ultimo cambio)?[.!]?$/.test(n);
     const reservation = /\b(?:reservas?|citas?|restaurantes?|peluqueria|establecimiento|servicios?)\b/.test(n);
     const conversational = /^(?:cuentame|explicame|hablame|que significa|como funciona|por que|hola)\b/.test(n);
-    let target: typeof mode = explicitShopping && action ? "shopping" : explicitNote && action ? "notes" : null;
+    let target: typeof mode = explicitShopping && action ? "shopping" : !options?.shoppingOnly && explicitNote && action ? "notes" : null;
     if (!target && mode === "notes" && !reservation && !explicitShopping && !conversational && (undo || action || (notes.pending() || selectingNote) && (!action || cancel))) target = "notes";
     if (!target && mode === "shopping" && !conversational && shopping.pending() && !explicitNote) target = "shopping";
     if (!target) { mode = null; selectingNote = null; return null; }

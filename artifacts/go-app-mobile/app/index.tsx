@@ -1,3 +1,5 @@
+import { configureGoModuleSession, invalidateGoModuleSession, peekGoModuleRequest, consumeGoModuleRequest, goModuleComposerDraft, goModuleEntrySource, type GoModuleRequest } from '@/lib/goModuleHandoff';
+import { GoPageTurnFrame, useGoPageTurn } from "@/components/landing/GoPageTurn";
 import {LandingHumanityShortcut} from "@/components/landing/LandingHumanityShortcut";
 import {landingHumanityCorner} from "@/components/landing/landingHumanityCorner";
 import {landingApprovedCornerControls} from "@/components/landing/landingApprovedCornerControls";
@@ -11,10 +13,11 @@ import {GoReminderFields} from "@/components/landing/GoReminderFields";
 import {LandingQuickTool} from "@/components/landing/LandingQuickTool";
 import {createGoTorchController,deviceTorchPort,openNativeGoCalculator} from "@/lib/goDeviceTools";
 import {SwipeableRow} from "@/components/ui/SwipeableRow";
-import { useGoDockPreference } from "@/hooks/useGoDockPreference";
+import { useGoDockPreference, writeGoDockPreference } from "@/hooks/useGoDockPreference";
 import {GoNavigationFloating} from "@/components/ui/GoNavigationFloating";
 import {GoNavigationHand,GoFloatingPreferenceScope} from "@/components/ui/GoNavigationHand";
 import { GO_ASSISTANT_GOLD, GO_ASSISTANT_LABEL } from "@/theme/goAssistantColors";
+import { BookingScreenBoundary } from "@/components/booking/BookingScreenBoundary";
 import { GoScreenHost } from "@/components/ui/GoScreenModal";
 import type { ScrollViewInstance, ViewInstance } from "react-native";
 import {useCustomerBookings} from "@/hooks/useCustomerBookings";
@@ -40,7 +43,7 @@ import { useActionCompletion } from "@/hooks/useActionCompletion";
 import { LandingActionCompletion, type CompletionFrame } from "@/components/landing/LandingActionCompletion";
 import { LocalTransportPanel } from "@/components/LocalTransportPanel";
 import type { LocalTransportKind } from "@/data/localTransport";
-import { readDeviceLocation, offerLocationSettings } from "@/lib/deviceLocation";
+import { checkCurrentMessagePermission, readCurrentMessagePlace, readDeviceLocation, offerLocationSettings } from "@/lib/deviceLocation";
 import { completionKey, ownedCompletionEntry, completionEligible, completionHideEligible, completionSchedule, mergeCompletionEntries, type CompletionEntry } from "@/lib/goActionCompletion";
 import { bindAttachedNoteReminder, effectiveNoteReminderEntry, goNoteReminderMinutes, hasAttachedNoteReminder, isGoNoteReminderTarget, noteReminderLabel, type NoteReminderDraft } from "@/lib/goNoteTools";
 import { saveGoNoteReminder, changeGoNoteReminder, confirmAttachedGoNoteReminder } from "@/lib/goNoteReminder";
@@ -57,6 +60,8 @@ import { getTaskUser, assertTaskUser } from "@/lib/goTaskAccess";
 import { isNativeReminderTask } from "@/lib/goNativeReminderScheduler";
 import { describeReminders } from "@/lib/goTaskReminders";
 import { recordAlarmReconciliation } from "@/lib/goAlarmIncidents";
+import { createCentralOrganizerActions } from "@/lib/centralOrganizerActions";
+import { buildAlarmEntry, saveAlarmEntry } from "@/lib/goAlarmEntry";
 import { isNativeTaskScopeActive, suspendNativeTaskReminders, refreshActiveNativeTaskReminders, refreshNativeTaskReminders } from "@/lib/goTaskReminderRuntime";
 import { GoAlarmStatus } from "@/components/notes/GoAlarmStatus";
 import { onTaskNotificationFocus } from "@/lib/goTaskNotificationFocus";
@@ -71,7 +76,7 @@ import { isArchivedNote, linkedNotesForEntry, noteDocument, noteInScope, validNo
 import { saveUnifiedNote, moveUnifiedNote, discardUnifiedNoteDraft, discardExclusiveGoNote } from "@/lib/unifiedNoteStore";
 import { noteReminderOperationCurrent } from "@/lib/goNoteSaveProgress";
 import { savedNoteTarget, type NoteRevealTarget } from "@/lib/goNoteNavigation";
-import { CalendarCloseGuide } from "@/components/ui/CalendarCloseGuide";
+import { GoScreenCloseGuide } from "@/components/ui/GoScreenCloseSurface";
 import { GoCalendarViewSelector } from "@/components/ui/GoCalendarViewSelector";
 import { GoBoardsPanel } from "@/components/boards/GoBoardsPanel";
 import { SportsEventsAdminPanel } from "@/components/sports/SportsEventsAdminPanel";
@@ -90,13 +95,13 @@ import {centralSpeechRates} from "@/lib/centralVoicePreferences";
 import { GoAiIdentity } from "@/components/ai/GoAiIdentity";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Linking from "expo-linking";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { claimCommercialAcquisition, resolveCommercialCode } from "@/data/commercialQr";
 import * as Location from "expo-location";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { calendarGestureOwnership, type CalendarGestureTicket } from "@/lib/calendarGestureOwnership";
-import { createCalendarCloseResponder } from "@/lib/calendarCloseResponder";
+import { createScreenCloseGesture, type CloseGuideBounds } from "@/lib/screenCloseGesture";
 import {
   ActivityIndicator,
   Alert,
@@ -162,9 +167,15 @@ import {
   getReceptionStatusColor,
   formatCountdownLabel,
 } from "@/hooks/useReceptionCountdown";
-import { MessagesScreen } from "@/components/MessagesScreen";
+import { MessagesScreen, type ChatAssistantContext } from "@/components/MessagesScreen";
+import type { NextVisit } from "@/lib/centralVisitActions";
+import { createCentralCommunicationActions } from "@/lib/centralCommunicationActions";
+import { GoAiLimitNotice } from "@/components/booking-assistant/GoAiLimitNotice";
 import { CentralPersonalActions } from "@/components/booking-assistant/CentralPersonalActions";
-import { createCentralDeviceActions } from "@/lib/centralDeviceActions";
+import { createCentralCardActions } from "@/lib/centralCardActions";
+import { createToolsConversation, persistToolPreferences, toolPreferenceEntries, type ToolsPreferences } from "@/lib/toolsConversation";
+import { getAdminAccess } from "@/data/adminAccess";
+import { useKaiListening } from "@/hooks/useKaiListening";
 import type { NoteActionsPresenter } from "@/components/notes/GoNoteEditor";
 import type { ShoppingActionsPresenter } from "@/components/notes/GoShoppingNote";
 import { GOChatScreen } from "@/components/GOChatScreen";
@@ -181,11 +192,11 @@ import { LandingVisitOutline, LandingEntryOutline, LANDING_VISIT_FRAME, LANDING_
 import { reservationCardPolicy, GO_ENTRY_COLORS as ENTRY_COLORS } from "@/data/reservationCardPolicy";
 import { ListEntryHeader, ListadosTools } from "@/components/listados/ListadosControls";
 import { GoEntryDetailsSheet, GoEntryQuickActions, GoEntryMicroActions, GoListActionRow } from "@/components/GoEntryDetails";
-import { entryHeading, entryIdentity, entryIsReservation, entryMapsUrl, entryMessageContext, entryIsInternal, entryPhone, internalEntryCommand, openEntryMaps } from "@/data/goEntryPresentation";
+import { entryHeading, entryIdentity, entryIsReservation, entryMapsUrl, lateArrivalNotice, entryMessageContext, entryIsInternal, entryPhone, internalEntryCommand, openEntryMaps } from "@/data/goEntryPresentation";
 import { changeTask } from "@/lib/goTaskManagement";
 import { LandingPanelCommands } from "@/components/landing/LandingPanelCommands";
 import { compactLandingOrbit, landingOrbitSafeBounds, redistributeLandingLowerArc } from "@/components/landing/landingLowerArc";
-import { splitLandingAppointments, landingPanelFrames, landingActionPanelFrames, landingActionsBesideNote, landingScrollPanelSpace, placeLandingClose, landingCurrentEntry } from "@/components/landing/landingPanels";
+import { splitLandingAppointments, landingPaintedBell, landingBellPanelFrames, landingPanelFrames, landingActionPanelFrames, landingActionsBesideNote, landingScrollPanelSpace, placeLandingClose, landingCurrentEntry } from "@/components/landing/landingPanels";
 import { fitLandingScale, landingPresetScale, landingDockBounds, landingContentFrame,
   landingContentWidth, landingActionGrid, landingContentBottom, clampLandingControlBottom, LANDING_SATELLITE_DEGREES, landingShoppingShortcut, landingFourthLevelSize, landingShoppingPreferred, fitLandingShoppingShortcut } from "@/components/landing/landingResponsiveLayout";
 import { LandingShoppingCart } from "@/components/landing/LandingShoppingCart";
@@ -2515,9 +2526,12 @@ export default function HomeScreen() {
 
 function HomeScreenContent() {
   const insets = useSafeAreaInsets();
-  const { commercialCode, commercialRef, spaceIncident, spaceContextToken, openGoCalendar, calendarToken, spaceCalendarId, openSpaceAi, spaceAiToken } = useLocalSearchParams<{
-    commercialCode?: string; commercialRef?: string; spaceIncident?: string; spaceContextToken?: string;
+  const { commercialCode, commercialRef, spaceIncident, spaceContextToken, goModuleRequest, openGoCalendar, calendarToken, spaceCalendarId, openSpaceAi, spaceAiToken } = useLocalSearchParams<{
+    commercialCode?: string; commercialRef?: string; spaceIncident?: string; spaceContextToken?: string; goModuleRequest?:string;
     openGoCalendar?: string; calendarToken?: string; spaceCalendarId?: string; openSpaceAi?: string; spaceAiToken?: string }>();
+  const goModuleRequestRef=useRef<GoModuleRequest|null>(null), goModuleSendLock=useRef(false);
+  const goModuleAttempt=useRef<{requestId:string;entryId:string}|null>(null);
+  useEffect(()=>onSessionChanged(()=>{invalidateGoModuleSession();goModuleRequestRef.current=null;goModuleAttempt.current=null;}),[]);
   const { t, lang, locale, setLang } = useLanguage();
 
   const localizeLabel = (label: string): string => {
@@ -2922,11 +2936,21 @@ function HomeScreenContent() {
   const [modeOpen, setModeOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [goChatOpen, setGoChatOpen] = useState(false);
+  const pendingCatalogueGeneration = useRef<{ owner: string; business: string } | null>(null);
+  const finishCatalogueGeneration = () => {
+    const target = pendingCatalogueGeneration.current;
+    pendingCatalogueGeneration.current = null;
+    if (target && adminAccess.isOwner && goView.isAdminView
+      && target.owner === adminAccess.userId && target.business === ownerDemo.demo?.businessId) router.push("/go-visual-generar");
+  };
+  useEffect(() => {
+    if (!goChatOpen && Platform.OS !== "ios") finishCatalogueGeneration();
+  }, [goChatOpen]);
   const [spaceAiIncidentId, setSpaceAiIncidentId] = useState<string | null>(null);
   const openedSpaceAiContext = useRef<string | null>(null);
   const openedSpaceAiHomeToken = useRef<string | null>(null);
   const spaceAiHomeOriginRef = useRef(false);
-  const [goChatListenRequest, setGoChatListenRequest] = useState<number | undefined>();
+  const [goChatListenRequest, setGoChatListenRequest] = useState<{ id: number; adminUserId?: string }>();
   const goChatListenSequence = useRef(0);
   const pendingCalendarGoListenRef = useRef(false);
   const pendingCalendarGoRef = useRef(false);
@@ -3354,7 +3378,7 @@ function HomeScreenContent() {
 
   const completionIdentity = useAssistantZoneScope();
   const [personalGoLog, setGoLog] = useGoLog(completionIdentity.ready ? completionIdentity.scope : null);
-  const customerBookings=useCustomerBookings(demoBookingRepository,goView.loaded && goView.view==="USER" && !adminAccess.checking && (!adminAccess.isOwner || ownerDemo.loaded));
+  const customerBookings=useCustomerBookings(demoBookingRepository,goView.loaded && !adminAccess.checking && (!adminAccess.isOwner || ownerDemo.loaded) && (goView.view==="USER" || goView.view==="ADMIN" && adminAccess.isOwner && !!demoBookingRepository && demoBookingRepository.ownerUserId===adminAccess.userId));
   const completionEntries=useMemo(()=>mergeCustomerBookingEntries(personalGoLog,customerBookings.entries,goView.view==="USER").filter(entry=>canReadBoardTask(entry)&&!isArchivedNote(entry)&&noteDocument(entry)?.destination!=="go"&&(!noteDocument(entry)||completionIdentity.ready&&!!completionIdentity.scope&&noteInScope(entry,completionIdentity.scope))),[personalGoLog,customerBookings.entries,goView.view,adminAccess.allowed,adminAccess.checking,completionIdentity.ready,completionIdentity.scope?.userId,completionIdentity.scope?.context]);
   const actionCompletion = useActionCompletion(completionEntries);
   const personalVisibilitySource=useRef({entries:completionEntries,personal:personalGoLog,candidates:actionCompletion.candidates});
@@ -3898,7 +3922,8 @@ function HomeScreenContent() {
   // PanResponder refs — mirrors of state for the once-created PanResponder
   const nextCardIdxRef = useRef(0);
   const nextCardTotalRef = useRef(0);
-  const nextCardSlideAnim = useRef(new Animated.Value(0)).current;
+  const nextPageViewRef = useRef(false), changesPageViewRef = useRef(false);
+  const nextPageKeyRef = useRef(""), changesPageKeyRef = useRef("");
   const nextCardSetIdxRef = useRef<(idx: number) => void>(() => {});
   // Confirmación de eliminación de tarjeta (id del GO en espera de 2º toque)
   const [nextCardDeleteConfirm, setNextCardDeleteConfirm] = useState<string | null>(null);
@@ -4207,14 +4232,78 @@ function HomeScreenContent() {
   const noteIdentity = completionIdentity;
   const noteIdentityRef = useRef(noteIdentity); noteIdentityRef.current = noteIdentity;
   const centralDeviceVisible = useRef(goChatOpen); centralDeviceVisible.current = goChatOpen;
+  const toolsCommand = useRef<ReturnType<typeof createToolsConversation>["run"] | undefined>(undefined);
+  const chatAssistantContext = useRef<{ owner: string; value: ChatAssistantContext } | undefined>(undefined);
+  const centralChatVisible = useRef(messagesOpen); centralChatVisible.current = messagesOpen;
+  const centralNativePermission = useRef(false);
+  const centralLocalVisits = useRef<NextVisit[]>([]);
+  useEffect(() => {
+    if (!goChatOpen || !messagesOpen) chatAssistantContext.current = undefined;
+  }, [goChatOpen, messagesOpen]);
   const centralDeviceActions = useMemo(() => {
     const scope = noteIdentity.scope;
     if (!scope) return undefined;
-    return { key: scope.userId + ":" + scope.context, run: createCentralDeviceActions(scope, () => {
+    const active = () => {
+      const current = noteIdentityRef.current;
+      return centralDeviceVisible.current && (AppState.currentState === "active"
+        || centralNativePermission.current && AppState.currentState === "inactive") && current.ready
+        && current.scope?.userId === scope.userId && current.scope.context === scope.context;
+    };
+    const communication = createCentralCommunicationActions(scope, active, {
+      context() {
+        const origin = chatAssistantContext.current;
+        return centralChatVisible.current && origin?.owner === scope.userId ? origin.value : undefined;
+      },
+      localVisits: () => centralLocalVisits.current,
+      async captureLocation(isActive) {
+        centralNativePermission.current = true;
+        try { return await readCurrentMessagePlace(Location, { isActive: () => active() && isActive() }); }
+        finally { centralNativePermission.current = false; }
+      },
+      async checkLocation(place, isActive) {
+        const permission = await checkCurrentMessagePermission(Location, { isActive: () => active() && isActive() });
+        if (!place.approximate && (permission.ios?.accuracy === "reduced" || permission.android?.accuracy === "coarse"))
+          throw Error("Cambió la precisión autorizada. Vuelve a pedir tu ubicación.");
+      },
+      async findDeviceContacts(name, requestPermission) {
+        if (Platform.OS !== "ios" && Platform.OS !== "android") return [];
+        const current = await Contacts.getPermissionsAsync();
+        if (!active()) return [];
+        let access = current;
+        if (!current.granted && requestPermission && current.canAskAgain) {
+          centralNativePermission.current = true;
+          try { access = await Contacts.requestPermissionsAsync(); }
+          finally { centralNativePermission.current = false; }
+        }
+        if (!active()) return [];
+        if (!access.granted) {
+          if (requestPermission) throw Error("Permite el acceso a Contactos en Ajustes o elige un destinatario de tus chats o reservas GO.");
+          return [];
+        }
+        const { data: contacts, hasNextPage } = await Contacts.getContactsAsync({ name, fields: [Contacts.Fields.PhoneNumbers], pageSize: 50 });
+        if (!active()) return [];
+        if (hasNextPage) throw Error("Hay demasiados contactos con ese nombre. Indica el nombre completo.");
+        return contacts.flatMap(contact => [...new Set((contact.phoneNumbers ?? []).map(row => row.number).filter((number): number is string => !!number))]
+          .map(phone => ({ id: contact.id, name: contact.name, phone })));
+      },
+    });
+    const cards = createCentralCardActions(scope, active);
+    return {
+      key: scope.userId + ":" + scope.context,
+      reset: () => { communication.reset(); cards.reset(); },
+      run: async (text: string, signal?: AbortSignal) =>
+        await toolsCommand.current?.(text, signal) ?? await communication.run(text, signal) ?? await cards.run(text, signal),
+    };
+  }, [noteIdentity.scope?.userId, noteIdentity.scope?.context]);
+  const centralOrganizerActions = useMemo(() => {
+    const scope = noteIdentity.scope;
+    if (!scope) return undefined;
+    const active = () => {
       const current = noteIdentityRef.current;
       return centralDeviceVisible.current && AppState.currentState === "active" && current.ready
         && current.scope?.userId === scope.userId && current.scope.context === scope.context;
-    }) };
+    };
+    return { key: scope.userId + ":" + scope.context, ...createCentralOrganizerActions(scope, active) };
   }, [noteIdentity.scope?.userId, noteIdentity.scope?.context]);
   useEffect(()=>{setRemindOpen(false);setRemindTitle("");setRemindText("");setRemindTime("");setCalculatorOpen(false);setSocialOpen(false);
     void torchController.stop().then(()=>setTorchActive(false)).catch(()=>{});
@@ -4877,22 +4966,26 @@ function HomeScreenContent() {
     }),
   ).current;
 
-  // ── ZONA DERECHA (≥75% del ancho) — control del panel/calendario ──────
-  // Zona central (0–75%): sólo navegación de fichas, NUNCA cierra.
-  // Zona derecha (75–100%): gestos de control:
-  //   • Drag corto (50–140 px) → minimizar / colapsar panel inferior.
-  //   • Drag largo  (> 140 px) → cerrar calendario completamente.
-  // El PanResponder se crea una sola vez; usa refs para leer valores vivos.
+  // The measured gradient uses the same long close as details, Messages and GO.
+  const calCloseGuideRef = useRef<CloseGuideBounds | null>(null);
   const calTopSwipeRef = useRef(
-    createCalendarCloseResponder({
-      enabled: () => calendarOpenRef.current,
-      canClaim: () => !monthGridOpenRef.current,
-      width: () => calScreenWRef.current,
+    createScreenCloseGesture({
+      parent: true,
+      enabled: () => calendarOpenRef.current && !monthGridOpenRef.current,
+      guide: () => calCloseGuideRef.current,
+      handedness: () => "right",
       onClose: () => calCloseRef.current(),
-      onCollapse: () => calPanelCollapseRef.current(),
-      onOpenMonth: () => calOpenMonthGridRef.current(),
+      scrollEnabled: () => {},
     }),
   ).current;
+  useEffect(() => {
+    if (!calOpen) { calTopSwipeRef.release(); calCloseGuideRef.current = null; }
+    return () => { calTopSwipeRef.release(); };
+  }, [calOpen, calTopSwipeRef]);
+
+  const measureCalendarCloseGuide = useCallback((bounds: CloseGuideBounds) => {
+    calCloseGuideRef.current = bounds;
+  }, []);
 
   // Month grid: close panel (↓) + month navigation (← →) — single combined PanResponder
   const monthGridCloseRef = useRef<() => void>(() => {});
@@ -4923,84 +5016,35 @@ function HomeScreenContent() {
     }),
   ).current;
 
-  // Carrusel PRÓXIMA — PanResponder único para toda la banda superior.
-  // Cubre indicador + tarjeta sin zonas muertas; reclama solo gestos claramente horizontales.
-  const nextCardPanRef = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_e, g) => {
-        const absX = Math.abs(g.dx);
-        const absY = Math.abs(g.dy);
-        return nextCardTotalRef.current > 1 && absX > 8 && absX > absY * 1.4;
-      },
-      onMoveShouldSetPanResponderCapture: (_e, g) => {
-        const absX = Math.abs(g.dx);
-        const absY = Math.abs(g.dy);
-        return nextCardTotalRef.current > 1 && absX > 8 && absX > absY * 1.4;
-      },
-      onPanResponderGrant: () => {
-        // Stop any running animation and reset to 0 so the card never drifts
-        // from a non-zero intermediate value between gestures.
-        nextCardSlideAnim.stopAnimation();
-        nextCardSlideAnim.setValue(0);
-      },
-      onPanResponderRelease: (_e, g) => {
-        const safeIdx = Math.min(nextCardIdxRef.current, nextCardTotalRef.current - 1);
-        const total = nextCardTotalRef.current;
-        if (g.dx < -20 && safeIdx < total - 1) {
-          Animated.sequence([
-            Animated.timing(nextCardSlideAnim, { toValue: -18, duration: 90, useNativeDriver: true }),
-            Animated.timing(nextCardSlideAnim, { toValue: 0, duration: 130, useNativeDriver: true }),
-          ]).start(() => nextCardSlideAnim.setValue(0));
-          nextCardSetIdxRef.current(safeIdx + 1);
-          Haptics.selectionAsync().catch(() => {});
-        } else if (g.dx > 20 && safeIdx > 0) {
-          Animated.sequence([
-            Animated.timing(nextCardSlideAnim, { toValue: 18, duration: 90, useNativeDriver: true }),
-            Animated.timing(nextCardSlideAnim, { toValue: 0, duration: 130, useNativeDriver: true }),
-          ]).start(() => nextCardSlideAnim.setValue(0));
-          nextCardSetIdxRef.current(safeIdx - 1);
-          Haptics.selectionAsync().catch(() => {});
-        } else {
-          // Swipe too short or at boundary — ensure value is clean.
-          nextCardSlideAnim.setValue(0);
-        }
-      },
-      // Handle system-level gesture termination (notifications, edge swipes,
-      // native ScrollViews stealing the responder). Without this, the
-      // Animated.Value can be left at a non-zero intermediate position and
-      // the gesture system enters a frozen state for all subsequent touches.
-      onPanResponderTerminate: () => {
-        nextCardSlideAnim.stopAnimation();
-        nextCardSlideAnim.setValue(0);
-      },
-      onPanResponderTerminationRequest: () => false,
-    }),
-  ).current;
-
-  // Same horizontal-only negotiation as Próxima, across header and card.
-  // Taps and vertical gestures stay with the existing child/background controls.
-  const cambiosCardPanRef = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_e, g) => {
-        return cambiosCardTotalRef.current > 1 && Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4;
-      },
-      onMoveShouldSetPanResponderCapture: (_e, g) => {
-        return cambiosCardTotalRef.current > 1 && Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4;
-      },
-      onPanResponderRelease: (_e, g) => {
-        const total = cambiosCardTotalRef.current;
-        const safeIdx = Math.min(cambiosCardIdxRef.current, total - 1);
-        const nextIdx = g.dx < -24 && safeIdx < total - 1 ? safeIdx + 1
-          : g.dx > 24 && safeIdx > 0 ? safeIdx - 1 : safeIdx;
-        if (nextIdx !== safeIdx) {
-          LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-          setCambiosCardIdx(nextIdx);
-          Haptics.selectionAsync().catch(() => {});
-        }
-      },
-      onPanResponderTerminationRequest: () => false,
-    }),
-  ).current;
+  // The original carousel selectors and thresholds remain the navigation authority.
+  const nextPageTurn = useGoPageTurn({ threshold: 20,
+    state: () => ({ index: nextCardIdxRef.current, total: nextCardTotalRef.current, key: nextPageKeyRef.current, enabled: nextPageViewRef.current }),
+    select: index => { nextCardSetIdxRef.current(index); Haptics.selectionAsync().catch(() => {}); },
+  });
+  const changesPageTurn = useGoPageTurn({ threshold: 24,
+    state: () => ({ index: cambiosCardIdxRef.current, total: cambiosCardTotalRef.current, key: changesPageKeyRef.current, enabled: changesPageViewRef.current }),
+    select: index => { setCambiosCardIdx(index); Haptics.selectionAsync().catch(() => {}); },
+  });
+  nextPageViewRef.current = false; changesPageViewRef.current = false;
+  // One existing responder per carousel, shared by header and body; never claim taps or vertical scroll.
+  const nextCardPanRef = useRef(PanResponder.create({
+    onMoveShouldSetPanResponder: (_e, g) => nextCardTotalRef.current > 1 && Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4,
+    onMoveShouldSetPanResponderCapture: (_e, g) => nextCardTotalRef.current > 1 && Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4,
+    onPanResponderGrant: () => nextPageTurn.begin(),
+    onPanResponderMove: (_e, g) => nextPageTurn.move(g.dx),
+    onPanResponderRelease: (_e, g) => nextPageTurn.finish(g.dx),
+    onPanResponderTerminate: () => nextPageTurn.cancel(),
+    onPanResponderTerminationRequest: () => false,
+  })).current;
+  const cambiosCardPanRef = useRef(PanResponder.create({
+    onMoveShouldSetPanResponder: (_e, g) => cambiosCardTotalRef.current > 1 && Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4,
+    onMoveShouldSetPanResponderCapture: (_e, g) => cambiosCardTotalRef.current > 1 && Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4,
+    onPanResponderGrant: () => changesPageTurn.begin(),
+    onPanResponderMove: (_e, g) => changesPageTurn.move(g.dx),
+    onPanResponderRelease: (_e, g) => changesPageTurn.finish(g.dx),
+    onPanResponderTerminate: () => changesPageTurn.cancel(),
+    onPanResponderTerminationRequest: () => false,
+  })).current;
 
   // ── MONTH GRID BOTTOM SHEET ──────────────────────────────────────────
   // Las animaciones de la cuadrícula viven en calFlow; se exponen aquí como
@@ -6273,10 +6317,13 @@ function HomeScreenContent() {
     setAiListening(false);
   };
 
-  const openAi = (listenOnOpen = false, fromMessages = false) => {
+  const canStartCentralVoice = adminAccess.allowed && !!adminAccess.userId && !adminAccess.checking && !adminAccess.unavailable;
+  const openAi = (listenOnOpen = false, adminUserId?: string, fromMessages?: ChatAssistantContext) => {
     if (pendingCalendarGoRef.current) return;
     // The current native presenter retains the origin underneath this same assistant.
     if (goChatOpen) return;
+    const owner = noteIdentityRef.current.scope?.userId;
+    chatAssistantContext.current = fromMessages && owner ? { owner, value: fromMessages } : undefined;
     Haptics.selectionAsync();
     // Anclaje al sistema de tiempo global: refrescamos "now" en cada
     // apertura de la pantalla IA para que cualquier fecha relativa
@@ -6286,7 +6333,7 @@ function HomeScreenContent() {
       console.log("[time] AI open @", now.toISOString());
     }
     // GOChatScreen delegates to the integrated BookingAssistantScreen.
-    setGoChatListenRequest(listenOnOpen ? ++goChatListenSequence.current : undefined);
+    setGoChatListenRequest(listenOnOpen ? { id: ++goChatListenSequence.current, adminUserId } : undefined);
     setGoChatOpen(true);
     setAiDraft("");
     setAiOpen(false);
@@ -6301,6 +6348,7 @@ function HomeScreenContent() {
       || !adminAccess.allowed || adminAccess.checking || !adminAccess.userId) return;
     openedSpaceAiContext.current = key;
     setSpaceAiIncidentId(spaceIncident);
+    setGoChatListenRequest(undefined);
     setGoChatOpen(true);
   }, [spaceIncident, spaceContextToken, authBootstrapComplete, goView.isAdminView,
     adminAccess.allowed, adminAccess.checking, adminAccess.userId]);
@@ -7218,6 +7266,7 @@ function HomeScreenContent() {
   // éxito para que el siguiente GO empiece en blanco. No toca el
   // contacto / lugar / fecha del GO en sí, solo los extras.
   const resetAdvancedDrafts = () => {
+    goModuleRequestRef.current=null;goModuleAttempt.current=null;
     updateGoNoteContext(null);
     setGoActionType("GO");
     setAssignedToDraft("");
@@ -7281,6 +7330,19 @@ function HomeScreenContent() {
   };
 
   const handleGoLongPress = async () => {
+    const moduleAtStart=goModuleRequestRef.current;
+    if(moduleAtStart && (!noteIdentityRef.current.ready||noteIdentityRef.current.scope?.userId!==moduleAtStart.userId)){
+      showToast('Espera a que GO compruebe la sesión.','warning');return;
+    }
+    const goActionToast=(message:string,level?:'success'|'error'|'warning'|'info')=>{
+      if(!moduleAtStart||level==='error'||level==='warning'){showToast(message,level);return;}
+      showToast('Comprobando acción en GO…','info');
+      void flushGoLog().then(()=>{
+        const saved=getGoLogSnapshot().find(row=>row.ownerUserId===moduleAtStart.userId&&row.moduleOrigin?.requestId===moduleAtStart.token);
+        if(!saved){showToast('No se confirmó el registro. Revisa el seguimiento antes de reintentar.','error');return;}
+        showToast(saved.moduleOrigin?.evidence==='channel_opened'?'Canal abierto · confirma el envío en la aplicación':saved.moduleOrigin?.evidence==='scheduled'?'Actuación programada en GO':'Actuación guardada en GO','info');
+      }).catch(()=>showToast('No se confirmó el guardado. Revisa el seguimiento.','error'));
+    };
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
 
     // ── VALIDACIÓN FECHA/HORA ─────────────────────────────────────────
@@ -7324,11 +7386,11 @@ function HomeScreenContent() {
     if (scheduleEnabled) {
       scheduledAt = parseScheduleToTimestamp(scheduleDateDraft, scheduleTimeDraft);
       if (!scheduledAt) {
-        showToast(t('toast_invalid_schedule_datetime'), 'error');
+        goActionToast(t('toast_invalid_schedule_datetime'), 'error');
         return;
       }
       if (scheduledAt <= Date.now() + 5_000) {
-        showToast(t('toast_schedule_must_be_future'), 'error');
+        goActionToast(t('toast_schedule_must_be_future'), 'error');
         return;
       }
     }
@@ -7379,7 +7441,7 @@ function HomeScreenContent() {
       const when = new Date(scheduledAt);
       const hh = String(when.getHours()).padStart(2, "0");
       const mm = String(when.getMinutes()).padStart(2, "0");
-      showToast(t('toast_scheduled_for').replace('__DATE__', when.toLocaleDateString(lang === 'en' ? 'en-GB' : 'es-ES')).replace('__TIME__', `${hh}:${mm}`), 'success');
+      goActionToast(t('toast_scheduled_for').replace('__DATE__', when.toLocaleDateString(lang === 'en' ? 'en-GB' : 'es-ES')).replace('__TIME__', `${hh}:${mm}`), 'success');
       if (multiMode) {
         setMultiRecipients([]);
         setMultiMaxAcceptedDraft("");
@@ -7407,7 +7469,7 @@ function HomeScreenContent() {
         sugerencia: selectedSugerencia || undefined,
       });
       scheduleGoNotifications(_tareaId);
-      showToast(advancedAssigned ? t('toast_task_created_for').replace('__NAME__', advancedAssigned) : t('toast_task_saved'), 'success');
+      goActionToast(advancedAssigned ? t('toast_task_created_for').replace('__NAME__', advancedAssigned) : t('toast_task_saved'), 'success');
       resetAdvancedDrafts();
       setGoPhase("creating");
       restoreGoNavOrigin();
@@ -7425,7 +7487,7 @@ function HomeScreenContent() {
         // toque encubierto. Ahora marcamos `pendingAutoSendRef` y
         // dejamos que el `useEffect` que vigila `phone`/`contactName`
         // dispare `sendGo()` en cuanto el picker rellene los campos.
-        showToast(t('toast_select_contact'), "error");
+        goActionToast(t('toast_select_contact'), "error");
         pendingAutoSendRef.current = true;
         await pickFromDeviceContacts();
         return;
@@ -7445,12 +7507,12 @@ function HomeScreenContent() {
           isGeneric: genericMode,
           sugerencia: selectedSugerencia || undefined,
         });
-        showToast(t('toast_calling').replace('__NAME__', contactName || cleanPhone), 'info');
+        goActionToast(t('toast_calling').replace('__NAME__', contactName || cleanPhone), 'info');
         resetAdvancedDrafts();
         setGoPhase("creating");
         restoreGoNavOrigin();
       } catch {
-        showToast(t('toast_call_failed'), 'error');
+        goActionToast(t('toast_call_failed'), 'error');
       }
       return;
     }
@@ -7468,7 +7530,7 @@ function HomeScreenContent() {
         }))
         .filter((r) => !!r.clean);
       if (valid.length === 0) {
-        showToast(t('toast_no_valid_wa_number'), 'error');
+        goActionToast(t('toast_no_valid_wa_number'), 'error');
         return;
       }
       const parsedMax = parseInt(multiMaxAcceptedDraft, 10);
@@ -7500,7 +7562,7 @@ function HomeScreenContent() {
                 }
               }
               if (opened === 0) {
-                showToast(t('toast_wa_open_failed'), 'error');
+                goActionToast(t('toast_wa_open_failed'), 'error');
                 return;
               }
               const _multiId = addLogEntry("sent", {
@@ -7523,7 +7585,7 @@ function HomeScreenContent() {
               scheduleGoNotifications(_multiId);
               incrementLearningCount();
               triggerSendFx();
-              showToast(
+              goActionToast(
                 maxAccepted
                   ? `GO enviado a ${valid.length} · cupo ${maxAccepted}`
                   : `GO enviado a ${valid.length} personas`,
@@ -7560,7 +7622,7 @@ function HomeScreenContent() {
         sugerencia: selectedSugerencia || undefined,
       });
       scheduleGoNotifications(_genId);
-      showToast(notesDraft.trim() ? t('toast_task_saved') : t('toast_go_generic_saved'));
+      goActionToast(notesDraft.trim() ? t('toast_task_saved') : t('toast_go_generic_saved'));
       resetAdvancedDrafts();
       resetContactFields();
       setGoPhase("creating");
@@ -7573,14 +7635,14 @@ function HomeScreenContent() {
       // No se abre el picker ni se programa auto-envío: el usuario
       // debe seleccionar un contacto explícitamente antes de guardar.
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
-      showToast(t('toast_contact_required_external'), 'warning');
+      goActionToast(t('toast_contact_required_external'), 'warning');
       setContactRequiredError(true);
       return;
     }
 
     const cleanPhone = normalizePhoneForWhatsApp(phone);
     if (!cleanPhone) {
-      showToast(t('toast_invalid_phone_wa'), 'error');
+      goActionToast(t('toast_invalid_phone_wa'), 'error');
       return;
     }
 
@@ -7605,7 +7667,7 @@ function HomeScreenContent() {
       scheduleGoNotifications(_selfId);
       incrementLearningCount();
       triggerSendFx();
-      showToast(t('toast_go_saved_internally'), 'success');
+      goActionToast(t('toast_go_saved_internally'), 'success');
       resetAdvancedDrafts();
       resetContactFields();
       setGoPhase("creating");
@@ -7631,13 +7693,13 @@ function HomeScreenContent() {
       scheduleGoNotifications(_waId);
       incrementLearningCount();
       triggerSendFx();
-      showToast(`GO sent · ${genericMode ? 'GENERIC' : activeLabel}`, 'success');
+      goActionToast(`GO sent · ${genericMode ? 'GENERIC' : activeLabel}`, 'success');
       resetAdvancedDrafts();
       resetContactFields();
       setGoPhase("creating");
       restoreGoNavOrigin();
     } catch {
-      showToast(t('toast_wa_open_failed'), 'error');
+      goActionToast(t('toast_wa_open_failed'), 'error');
     }
   };
 
@@ -7652,7 +7714,11 @@ function HomeScreenContent() {
       showToast(t('toast_external_task_sent'), 'success');
       setPendingEnvioNota(null);
     }
-    handleGoLongPress();
+    if(goModuleRequestRef.current){
+      if(goModuleSendLock.current)return;goModuleSendLock.current=true;
+      return handleGoLongPress().finally(()=>{goModuleSendLock.current=false;});
+    }
+    return handleGoLongPress();
   };
 
   // Auto-envío tras `confirmAiSummary`: cuando React aplica los setX
@@ -9164,41 +9230,13 @@ function HomeScreenContent() {
     const active = () => noteIdentityRef.current.ready && noteIdentityRef.current.scope?.userId === expected.userId
       && noteIdentityRef.current.scope?.context === expected.context;
     reminderSaveLock.current = true; setRemindSaving(true);
-    const selfPhone = userGoPhone || "";
-    const entry: typeof goLog[number] = {
-      id: makeUid(),
-      kind: "sent",
-      intentKey: "general",
-      intentLabel: t('label_reminder_text'),
-      color: "#7c3aed",
-      place: "",
-      date: remindDateLabel,
-      dateISO: reminderDay,
-      time: remindTime,
-      duration: "",
-      contactName: "",
-      ownerUserId: expected.userId,
-      taskContext: expected.context,
-      goAlarmReminder: true,
-      reminders: [0],
-      notificationsEnabled: true,
-      reminderSound: remindAlertType === "despertador",
-      phone: selfPhone,
-      senderPhone: selfPhone,
-      receiverPhone: selfPhone,
-      direction: "self" as any,
-      estado: "programado" as any,
-      notes: remindTitle.trim() || remindText.trim() || t('label_reminder_text'),
-      detail: remindTitle.trim() ? remindText.trim() : "",
-      createdAt: Date.now(),
-    } as typeof goLog[number];
+    const entry = buildAlarmEntry({
+      id: makeUid(), title: remindTitle, content: remindText, label: t('label_reminder_text'),
+      dateISO: reminderDay, dateLabel: remindDateLabel, time: remindTime,
+      sound: remindAlertType === "despertador", phone: userGoPhone || undefined, offsets: [0],
+    }, expected);
     try {
-      await assertTaskUser(expected.userId);
-      await updateGoLog(async rows => {
-        await assertTaskUser(expected.userId);
-        if (!active()) throw new Error("GO_ALARM_inactive");
-        return { entries: [entry, ...rows], result: entry };
-      }, () => { if (!active()) throw new Error("GO_ALARM_inactive"); });
+      await saveAlarmEntry(entry, expected, active);
       if (!active()) return;
       setGoLog(getGoLogSnapshot());
       setRemindOpen(false); setRemindTitle(""); setRemindText(""); setRemindTime(""); setRemindPreset(null);
@@ -9239,6 +9277,9 @@ function HomeScreenContent() {
       notificationsEnabled?: boolean;
     },
   ) => {
+    const moduleRequest=goModuleRequestRef.current;
+    if(moduleRequest && moduleRequest.userId!==accountIdentity.userId)throw Error('La sesión ha cambiado.');
+    if(moduleRequest && goModuleAttempt.current?.requestId===moduleRequest.token)return goModuleAttempt.current.entryId;
     // Cuando el GO es genérico, sustituimos la etiqueta y color visibles
     // por algo neutro. La intentKey se conserva como "generico" para
     // distinguirlo en los filtros pero NO existe en INTENTS, por lo que
@@ -9280,6 +9321,12 @@ function HomeScreenContent() {
         return (kind === "sent" ? "outgoing" : "incoming") as "outgoing" | "incoming";
       })(),
     };
+    if(moduleRequest && kind==='sent') {
+      entry.moduleOrigin=goModuleEntrySource(moduleRequest,extra?.scheduled?'scheduled':['TAREA','GO_INTERNO'].includes(extra?.type??'')?'recorded_internal':'channel_opened');
+      entry.actionContext=noteIdentityRef.current.scope?.context;
+      if(['TAREA','GO_INTERNO'].includes(extra?.type??''))entry.taskContext=entry.actionContext;
+      entry.visibility='privado';goModuleAttempt.current={requestId:moduleRequest.token,entryId:entry.id};
+    }
     if (extra?.recipients && extra.recipients.length > 0) {
       entry.recipients = extra.recipients;
     }
@@ -9305,7 +9352,7 @@ function HomeScreenContent() {
     if (extra?.sugerencia?.trim()) entry.sugerencia = extra.sugerencia.trim();
     if (extra?.isGeneric === true) entry.isGeneric = true;
     // Visibilidad — siempre se guarda para filtrado posterior.
-    entry.visibility = goVisibility || 'publico';
+    entry.visibility = moduleRequest ? 'privado' : goVisibility || 'publico';
     // Recordatorios — se persisten siempre que vengan; el saneador
     // garantiza que sean números positivos únicos y como mucho 3.
     if (extra?.reminders) {
@@ -9323,6 +9370,7 @@ function HomeScreenContent() {
         Object.assign(entry, bindAttachedNoteReminder(entry, extra.attachedNoteReminder));
       }
     }
+    if(!moduleRequest){
     console.log("━━━━━━ [addLogEntry - Creación] ━━━━━━");
     console.log("  kind         :", kind);
     console.log("  senderPhone  :", entry.senderPhone  || "(sin teléfono confirmado)");
@@ -9334,6 +9382,7 @@ function HomeScreenContent() {
       receiverPhone: entry.receiverPhone, direction: entry.direction,
     }, null, 2));
     console.log("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+    }
     setGoLog((prev) => {
       // Defensivo: si por cualquier motivo el id colisiona (no debería),
       // descartamos el entry nuevo en lugar de duplicar y rompemos la
@@ -9622,6 +9671,7 @@ function HomeScreenContent() {
   //   · "Editar"    → carga sin cambios para retocar lo que sea
   // Cierra el listado para que el usuario vea el formulario.
   const loadGoIntoForm = (g: typeof goLog[number]) => {
+    goModuleRequestRef.current=null;goModuleAttempt.current=null;
     const idx = INTENTS.findIndex((i) => i.key === g.intentKey);
     if (idx >= 0) setIntentIndex(idx);
     setCategorySelected(idx >= 0 && g.intentKey !== "otro");
@@ -9673,6 +9723,23 @@ function HomeScreenContent() {
     setListOpen(false);
     setLlamadasListOpen(false);
   };
+
+  useEffect(()=>{
+    const owner=accountIdentity.userId;
+    if(!goModuleRequest||!owner||!authBootstrapComplete||adminAccess.checking||!adminAccess.allowed||!goView.isAdminView)return;
+    try{
+      configureGoModuleSession(owner);const request=peekGoModuleRequest(owner,goModuleRequest);
+      if((notesDraft.trim()||phone.trim()||contactName.trim()||place.trim()||duration.trim()||coords||multiRecipients.length)&&!goModuleRequestRef.current){showToast('Hay un GO en preparación. Consérvalo o termínalo antes de abrir otro.','warning');return;}
+      const draft=goModuleComposerDraft(request);
+      consumeGoModuleRequest(owner,goModuleRequest);
+      resetAdvancedDrafts();setCoords(null);setShareRoute(false);proposalModeRef.current=false;
+      loadGoIntoForm({...draft,moduleOrigin:undefined,id:'prepared-'+request.token,kind:'sent',color:'#17365f',estado:'pendiente'});
+      setDateISO(draft.dateISO);setRemindersDraft(draft.reminders);setGenericMode(true);setCategorySelected(true);setGoVisibility('privado');setGoPhase('creating');
+      setPendingEnvioNota(null);pendingAutoSendRef.current=false;
+      goModuleRequestRef.current=request;router.setParams({goModuleRequest:''});
+      if(draft.requiresAttachmentSupport)showToast('Fotografías conservadas. Revisa los adjuntos en el canal antes de enviar.','info');
+    }catch{router.setParams({goModuleRequest:''});showToast('No se pudo abrir esta acción. Vuelve a la incidencia; los datos se conservan.','error');}
+  },[goModuleRequest,accountIdentity.userId,authBootstrapComplete,adminAccess.allowed,adminAccess.checking,goView.isAdminView]);
 
   const startRelatedGoAction = (g: typeof goLog[number]) => {
     setCambiosOpen(false);
@@ -10025,6 +10092,16 @@ function HomeScreenContent() {
     return candidates;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [goLog, isUserMode, isBusinessMode, actionCompletion.status]);
+
+  const visitScope = noteIdentity.scope;
+  centralLocalVisits.current = noteIdentity.ready && visitScope?.context === "live:ADMIN"
+    ? nextAppointments.filter(({ g }) => ownedCompletionEntry(g, visitScope) && g.kind === "sent" && g.estado === "aceptado"
+      && !!g.time && !entryIsReservation(g) && !entryIsInternal(g) && !g.recipients?.length
+      && !(g as CompletionEntry).demoLocal && !(g as GoEntry & { boardId?: string }).boardId && !!entryIdentity(g.contactName))
+      .map(({ g, dt }) => ({
+        source: "go", id: g.id, name: entryIdentity(g.contactName), starts: dt.getTime(), address: g.place?.trim() || undefined,
+        phone: g.receiverPhone || g.phone || "", whatsapp: entryPhone(g.whatsapp || g.receiverPhone || g.phone) ?? undefined,
+      })) : [];
 
   // Primera cita (compat con toda la lógica existente que solo necesita saber
   // si hay alguna — condiciones de render, transport strip, compact button, etc.)
@@ -10953,7 +11030,7 @@ function HomeScreenContent() {
             return { icon: "save" as const, label: "SEND GO", color: _sendColor, fg: _sendFg, onPress: sendGo };
           if (_goHasRecipient)
             return { icon: "send" as const, label: "SEND GO", color: _sendColor, fg: _sendFg, onPress: sendGo };
-          return { icon: "zap" as const, label: "IA", color: GO_GOLD, fg: "#0a0a0a", onPress: () => openAi() };
+          return { icon: "zap" as const, label: "IA", color: GO_GOLD, fg: "#0a0a0a", onPress: () => openAi(canStartCentralVoice, adminAccess.userId ?? undefined) };
         })()
       : goPhase === "receiving"
         ? { icon: "corner-down-left" as const, label: "REPLY", color: "#fbbf24", fg: "#0a0a0a", onPress: openRespond }
@@ -13288,9 +13365,7 @@ function HomeScreenContent() {
       Haptics.selectionAsync().catch(() => {});
       snoozeGoReminder(g.id, mins);
       const dest = normalizePhoneForWhatsApp(g.phone);
-      const txt =
-        `⏰ Voy a llegar tarde ~${mins} min · ${(g.intentLabel ?? "GO").toUpperCase()}` +
-        (g.time ? ` (era a las ${g.time})` : "");
+      const txt = lateArrivalNotice(mins, { ...g, intentLabel: g.intentLabel ?? "GO" });
       setLateSheetGo(null);
       try {
         const url = dest
@@ -14324,12 +14399,15 @@ function HomeScreenContent() {
   })();
   // Actual exterior shortcuts may extend above the main ring on narrow devices.
   // Raise only the existing information rows enough to clear those painted controls.
-  const landingDisplayPanels = landingActionPanelFrames(landingPanels,
-    compactLandingActive && !landingBaseFrame.virtual
-      ? Math.min(landingSelectorFloor ?? Infinity,...[landingSocialSlotRect,landingEspaciosRect,landingShoppingRect]
-        .filter((rect):rect is NonNullable<typeof rect>=>!!rect).map(rect=>rect.y-landingOffsetY-8))
-      : landingSelectorFloor,
-    !landingActionsSlot && landingHasActionSelector && (landingHasNext || landingHasChanges));
+  const landingFixedLayoutPanels = (() => {
+    const panels=landingActionPanelFrames(landingPanels,landingSelectorFloor,
+      !landingActionsSlot && landingHasActionSelector && (landingHasNext || landingHasChanges));
+    const bell=compactLandingActive ? (compactLandingGeometry.obstacles.find(rect=>rect.key==='reminder') ?? compactLandingGeometry.obstacles.find(rect=>rect.key==='bell')) : null;
+    if(!bell)return panels;
+    return landingBellPanelFrames(panels,{bell,frame:landingFrame,screenHeight:screen.height,
+      keyboardHeight:kbHeight,safeTop:landingInformationInsets.top,offsetY:landingOffsetY,
+      controls:[...closeHeaderObstacles,...landingInformationControls,landingNavigationCloseRect]});
+  })();
   const qrBase = {
     company: { x: landingCenter.x + Math.cos(LANDING_SATELLITE_DEGREES.mas * Math.PI / 180) * microR - Math.max(44, microSz) / 2,
       y: landingCenter.y + landingOffsetY + Math.sin(LANDING_SATELLITE_DEGREES.mas * Math.PI / 180) * microR - Math.max(44, microSz) / 2,
@@ -14395,7 +14473,7 @@ function HomeScreenContent() {
       ...(compactLandingGeometry.anchored.reservations?[{...compactLandingGeometry.anchored.reservations,circular:true}]:[]),
       ...(landingSocialSlotRect?[{...landingSocialSlotRect,circular:true}]:[]),...(landingEspaciosRect?[{...landingEspaciosRect,circular:true}]:[]),...(landingShoppingRect?[{...landingShoppingRect,circular:true}]:[]),
       landingNavigationCloseRect,{x:landingQrPosition.x-closeQrHit,y:landingQrPosition.y-closeQrHit,width:closeQrSize+2*closeQrHit,height:closeQrSize+2*closeQrHit},
-      ...[landingDisplayPanels.commands,landingDisplayPanels.region].map(rect=>{const box=toLandingRootRect(rect);return {...box,y:box.y+landingOffsetY};}),
+      ...[landingFixedLayoutPanels.commands,landingFixedLayoutPanels.region].map(rect=>{const box=toLandingRootRect(rect);return {...box,y:box.y+landingOffsetY};}),
       ...(landingActionsRootRect?[landingActionsRootRect]:[])],
   }):null;
   const landingAccessSlots={orbital:landingSocialSlotRect,lowerLeft:landingCornerAdminSlot};
@@ -14444,6 +14522,21 @@ function HomeScreenContent() {
     onError:message=>showToast(message,"error"),
   });
 
+  const landingDisplayPanels = (() => {
+    const panels=landingActionPanelFrames(landingPanels,landingSelectorFloor,
+      !landingActionsSlot && landingHasActionSelector && (landingHasNext || landingHasChanges));
+    const bell=compactLandingActive ? landingPaintedBell(compactLandingGeometry.directTools,fourthLevel.visualSize,landingOrbitDrag.position) : null;
+    if(!bell)return panels;
+    return landingBellPanelFrames(panels,{bell,frame:landingFrame,screenHeight:screen.height,
+      keyboardHeight:kbHeight,safeTop:landingInformationInsets.top,offsetY:landingOffsetY,
+      controls:[...closeHeaderObstacles,...landingInformationControls,landingNavigationCloseRect]});
+  })();
+  // Use exactly the controls that are painted, not historical or hypothetical header slots.
+  const landingHumanityVisible = fullLandingArchitecture && !anyOverlayOpen && !rutasMode
+    && kbHeight === 0 && orbitSecondLevel === null && posReady;
+  const landingUpperPanelControls = [
+    ...(landingHumanityVisible ? [landingHumanityFixedRect] : []), landingNavigationCloseRect,
+  ];
   // Keep the approved header reservation: relocating QR must not shift panels or confirmations.
   const landingHeaderControls = [
     { x: closeQrX, y: closeQrY - landingOffsetY, width: closeQrSize, height: closeQrSize },
@@ -14506,6 +14599,10 @@ function HomeScreenContent() {
         if (!await adminAccess.refresh() || !await isAuthIdentityCurrent(identity)) return false;
         switch (review.destination) {
           case "landing": goDirectlyToLanding(); return true;
+          case "shopping":
+            // Reuse the current ADMIN native presenter through GoScreenHost.
+            adminModuleReturnRef.current = { destination: review.destination, userId, entered: false };
+            setAdminModulesLandingReturn(true); openLandingShopping(); return true;
           case "messages": setMessagesOpen(true); break;
           case "central-ai": openAi(false); break;
           case "sports-demo": setSportsEventsOpen(true); break;
@@ -14523,8 +14620,8 @@ function HomeScreenContent() {
   useEffect(() => {
     const entry = adminModuleReturnRef.current;
     if (!entry) return;
-    if (entry.userId !== adminAccess.userId || (!adminAccess.allowed && !adminAccess.checking)) { adminModuleReturnRef.current = null; return; }
-    const open = entry.destination === "messages" ? messagesOpen : entry.destination === "central-ai" ? goChatOpen
+    if (entry.userId !== adminAccess.userId || (!adminAccess.allowed && !adminAccess.checking)) { if (entry.destination === "shopping") setNotesOpen(false); adminModuleReturnRef.current = null; return; }
+    const open = entry.destination === "shopping" ? notesOpen : entry.destination === "messages" ? messagesOpen : entry.destination === "central-ai" ? goChatOpen
       : entry.destination === "sports-demo" ? sportsEventsOpen : entry.destination === "humanity" ? humanityOpen
       : entry.destination === "routes" ? rutasMode : entry.destination === "support" ? supportAdminOpen : empresaOpen;
     if (open) { entry.entered=true; return; }
@@ -14534,7 +14631,84 @@ function HomeScreenContent() {
     adminModuleReturnRef.current = null;
     if (entry.destination === "reservas-demo") void handleSelectOwnerView("ADMIN");
     else if (goView.isAdminView && adminAccess.allowed) setAdminDashOpen(true);
-  }, [messagesOpen, goChatOpen, sportsEventsOpen, humanityOpen, rutasMode, supportAdminOpen, empresaOpen, adminAccess.userId, adminAccess.allowed, adminAccess.checking, goView.view, goView.loaded]);
+  }, [notesOpen, messagesOpen, goChatOpen, sportsEventsOpen, humanityOpen, rutasMode, supportAdminOpen, empresaOpen, adminAccess.userId, adminAccess.allowed, adminAccess.checking, goView.view, goView.loaded]);
+
+  const toolsAdmin = goView.isAdminView && adminAccess.allowed && !adminAccess.checking
+    ? adminAccess.userId : null;
+  const toolsAdminRef = useRef(toolsAdmin);
+  toolsAdminRef.current = toolsAdmin;
+  const toolsHandBase = useRef(handedness);
+  toolsHandBase.current = handedness;
+  const toolsValues = useRef<ToolsPreferences>({ size: uiScale, hand: landingAlignment, guidance: guidanceLevel,
+    view: calBgViewMode, appearance: calBgDayNightMode, density: calBgDensity, hours: calBgShowHours });
+  toolsValues.current = { size: uiScale, hand: landingAlignment, guidance: guidanceLevel, view: calBgViewMode,
+    appearance: calBgDayNightMode, density: calBgDensity, hours: calBgShowHours };
+  const authorizeTools = useCallback(async (userId: string) => {
+    if (toolsAdminRef.current !== userId || AppState.currentState !== "active") return false;
+    const identity = await captureAuthIdentity();
+    if (identity?.userId !== userId) return false;
+    const access = await getAdminAccess();
+    return access.allowed && access.userId === userId && await isAuthIdentityCurrent(identity)
+      && toolsAdminRef.current === userId && AppState.currentState === "active";
+  }, []);
+  const toolsConversation = useMemo(() => {
+    if (!toolsAdmin) return undefined;
+    return createToolsConversation({
+      authorize: () => authorizeTools(toolsAdmin),
+      read: () => toolsValues.current,
+      async save(previous, changes, active) {
+        const keys = Object.keys(changes) as (keyof ToolsPreferences)[];
+        const authorized = () => active() && toolsAdminRef.current === toolsAdmin
+          && AppState.currentState === "active" && centralDeviceVisible.current
+          && keys.every(key => toolsValues.current[key] === previous[key]);
+        const entries = toolPreferenceEntries(changes);
+        const position = changes.hand;
+        const base = toolsHandBase.current;
+        const saved = position === undefined ? await persistToolPreferences(AsyncStorage, entries, authorized)
+          : await writeGoDockPreference(position, position === "center" ? base : position,
+            entry => persistToolPreferences(AsyncStorage, [...entries, entry], () => authorized() && toolsHandBase.current === base));
+        if (!saved) return false;
+        toolsValues.current = { ...toolsValues.current, ...changes };
+        if (changes.size !== undefined) setUiScale(changes.size);
+        if (position !== undefined && position !== "center") setHandedness(position);
+        if (changes.guidance !== undefined) setGuidanceLevel(changes.guidance);
+        if (changes.view !== undefined) setCalBgViewMode(changes.view);
+        if (changes.appearance !== undefined) setCalBgDayNightMode(changes.appearance);
+        if (changes.density !== undefined) setCalBgDensity(changes.density);
+        if (changes.hours !== undefined) setCalBgShowHours(changes.hours);
+        return true;
+      },
+    });
+  }, [toolsAdmin, authorizeTools]);
+  toolsCommand.current = goChatOpen ? toolsConversation?.run : undefined;
+
+  const kaiWakeOwner = useRef<string | null>(null);
+  const presentKai = () => {
+    const owner = kaiWakeOwner.current;
+    kaiWakeOwner.current = null;
+    if (owner && owner === toolsAdminRef.current && AppState.currentState === "active") openAi();
+  };
+  const [toolsFocused, setToolsFocused] = useState(false);
+  useFocusEffect(useCallback(() => {
+    setToolsFocused(true);
+    return () => { setToolsFocused(false); kaiWakeOwner.current = null; };
+  }, []));
+  const kaiListening = useKaiListening({
+    userId: toolsAdmin, visible: toolsFocused && optionsOpen && !listOpen && !goChatOpen,
+    locale: lang === "en" ? "en-US" : "es-ES", authorize: authorizeTools,
+    onWake: owner => { kaiWakeOwner.current = owner; setOptionsOpen(false); },
+  });
+  useEffect(() => {
+    if (!optionsOpen && Platform.OS !== "ios") presentKai();
+  }, [optionsOpen]);
+  useEffect(() => {
+    const reset = () => { toolsConversation?.reset(); kaiWakeOwner.current = null; };
+    const off = onSessionChanged(reset);
+    const subscription = AppState.addEventListener("change", state => { if (state !== "active") reset(); });
+    return () => { off(); subscription.remove(); reset(); };
+  }, [toolsConversation]);
+  useEffect(() => { if (!goChatOpen || !toolsFocused) toolsConversation?.reset(); }, [goChatOpen, toolsFocused, toolsConversation]);
+
   if (!authBootstrapComplete || !modeLoaded) {
     return (
       <View style={{ flex: 1, backgroundColor: "#F7F6F2", alignItems: "center", justifyContent: "center" }}>
@@ -14550,7 +14724,15 @@ function HomeScreenContent() {
   }
 
   const goChatScreen = (<GOChatScreen
+        onOpenCatalogueGeneration={goView.isAdminView && adminAccess.isOwner && ownerDemo.loaded && ownerDemo.demo
+          && !calOpen && !directLandingExit && !messagesOpen && !calculatorOpen && !remindOpen
+          ? () => {
+            pendingCatalogueGeneration.current = { owner: adminAccess.userId!, business: ownerDemo.demo!.businessId };
+            setGoChatOpen(false);
+          } : undefined}
+        onDismiss={finishCatalogueGeneration}
         deviceActions={centralDeviceActions}
+        organizerActions={centralOrganizerActions}
         onGoToLanding={goDirectlyToLanding}
         visible={goChatOpen}
         spaceIncidentId={spaceAiIncidentId} spaceWorkspace={spaceAiHomeOriginRef.current}
@@ -14566,7 +14748,8 @@ function HomeScreenContent() {
             setCentralDemoSelection({ ownerId: demoBookingRepository.ownerUserId, ...suggestion });
           },
         } : undefined}
-        listenRequest={goChatListenRequest}
+        listenRequest={!goChatListenRequest?.adminUserId || (canStartCentralVoice && goChatListenRequest.adminUserId === adminAccess.userId)
+          ? goChatListenRequest?.id : undefined}
         uiScale={uiScale}
         handedness={handedness}
         onHandednessChange={(value) => { setHandedness(value); AsyncStorage.setItem("go_handedness_v1", value).catch(() => {}); }}
@@ -14594,7 +14777,7 @@ function HomeScreenContent() {
         recentContacts={recentContacts}
         initialContact={initialMessagesContact ?? undefined}
         initialBookingId={initialMessagesBookingId ?? undefined} initialContext={initialMessagesContext??undefined}
-        onCreateGo={() => openAi(false, true)}
+        onCreateGo={context => openAi(false, undefined, context)}
         onPickDeviceContact={async () => {
           try {
             if (Platform.OS === "ios" || Platform.OS === "android") {
@@ -14626,7 +14809,9 @@ function HomeScreenContent() {
           canPreviewLanding={userLandingVisualEnabled || goView.isOwner}
           onPreviewLanding={openUserLandingPreviewFromTools} /> : undefined}
         visible={optionsOpen}
-        onClose={() => setOptionsOpen(false)}
+        onClose={() => { kaiListening.stop(); setOptionsOpen(false); }}
+        onDismiss={presentKai}
+        kaiListening={toolsAdmin && !embedded ? kaiListening : undefined}
         handedness={handedness}
         toggleHandedness={toggleHandedness}
         uiScale={uiScale}
@@ -14652,6 +14837,307 @@ function HomeScreenContent() {
         setUserRegion={setUserRegion}
       />);
 
+  const renderCalendarBookingSearch = () => (<BookingScreenBoundary resetKey={showBookingFromCal} onBack={()=>setShowBookingFromCal(false)}><BookingSearchOverlay
+          thumbSearch={goView.view === "USER"}
+          openCalendarOnConfirmation
+          key={!commercialInitialBusinessId && demoBookingRepository ? "demo_" + demoBookingRepository.ownerUserId : "real"}
+          visible={showBookingFromCal && !adminAccess.checking && (!demoInitialBusinessId || !!demoBookingRepository)
+            && (!centralDemoSelection || centralDemoSelection.ownerId === demoBookingRepository?.ownerUserId)}
+          initialDateISO={centralDemoSelection?.dateISO ?? bookingInitialDateISO ?? undefined}
+          initialDemoServiceId={centralDemoSelection?.serviceId}
+          initialDemoPartySize={centralDemoSelection?.partySize}
+          demoRepository={commercialInitialBusinessId ? undefined : demoBookingRepository}
+          initialBusinessId={centralDemoSelection?.businessId ?? commercialInitialBusinessId ?? demoInitialBusinessId}
+          onDemoGoToBooking={(dateISO, timeHHMM, entryId) => {
+            setCentralDemoSelection(undefined);
+            setShowBookingFromCal(false);
+            setBookingInitialDateISO(null);
+            setDemoCalendarFocus({ dateISO, timeHHMM, entryId, token: Date.now() });
+            setDemoCustomerCalendarSelected(true);
+            setCalQuickCreateOpen(false); setCalPanelOpen(false); closeMonthGrid();
+            setCalOpen(true);
+          }}
+          onClose={() => { setCentralDemoSelection(undefined); setShowBookingFromCal(false); setBookingInitialDateISO(null); setDemoInitialBusinessId(undefined); setCommercialInitialBusinessId(undefined); }}
+          onDismissAll={() => {
+            setCentralDemoSelection(undefined);
+            // Paso 1: cerrar el modal interior (BookingSearchOverlay) inmediatamente.
+            // Como usa animationType="none", se desmonta en el siguiente frame.
+            setShowBookingFromCal(false);
+            setBookingInitialDateISO(null);
+            // Paso 2: tras dejar un ciclo de runloop para que UIKit procese el
+            // cierre del modal interior, cerrar el modal exterior (calendario) y
+            // todos sus sub-estados. Hacer ambos cierres simultáneos en un Modal
+            // anidado rompe el stack de presentación de iOS y bloquea los toques.
+            setTimeout(() => {
+              setCalReservasOpen(false);
+              setCalPanelOpen(false);
+              setCalQuickCreateOpen(false);
+              setCalOpen(false);
+            }, 80);
+          }}
+          onProviderSelected={() => {}}
+          onHoldCreated={refreshHoldBookings}
+          onGoToBooking={(dateISO, timeHHMM, entryId) => {
+            setShowBookingFromCal(false);
+            setBookingInitialDateISO(null);
+            setDateISODraft(dateISO);setCalBgViewMonth(dateISO.slice(0,7));setCalOpen(true);
+            setCalScrollToDateTarget({ dateISO, timeHHMM, entryId, token: Date.now() });
+            setCalHighlightEntryId(entryId);
+          }}
+          canonicalCustomerBookings={goView.view === "USER"}
+          onBookingConfirmed={async (booking, biz, item, confirmedProfessionalName) => {
+            if (demoBookingRepository) { await customerBookings.refresh(); return; }
+            if (goView.view === "USER") {
+              // The repository is authoritative; do not persist separate client/provider GO cards.
+              if (!demoBookingRepository && !tutReservaRealizada) {
+                setTutReservaRealizada(true);
+                AsyncStorage.setItem("tutorial.reservaRealizada", "1").catch(() => {});
+              }
+              await customerBookings.refresh();
+              return;
+            }
+            console.log("[ON_BOOKING_CONFIRMED_ENTER]", {
+              timestamp: new Date().toISOString(),
+              bookingId: booking?.id,
+            });
+            if (!tutReservaRealizada) { setTutReservaRealizada(true); AsyncStorage.setItem("tutorial.reservaRealizada", "1").catch(() => {}); }
+            try {
+              const log = await readGoLog();
+              const startDate = new Date(booking.startDatetime);
+              const dateISO = startDate.toISOString().slice(0, 10);
+              const hh = String(startDate.getHours()).padStart(2, "0");
+              const mm = String(startDate.getMinutes()).padStart(2, "0");
+              const endDate = new Date(booking.endDatetime);
+              const endHH = String(endDate.getHours()).padStart(2, "0");
+              const endMM = String(endDate.getMinutes()).padStart(2, "0");
+              const dateLbl = startDate.toLocaleDateString("es-ES", { weekday: "short", day: "numeric", month: "short" });
+              const clientEntryId = `go_booking_cli_${booking.id}`;
+              const providerEntryId = `go_booking_prv_${booking.id}`;
+              // Defensive slotKey — use the one already on the booking or compute it
+              const _staffPart = booking.staffId ? booking.staffId.toLowerCase() : "any";
+              const _computedSlotKey = booking.slotKey ?? `${biz.id}|${_staffPart}|${dateISO}|${hh}:${mm}|${endHH}:${endMM}`;
+
+              // ── HARD CONFLICT GUARD (onBookingConfirmed) ─────────────────────────
+              // Secondary pre-write guard: prevents go_log_v1 / client card / provider card
+              // writes when a conflicting booking already exists in go_bookings_v1.
+              // NOTE: excludes booking.id itself — claimSlot() already wrote it here;
+              //       we only block if a DIFFERENT booking occupies the same slot.
+              {
+                const _rawBk  = await AsyncStorage.getItem("go_bookings_v1");
+                const _allBk: import("../data/booking").Booking[] = _rawBk ? JSON.parse(_rawBk) : [];
+                const _candStart = booking.startDatetime;
+                const _candEnd   = booking.endDatetime;
+                const _conflict = _allBk.find(b => {
+                  if (b.id         === booking.id)   return false; // skip the booking just created
+                  if (b.businessId !== biz.id)       return false; // 1. same business
+                  if (!["HOLD","CONFIRMED","BLOCKED","COMPLETED"].includes(b.status)) return false; // 2. active
+                  if (!b.startDatetime.startsWith(dateISO)) return false;                           // 3. same date
+                  // 4. staffId — skip only when BOTH sides are defined AND different
+                  if (
+                    booking.staffId !== undefined &&
+                    b.staffId       !== undefined &&
+                    b.staffId       !== booking.staffId
+                  ) return false;
+                  // 5. time overlap
+                  return _candStart < b.endDatetime && _candEnd > b.startDatetime;
+                });
+                if (_conflict) {
+                  console.warn("[HARD_CONFLICT_GUARD/onBookingConfirmed] BLOCKED — duplicate log entry suppressed", {
+                    candidate: {
+                      bookingId:  booking.id,
+                      businessId: biz.id,
+                      staffId:    booking.staffId ?? "(any)",
+                      date:       dateISO,
+                      startTime:  `${hh}:${mm}`,
+                      endTime:    `${endHH}:${endMM}`,
+                    },
+                    conflict: {
+                      id:        _conflict.id,
+                      businessId: _conflict.businessId,
+                      staffId:   _conflict.staffId ?? "(any)",
+                      date:      _conflict.startDatetime.slice(0, 10),
+                      startTime: _conflict.startDatetime.slice(11, 16),
+                      endTime:   _conflict.endDatetime.slice(11, 16),
+                      status:    _conflict.status,
+                    },
+                  });
+                  const { Alert } = await import("react-native");
+                  Alert.alert("Hora no disponible", "Esta hora ya está ocupada.");
+                  return;
+                }
+                console.log("[HARD_CONFLICT_GUARD/onBookingConfirmed] CLEAR — no duplicate, proceeding to write cards");
+              }
+
+              console.log("[BOOKING_BEFORE_TRANSFORM]", {
+                sourceFile:     "index.tsx",
+                functionName:   "onBookingConfirmed",
+                bookingId:      booking.id,
+                staffId:        booking.staffId   ?? undefined,
+                slotKey:        booking.slotKey   ?? undefined,
+                date:           dateISO,
+                time:           `${hh}:${mm}`,
+              });
+
+              const clientEntry: import("../components/AgendaOperativa").GoEntry = {
+                id: clientEntryId,
+                intentKey: "reserva",
+                intentLabel: t('biz_booking_intent_label'),
+                color: biz.bookingColor,
+                place: biz.location || biz.name,
+                date: dateLbl,
+                dateISO,
+                time: `${hh}:${mm}`,
+                duration: `${item.durationMinutes}min`,
+                contactName: biz.name,
+                phone: biz.phone || "",
+                whatsapp: biz.whatsapp || "",
+                estado: "aceptado",
+                notes: item.title,
+                type: "GO_BOOKING",
+                kind: "received",
+                bookingStatus: "confirmada",
+                reservationId: booking.id,
+                // Booking-critical fields — required for slot conflict detection
+                staffId:    booking.staffId,
+                slotKey:    _computedSlotKey,
+                businessId: biz.id,
+                serviceId:  item.id,
+                startTime:  `${hh}:${mm}`,
+                endTime:    `${endHH}:${endMM}`,
+                ...(confirmedProfessionalName ? { professionalName: confirmedProfessionalName } : {}),
+              };
+
+              const providerEntry: import("../components/AgendaOperativa").GoEntry = {
+                id: providerEntryId,
+                intentKey: "reserva",
+                intentLabel: t('biz_booking_intent_label'),
+                color: biz.bookingColor,
+                place: biz.location || biz.name,
+                date: dateLbl,
+                dateISO,
+                time: `${hh}:${mm}`,
+                duration: `${item.durationMinutes}min`,
+                contactName: "Cliente GO",
+                phone: "",
+                estado: "aceptado",
+                notes: item.title,
+                type: "GO_BOOKING",
+                kind: "sent",
+                bookingStatus: "confirmada",
+                reservationId: booking.id,
+                // Booking-critical fields — required for slot conflict detection
+                staffId:    booking.staffId,
+                slotKey:    _computedSlotKey,
+                businessId: biz.id,
+                serviceId:  item.id,
+                startTime:  `${hh}:${mm}`,
+                endTime:    `${endHH}:${endMM}`,
+                ...(confirmedProfessionalName ? { professionalName: confirmedProfessionalName } : {}),
+              };
+
+              console.log("[BOOKING_AFTER_TRANSFORM]", {
+                sourceFile:       "index.tsx",
+                functionName:     "onBookingConfirmed",
+                bookingId:        booking.id,
+                clientEntryId,
+                providerEntryId,
+                clientStaffId:    (clientEntry as any).staffId   ?? undefined,
+                clientSlotKey:    (clientEntry as any).slotKey   ?? undefined,
+                providerStaffId:  (providerEntry as any).staffId ?? undefined,
+                providerSlotKey:  (providerEntry as any).slotKey ?? undefined,
+                date:             dateISO,
+                time:             `${hh}:${mm}`,
+              });
+              if (!(clientEntry as any).staffId || !(clientEntry as any).slotKey) {
+                console.warn("[MISSING_STAFF_OR_SLOT]", {
+                  sourceFile:         "index.tsx",
+                  functionName:       "onBookingConfirmed → clientEntry",
+                  bookingId:          booking.id,
+                  entryId:            clientEntryId,
+                  staffId:            (clientEntry as any).staffId  ?? undefined,
+                  professionalId:     (clientEntry as any).professionalId ?? undefined,
+                  slotKey:            (clientEntry as any).slotKey  ?? undefined,
+                  bookingHadStaffId:  !!(booking as any).staffId,
+                  bookingHadSlotKey:  !!(booking as any).slotKey,
+                  date:               dateISO,
+                  time:               `${hh}:${mm}`,
+                });
+              }
+
+              // ── WRITE-LEVEL DEDUPE ─────────────────────────────────────────────
+              // Slot fingerprint: businessId|staffId|dateISO|startTime|endTime
+              // Before inserting the canonical client+provider pair, evict any existing
+              // entries for the same slot (covers both same-id updates and different-id
+              // duplicates produced by a race or a stale onBookingConfirmed call).
+              const _slotFp = `${biz.id}|${booking.staffId ?? "any"}|${dateISO}|${hh}:${mm}|${endHH}:${endMM}`;
+              const _logBeforeInsert = log.filter((e: any) => {
+                const isBkType = e.type === "GO_BOOKING" || e.type === "GO_RESERVA";
+                if (!isBkType) return true;
+                const fp = `${e.businessId ?? ""}|${e.staffId ?? "any"}|${e.dateISO ?? ""}|${e.time ?? ""}|${e.endTime ?? ""}`;
+                if (fp === _slotFp) {
+                  console.log("[WRITE_DEDUPE] evicting existing slot entry before insert", { id: e.id, fp });
+                  return false;
+                }
+                return true;
+              });
+              // Add the canonical client + provider cards (never duplicates)
+              _logBeforeInsert.push(clientEntry, providerEntry);
+              const _finalLog = _logBeforeInsert;
+              console.log("[BOOKING_CARD_BUILD]", {
+                sourceFile:     "index.tsx",
+                functionName:   "onBookingConfirmed",
+                bookingId:      booking.id,
+                clientEntryId,
+                providerEntryId,
+                slotFp:         _slotFp,
+                totalEntries:   _finalLog.length,
+              });
+              const _bk = booking as any;
+              console.log("[WRITE_GO_LOG_SOURCE]", {
+                sourceFile:     "index.tsx",
+                functionName:   "onBookingConfirmed (BookingSearchOverlay)",
+                bookingId:      booking.id,
+                businessId:     biz?.id,
+                staffId:        _bk.staffId        ?? undefined,
+                professionalId: _bk.staffId        ?? undefined,
+                serviceId:      item?.id            ?? undefined,
+                date:           dateISO,
+                startTime:      `${hh}:${mm}`,
+                endTime:        undefined,
+                slotKey:        _bk.slotKey        ?? undefined,
+                status:         booking.status,
+                clientEntryId,
+                providerEntryId,
+              });
+              if (!_bk.staffId || !_bk.slotKey) {
+                console.warn("[BOOKING_CARD_MISSING_FIELDS]", {
+                  sourceFile:     "index.tsx",
+                  functionName:   "onBookingConfirmed (BookingSearchOverlay)",
+                  bookingId:      booking.id,
+                  businessId:     biz?.id,
+                  staffId:        _bk.staffId     ?? undefined,
+                  professionalId: _bk.staffId     ?? undefined,
+                  serviceId:      item?.id         ?? undefined,
+                  date:           dateISO,
+                  startTime:      `${hh}:${mm}`,
+                  endTime:        undefined,
+                  slotKey:        _bk.slotKey     ?? undefined,
+                  status:         booking.status,
+                  missingStaffId: !_bk.staffId,
+                  missingSlotKey: !_bk.slotKey,
+                });
+              }
+              await commitGoLogSnapshot(log, _finalLog);
+              await saveBooking({ ...booking, goEntryId: clientEntryId });
+            } catch (err) {
+              console.error("[ASYNC_STORAGE_WRITE] index.tsx onBookingConfirmed CATCH:", err);
+            }
+            console.log("[ON_BOOKING_CONFIRMED_EXIT]", {
+              timestamp: new Date().toISOString(),
+              bookingId: booking?.id,
+            });
+          }}
+        /></BookingScreenBoundary>);
   return (
     <GoNavigationHand.Provider value={handedness}>
     <GoFloatingPreferenceScope.Provider value={completionIdentity.scope ? JSON.stringify(completionIdentity.scope) : null}>
@@ -14983,12 +15469,12 @@ function HomeScreenContent() {
         )}
       </View>
 
-      <LandingContentViewport frame={landingFrame} offsetY={landingOffsetY} closingGesture={universalSwipeGesture}>
+      <LandingContentViewport frame={landingFrame.virtual?{...landingFrame,height:Math.max(landingFrame.height,landingDisplayPanels.commands.y+landingDisplayPanels.commands.height)}:landingFrame} offsetY={landingOffsetY} animatedStyle={compactLandingActive?landingOrbitDrag.panelStyle:undefined} closingGesture={universalSwipeGesture}>
       {landingActionsOpen && (() => {
         const space = landingScrollPanelSpace({panel:landingDisplayPanels.region,frame:landingFrame,insets:landingInformationInsets,
-          titleBottom:0,controls:landingInformationControls,offsetY:landingOffsetY});
+          titleBottom:0,controls:landingUpperPanelControls,offsetY:landingOffsetY});
         const floor=landingDisplayPanels.region.y+landingDisplayPanels.region.height;
-        const height=space.availableHeight;
+        const height=space.bodyAvailableHeight;
         return renderLandingActionCompletion({x:landingDisplayPanels.region.x,y:floor-height,
           width:landingDisplayPanels.region.width,height});
       })()}
@@ -15073,6 +15559,8 @@ function HomeScreenContent() {
         cambiosCardTotalRef.current = total;
 
         if (!cambiosOpen) return null;
+        changesPageViewRef.current = true;
+        changesPageKeyRef.current = (adminAccess.userId ?? "") + ":" + goView.view + ":" + allPendientes.map(item => item.kind === "hold" ? item.booking.id : item.g.id).join("|");
 
         // ── ESTADO ABIERTO — panel con tarjeta + swipe ────────────────
         const BTN_H   = Math.round(Math.min(80, Math.max(56, 64 * uiScaleFactor)));
@@ -15083,7 +15571,7 @@ function HomeScreenContent() {
           ? landingFrame.baseline + landingFrame.height - landingDisplayPanels.changes.y - landingDisplayPanels.changes.height
           : screen.height - landingDisplayPanels.changes.y - landingDisplayPanels.changes.height;
         const changesCardSpace = landingScrollPanelSpace({ panel: landingDisplayPanels.changes, frame: landingFrame,
-          insets: landingInformationInsets, titleBottom: 0, controls: landingInformationControls, offsetY: landingOffsetY });
+          insets: landingInformationInsets, titleBottom: 0, controls: landingUpperPanelControls, offsetY: landingOffsetY });
 
         // Resolver datos de visualización según tipo
         let cardAccent   = ACCENT;
@@ -15119,7 +15607,7 @@ function HomeScreenContent() {
         }
 
         return (
-          <View
+          <GoPageTurnFrame turn={changesPageTurn}
             key="pendientes-open-panel"
             testID={item.kind === "cambio" ? "landing-change-group" : undefined}
             pointerEvents="box-none"
@@ -15303,7 +15791,7 @@ function HomeScreenContent() {
             </LandingCardContents>
 
             {/* botón de cierre eliminado — lo gestiona el botón único flotante */}
-          </View>
+          </GoPageTurnFrame>
         );
       })()}
 
@@ -15315,6 +15803,8 @@ function HomeScreenContent() {
           Esto cumple: "los botones nacen desde la zona más cercana al GO hacia arriba".
           Sin overlay, sin creación activa. */}
       {nextAppointment && !anyOverlayOpen && !isActivelyCreating && !cambiosOpen && !nextAptMinimized && !rutasMode && (() => {
+        nextPageViewRef.current = true;
+        nextPageKeyRef.current = (adminAccess.userId ?? "") + ":" + goView.view + ":" + nextPanelKind + ":" + nextPanelAppointments.map(item => item.g.id).join("|");
         const total = nextPanelAppointments.length;
         const safeIdx = Math.min(nextCardIdx, total - 1);
         const activeApt = nextPanelAppointments[safeIdx] ?? nextPanelAppointments[0];
@@ -15348,7 +15838,7 @@ function HomeScreenContent() {
         const PANEL_W = landingDisplayPanels.next.width;
         const INFO_W = PANEL_W;
         const nextCardSpace = landingScrollPanelSpace({ panel: landingDisplayPanels.next, frame: landingFrame,
-          insets: landingInformationInsets, titleBottom: 0, controls: landingInformationControls, offsetY: landingOffsetY, });
+          insets: landingInformationInsets, titleBottom: 0, controls: landingUpperPanelControls, offsetY: landingOffsetY, });
         const nextCardAvailableHeight = nextCardSpace.availableHeight;
         const headerObstacles = nextCardSpace.headerObstacles;
         const PANEL_ACTION_GAP = Math.round(12 * uiScaleFactor);
@@ -15400,9 +15890,9 @@ function HomeScreenContent() {
               footerGap={Math.round(3 * uiScaleFactor)} overflowing={false} onHeight={() => {}}
               contentContainerStyle={{ gap: PANEL_ACTION_GAP }}
               bodyFrame={(body) => (
-              <Animated.View
+              <GoPageTurnFrame turn={nextPageTurn}
                 {...nextCardPanRef.panHandlers}
-                style={{ flexShrink: 0, minHeight: 0, transform: [{ translateX: nextCardSlideAnim }] }}
+                style={{ flexShrink: 0, minHeight: 0 }}
               >
 
 
@@ -15454,11 +15944,11 @@ function HomeScreenContent() {
 
 
               </View>
-              </Animated.View>
+              </GoPageTurnFrame>
               )}
-              header={<Animated.View
+              header={<GoPageTurnFrame turn={nextPageTurn}
                 {...nextCardPanRef.panHandlers}
-                style={{ transform: [{ translateX: nextCardSlideAnim }] }}
+                style={{  }}
               >
               {/* ── INDICADOR DE POSICIÓN — flechas dinámicas + puntos ── */}
               <View
@@ -15556,7 +16046,7 @@ function HomeScreenContent() {
                   </Animated.View>
                 )}
               </View>
-              </Animated.View>}>
+              </GoPageTurnFrame>}>
 
 
               {/* Cabecera fija y tarjeta reutilizan el mismo gesto horizontal. */}
@@ -16112,9 +16602,7 @@ function HomeScreenContent() {
                     const g = lateSheetGo;
                     snoozeGoReminder(g.id, mins);
                     const dest = normalizePhoneForWhatsApp(g.phone);
-                    const txt =
-                      `⏰ Voy a llegar tarde ~${mins} min · ${(g.intentLabel ?? "GO").toUpperCase()}` +
-                      (g.time ? ` (era a las ${g.time})` : "");
+                    const txt = lateArrivalNotice(mins, { ...g, intentLabel: g.intentLabel ?? "GO" });
                     setLateSheetGo(null);
                     try {
                       const url = dest
@@ -18164,7 +18652,7 @@ function HomeScreenContent() {
                 onPress: () => {
                   Haptics.selectionAsync();
                   setOtrosOpen(false);
-                  setCalOpen(true);
+                  openCal();
                 },
               },
               // ─── CONTACTOS (67.5°) — entre VIAJE y FIESTA ────────────────
@@ -20324,6 +20812,7 @@ function HomeScreenContent() {
         visible={adminDashOpen}
         initialBusinessModules={adminModulesLandingReturn}
         onOpenModule={openAdminBusinessModule}
+        moduleOverlay={adminDashOpen && adminModuleReturnRef.current?.destination === "shopping" ? renderUnifiedNoteEditor() : null}
         onClose={() => setAdminDashOpen(false)}
         onOpenContext={goView.isOwner ? openOwnerContextSelector : undefined}
         onOpenTools={() => { setAdminDashOpen(false); handleOpenOptions(); }}
@@ -20533,7 +21022,7 @@ function HomeScreenContent() {
             {/* AgendaBoard shares the existing view/settings header with month navigation. */}
             <View testID="calendar-agenda-viewport" style={{ flex: 1 }}>
             {demoCustomerCalendarSelected ? (demoBookingRepository
-              ? <View style={{ flex: 1 }}><DemoCustomerCalendar toolsControl={renderCalendarToolsToggle()} viewMode={calBgViewMode} onViewModeChange={changeCalendarView} showHours={calBgShowHours} density={calBgDensity} calSizeKey={calSize} calDayNightMode={calBgDayNightMode} dragEnabled={calOpen && !monthGridOpen && !calReservasOpen && !showBookingFromCal} dragOverlayRef={calendarDragOverlay} onGoToLanding={goDirectlyToLanding} renderMessageScreen={renderEntryMessageScreen} scrollToTodayToken={calScrollToTodayToken} onOpenMessage={(entry, back) => openEntryMessage(entry, back, true)} onResolveEntry={resolveEntry} canResolveEntry={canResolveEntry} handedness={handedness} repository={demoBookingRepository} entries={customerBookings.entries} onProposeChange={entry=>openBookingProposal(entry)} onDropBooking={(entry,destination)=>dropBookingProposal(entry,destination,"customer")} onAcceptProposal={acceptProposal} onRejectProposal={rejectProposal} focus={demoCalendarFocus} onPersonal={() => setDemoCustomerCalendarSelected(false)} /></View>
+              ? <View style={{ flex: 1 }}><DemoCustomerCalendar toolsControl={renderCalendarToolsToggle()} viewMode={calBgViewMode} onViewModeChange={changeCalendarView} showHours={calBgShowHours} density={calBgDensity} calSizeKey={calSize} calDayNightMode={calBgDayNightMode} dragEnabled={calOpen && !monthGridOpen && !calReservasOpen && !showBookingFromCal} dragOverlayRef={calendarDragOverlay} onGoToLanding={goDirectlyToLanding} renderMessageScreen={renderEntryMessageScreen} scrollToTodayToken={calScrollToTodayToken} onOpenMessage={(entry, back) => openEntryMessage(entry, back, true)} onResolveEntry={resolveEntry} canResolveEntry={canResolveEntry} handedness={handedness} repository={demoBookingRepository} entries={customerBookings.entries} refreshError={!!customerBookings.error} onProposeChange={entry=>openBookingProposal(entry)} onDropBooking={(entry,destination)=>dropBookingProposal(entry,destination,"customer")} onAcceptProposal={acceptProposal} onRejectProposal={rejectProposal} focus={demoCalendarFocus} onPersonal={() => setDemoCustomerCalendarSelected(false)} /></View>
               : <Text style={{color:"#ffffff",padding:16}}>Verificando autorización del propietario…</Text>) : (<AgendaBoard
                 searchable={!(spaceCalendarOriginRef.current && spaceCalendarScope === 'spaces')}
                 dragEnabled={calOpen && !monthGridOpen && !calReservasOpen && !showBookingFromCal}
@@ -20708,7 +21197,7 @@ function HomeScreenContent() {
               pointerEvents="none": puramente decorativa, nunca bloquea toques.
               LinearGradient horizontal: opaco en el borde, transparente hacia
               el centro. Ocupa el 25% derecho y la mitad inferior de la zona. */}
-          <CalendarCloseGuide />
+          <GoScreenCloseGuide testID="calendar-close-guide" onBounds={measureCalendarCloseGuide} />
 
           </View>
 
@@ -21500,7 +21989,7 @@ function HomeScreenContent() {
           {/* 📅 RESERVAS — overlay completo dentro del Modal del calendario */}
           {calReservasOpen && (
             <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}>
-              <GoReservasConfigScreen onOpenMessage={openEntryMessage} onResolveEntry={resolveEntry} canResolveEntry={canResolveEntry}
+              <BookingScreenBoundary resetKey={calReservasOpen} onBack={()=>setCalReservasOpen(false)}><GoReservasConfigScreen onOpenMessage={openEntryMessage} onResolveEntry={resolveEntry} canResolveEntry={canResolveEntry}
                 onClose={() => setCalReservasOpen(false)}
                 onDropBooking={(entry,destination)=>dropBookingProposal(entry,destination,"business")}
                 onOpenGo={openAi}
@@ -21518,316 +22007,18 @@ function HomeScreenContent() {
                 onGoToLanding={() => { setCalReservasOpen(false); setCalOpen(false); }}
                 navigateToDayISO={reservasNavDay}
                 onNavigateDayConsumed={() => setReservasNavDay(null)}
-              />
+              /></BookingScreenBoundary>
             </View>
           )}
 
+          {calOpen && renderCalendarBookingSearch()}
           {calOpen && renderUnifiedNoteEditor()}
           <GoBoardsPanel visible={boardsOpen && calOpen} onClose={() => setBoardsOpen(false)} manager={goBoards} fontScale={uiScaleFactor} handedness={handedness} />
         </View>
       </GoScreenHost>
       </Modal>
       {/* Same booking flow, accessible directly from Landing and from Calendar. */}
-      <BookingSearchOverlay
-          thumbSearch={goView.view === "USER"}
-          key={!commercialInitialBusinessId && demoBookingRepository ? "demo_" + demoBookingRepository.ownerUserId : "real"}
-          visible={showBookingFromCal && !adminAccess.checking && (!demoInitialBusinessId || !!demoBookingRepository)
-            && (!centralDemoSelection || centralDemoSelection.ownerId === demoBookingRepository?.ownerUserId)}
-          initialDateISO={centralDemoSelection?.dateISO ?? bookingInitialDateISO ?? undefined}
-          initialDemoServiceId={centralDemoSelection?.serviceId}
-          initialDemoPartySize={centralDemoSelection?.partySize}
-          demoRepository={commercialInitialBusinessId ? undefined : demoBookingRepository}
-          initialBusinessId={centralDemoSelection?.businessId ?? commercialInitialBusinessId ?? demoInitialBusinessId}
-          onDemoGoToBooking={(dateISO, timeHHMM, entryId) => {
-            setCentralDemoSelection(undefined);
-            setShowBookingFromCal(false);
-            setBookingInitialDateISO(null);
-            setDemoCalendarFocus({ dateISO, timeHHMM, entryId, token: Date.now() });
-            setDemoCustomerCalendarSelected(true);
-            setCalQuickCreateOpen(false); setCalPanelOpen(false); closeMonthGrid();
-            setCalOpen(true);
-          }}
-          onClose={() => { setCentralDemoSelection(undefined); setShowBookingFromCal(false); setBookingInitialDateISO(null); setDemoInitialBusinessId(undefined); setCommercialInitialBusinessId(undefined); }}
-          onDismissAll={() => {
-            setCentralDemoSelection(undefined);
-            // Paso 1: cerrar el modal interior (BookingSearchOverlay) inmediatamente.
-            // Como usa animationType="none", se desmonta en el siguiente frame.
-            setShowBookingFromCal(false);
-            setBookingInitialDateISO(null);
-            // Paso 2: tras dejar un ciclo de runloop para que UIKit procese el
-            // cierre del modal interior, cerrar el modal exterior (calendario) y
-            // todos sus sub-estados. Hacer ambos cierres simultáneos en un Modal
-            // anidado rompe el stack de presentación de iOS y bloquea los toques.
-            setTimeout(() => {
-              setCalReservasOpen(false);
-              setCalPanelOpen(false);
-              setCalQuickCreateOpen(false);
-              setCalOpen(false);
-            }, 80);
-          }}
-          onProviderSelected={() => {}}
-          onHoldCreated={refreshHoldBookings}
-          onGoToBooking={(dateISO, timeHHMM, entryId) => {
-            setShowBookingFromCal(false);
-            setBookingInitialDateISO(null);
-            setDateISODraft(dateISO);setCalBgViewMonth(dateISO.slice(0,7));setCalOpen(true);
-            setCalScrollToDateTarget({ dateISO, timeHHMM, entryId, token: Date.now() });
-            setCalHighlightEntryId(entryId);
-          }}
-          canonicalCustomerBookings={goView.view === "USER"}
-          onBookingConfirmed={async (booking, biz, item, confirmedProfessionalName) => {
-            if (goView.view === "USER") {
-              // The repository is authoritative; do not persist separate client/provider GO cards.
-              if (!demoBookingRepository && !tutReservaRealizada) {
-                setTutReservaRealizada(true);
-                AsyncStorage.setItem("tutorial.reservaRealizada", "1").catch(() => {});
-              }
-              await customerBookings.refresh();
-              return;
-            }
-            if (demoBookingRepository) return; // DEMO never writes tutorial, personal agenda or live booking keys.
-            console.log("[ON_BOOKING_CONFIRMED_ENTER]", {
-              timestamp: new Date().toISOString(),
-              bookingId: booking?.id,
-            });
-            if (!tutReservaRealizada) { setTutReservaRealizada(true); AsyncStorage.setItem("tutorial.reservaRealizada", "1").catch(() => {}); }
-            try {
-              const log = await readGoLog();
-              const startDate = new Date(booking.startDatetime);
-              const dateISO = startDate.toISOString().slice(0, 10);
-              const hh = String(startDate.getHours()).padStart(2, "0");
-              const mm = String(startDate.getMinutes()).padStart(2, "0");
-              const endDate = new Date(booking.endDatetime);
-              const endHH = String(endDate.getHours()).padStart(2, "0");
-              const endMM = String(endDate.getMinutes()).padStart(2, "0");
-              const dateLbl = startDate.toLocaleDateString("es-ES", { weekday: "short", day: "numeric", month: "short" });
-              const clientEntryId = `go_booking_cli_${booking.id}`;
-              const providerEntryId = `go_booking_prv_${booking.id}`;
-              // Defensive slotKey — use the one already on the booking or compute it
-              const _staffPart = booking.staffId ? booking.staffId.toLowerCase() : "any";
-              const _computedSlotKey = booking.slotKey ?? `${biz.id}|${_staffPart}|${dateISO}|${hh}:${mm}|${endHH}:${endMM}`;
-
-              // ── HARD CONFLICT GUARD (onBookingConfirmed) ─────────────────────────
-              // Secondary pre-write guard: prevents go_log_v1 / client card / provider card
-              // writes when a conflicting booking already exists in go_bookings_v1.
-              // NOTE: excludes booking.id itself — claimSlot() already wrote it here;
-              //       we only block if a DIFFERENT booking occupies the same slot.
-              {
-                const _rawBk  = await AsyncStorage.getItem("go_bookings_v1");
-                const _allBk: import("../data/booking").Booking[] = _rawBk ? JSON.parse(_rawBk) : [];
-                const _candStart = booking.startDatetime;
-                const _candEnd   = booking.endDatetime;
-                const _conflict = _allBk.find(b => {
-                  if (b.id         === booking.id)   return false; // skip the booking just created
-                  if (b.businessId !== biz.id)       return false; // 1. same business
-                  if (!["HOLD","CONFIRMED","BLOCKED","COMPLETED"].includes(b.status)) return false; // 2. active
-                  if (!b.startDatetime.startsWith(dateISO)) return false;                           // 3. same date
-                  // 4. staffId — skip only when BOTH sides are defined AND different
-                  if (
-                    booking.staffId !== undefined &&
-                    b.staffId       !== undefined &&
-                    b.staffId       !== booking.staffId
-                  ) return false;
-                  // 5. time overlap
-                  return _candStart < b.endDatetime && _candEnd > b.startDatetime;
-                });
-                if (_conflict) {
-                  console.warn("[HARD_CONFLICT_GUARD/onBookingConfirmed] BLOCKED — duplicate log entry suppressed", {
-                    candidate: {
-                      bookingId:  booking.id,
-                      businessId: biz.id,
-                      staffId:    booking.staffId ?? "(any)",
-                      date:       dateISO,
-                      startTime:  `${hh}:${mm}`,
-                      endTime:    `${endHH}:${endMM}`,
-                    },
-                    conflict: {
-                      id:        _conflict.id,
-                      businessId: _conflict.businessId,
-                      staffId:   _conflict.staffId ?? "(any)",
-                      date:      _conflict.startDatetime.slice(0, 10),
-                      startTime: _conflict.startDatetime.slice(11, 16),
-                      endTime:   _conflict.endDatetime.slice(11, 16),
-                      status:    _conflict.status,
-                    },
-                  });
-                  const { Alert } = await import("react-native");
-                  Alert.alert("Hora no disponible", "Esta hora ya está ocupada.");
-                  return;
-                }
-                console.log("[HARD_CONFLICT_GUARD/onBookingConfirmed] CLEAR — no duplicate, proceeding to write cards");
-              }
-
-              console.log("[BOOKING_BEFORE_TRANSFORM]", {
-                sourceFile:     "index.tsx",
-                functionName:   "onBookingConfirmed",
-                bookingId:      booking.id,
-                staffId:        booking.staffId   ?? undefined,
-                slotKey:        booking.slotKey   ?? undefined,
-                date:           dateISO,
-                time:           `${hh}:${mm}`,
-              });
-
-              const clientEntry: import("../components/AgendaOperativa").GoEntry = {
-                id: clientEntryId,
-                intentKey: "reserva",
-                intentLabel: t('biz_booking_intent_label'),
-                color: biz.bookingColor,
-                place: biz.location || biz.name,
-                date: dateLbl,
-                dateISO,
-                time: `${hh}:${mm}`,
-                duration: `${item.durationMinutes}min`,
-                contactName: biz.name,
-                phone: biz.phone || "",
-                whatsapp: biz.whatsapp || "",
-                estado: "aceptado",
-                notes: item.title,
-                type: "GO_BOOKING",
-                kind: "received",
-                bookingStatus: "confirmada",
-                reservationId: booking.id,
-                // Booking-critical fields — required for slot conflict detection
-                staffId:    booking.staffId,
-                slotKey:    _computedSlotKey,
-                businessId: biz.id,
-                serviceId:  item.id,
-                startTime:  `${hh}:${mm}`,
-                endTime:    `${endHH}:${endMM}`,
-                ...(confirmedProfessionalName ? { professionalName: confirmedProfessionalName } : {}),
-              };
-
-              const providerEntry: import("../components/AgendaOperativa").GoEntry = {
-                id: providerEntryId,
-                intentKey: "reserva",
-                intentLabel: t('biz_booking_intent_label'),
-                color: biz.bookingColor,
-                place: biz.location || biz.name,
-                date: dateLbl,
-                dateISO,
-                time: `${hh}:${mm}`,
-                duration: `${item.durationMinutes}min`,
-                contactName: "Cliente GO",
-                phone: "",
-                estado: "aceptado",
-                notes: item.title,
-                type: "GO_BOOKING",
-                kind: "sent",
-                bookingStatus: "confirmada",
-                reservationId: booking.id,
-                // Booking-critical fields — required for slot conflict detection
-                staffId:    booking.staffId,
-                slotKey:    _computedSlotKey,
-                businessId: biz.id,
-                serviceId:  item.id,
-                startTime:  `${hh}:${mm}`,
-                endTime:    `${endHH}:${endMM}`,
-                ...(confirmedProfessionalName ? { professionalName: confirmedProfessionalName } : {}),
-              };
-
-              console.log("[BOOKING_AFTER_TRANSFORM]", {
-                sourceFile:       "index.tsx",
-                functionName:     "onBookingConfirmed",
-                bookingId:        booking.id,
-                clientEntryId,
-                providerEntryId,
-                clientStaffId:    (clientEntry as any).staffId   ?? undefined,
-                clientSlotKey:    (clientEntry as any).slotKey   ?? undefined,
-                providerStaffId:  (providerEntry as any).staffId ?? undefined,
-                providerSlotKey:  (providerEntry as any).slotKey ?? undefined,
-                date:             dateISO,
-                time:             `${hh}:${mm}`,
-              });
-              if (!(clientEntry as any).staffId || !(clientEntry as any).slotKey) {
-                console.warn("[MISSING_STAFF_OR_SLOT]", {
-                  sourceFile:         "index.tsx",
-                  functionName:       "onBookingConfirmed → clientEntry",
-                  bookingId:          booking.id,
-                  entryId:            clientEntryId,
-                  staffId:            (clientEntry as any).staffId  ?? undefined,
-                  professionalId:     (clientEntry as any).professionalId ?? undefined,
-                  slotKey:            (clientEntry as any).slotKey  ?? undefined,
-                  bookingHadStaffId:  !!(booking as any).staffId,
-                  bookingHadSlotKey:  !!(booking as any).slotKey,
-                  date:               dateISO,
-                  time:               `${hh}:${mm}`,
-                });
-              }
-
-              // ── WRITE-LEVEL DEDUPE ─────────────────────────────────────────────
-              // Slot fingerprint: businessId|staffId|dateISO|startTime|endTime
-              // Before inserting the canonical client+provider pair, evict any existing
-              // entries for the same slot (covers both same-id updates and different-id
-              // duplicates produced by a race or a stale onBookingConfirmed call).
-              const _slotFp = `${biz.id}|${booking.staffId ?? "any"}|${dateISO}|${hh}:${mm}|${endHH}:${endMM}`;
-              const _logBeforeInsert = log.filter((e: any) => {
-                const isBkType = e.type === "GO_BOOKING" || e.type === "GO_RESERVA";
-                if (!isBkType) return true;
-                const fp = `${e.businessId ?? ""}|${e.staffId ?? "any"}|${e.dateISO ?? ""}|${e.time ?? ""}|${e.endTime ?? ""}`;
-                if (fp === _slotFp) {
-                  console.log("[WRITE_DEDUPE] evicting existing slot entry before insert", { id: e.id, fp });
-                  return false;
-                }
-                return true;
-              });
-              // Add the canonical client + provider cards (never duplicates)
-              _logBeforeInsert.push(clientEntry, providerEntry);
-              const _finalLog = _logBeforeInsert;
-              console.log("[BOOKING_CARD_BUILD]", {
-                sourceFile:     "index.tsx",
-                functionName:   "onBookingConfirmed",
-                bookingId:      booking.id,
-                clientEntryId,
-                providerEntryId,
-                slotFp:         _slotFp,
-                totalEntries:   _finalLog.length,
-              });
-              const _bk = booking as any;
-              console.log("[WRITE_GO_LOG_SOURCE]", {
-                sourceFile:     "index.tsx",
-                functionName:   "onBookingConfirmed (BookingSearchOverlay)",
-                bookingId:      booking.id,
-                businessId:     biz?.id,
-                staffId:        _bk.staffId        ?? undefined,
-                professionalId: _bk.staffId        ?? undefined,
-                serviceId:      item?.id            ?? undefined,
-                date:           dateISO,
-                startTime:      `${hh}:${mm}`,
-                endTime:        undefined,
-                slotKey:        _bk.slotKey        ?? undefined,
-                status:         booking.status,
-                clientEntryId,
-                providerEntryId,
-              });
-              if (!_bk.staffId || !_bk.slotKey) {
-                console.warn("[BOOKING_CARD_MISSING_FIELDS]", {
-                  sourceFile:     "index.tsx",
-                  functionName:   "onBookingConfirmed (BookingSearchOverlay)",
-                  bookingId:      booking.id,
-                  businessId:     biz?.id,
-                  staffId:        _bk.staffId     ?? undefined,
-                  professionalId: _bk.staffId     ?? undefined,
-                  serviceId:      item?.id         ?? undefined,
-                  date:           dateISO,
-                  startTime:      `${hh}:${mm}`,
-                  endTime:        undefined,
-                  slotKey:        _bk.slotKey     ?? undefined,
-                  status:         booking.status,
-                  missingStaffId: !_bk.staffId,
-                  missingSlotKey: !_bk.slotKey,
-                });
-              }
-              await commitGoLogSnapshot(log, _finalLog);
-              await saveBooking({ ...booking, goEntryId: clientEntryId });
-            } catch (err) {
-              console.error("[ASYNC_STORAGE_WRITE] index.tsx onBookingConfirmed CATCH:", err);
-            }
-            console.log("[ON_BOOKING_CONFIRMED_EXIT]", {
-              timestamp: new Date().toISOString(),
-              bookingId: booking?.id,
-            });
-          }}
-        />
+      {!calOpen && renderCalendarBookingSearch()}
 
 
 
@@ -21993,7 +22184,7 @@ function HomeScreenContent() {
         </View>
       </BottomSheet>
 
-      {!calOpen && !listOpen && renderUnifiedNoteEditor()}
+      {!calOpen && !listOpen && !(adminDashOpen && adminModuleReturnRef.current?.destination === "shopping") && renderUnifiedNoteEditor()}
 
       {/* LISTADO GLOBAL — vista de todos los GO */}
       <BottomSheet
@@ -22953,8 +23144,10 @@ function HomeScreenContent() {
           Input multilinea que crece HACIA ARRIBA según se escribe (la
           tarjeta se ancla abajo y el TextInput va aumentando su altura),
           y botones "Cancelar" + "Te escucho" pegados a la derecha. */}
-      <BottomSheet
+      <GoAiLimitNotice visible={aiOpen} appearance="dark" uiScale={uiScale}>
+        {({ indicator, notice }) => <BottomSheet
         visible={aiOpen}
+        headerRight={indicator}
         onPanelHeightChange={setOverlayPanelHeight}
         onClose={() => {
           stopRecognition();
@@ -22968,6 +23161,7 @@ function HomeScreenContent() {
         compact
         dragToClose
       >
+        {notice}
         {audioUri&&<GoAudioPlayer testID="go-recording-player" appearance="dark" handedness={handedness} playing={isPlaying} rate={playbackRate}
           position={audioCurrentTime} duration={audioDuration} onToggle={togglePlayback} onSeek={seekAudioTo} onRate={cyclePlaybackRate} onClose={resetAudio}
           status={audioPlaybackError||(!audioDuration?"Pulsa reproducir para cargar el audio":undefined)} onActionError={()=>setAudioPlaybackError("No se pudo ajustar el audio grabado. Puedes reintentarlo.")}/>}
@@ -23024,7 +23218,8 @@ function HomeScreenContent() {
           {/* Minimizar */}
           <GoCloseButton level="panel" onPress={() => { stopRecognition(); resetAudio(); setAiListening(false); setAiOpen(false); }} hitSlop={8} activeOpacity={0.8} accessibilityLabel="Cerrar" style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: "#0e0e10", borderWidth: 1.2, borderColor: "rgba(255,255,255,0.22)", alignItems: "center", justifyContent: "center" }}/>
         </View>
-      </BottomSheet>
+        </BottomSheet>}
+      </GoAiLimitNotice>
 
       {/* AI SUMMARY — confirm / edit / cancel before applying */}
       <BottomSheet
@@ -24866,7 +25061,7 @@ function HomeScreenContent() {
           onPress={()=>{Haptics.selectionAsync().catch(()=>{});return handleOpenAdmin();}}/>
       </View>}
       {/* HUMANITY retains its original slot whenever it fits. */}
-      {fullLandingArchitecture && !anyOverlayOpen && !rutasMode && kbHeight === 0 && orbitSecondLevel === null && posReady && (
+      {landingHumanityVisible && (
         renderLandingHumanity(landingHumanityFixedRect)
       )}
       {/* ── HUMANITY GO — módulos globales del sistema ──────────────── */}
@@ -24991,7 +25186,7 @@ function HomeScreenContent() {
   };
   function renderUnifiedNoteEditor(){
     const scope=noteIdentity.scope;
-    if(unifiedNoteSeed.shopping||unifiedNoteInitial?.note?.shopping)return <GoShoppingNote presentCentralActions={presentShoppingActions} visible={notesOpen} scope={scope} ready={noteIdentity.ready} handedness={handedness}
+    if(unifiedNoteSeed.shopping||unifiedNoteInitial?.note?.shopping)return <GoShoppingNote presentCentralActions={presentShoppingActions} onGoToLanding={goDirectlyToLanding} visible={notesOpen} scope={scope} ready={noteIdentity.ready} handedness={handedness}
       onClose={()=>{if(shoppingFromLanding.current){shoppingFromLanding.current=false;setNotesOpen(false);setUnifiedNoteInitial(null);setUnifiedNoteSeed({});}else if(unifiedNoteSeed.shopping)setUnifiedNoteSeed(seed=>({...seed,shopping:false}));else{setNotesOpen(false);setUnifiedNoteInitial(null);setUnifiedNoteSeed({});}}}/>;
     const {linkedEntryId,goDraftId}=unifiedNoteSeed;
     const goAttachment=!!goDraftId || unifiedNoteInitial?.note?.destination==="go";
@@ -25060,7 +25255,7 @@ function HomeScreenContent() {
   }
   function renderExistingNote(entry:GoEntry,onClose:()=>void,navigation?:{onGoToLanding?:()=>void;closeRequested?:boolean}){
     const scope=noteIdentity.scope;
-    if(entry.note?.shopping)return <GoShoppingNote presentCentralActions={presentShoppingActions} key={entry.id} visible scope={scope} ready={noteIdentity.ready} handedness={handedness} initialListId={entry.id} onClose={onClose} closeRequested={navigation?.closeRequested}/>;
+    if(entry.note?.shopping)return <GoShoppingNote presentCentralActions={presentShoppingActions} key={entry.id} visible scope={scope} ready={noteIdentity.ready} handedness={handedness} initialListId={entry.id} onClose={onClose} onGoToLanding={navigation?.onGoToLanding??goDirectlyToLanding} closeRequested={navigation?.closeRequested}/>;
     return <GoNoteEditor presentCentralActions={presentNoteActions} key={entry.id} visible initial={entry} scope={scope} ready={noteIdentity.ready} handedness={handedness}
       cached={unifiedNoteEditCache.current.get(JSON.stringify(scope)+":"+entry.id)}
       onSave={saveNoteDraft} onDelete={deleteSavedNote} renderActions={renderSavedNoteActions} onGoToLanding={navigation?.onGoToLanding} closeRequested={navigation?.closeRequested}
@@ -25718,10 +25913,12 @@ function BottomSheet({
                       />
                       {compact ? (
                         <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", marginBottom: noteKeyboardScroll ? 4 : 8,
-                          ...(noteKeyboardScroll ? { flexWrap: "wrap", gap: 4 } : {}) }}>
+                          ...(noteKeyboardScroll ? { flexWrap: "wrap", gap: 4 } : {}),
+                          ...(headerRight ? { alignItems: "center", gap: 6 } : {}) }}>
                           <Text style={[styles.sheetTitle, { fontSize: 16, color: "#ffffff" }]} {...titleNoTranslate}>{title}</Text>
                           {subtitle && !noteKeyboardScroll ? <Text style={{ fontSize: 11, color: "#ffffff", fontWeight: "600", letterSpacing: 0.3,
-                            ...(noteKeyboardScroll ? { flexShrink: 1 } : {}) }} {...subtitleNoTranslate}>{subtitle}</Text> : null}
+                            ...(noteKeyboardScroll || headerRight ? { flexShrink: 1 } : {}) }} {...subtitleNoTranslate}>{subtitle}</Text> : null}
+                          {headerRight}
                         </View>
                       ) : (
                         <>
@@ -25902,7 +26099,10 @@ function BottomSheet({
                     containerBg && { backgroundColor: 'rgba(0,0,0,0.15)' },
                   ]}
                 />
-                {!!title && (
+                {headerRight ? <View style={{ flexDirection: "row", alignItems: "center" }}>
+                  <Text style={[styles.sheetTitle, { flex: 1, ...(compact ? { fontSize: 16, color: "#ffffff" } : {}) }]} {...titleNoTranslate}>{title}</Text>
+                  {headerRight}
+                </View> : !!title && (
                   <Text
                     style={[
                       styles.sheetTitle,

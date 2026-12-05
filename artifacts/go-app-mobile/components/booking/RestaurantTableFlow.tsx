@@ -3,6 +3,7 @@ import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, useWindowDi
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { visualSurfaceLayout } from "@workspace/api-zod";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useAdminAccess } from "@/contexts/GoAdminAccessContext";
 import { GoPressable } from "@/components/ui/GoPressable";
@@ -22,7 +23,9 @@ export function RestaurantTablePlan({tables, selectedId, onSelect}: {tables: Res
   const minX=Math.min(0,...usable.map(table=>table.x)),minY=Math.min(0,...usable.map(table=>table.y));
   const w=Math.max(280,...usable.map(table=>table.x+table.width-minX+16));
   const h=Math.max(220,...usable.map(table=>table.y+table.height-minY+16));
-  const scale=Math.min(1,Math.max(1,width-32)/w),canvasScale=useSharedValue(scale),maxW=useSharedValue(w),maxH=useSharedValue(h);
+  const viewWidth=Math.min(w,Math.max(1,width-32));
+  const layout=visualSurfaceLayout(viewWidth,h*viewWidth/w,w/h);
+  const scale=layout.width/w,canvasScale=useSharedValue(scale),maxW=useSharedValue(w),maxH=useSharedValue(h);
   useEffect(()=>{canvasScale.value=scale;maxW.value=w;maxH.value=h;},[scale,w,h]);
   return <GestureHandlerRootView testID="restaurant-table-plan" style={{height:h*scale,width:w*scale,alignSelf:"center"}}>
     <View style={{width:w,height:h,transform:[{scale}],transformOrigin:"top left"}}>
@@ -72,7 +75,7 @@ export function RestaurantTableFlow({business,onBack,onClose}: {business:Busines
   const format=(instant:string)=>new Intl.DateTimeFormat(lang==="en"?"en-GB":"es-ES",{timeZone:availability?.timezone??business.timezone??"UTC",hour:"2-digit",minute:"2-digit",timeZoneName:"shortOffset"}).format(new Date(instant));
   return <View style={[s.root,{paddingTop:insets.top+8,paddingBottom:insets.bottom}]} testID="restaurant-table-flow">
     <Text style={s.title}>{business.name}</Text>
-    <ScrollView contentContainerStyle={{padding:16,paddingBottom:160,gap:12}} keyboardShouldPersistTaps="handled">
+    <ScrollView contentContainerStyle={{padding:16,flexGrow:1,justifyContent:"flex-end",gap:12}} keyboardShouldPersistTaps="handled">
       {!admin.allowed||admin.checking?<Text accessibilityRole="alert" style={s.text}>{label("Acceso de prueba reservado a ADMIN autorizado.","This pilot requires authorized ADMIN access.")}</Text>:<>
         {stage==="criteria"&&<>
           <Text style={s.text}>{label("Comensales","Diners")}</Text>
@@ -93,7 +96,7 @@ export function RestaurantTableFlow({business,onBack,onClose}: {business:Busines
           {/* Accessible alternative for very large/custom floors, same selection. */}
           {availability.tables.map(item=><GoPressable key={item.id} testID={"table-choice-"+item.id} disabled={!item.available}
             onPress={()=>{setTable(item);requestKey.current=null;setError("");}} accessibilityState={{selected:table?.id===item.id}}
-            style={[s.chip,table?.id===item.id&&{borderColor:"#ffb000",borderWidth:3},!item.available&&{opacity:.5}]}>
+            style={[s.chip,{marginRight:hand==="right"?68:0,marginLeft:hand==="left"?68:0},table?.id===item.id&&{borderColor:"#ffb000",borderWidth:3},!item.available&&{opacity:.5}]}>
             <Text style={s.text}>{item.label||item.number||item.id} · {item.capacity} · {item.zone} · {item.available?label("Disponible","Available"):label("No disponible","Unavailable")}</Text>
           </GoPressable>)}
         </>}

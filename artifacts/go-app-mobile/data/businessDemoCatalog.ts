@@ -75,14 +75,18 @@ export function createBusinessDemoCatalog(options: { ownerUserId: string; storag
     await draft.updateConfig(activity ? { ...activity, plantillaItems: initPlantillaItems(activity.subId),
       services: (SUGGESTED_SERVICES[activity.subId] ?? []).map(service => ({ ...service })),
       hairCatalogReviewRequired: activity.subId === "peluqueria" } : { businessName: trimmed });
+    // A directory must never reference an absent compatibility document. Persist it
+    // through its guarded store before publishing the directory; all existing content stays intact.
+    if (document.companies.some(c => c.id === "legacy" && !c.archived))
+      await getStore("legacy").preferences.setItem("go_company_directory_reference_v1", "retained");
     await persist({ ...clone(document), selected: id, companies: [...document.companies, company] });
     await getStore(id).load(); return id;
   };
   return {
     ownerUserId: options.ownerUserId,
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
-    getCompanies: () => document.companies.map(company => {
-      const data = stores.get(company.id)?.getSnapshot(), cfg = data?.config;
+    getCompanies: () => { allowed(); return document.companies.map(company => {
+      const data = !company.archived ? stores.get(company.id)?.getSnapshot() : undefined, cfg = data?.config;
       const name = cfg?.businessName || company.name;
       // Keep the empty compatibility document recoverable, outside the business count.
       // Any saved business content makes it a normal selectable business.
@@ -94,9 +98,9 @@ export function createBusinessDemoCatalog(options: { ownerUserId: string; storag
         || JSON.stringify(cfg.activeDays) !== JSON.stringify(options.initialConfig.activeDays))
         || !!data?.plan || !!data?.reservations.length || !!data?.bookings.length || !!data?.entries.length;
       return { ...company, name, placeholder: company.id === "legacy" && !hasContent };
-    }),
-    getSelectedId: () => document.selected,
-    getSelectedStore: () => getStore(document.selected),
+    }); },
+    getSelectedId: () => { allowed(); return document.selected; },
+    getSelectedStore: () => { allowed(); return getStore(document.selected); },
     getStores: () => { allowed(); return document.companies.filter(company => !company.archived).map(company => getStore(company.id)); },
     load: () => enqueue(async () => { await refresh(); await Promise.all(document.companies.filter(company => !company.archived).map(company => getStore(company.id).load())); allowed(); emit(); return clone(document); }),
     select: (id: string) => enqueue(async () => { await refresh(); const next = { ...clone(document), selected: id }; validate(next); await getStore(id).load(); await persist(next); }),
@@ -106,7 +110,8 @@ export function createBusinessDemoCatalog(options: { ownerUserId: string; storag
       await refresh(); if (!document.companies.some(company => company.id === id && !company.archived)) throw new Error("Empresa DEMO no disponible.");
       const remaining = document.companies.filter(company => company.id !== id && !company.archived);
       if (!remaining.length) throw new Error("Crea otra empresa antes de archivar la última.");
-      const next = clone(document); next.companies.find(company => company.id === id)!.archived = true;
+      const next = clone(document); const archived = next.companies.find(company => company.id === id)!;
+      archived.name = stores.get(id)?.getSnapshot().config.businessName || archived.name; archived.archived = true;
       if (next.selected === id) next.selected = remaining[0].id;
       await persist(next);
     }),

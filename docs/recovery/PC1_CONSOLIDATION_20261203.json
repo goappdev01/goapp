@@ -9,9 +9,9 @@
   "localBranchesAudited": 328,
   "archivedCommitTips": 28,
   "recoveredSnapshots": 26,
-  "recoveredSourceFiles": 730,
+  "recoveredSourceFiles": 743,
   "excludedTemporaryPrivateOrMissingFiles": 8527,
-  "excludedCredentialLiteralMatches": 13,
+  "excludedCredentialLiteralMatches": 0,
   "branches": [
     {
       "branch": "codex/pc1-archive-20261203/codex-agent4-booking-home-service",
@@ -183,17 +183,19 @@
     },
     {
       "branch": "codex/pc1-recovery-20261203/001-codex-go-booking-timeline-20261022",
-      "sha": "a63aa527af7eb3b6196a61d72c1aac5b58db54ed",
+      "sha": "bc6adaa3b1c3220e706b11b0b237ae9c2976e563",
       "sourceBase": "6c834db0d02a9ad3d1efc7825287d40767dafdd8",
-      "sourceFileCount": 61,
-      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+      "sourceFileCount": 62,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration.",
+      "previousSnapshot": "a63aa527af7eb3b6196a61d72c1aac5b58db54ed"
     },
     {
       "branch": "codex/pc1-recovery-20261203/002-codex-go-catalog-associations-20261023",
-      "sha": "951b8745785a7c78afdd036627457ed4ba1e34ec",
+      "sha": "bea05c19c17af3f463732feb9217671fb5fd4bee",
       "sourceBase": "6c834db0d02a9ad3d1efc7825287d40767dafdd8",
-      "sourceFileCount": 70,
-      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+      "sourceFileCount": 71,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration.",
+      "previousSnapshot": "951b8745785a7c78afdd036627457ed4ba1e34ec"
     },
     {
       "branch": "codex/pc1-recovery-20261203/003-go-listados-20261106-validation",
@@ -225,10 +227,11 @@
     },
     {
       "branch": "codex/pc1-recovery-20261203/008-codex-go-calendar-landing-preview-20261014",
-      "sha": "e9f3d5b43956324c0bc4375fbc3a4a545f027a69",
+      "sha": "928f340cde27cea9cce5fddc9106e8fabdfdfc6a",
       "sourceBase": "8151f07a3763b82d0910b9f5f9c10298b0e86003",
-      "sourceFileCount": 35,
-      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+      "sourceFileCount": 36,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration.",
+      "previousSnapshot": "e9f3d5b43956324c0bc4375fbc3a4a545f027a69"
     },
     {
       "branch": "codex/pc1-recovery-20261203/009-codex-go-calendario-layout-pr16",
@@ -246,17 +249,19 @@
     },
     {
       "branch": "codex/pc1-recovery-20261203/012-codex-go-imprimir-agent5",
-      "sha": "4e166555fc2868e17926d52d1b55d6ed1547203c",
+      "sha": "2e3c320700602ef8e7006c6c0b5984cbb64692d1",
       "sourceBase": "8151f07a3763b82d0910b9f5f9c10298b0e86003",
-      "sourceFileCount": 185,
-      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+      "sourceFileCount": 187,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration.",
+      "previousSnapshot": "4e166555fc2868e17926d52d1b55d6ed1547203c"
     },
     {
       "branch": "codex/pc1-recovery-20261203/013-codex-go-next-visit-restoration-20261021",
-      "sha": "698bd88f6181f070ece395418234744a463fa1a8",
+      "sha": "f054ff9b459129267f645c5af1942959fc77704f",
       "sourceBase": "6c834db0d02a9ad3d1efc7825287d40767dafdd8",
-      "sourceFileCount": 50,
-      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+      "sourceFileCount": 52,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration.",
+      "previousSnapshot": "698bd88f6181f070ece395418234744a463fa1a8"
     },
     {
       "branch": "codex/pc1-recovery-20261203/014-codex-go-nota-funciones-20261021",
@@ -267,17 +272,19 @@
     },
     {
       "branch": "codex/pc1-recovery-20261203/016-codex-go-reservas-peluqueria-20261021",
-      "sha": "0122666d9ecd5c047667cffcf968faea25d79911",
+      "sha": "df640890640874ddda1d35b50fdf78620d22b2aa",
       "sourceBase": "6c834db0d02a9ad3d1efc7825287d40767dafdd8",
-      "sourceFileCount": 44,
-      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+      "sourceFileCount": 45,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration.",
+      "previousSnapshot": "0122666d9ecd5c047667cffcf968faea25d79911"
     },
     {
       "branch": "codex/pc1-recovery-20261203/017-codex-go-session-only-20261014",
-      "sha": "a7dfe2606a0a3c8f5d9b63b15377945f6b4d9261",
+      "sha": "bf14c1f7b4402278ca63597ab1d96f44ab8a5e28",
       "sourceBase": "8151f07a3763b82d0910b9f5f9c10298b0e86003",
-      "sourceFileCount": 14,
-      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+      "sourceFileCount": 15,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration.",
+      "previousSnapshot": "a7dfe2606a0a3c8f5d9b63b15377945f6b4d9261"
     },
     {
       "branch": "codex/pc1-recovery-20261203/018-codex-go-tasks-diseno-v1",
@@ -288,17 +295,19 @@
     },
     {
       "branch": "codex/pc1-recovery-20261203/019-integration-go-v1-calendario-ia-landing",
-      "sha": "7798153e05e7113cc3534289c4150adf5ec444a6",
+      "sha": "167ec0ceba21180b4aefb6f56913b1991139a6dc",
       "sourceBase": "7786872145076909b497ead88c3ecf1ef74da93d",
-      "sourceFileCount": 51,
-      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+      "sourceFileCount": 53,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration.",
+      "previousSnapshot": "7798153e05e7113cc3534289c4150adf5ec444a6"
     },
     {
       "branch": "codex/pc1-recovery-20261203/020-codex-go-v1-joint-integration-20261015",
-      "sha": "f0e694317e077004d75384c9a6b64fe83c632531",
+      "sha": "8065b3c7fea6a85180f1b61876aca974d2066d73",
       "sourceBase": "6c834db0d02a9ad3d1efc7825287d40767dafdd8",
-      "sourceFileCount": 46,
-      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration."
+      "sourceFileCount": 48,
+      "disposition": "Isolated historical changes not validated against current MAIN; no destructive deletion or automatic integration.",
+      "previousSnapshot": "f0e694317e077004d75384c9a6b64fe83c632531"
     },
     {
       "branch": "codex/pc1-recovery-20261203/022-integration-go-v1-tercera-consolidacion-2026-10-13",
@@ -580,5 +589,13 @@
     "Private models/media are excluded from this public repository. Private remote backup is blocked by expired Supabase dashboard authentication.",
     "Local-model incidents and attachments remain on the owner iPhone; they were not extracted from PC1 and are not claimed to be included in the PC1 model archive.",
     "Known baseline test-fixture failures are recorded separately from integration regressions."
-  ]
+  ],
+  "initialCredentialLiteralMatches": 13,
+  "reviewedSyntheticTestFiles": 13,
+  "integratedPR": 61,
+  "functionalMain": "2603d911295ae226dbc55dbbe133d11099cba61a",
+  "verifiedExportIOS": true,
+  "privateModelBackupBytes": 476180698,
+  "privateOriginalsBackupBytes": 1344579584,
+  "remotePrivateBackupVerified": false
 }

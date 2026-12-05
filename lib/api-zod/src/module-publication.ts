@@ -1,3 +1,4 @@
+import { FOOD_PICKUP_CATEGORIES } from "./pickup";
 /** Release policy, separate from identity, RLS and business membership. No user data. */
 export type GoModuleStage = "development" | "internal" | "pilot" | "public";
 export type GoModuleAudience = "pilot" | "general";
@@ -7,8 +8,9 @@ export type GoModulePublication = {
   stages: Record<string, GoModuleStage>;
 };
 
-export const GO_RESERVATION_SECTORS = ["belleza", "restauracion", "deportes", "salud", "actividades", "servicios", "hogar", "hoteles", "otros"] as const;
+export const GO_RESERVATION_SECTORS = ["belleza", "restauracion", "deportes", "salud", "actividades", "servicios", "hogar", "hoteles", "otros", "alimentacion"] as const;
 export const GO_BOOKING_ACTIVITY_GROUPS: Record<string, readonly string[]> = {
+  alimentacion: FOOD_PICKUP_CATEGORIES.map(category => category.id),
   belleza: ["peluqueria", "unas", "masajes", "estetica", "barberia", "spa", "maquillaje"],
   restauracion: ["restaurante", "cafeteria", "bar", "terraza", "comida_rapida", "confiteria", "heladeria"],
   deportes: ["padel", "tenis", "futbol", "futbol_7", "futbol_11", "gimnasio", "yoga", "pilates", "natacion", "squash", "badminton", "golf", "boxeo", "artes_marciales", "ciclismo", "atletismo", "escalada", "tiro_arco", "piscina", "multideporte"],

@@ -31,6 +31,7 @@ export function alarmFixture(platform='ios') {
         if(name==='@react-native-async-storage/async-storage')return{default:storage};
         if(name==='react-native')return{Platform:{OS:platform}};if(name==='expo-notifications')return native;
         if(name==='@/data/booking')return{getAuthenticatedUserId:async()=>user};
+        if(name==='./authSession')return{readAuthSession:async()=>user?{user:{id:user}}:null,captureAuthIdentity:async()=>user?{userId:user,epoch:0}:null,isAuthIdentityCurrent:async identity=>!!identity&&identity.userId===user};
         if(name==='@workspace/api-zod'||name==='./goLogBridge')return{};
         if(name.startsWith('./'))return module('lib/'+name.slice(2)+'.ts');
         throw Error('Unexpected alarm fixture dependency '+name);}};

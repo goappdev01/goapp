@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import path from 'node:path';
+import {visual} from '../../../lib/api-zod/tests/helpers/go-visual-loader.mjs';
 const require=createRequire(path.join(process.cwd(),'package.json'));
 const {React,createRoot,document,evaluate}=require('./tests/helpers/react-lifecycle.cjs');
 const start='2035-01-10T14:00:00Z';
@@ -17,7 +18,7 @@ async function fixture({allowed=true}={}){
  const hand=React.createContext('right'),calls=[],writes=[],navigation=[],state={allowed,busy:false};
  const api={getRestaurantTables:async(...args)=>{calls.push(args);return {version:1,timezone:'UTC',slots:[{startsAt:start,endsAt:plan.endsAt}],tables:args[3]?tables:[]};}};
  const booking={createRestaurantTableBooking:async input=>{writes.push(input);if(state.pending)return state.pending.promise;if(state.error)throw Error(state.error);return {id:'persisted-row',serverStatus:'CONFIRMED'};}};
- const {RestaurantTableFlow}=evaluate('components/booking/RestaurantTableFlow.tsx',{'react-native':native,
+ const {RestaurantTableFlow}=evaluate('components/booking/RestaurantTableFlow.tsx',{'react-native':native,'@workspace/api-zod':visual,
   'react-native-gesture-handler':{GestureHandlerRootView:host('GestureHandlerRootView')},'react-native-reanimated':{useSharedValue:value=>React.useRef({value}).current},
   'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:47,bottom:34})},'@/contexts/LanguageContext':{useLanguage:()=>({lang:'es'})},
   '@/contexts/GoAdminAccessContext':{useAdminAccess:()=>({allowed:state.allowed,checking:false})},'@/components/ui/GoPressable':pressable,

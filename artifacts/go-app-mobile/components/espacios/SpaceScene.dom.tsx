@@ -1,4 +1,5 @@
 'use dom';
+import { incidentPresentation, INCIDENT_MARKER_SCALE } from './incidentPresentation';
 
 import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
@@ -35,7 +36,7 @@ export default function SpaceScene({ incidents, provisionalAnchor, focusRequest,
   const [location, setLocation] = useState<RoomId | "overview">("overview");
   const [inspecting, setInspecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const notifyNative = (kind: "event" | "metrics" | "status", data: SpatialSelectionEvent | SpaceSceneMetrics | { kind: "ready" | "error"; message?: string }) => {
+  const notifyNative = (kind: "event" | "metrics" | "status" | "location", data: SpatialSelectionEvent | SpaceSceneMetrics | { roomId: RoomId | "overview" } | { kind: "ready" | "error"; message?: string }) => {
     try {
       const bridge = (window as Window & { ReactNativeWebView?: { postMessage: (message: string) => void } }).ReactNativeWebView;
       if (bridge) bridge.postMessage(JSON.stringify({ type: "GO_ESPACIOS", data: { kind, value: data } }));
@@ -258,7 +259,7 @@ export default function SpaceScene({ incidents, provisionalAnchor, focusRequest,
             if (world.isWalkable(zStep, clearance)) camera.position.z = nextZ;
           }
           const currentRoom = world.roomAt(camera.position);
-          if (currentRoom !== previousRoom) { previousRoom = currentRoom; setLocation(currentRoom); }
+          if (currentRoom !== previousRoom) { previousRoom = currentRoom; setLocation(currentRoom); notifyNative("location", { roomId: currentRoom }); }
         }
         renderer.render(world.scene, camera);
         if (!reportedReady && root.clientWidth > 1 && root.clientHeight > 1) {
@@ -306,12 +307,12 @@ export default function SpaceScene({ incidents, provisionalAnchor, focusRequest,
     const addMarker = (anchor: SurfaceAnchor, color: number, incidentId?: string) => {
       if (anchor.modelVersion !== DEMO_MODEL_VERSION) return;
       const point = vector(anchor.point), normal = vector(anchor.normal).normalize();
-      const ring = new THREE.Mesh(new THREE.SphereGeometry(0.042, 12, 10),
+      const ring = new THREE.Mesh(new THREE.SphereGeometry(0.042 * INCIDENT_MARKER_SCALE, 12, 10),
         new THREE.MeshBasicMaterial({ color, depthTest: true }));
       ring.position.copy(point.addScaledVector(normal, 0.045));
       ring.userData = { incidentId }; world.scene.add(ring); markers.push(ring);
     };
-    incidents.forEach(incident => addMarker(incident.anchor, incident.status === "resuelta" ? 0x3bd396 : 0xffb53e, incident.id));
+    incidents.forEach(incident => addMarker(incident.anchor, incidentPresentation(incident.status).numeric, incident.id));
     if (provisionalAnchor) addMarker(provisionalAnchor, 0x5aaaff);
     markerRef.current = markers;
     return () => {
@@ -335,7 +336,7 @@ export default function SpaceScene({ incidents, provisionalAnchor, focusRequest,
       .forEach(mesh => { mesh.visible = true; });
     camera.position.copy(vector(focusRequest.camera.position));
     anglesRef.current = { yaw: focusRequest.camera.yaw, pitch: focusRequest.camera.pitch };
-    if (worldRef.current) setLocation(worldRef.current.roomAt(camera.position));
+    if (worldRef.current) { const roomId = worldRef.current.roomAt(camera.position); setLocation(roomId); notifyNative("location", { roomId }); }
   }, [focusRequest]);
 
   const move = (direction: string, down: boolean) => {
@@ -355,7 +356,7 @@ export default function SpaceScene({ incidents, provisionalAnchor, focusRequest,
       cameraRef.current.updateProjectionMatrix();
     }
     if (!overview) anglesRef.current = { yaw: ROOM_VIEW_YAW[id], pitch: 0 };
-    setLocation(id);
+    setLocation(id); notifyNative("location", { roomId: id });
   };
   jumpToRoomRef.current = jumpToRoom;
   useEffect(() => { if (overviewToken > 0) jumpToRoomRef.current("overview"); }, [overviewToken]);

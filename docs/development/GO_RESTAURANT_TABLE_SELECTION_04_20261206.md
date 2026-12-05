@@ -22,6 +22,9 @@ calendario, profesional ni servicio creado para una mesa.
 El componente existente `FloorElementView` se reutiliza sin cambiar su dibujo ni
 sus gestos del editor. La vista de selección no modifica posiciones/dimensiones;
 incluye una alternativa accesible en listado para planos extensos.
+Tras incorporar la consolidación #112, también reutiliza `visualSurfaceLayout`
+del motor GO VISUAL v1 para el ajuste del lienzo. No crea ofertas visuales ni un
+documento comercial ficticio para representar las mesas ya configuradas.
 
 ## Contrato y migración para Nelson
 
@@ -91,7 +94,8 @@ y a sus servicios permanece en el camino previo.
 
 El móvil conserva una clave de reintento por cuenta/negocio/mesa/instante/comensales
 en el almacenamiento existente, sin guardar una segunda reserva. Un Reload o una
-respuesta perdida no cambia esa clave. Un error de red no produce éxito local.
+respuesta perdida no cambia esa clave. Se libera tras verificar el recibo para
+permitir una nueva reserva legítima después de cancelar. Un error de red no produce éxito local.
 Los registros canónicos siguen llegando a la proyección común por su ID y a la
 agenda del negocio; no se escriben notas/eventos duplicados.
 
@@ -154,3 +158,20 @@ un import nativo no soportado por su fixture. No se alteró autenticación ni se
 repararon otras misiones para ocultarlos. Las suites vigentes de timeline,
 customer-booking-source y los casos nuevos pasan. No se afirma que toda la
 batería histórica esté verde ni se solicita integrar automáticamente esta PR.
+
+## Compatibilidad con la consolidación #112
+
+Durante la publicación, desarrollo avanzó a
+`29eaf7f878bb47193eadd16c86dbd7cd8e2a039f`. Se incorpora esa base completa en
+la misma rama, conservando el acceso de recogida, BookingScreenBoundary, el
+anfitrión modal compartido, recuperación de reservas persistidas y motores GO
+VISUAL/GO Espacios de PC1. Se combinan los cinco conflictos puntuales sin
+reemplazar archivos compartidos por versiones anteriores.
+
+Sobre la base consolidada: 27 comprobaciones API/SQL y 74 móviles (incluido el
+lienzo GO VISUAL) correctas, TypeScript móvil/API correcto. La selección de
+regresiones empresariales mantiene un fallo de expectativa de navegación
+`restaurant capacities: invalid numbers...`; se reproduce también sobre los
+archivos exactos de `29eaf7f...`. Las nuevas condiciones sobreviven a la reapertura.
+No se declara verde la batería histórica ni se aplica SQL central por esta
+incorporación de compatibilidad.

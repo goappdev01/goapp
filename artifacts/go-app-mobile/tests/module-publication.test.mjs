@@ -1,3 +1,4 @@
+import * as pickup from '../../../lib/api-zod/src/pickup.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -5,7 +6,7 @@ import { createRequire } from 'node:module';
 import vm from 'node:vm';
 import path from 'node:path';
 const ts = createRequire(path.join(process.cwd(), 'package.json'))('typescript');
-const scope = { exports: {} };
+const scope = { exports: {}, require(name) { if(name === './pickup') return pickup; throw Error('Unexpected '+name); } };
 vm.runInNewContext(ts.transpileModule(readFileSync('../../lib/api-zod/src/module-publication.ts', 'utf8'), { compilerOptions: { esModuleInterop: false, alwaysStrict: false, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, scope);
 const p = scope.exports, plain = value => JSON.parse(JSON.stringify(value));
 const sectors = [{ id: 'belleza', subs: [{ id: 'peluqueria' }, { id: 'barberia' }, { id: 'unas' }] }, { id: 'restauracion', subs: [{ id: 'restaurante' }] }];

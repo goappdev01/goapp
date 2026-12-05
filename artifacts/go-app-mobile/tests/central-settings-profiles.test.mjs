@@ -173,3 +173,38 @@ test('common runtime sends structured context only in booking scope and refreshe
  runtime.setCentralBoardContext('A',null);runtime.setCentralSpaceIncidentContext('A',null,true);await a.respond('Lee el espacio',{bookingActions:false});assert.equal(calls[3].body.bookingContext,undefined);assert.equal(calls[3].body.spaceWorkspace,true);
  runtime.setCentralSpaceIncidentContext('A',null,false);await a.respond('Volver a mi reserva');assert.equal(calls[4].body.bookingContext.requested.timeFrom,'10:00');
 });
+
+test('speech phrases synchronize only on a native boundary and replay from the selected offset', async () => {
+ const spoken=[],events=[];
+ const runtime=load('lib/centralConversationRuntime.ts',{
+  '@react-native-async-storage/async-storage':{getItem:async()=>null,setItem:async()=>{},removeItem:async()=>{}},
+  'expo-speech':{
+   getAvailableVoicesAsync:async()=>rows,
+   speak:(text,options)=>spoken.push({text,options}),
+   stop:async()=>{},pause:async()=>events.push('pause'),resume:async()=>events.push('resume'),
+  },
+  './centralConversation':modelModule,'./centralVoicePreferences':voice,'./centralAssistant':{},
+ });
+ const model=runtime.centralConversationFor('sentences','es-ES');
+ await model.restore();
+ model.playLocalResponse('**Primera frase.** Segunda frase. Tercera frase.');
+ await tick();
+ const first=spoken[0];
+ assert.equal(first.text,'Primera frase. Segunda frase. Tercera frase.');
+ assert.equal(model.speechReading,null);
+ first.options.onStart();
+ first.options.onBoundary({charIndex:first.text.indexOf('Segunda'),charLength:7});
+ assert.equal(model.speechReading.phrases[model.speechReading.active].text,'Segunda frase.');
+ await model.pauseSpeech();
+ await model.resumeSpeech();
+ assert.deepEqual(events,['pause','resume']);
+ model.playSpeechFromPhrase(2);
+ first.options.onBoundary({charIndex:0,charLength:7});
+ assert.equal(model.speechReading,null);
+ await tick();
+ assert.equal(spoken[1].text,'Tercera frase.');
+ spoken[1].options.onBoundary({charIndex:0,charLength:7});
+ assert.equal(model.speechReading.active,2);
+ model.stopSpeech();
+ assert.equal(model.speechReading,null);
+});

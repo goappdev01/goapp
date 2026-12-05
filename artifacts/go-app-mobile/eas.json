@@ -1,16 +1,35 @@
 {
-  "cli": { "version": ">=19.1.0" },
+  "cli": {
+    "version": ">=19.1.0"
+  },
   "build": {
+    "voice-ios-dev": {
+      "distribution": "internal",
+      "developmentClient": false,
+      "environment": "development",
+      "env": {
+        "EXPO_PUBLIC_GO_VOICE_DEV_BUILD": "1",
+        "EXPO_PUBLIC_GO_VOICE_DIALOGUE_ENABLED": "true",
+        "GO_REQUIRE_NATIVE_SPEECH": "1"
+      },
+      "ios": {
+        "simulator": false,
+        "buildConfiguration": "Release"
+      }
+    },
     "spaces-development": {
       "developmentClient": true,
       "distribution": "internal",
       "environment": "development",
       "env": {
-        "GO_SPACES_NATIVE_CAPTURE": "1",
-        "EXPO_PUBLIC_API_URL": "https://goapp-api-production.up.railway.app/api"
+        "GO_SPACES_NATIVE_CAPTURE": "1"
       },
-      "ios": { "simulator": false },
-      "android": { "buildType": "apk" }
+      "ios": {
+        "simulator": false
+      },
+      "android": {
+        "buildType": "apk"
+      }
     }
   }
 }

@@ -1,10 +1,30 @@
 import {requireBookingGapPolicy} from "../lib/bookingGapPolicy";
 import { createHash } from "node:crypto";
-import { Router, type IRouter, type Request, type Response } from "express";
+import { Router, type IRouter, type Request, type RequestHandler, type Response } from "express";
+import { requireAdmin, requireAdminPermission } from "../middleware/requireAdmin";
 import { bearerHeader, supabaseRequest } from "../lib/supabase";
 
 const router: IRouter = Router();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const authorizeCommunication: RequestHandler = (req, res, next) => {
+  const mode = req.header("x-go-ai-communication");
+  if (mode === undefined) return next();
+  if (mode !== "1") { res.status(400).json({ error: "Contexto de GO IA inválido." }); return; }
+  return requireAdmin(req, res, () => requireAdminPermission("admin.access")(req, res, next));
+};
+
+async function requireOwnCommunicationBooking(req: Request, res: Response, id: string): Promise<boolean> {
+  const owner: string | undefined = res.locals?.adminUserId;
+  if (!owner) return true; // Existing participant authorization covers the ordinary manual flow.
+  const query = new URLSearchParams({ select: "id", id: "eq." + id, customer_id: "eq." + owner, limit: "1" });
+  const reply = await supabaseRequest("/rest/v1/bookings?" + query, { headers: bearerHeader(req.header("authorization")) });
+  if (!reply.ok) throw Error("No se pudo verificar el acceso a la reserva.");
+  const match = await reply.json() as { id: string }[];
+  if (Array.isArray(match) && match.length === 1 && match[0].id === id) return true;
+  res.status(403).json({ error: "Esta reserva no pertenece a la bandeja personal." });
+  return false;
+}
+
 const operations = new Set(["propose", "counter", "accept", "reject", "cancel", "confirm"]);
 const fields = new Set(["operation", "requestId", "expectedRevision", "proposalId", "dateISO", "date", "time", "startsAt", "acceptFinancialTerms", "selection"]);
 type RpcError = { code?: string; message?: string };
@@ -50,7 +70,7 @@ async function relay(response: globalThis.Response, res: Response, communication
   res.status(status).json({ code, error: messages[code] ?? (status === 404 ? "Reserva no disponible." : "No se pudo completar la operación. Actualiza la reserva antes de volver a intentarlo.") });
 }
 
-router.post("/bookings/:bookingId/change", async (req: Request, res: Response) => {
+router.post("/bookings/:bookingId/change", authorizeCommunication, async (req: Request, res: Response) => {
   res.setHeader("Cache-Control", "no-store");
   const auth = bearerHeader(req.header("authorization"));
   if (!auth.Authorization) { res.status(401).json({ error: "Authentication required" }); return; }
@@ -91,6 +111,10 @@ router.post("/bookings/:bookingId/change", async (req: Request, res: Response) =
   // Caller JWT is passed through unchanged. The database is the authority for
   // identity, ownership, revision, timing, conflict checks and the transaction.
   try {
+    if (res.locals?.adminUserId && (!["accept","reject"].includes(input.operation) || !input.proposalId || input.acceptFinancialTerms === true)) {
+      res.status(400).json({ error: "Revisa esta operación y sus condiciones en GO Reservas." }); return;
+    }
+    if (!await requireOwnCommunicationBooking(req, res, id)) return;
     if(!["cancel","reject"].includes(input.operation) && !await requireBookingGapPolicy(req,res))return;
     const response = await supabaseRequest("/rest/v1/rpc/go_negotiate_booking_selection", {
       method: "POST", headers: { ...auth, "Content-Type": "application/json" },
@@ -106,24 +130,30 @@ router.post("/bookings/:bookingId/change", async (req: Request, res: Response) =
 
 // Opt-in receipt projection of the SAME bookings, preserving the legacy GET
 // contract. Includes active negotiations and safe labels even after unpublish.
-router.get("/bookings", async (req: Request, res: Response, next) => {
+router.get("/bookings", authorizeCommunication, async (req: Request, res: Response, next) => {
   if (req.query.negotiation !== "1") { next(); return; }
   res.setHeader("Cache-Control", "no-store");
   const auth = bearerHeader(req.header("authorization"));
   if (!auth.Authorization) { res.status(401).json({ error: "Authentication required" }); return; }
   const businessId = req.query.business_id;
+  if (res.locals?.adminUserId && businessId !== undefined) { res.status(403).json({ error: "Consulta la bandeja personal." }); return; }
   if (businessId != null && (typeof businessId !== "string" || !uuid.test(businessId))) { res.status(400).json({ error: "Invalid business" }); return; }
   try {
-    await relay(await supabaseRequest("/rest/v1/rpc/go_booking_receipts", {
+    const response = await supabaseRequest("/rest/v1/rpc/go_booking_receipts", {
       method: "POST", headers: { ...auth, "Content-Type": "application/json" },
       body: JSON.stringify({ p_business_id: businessId ?? null }),
-    }), res);
+    });
+    if (!res.locals?.adminUserId || !response.ok) { await relay(response, res); return; }
+    const rows = await response.json() as { customer_id: string }[];
+    if (!Array.isArray(rows) || rows.some(row => !row || typeof row.customer_id !== "string")) throw Error("Invalid booking receipt");
+    res.json(rows.filter(row => row.customer_id === res.locals?.adminUserId));
   } catch { res.status(503).json({ code: "BOOKING_READ_UNAVAILABLE", error: "No se pudieron leer las reservas. No se ha modificado ninguna." }); }
 });
 
 // The same participant authorization as reservation receipts. The authenticated
 // identity and recipient are resolved in PostgreSQL, never supplied by the UI.
 async function messageActor(req:Request,res:Response):Promise<string|null>{
+  if (res.locals?.adminUserId) return res.locals?.adminUserId;
   const auth=bearerHeader(req.header("authorization"));
   if(!auth.Authorization?.match(/^Bearer \S+$/)){res.status(401).json({code:"GO_MESSAGES_AUTH_REQUIRED",error:"Inicia sesión para utilizar Comunicación GO."});return null;}
   try{const response=await supabaseRequest("/auth/v1/user",{headers:auth});
@@ -133,12 +163,13 @@ async function messageActor(req:Request,res:Response):Promise<string|null>{
   }catch{}
   res.status(503).json({code:"GO_MESSAGES_AUTH_UNAVAILABLE",error:"No se pudo comprobar la sesión."});return null;
 }
-router.get("/booking-conversations", async (req: Request, res: Response) => {
+router.get("/booking-conversations", authorizeCommunication, async (req: Request, res: Response) => {
   res.setHeader("Cache-Control", "no-store");
   const auth = bearerHeader(req.header("authorization")), id = req.query.booking_id,scope=req.query.scope,business=req.query.business_id;
   if(!auth.Authorization){res.status(401).json({error:"Authentication required"});return;}
   if (id != null && (typeof id !== "string" || !uuid.test(id))) { res.status(400).json({error:"Esta reserva local no tiene una conversación compartida en el servidor."}); return; }
   if(scope!==undefined&&(typeof scope!=="string"||!["personal","business"].includes(scope))||(scope==="business")!==(business!==undefined)||business!==undefined&&(typeof business!=="string"||!uuid.test(business))){res.status(400).json({error:"Contexto de conversación inválido."});return;}
+  if (res.locals?.adminUserId && scope !== "personal") { res.status(403).json({ error: "Consulta la bandeja personal." }); return; }
   const actor=await messageActor(req,res);if(!actor)return;
   try {
     // The RPC authorizes every participant independently of catalogue visibility.
@@ -163,7 +194,7 @@ router.get("/booking-conversations", async (req: Request, res: Response) => {
   }
   catch { res.status(503).json({error:"No se pudo conectar con Comunicación GO. El texto escrito se conserva."}); }
 });
-router.post("/bookings/:bookingId/messages", async (req: Request, res: Response) => {
+router.post("/bookings/:bookingId/messages", authorizeCommunication, async (req: Request, res: Response) => {
   res.setHeader("Cache-Control", "no-store");
   const auth = bearerHeader(req.header("authorization")), id = req.params.bookingId, input = req.body;
   if (!auth.Authorization) { res.status(401).json({error:"Authentication required"}); return; }
@@ -171,7 +202,9 @@ router.post("/bookings/:bookingId/messages", async (req: Request, res: Response)
     || Object.keys(input).some(key=>!["messageId","text"].includes(key)) || typeof input.messageId!=="string" || !uuid.test(input.messageId)
     || typeof input.text!=="string" || !input.text.trim() || input.text.length>1000) { res.status(400).json({error:"Mensaje o reserva no válidos."}); return; }
   if(!await messageActor(req,res))return;
-  try { await relay(await supabaseRequest("/rest/v1/rpc/go_send_booking_message", {method:"POST",headers:{...auth,"Content-Type":"application/json"},body:JSON.stringify({p_booking_id:id,p_message_id:input.messageId,p_text:input.text})}),res,true); }
+  try {
+    if (!await requireOwnCommunicationBooking(req, res, id)) return;
+    await relay(await supabaseRequest("/rest/v1/rpc/go_send_booking_message", {method:"POST",headers:{...auth,"Content-Type":"application/json"},body:JSON.stringify({p_booking_id:id,p_message_id:input.messageId,p_text:input.text})}),res,true); }
   catch { res.status(503).json({error:"No se pudo confirmar el envío. Tu texto se conserva; reintenta para comprobarlo sin duplicar el mensaje."}); }
 });
 

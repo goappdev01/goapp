@@ -68,6 +68,7 @@ async function fixture({blocked=true,failTask=0,fontScale=1,width=390,nativeFail
   return React.createElement("button",{disabled:props.disabled,onClick:props.onPress},props.children);
  };
  const ui=load("components/landing/LandingActionCompletion.tsx",{
+  "./GoPageTurn":require("./tests/helpers/page-turn-motion.cjs").pageTurnModule(native),
   react:React,"react-native":native,"react-native-safe-area-context":{useSafeAreaInsets:()=>({top:47,bottom:34,left:0,right:0})},
   "@/components/ui/GoCloseButton":{GoCloseButton:box("GoCloseButton")},"@/lib/goActionCompletion":core
  });
@@ -175,7 +176,7 @@ test("ES/EN decision labels remain whole, centered and accessible; compact contr
    assert.ok(layout.columns>=1&&layout.columns<=3);assert.ok(layout.side>=44);assert.ok(layout.side*layout.columns+8*(layout.columns-1)<=width-52+.001);
    for(const label of lang==="es"?["REALIZADO","PENDIENTE","PROPONER CAMBIO"]:["DONE","PENDING","PROPOSE CHANGE"]){
     const props=f.buttons.get(label);assert.ok(props,label);assert.equal(props.style.height,layout.height);assert.ok(props.style.height<=72);assert.ok(props.style.minHeight>=44);
-    const text=props.children.props;assert.equal(text.style.textAlign,"center");assert.equal(text.style.width,label==="PENDIENTE"||label==="PENDING"?undefined:"100%");assert.equal(text.style.maxWidth,"100%");assert.equal(text.adjustsFontSizeToFit,true);
+    const text=(Array.isArray(props.children)?props.children.find(child=>child?.props?.style?.textAlign==="center"):props.children).props;assert.equal(text.style.textAlign,"center");assert.equal(text.style.width,"100%");assert.equal(text.style.maxWidth,"100%");assert.equal(text.adjustsFontSizeToFit,true);
     assert.equal(text.numberOfLines,label.includes(" ")?2:1);assert.equal(text.children,label.replace(" ","\n"));
    }
   }finally{await f.close();}

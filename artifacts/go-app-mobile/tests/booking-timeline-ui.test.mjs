@@ -78,6 +78,7 @@ function fixture(kind = "provider", overrides = {}) {
   }
   const memory = new Map([["go_bookings_v1", "[]"], ["go_log_v1", "[]"], ["go_bookable_items_v1", "[]"]]);
   const storage = { getItem: async key => memory.get(key) ?? null,
+    removeItem: async key => {memory.delete(key);},
     setItem: async (key, value) => { writes.push(key); memory.set(key, value); } };
   const fetch = async (url, init = {}) => {
     const parsed = new URL(url), body = init.body ? JSON.parse(init.body) : null;
@@ -160,6 +161,7 @@ function fixture(kind = "provider", overrides = {}) {
     throw new Error("Unexpected HTTP route " + parsed.pathname);
   };
   const auth = { readAuthSession: async () => ({ access_token: "test-only", user: { id: user } }),
+    captureAuthIdentity: async () => ({userId:user, epoch:0}), isAuthIdentityCurrent: async identity => identity.userId === user,
     fetchWithAuth: fetch, AuthSessionRequiredError: class extends Error {} };
   const apiScope = { exports: {}, Headers, URLSearchParams, Intl, Date: ScenarioClock, fetch,
     process: { env: { EXPO_PUBLIC_API_URL: "https://timeline.test.invalid/api" } }, console: { log() {}, warn() {}, error() {} },
@@ -223,7 +225,7 @@ function fixture(kind = "provider", overrides = {}) {
     { id: "legacy", emoji: "👤", staffNames: ["Fake local professional"], staffServices: [[]] },
   ], activeDays: [], daySchedules: {}, staffSchedules: {}, openFrom: "00:00", openTo: "00:01" };
   const timers = new Map(); let timerId = 0;
-  const modules = {"./RestaurantTableFlow":{RestaurantTableFlow:"RestaurantTableFlow"},"@/components/ui/GoNavigationFloating":{GoNavigationFloating:"GoNavigationFloating"},"@/components/ui/GoCloseButton":{GoCloseButton:"GoCloseButton"},
+  const modules = {"./RestaurantTableFlow":{RestaurantTableFlow:"RestaurantTableFlow"},"@/components/ui/GoScreenModal":{GoScreenModal:"Modal"},"./BookingScreenBoundary":{BookingScreenBoundary:"BookingScreenBoundary"},"./PickupScreen":{PickupScreen:()=>null},"@/components/ui/GoNavigationFloating":{GoNavigationFloating:"GoNavigationFloating"},"@/components/ui/GoCloseButton":{GoCloseButton:"GoCloseButton"},
     "@/components/ui/GoPressable": { GoPressable: "GoPressable" },
     "@/components/ui/GoNavigationHand": { GoNavigationHand: {} },
     "@workspace/api-zod": modulePublicationPolicy,
@@ -739,11 +741,12 @@ test('table confirmation reuses its durable key after a lost reply and a fresh m
  const plan={...planFor(),kind:'restaurant-table',tableId:'chosen',partySize:2,serviceIds:[],serviceDetails:[],staffId:null};
  const input={businessId:business,partySize:2,tableId:'chosen',startsAt:plan.startsAt,requestKey:'table-first-key',expectedPlan:plan};
  await assert.rejects(f.api.createRestaurantTableBooking(input));
+ assert.ok([...f.memory.keys()].some(key=>key.startsWith('go_restaurant_table_request_v1:')));
  const fresh=f.reloadApi();const result=await fresh.createRestaurantTableBooking({...input,requestKey:'different-local-key'});
  const writes=f.calls.filter(call=>call.url.pathname.endsWith('/bookings/restaurant-table'));
  assert.equal(writes.length,2);assert.equal(writes[0].body.request_key,writes[1].body.request_key);
  assert.equal(result.id,bookingId);assert.equal(result.bookableItemId,'');assert.equal(result.restaurantTableId,'chosen');
- assert.equal(f.commands.size,1);assert.ok([...f.memory.keys()].some(key=>key.startsWith('go_restaurant_table_request_v1:')));
+ assert.equal(f.commands.size,1);assert.ok(![...f.memory.keys()].some(key=>key.startsWith('go_restaurant_table_request_v1:')));
 });
 
 

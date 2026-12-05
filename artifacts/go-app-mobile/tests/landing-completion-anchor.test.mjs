@@ -52,7 +52,7 @@ for(const width of [284,339,354,394])test('two selector rows share a stable card
 async function mountCard({width=354,fontScale=1,feedback='GO conserva tu solicitud. No se han podido confirmar todos los avisos del teléfono',error='',visible=true}={}){
  let props=[];const host=name=>p=>{props.push({...p,native:name});if(name==='Modal'&&!p.visible)return null;return React.createElement('div',{},p.children)};
  const native={...rn,PanResponder:{create:h=>({panHandlers:{onMoveShouldSetResponder:h.onMoveShouldSetPanResponder,onResponderRelease:h.onPanResponderRelease}})},PixelRatio:{getFontScale:()=>fontScale},KeyboardAvoidingView:host('KeyboardAvoidingView'),Modal:host('Modal'),View:host('View'),Text:host('Text'),ScrollView:host('ScrollView'),TextInput:host('TextInput'),Switch:host('Switch'),TouchableOpacity:host('TouchableOpacity')};
- const core=evaluate('lib/goActionCompletion.ts'),ui=evaluate('components/landing/LandingActionCompletion.tsx',{'react-native':native,'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:59,bottom:34,left:0,right:0})},'@/components/ui/GoCloseButton':{GoCloseButton:host('GoCloseButton')},'@/lib/goActionCompletion':core});
+ const core=evaluate('lib/goActionCompletion.ts'),ui=evaluate('components/landing/LandingActionCompletion.tsx',{'./GoPageTurn':require('./helpers/page-turn-motion.cjs').pageTurnModule(native),'react-native':native,'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:59,bottom:34,left:0,right:0})},'@/components/ui/GoCloseButton':{GoCloseButton:host('GoCloseButton')},'@/lib/goActionCompletion':core});
  const entries=[{id:'a',notes:'Acción real',dateISO:'2026-11-20',time:'10:00'},{id:'b',notes:'Segunda acción',dateISO:'2026-11-21',time:'11:00'}],calls=[];
  const model={scope:{userId:'a',context:'demo:USER'},doc:{preferences:{defaultDurationMinutes:60,reminderMinutes:1440,pendingAlerts:true},records:{}},unresolved:entries,pending:[],selected:'a',savingCount:0,failedDecisions:[],feedback,error,setSelected:id=>calls.push(['selected',id]),decide:(e,s)=>calls.push([s,e.id]),isSaving:()=>false};
  const container=document.createElement('div'),root=createRoot(container);await React.act(()=>root.render(React.createElement(ui.LandingActionCompletion,{model,frame:{x:18,y:120,width,height:450},visible,onPropose:e=>calls.push(['change',e.id]),onPendingList:()=>calls.push(['list'])})));
@@ -103,7 +103,7 @@ test('actual orbital footprints remain clear of selectors across profiles, sizes
 });
 
 test('the narrow landscape decision row fits three accessible targets without overflow',()=>{
- const ui=evaluate('components/landing/LandingActionCompletion.tsx',{'react-native-safe-area-context':{useSafeAreaInsets:()=>({})},'@/lib/goActionCompletion':evaluate('lib/goActionCompletion.ts')});
+ const ui=evaluate('components/landing/LandingActionCompletion.tsx',{'./GoPageTurn':{},'react-native-safe-area-context':{useSafeAreaInsets:()=>({})},'@/lib/goActionCompletion':evaluate('lib/goActionCompletion.ts')});
  for(const width of [144,162,180,268,336]){const row=ui.completionDecisionLayout(width);assert.ok(row.side>=44);assert.ok(row.side*3+row.gap*2<=width+.001);}
 });
 

@@ -17,22 +17,10 @@ test('chat Markdown renders emphasis, headings, lists and fenced code without ma
  assert.ok(!JSON.stringify(lines).includes('**Tinte**'));
 });
 
-test('the informational notice is claimed once per authenticated session, including after a view remount',async()=>{
- const disk=new Map(),storage={getItem:async key=>disk.get(key)??null,setItem:async(key,value)=>disk.set(key,value)};
- const imports={react:{useEffect(){},useState(){return[false,()=>{}]}},'@react-native-async-storage/async-storage':storage,'@/lib/authSession':{captureAuthIdentity:async()=>null}};
- const first=load('hooks/useCentralNotice.ts',imports).claimCentralNotice;
- const owner='admin-layout-test',a={userId:owner,sessionId:'session-A',revision:1},b={userId:owner,sessionId:'session-B',revision:2};
- assert.equal(await first(owner,a,storage),true);assert.equal(await first(owner,a,storage),false);
- const reopened=load('hooks/useCentralNotice.ts',imports).claimCentralNotice;
- assert.equal(await reopened(owner,a,storage),false);assert.equal(await reopened(owner,b,storage),true);
- assert.equal(await reopened('someone-else',b,storage),false);
- assert.equal(await reopened(owner,{...b,sessionId:'session-C'},storage,()=>false),false);
-});
-
-test('central chat uses one minimal header, equal 90 percent bubble limits and a seven second notice',()=>{
+test('central chat uses one minimal header, equal 90 percent bubble limits and the common header notice',()=>{
  const screen=readFileSync('components/booking-assistant/BookingAssistantScreen.tsx','utf8');
  assert.match(screen,/central-ai-minimal-header/);assert.match(screen,/maxWidth:"90%",paddingHorizontal:14,paddingVertical:10/);
- assert.match(screen,/autoDismissMs=\{consultation\?\.noticeVisible===undefined\?undefined:7000\}/);
+ assert.match(screen,/<GoAiLimitNotice presentationKey=\{consultation\?\.scopeKey\}/);
  assert.match(screen,/central-ai-pending-message/);assert.match(screen,/central-ai-preparing/);
  assert.match(screen,/followEnd\.current=true/);
 });

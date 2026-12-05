@@ -1,6 +1,6 @@
 import { AiUsageBlocked, aiUsageRecording } from "../lib/aiUsage";
 import {Router,type IRouter} from "express";
-import {centralConversationSchema,centralHistoryWriteSchema} from "@workspace/api-zod";
+import {centralConversationSchema,centralHistoryWriteSchema,filterOperationalInstructions,instructionReviewRequestSchema} from "@workspace/api-zod";
 import {requireAdmin} from "../middleware/requireAdmin";
 import {bearerHeader,supabaseRequest} from "../lib/supabase";
 import {centralSettings,centralControl,centralBookingsEnabled,CentralAiError} from "../lib/centralAiBudget";
@@ -12,6 +12,21 @@ const router:IRouter=Router();
 router.use(requireAdmin);
 const windows=new Map<string,{count:number;until:number}>();
 const historyEnabled=()=>process.env.GO_CENTRAL_AI_HISTORY_ENABLED==="true";
+
+router.post("/instructions/review", (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  if (process.env.GO_AI_INSTRUCTION_REVIEW_ENABLED !== "true") {
+    res.status(503).json({ error: "La revisión de instrucciones no está habilitada." });
+    return;
+  }
+  const parsed = instructionReviewRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Usa un texto de instrucciones válido de hasta 12.000 caracteres." });
+    return;
+  }
+  res.json(filterOperationalInstructions(parsed.data.instructions));
+});
+
 /** Old mobile builds validate summary keys strictly. Keep rolling upgrades readable. */
 function clientProposal(proposal:any,version:unknown){
   if(!proposal?.summary?.conditions||version===1)return proposal;

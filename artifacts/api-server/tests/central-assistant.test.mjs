@@ -29,10 +29,11 @@ for(const http of [false,true])test('central route '+(http?'real Express HTTP':'
  }};
  const supabase=h.load(path.join(root,'artifacts/api-server/src/lib/supabase.ts'),{},globals),permissions=h.load(path.join(root,'artifacts/api-server/src/lib/adminPermissions.ts'));
  const auth=h.load(path.join(root,'artifacts/api-server/src/middleware/requireAdmin.ts'),{'../lib/supabase':supabase,'../lib/adminPermissions':permissions},globals);
- const parser=h.load(path.join(root,'lib/api-zod/src/booking-assistant.ts'),{zod:require('zod')});
- const contract={...h.load(path.join(root,'lib/api-zod/src/central-assistant.ts'),{zod:require('zod')}),...parser,...h.load(path.join(root,'lib/api-zod/src/task-creation.ts'),{'./booking-assistant':parser})};
+ const parser=h.load(path.join(root,'lib/api-zod/src/booking-assistant.ts'),{zod:require('zod'),'./pickup':h.load(path.join(root,'lib/api-zod/src/pickup.ts'))});
+ const contract={...h.load(path.join(root,'lib/api-zod/src/central-assistant.ts'),{zod:require('zod')}),...parser,...h.load(path.join(root,'lib/api-zod/src/task-creation.ts'),{'./booking-assistant':parser}),
+  ...h.load(path.join(root,'lib/api-zod/src/instruction-review.ts'),{zod:require('zod')})};
  const budget=h.load(path.join(root,'artifacts/api-server/src/lib/centralAiBudget.ts'),{'node:crypto':require('node:crypto'),'./supabase':supabase},globals);
- const publication=h.load(path.join(root,'lib/api-zod/src/module-publication.ts'));
+ const publication=h.load(path.join(root,'lib/api-zod/src/module-publication.ts'),{'./pickup':h.load(path.join(root,'lib/api-zod/src/pickup.ts'))});
  const bookingTools=h.load(path.join(root,'artifacts/api-server/src/lib/centralAiBookingTools.ts'),{'node:crypto':require('node:crypto'),'./supabase':supabase,'./centralAiBudget':budget,'@workspace/api-zod':{...contract,...publication}},globals);
  const temporal=h.load(path.join(root,'artifacts/api-server/src/lib/centralAiTemporal.ts'),{},globals);
  const spaceTools=h.load(path.join(root,'artifacts/api-server/src/lib/centralAiSpaceTools.ts'),{'./centralAiBookingTools':bookingTools,'@workspace/api-zod':contract},globals);
@@ -47,6 +48,20 @@ for(const http of [false,true])test('central route '+(http?'real Express HTTP':'
    const handler=routes.get(method+' '+route);if(!handler){result.statusCode=404;return result;}await handler(req,result);return result;
  };
  try{assert.equal((await request('/capabilities',undefined,false)).statusCode,401);member=false;assert.equal((await request('/capabilities')).statusCode,403);assert.equal((await request('/respond',{consent:true,role:'admin'})).statusCode,403);member=true;
+ const draft={instructions:'Te dejo el texto listo para copiar.\n\nObjetivo: documentar el servicio.\nPermiso D obligatorio.'};
+ assert.equal((await request('/instructions/review',draft,false)).statusCode,401);
+ assert.equal((await request('/instructions/review',draft)).statusCode,503);
+ config.GO_AI_INSTRUCTION_REVIEW_ENABLED='true';
+ member=false;
+ assert.equal((await request('/instructions/review',{...draft,role:'admin'})).statusCode,403);
+ member=true;
+ assert.equal((await request('/instructions/review',{...draft,userId:'B'})).statusCode,400);
+ assert.equal((await request('/instructions/review',{...draft,context:'private history'})).statusCode,400);
+ const reviewed=await request('/instructions/review',draft);
+ assert.equal(reviewed.statusCode,200);assert.equal(reviewed.body.removed,1);
+ assert.equal(reviewed.body.instructions,'\nObjetivo: documentar el servicio.\nPermiso D obligatorio.');
+ if(!http)assert.equal(reviewed.headers['Cache-Control'],'no-store');
+ assert.equal(provider.length,0);
  assert.equal((await request('/capabilities')).body.conversation,false);const body={consent:true,messages:[{role:'user',text:'¿Qué es una estrella?'}]};assert.equal((await request('/respond',body)).statusCode,503);assert.equal(provider.length,0);
   assert.equal((await request('/history')).statusCode,503);assert.equal((await request('/history',{consent:true,revision:0,messages:[]},true,'PUT')).statusCode,503);
   config.GO_CENTRAL_AI_HISTORY_ENABLED='true';
