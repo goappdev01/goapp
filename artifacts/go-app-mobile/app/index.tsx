@@ -2934,7 +2934,7 @@ function HomeScreenContent() {
   const openedSpaceAiContext = useRef<string | null>(null);
   const openedSpaceAiHomeToken = useRef<string | null>(null);
   const spaceAiHomeOriginRef = useRef(false);
-  const [goChatListenRequest, setGoChatListenRequest] = useState<number | undefined>();
+  const [goChatListenRequest, setGoChatListenRequest] = useState<{ id: number; adminUserId?: string }>();
   const goChatListenSequence = useRef(0);
   const pendingCalendarGoListenRef = useRef(false);
   const pendingCalendarGoRef = useRef(false);
@@ -6247,7 +6247,8 @@ function HomeScreenContent() {
     setAiListening(false);
   };
 
-  const openAi = (listenOnOpen = false, fromMessages = false) => {
+  const canStartCentralVoice = adminAccess.allowed && !!adminAccess.userId && !adminAccess.checking && !adminAccess.unavailable;
+  const openAi = (listenOnOpen = false, adminUserId?: string) => {
     if (pendingCalendarGoRef.current) return;
     // The current native presenter retains the origin underneath this same assistant.
     if (goChatOpen) return;
@@ -6260,7 +6261,7 @@ function HomeScreenContent() {
       console.log("[time] AI open @", now.toISOString());
     }
     // GOChatScreen delegates to the integrated BookingAssistantScreen.
-    setGoChatListenRequest(listenOnOpen ? ++goChatListenSequence.current : undefined);
+    setGoChatListenRequest(listenOnOpen ? { id: ++goChatListenSequence.current, adminUserId } : undefined);
     setGoChatOpen(true);
     setAiDraft("");
     setAiOpen(false);
@@ -6275,6 +6276,7 @@ function HomeScreenContent() {
       || !adminAccess.allowed || adminAccess.checking || !adminAccess.userId) return;
     openedSpaceAiContext.current = key;
     setSpaceAiIncidentId(spaceIncident);
+    setGoChatListenRequest(undefined);
     setGoChatOpen(true);
   }, [spaceIncident, spaceContextToken, authBootstrapComplete, goView.isAdminView,
     adminAccess.allowed, adminAccess.checking, adminAccess.userId]);
@@ -10946,7 +10948,7 @@ function HomeScreenContent() {
             return { icon: "save" as const, label: "SEND GO", color: _sendColor, fg: _sendFg, onPress: sendGo };
           if (_goHasRecipient)
             return { icon: "send" as const, label: "SEND GO", color: _sendColor, fg: _sendFg, onPress: sendGo };
-          return { icon: "zap" as const, label: "IA", color: GO_GOLD, fg: "#0a0a0a", onPress: () => openAi() };
+          return { icon: "zap" as const, label: "IA", color: GO_GOLD, fg: "#0a0a0a", onPress: () => openAi(canStartCentralVoice, adminAccess.userId ?? undefined) };
         })()
       : goPhase === "receiving"
         ? { icon: "corner-down-left" as const, label: "REPLY", color: "#fbbf24", fg: "#0a0a0a", onPress: openRespond }
@@ -14582,7 +14584,8 @@ function HomeScreenContent() {
             setCentralDemoSelection({ ownerId: demoBookingRepository.ownerUserId, ...suggestion });
           },
         } : undefined}
-        listenRequest={goChatListenRequest}
+        listenRequest={!goChatListenRequest?.adminUserId || (canStartCentralVoice && goChatListenRequest.adminUserId === adminAccess.userId)
+          ? goChatListenRequest?.id : undefined}
         uiScale={uiScale}
         handedness={handedness}
         onHandednessChange={(value) => { setHandedness(value); AsyncStorage.setItem("go_handedness_v1", value).catch(() => {}); }}
@@ -14610,7 +14613,7 @@ function HomeScreenContent() {
         recentContacts={recentContacts}
         initialContact={initialMessagesContact ?? undefined}
         initialBookingId={initialMessagesBookingId ?? undefined} initialContext={initialMessagesContext??undefined}
-        onCreateGo={() => openAi(false, true)}
+        onCreateGo={() => openAi(canStartCentralVoice, adminAccess.userId ?? undefined)}
         onPickDeviceContact={async () => {
           try {
             if (Platform.OS === "ios" || Platform.OS === "android") {

@@ -6,12 +6,12 @@ import ts from "typescript";
 
 const businessId = "11111111-1111-4111-8111-111111111111";
 const otherId = "22222222-2222-4222-8222-222222222222";
-const fixture = (request, identity = businessId) => {
+const fixture = (request, identity = businessId, env = {}) => {
   const source = readFileSync("data/commercialQr.ts", "utf8");
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const exports = {};
   vm.runInNewContext(code, {
-    exports,
+    exports, process: { env },
     require: key => key === "./booking" ? {
       isCloudId: value => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value ?? ""),
       supabaseApiRequest: request,
@@ -30,6 +30,15 @@ test("commercial QR advertises only a server-published matching company", async 
   assert.equal(await api.resolveCommercialCode(businessId), businessId);
   assert.deepEqual(requests, [`/commercial/resolve/${businessId}`, `/commercial/resolve/${businessId}`]);
   assert.equal((await api.resolveCommercialBusinessLink("demo-company")).url, null);
+});
+
+test("the internal voice app only publishes a DEV link for a verified business", async () => {
+  const api = fixture(async () => ({ state: "published", businessId }), businessId, {
+    EXPO_PUBLIC_GO_VOICE_DEV_BUILD: "1",
+    EXPO_PUBLIC_DOMAIN: "goapp-api-desarrollo.up.railway.app",
+  });
+  assert.equal((await api.resolveCommercialBusinessLink(businessId)).url,
+    `https://goapp-api-desarrollo.up.railway.app/api/commercial/b/${businessId}`);
 });
 
 test("a mismatched, unpublished or unavailable company cannot expose a shareable QR", async () => {

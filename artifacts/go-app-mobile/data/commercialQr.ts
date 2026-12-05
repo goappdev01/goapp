@@ -6,7 +6,9 @@ import * as Sharing from "expo-sharing";
 import { Platform } from "react-native";
 
 // Existing public HTTPS service; a Metro or Tailscale address must never be printed.
-export const COMMERCIAL_QR_ORIGIN = "https://goapp-api-production.up.railway.app";
+export const COMMERCIAL_QR_ORIGIN = process.env.EXPO_PUBLIC_GO_VOICE_DEV_BUILD === "1"
+  ? `https://${process.env.EXPO_PUBLIC_DOMAIN}`
+  : "https://goapp-api-production.up.railway.app";
 
 type Resolution = { state: string; businessId?: string };
 export type CommercialQrStatus =

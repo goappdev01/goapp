@@ -136,7 +136,7 @@ function nativeVoiceFixture(options = {}) {
       useAudioRecorder(recordingPreset, listener) { assert.equal(recordingPreset, preset); recorderListener = listener; return recorder; },
       RecordingPresets: { HIGH_QUALITY: preset },
       AudioModule: { requestRecordingPermissionsAsync: async () => {permissionRequests.push(true);return { granted: options.denied !== true };} },
-      setAudioModeAsync: async () => {},
+      setAudioModeAsync: async mode => { options.onAudioMode?.(mode); },
     },
     'expo-file-system/legacy': {
       EncodingType: { Base64: 'base64' },
@@ -391,11 +391,16 @@ test('central voice reuses capture with its own consent and ADMIN transport; it 
 
 test('central local voice never records/uploads audio; final text sends once and interruption discards stale events',async()=>{
  let callbacks,stops=0,aborts=0;
+ const audioModes=[];
  const local={start:async c=>{callbacks=c;c.started();},stop:()=>{stops++;callbacks.ended('Mensaje local');},abort:()=>{aborts++;}};
- const f=nativeVoiceFixture({voiceOptions:{localRecognition:local,beforeStart:async()=>{}}});
+ const f=nativeVoiceFixture({voiceOptions:{localRecognition:local,beforeStart:async()=>{}},onAudioMode:mode=>audioModes.push(mode)});
+ f.render().abort();
  await f.render().start();assert.equal(f.render().status,'listening');callbacks.partial('Mensaje');assert.equal(f.render().transcript,'Mensaje');
  await f.render().stop();assert.equal(stops,1);assert.equal(f.received[0].text,'Mensaje local');assert.equal(f.permissionRequests.length,0);assert.equal(f.recorder.starts,0);assert.equal(f.requests.length,0);
  await f.render().start();const stale=callbacks;f.render().abort();stale.ended('No enviar');assert.equal(f.received.length,1);assert.ok(aborts>0);
+ f.unmount();
+ await tick();
+ assert.deepEqual(audioModes,[]);
  const missing=nativeVoiceFixture({voiceOptions:{localRecognition:{...local,start:async()=>{throw Error('Expo Go no incluye reconocimiento de voz directo.');}}}});
  await missing.render().start();assert.match(missing.render().error,/Expo Go/);assert.equal(missing.recorder.starts,0);assert.equal(missing.requests.length,0);
 });
