@@ -1,5 +1,7 @@
 # PC1 · Integración general de GO APP en desarrollo
 
+> Actualización: el propietario ha autorizado la integración general y el despliegue exclusivo DEV sin aprobaciones físicas individuales previas. El corte histórico siguiente se conserva; el estado del candidato y las limitaciones vigentes están en [la consolidación general](GO_CONSOLIDACION_DEV_20261206.md). Ningún registro de este informe equivale a aprobación física.
+
 Corte del inventario: 5 de diciembre de 2026. Base verificada en GitHub: `82d8cae00c19d6e542418baf0b347585bd37590b` (merge de #104). La consulta inicial devolvió **36 PR abiertas, 11 listas para revisión y 25 borradores**. Dos apuntaban a `main`, #64 y #72. Las demás apuntaban a `desarrollo`, incluidas varias que contienen otras PR. El inventario separa las PR originales de los candidatos creados a partir de este corte.
 
 En las PR abiertas del corte no constaban revisiones de aprobación. La aprobación funcional de un recorrido se registra aparte y solo para la versión y el recorrido probados. El workflow existente de GitHub ejecuta salvaguardas de privacidad y control humano. Los éxitos de la columna CI corresponden a los SHA originales y no cubren la compilación, TypeScript ni una prueba física del candidato.
