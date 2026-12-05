@@ -6,8 +6,8 @@ function closeCalendar(f) {
   const s = f.stream(380), pan = f.calendarPan, down = s.event();
   pan.onStartShouldSetResponderCapture(down);
   const move = s.event(0, 13, 40); pan.onMoveShouldSetResponderCapture(move); assert.equal(pan.onMoveShouldSetResponder(move), true);
-  pan.onResponderGrant(move); pan.onResponderMove(s.event(0, 180, 600));
-  pan.onResponderRelease(s.event(0, 180, 10, true)); f.refreshRoot();
+  pan.onResponderGrant(move); pan.onResponderMove(s.event(0, 260, 600));
+  pan.onResponderRelease(s.event(0, 260, 10, true)); f.refreshRoot();
 }
 
 for (const hand of ['right', 'left']) for (const mode of ['button', 'drag']) test(`${hand}/${mode}: actual nested recognizers require a new Calendar touch before returning to Landing`, async () => {
@@ -45,7 +45,7 @@ for (const hand of ['right', 'left']) test(`${hand}: actual RN grant reset, inco
     assert.equal(f.detail.props.get('entry-details-modal').visible, true); assert.equal(f.counters.detailCloses, 0);
     result = await f.releaseDetail(f.stream(), 40, 40); assert.equal(result.claimed, true);
     assert.equal(f.detail.props.get('entry-details-modal').visible, true, 'a sub-threshold flick cannot bypass the Calendar panel criterion');
-    result = await f.releaseDetail(f.stream(), 145, 300); assert.equal(result.claimed, true);
+    result = await f.releaseDetail(f.stream(), 260, 300); assert.equal(result.claimed, true);
     assert.equal(f.detail.props.get('entry-details-modal').visible, false);
     assert.equal((await f.releaseDetail(f.stream(), 200)).claimed, false, 'second gesture during dismissal cannot start');
     const pending = f.stream(380), down = pending.event(); f.calendarPan.onStartShouldSetResponderCapture(down);
@@ -59,7 +59,7 @@ for (const hand of ['right', 'left']) test(`${hand}: actual RN grant reset, inco
     assert.equal(pan.onResponderTerminationRequest(activation), false, 'another JS responder cannot steal an owned drag');
     pan.onResponderTerminate(activation); pan.onResponderRelease(s.event(0, 200, 10, true));
     assert.equal(f.detail.props.get('entry-details-modal').visible, true, 'forced system cancellation leaves the sheet usable');
-    await f.releaseDetail(f.stream(), 145, 600); assert.equal(f.detail.props.get('entry-details-modal').visible, false, 'distance is measured from finger-down despite native grant resetting dy');
+    await f.releaseDetail(f.stream(), 260, 600); assert.equal(f.detail.props.get('entry-details-modal').visible, false, 'distance is measured from finger-down despite native grant resetting dy');
     await f.acknowledge(); closeCalendar(f); assert.equal(f.calendarOpenRef.current, false);
     f.rootDown(); f.rootStart(); f.rootEnd(100); assert.equal(f.counters.globalCloses, 1); assert.equal(f.counters.resetFields, 1, 'a separate Landing gesture still invokes its original handlers');
   } finally { await f.dispose(); }
@@ -83,17 +83,17 @@ test('late releases and finalization from an old recognizer cannot erase the nex
     const s = f.stream(380), pan = f.calendarPan;
     pan.onStartShouldSetResponderCapture(s.event()); const move = s.event(0, 13, 40);
     pan.onMoveShouldSetResponderCapture(move); assert.equal(pan.onMoveShouldSetResponder(move), true); pan.onResponderGrant(move);
-    pan.onResponderMove(s.event(0, 180, 600));
+    pan.onResponderMove(s.event(0, 260, 600));
     pan.onResponderTerminate(first.up); pan.onResponderRelease(first.up); // Reused finger id; older timestamp.
-    pan.onResponderRelease(s.event(0, 180, 10, true)); assert.equal(f.calendarOpenRef.current, false);
+    pan.onResponderRelease(s.event(0, 260, 10, true)); assert.equal(f.calendarOpenRef.current, false);
     const oldRoot = f.root; f.refreshRoot(); f.rootDown(); f.rootStart(); oldRoot.onFinalize?.();
     f.rootEnd(100); assert.equal(f.counters.globalCloses, 1, 'old finalization has recognizer-local state');
     await f.reopenCalendar(); await f.open();
     const oldSheet = f.detail.props.get('entry-details-sheet'), next = f.stream();
     oldSheet.onStartShouldSetResponderCapture(next.event()); const start = next.event(0, 13, 40);
     assert.equal(oldSheet.onMoveShouldSetResponderCapture(start), true); assert.equal(oldSheet.onMoveShouldSetResponder(start), true); oldSheet.onResponderGrant(start);
-    oldSheet.onResponderMove(next.event(0, 145, 600)); oldSheet.onResponderTerminate(first.up); oldSheet.onResponderRelease(first.up);
-    await f.detail.settle(() => oldSheet.onResponderRelease(next.event(0, 145, 10, true)));
+    oldSheet.onResponderMove(next.event(0, 260, 600)); oldSheet.onResponderTerminate(first.up); oldSheet.onResponderRelease(first.up);
+    await f.detail.settle(() => oldSheet.onResponderRelease(next.event(0, 260, 10, true)));
     assert.equal(f.detail.props.get('entry-details-modal').visible, false); await f.acknowledge();
   } finally { await f.dispose(); }
 });
