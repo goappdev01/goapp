@@ -1,5 +1,6 @@
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
-import { GO_ASSISTANT_GOLD, GO_ASSISTANT_LABEL } from "@/theme/goAssistantColors";
+import { GoAiIdentity } from "@/components/ai/GoAiIdentity";
+import { GoPressable } from "@/components/ui/GoPressable";
 import { GoScreenCloseSurface, GoScreenCloseGuide } from "@/components/ui/GoScreenCloseSurface";
 import { GoScreenModal as Modal } from "@/components/ui/GoScreenModal";
 import type { ScrollViewInstance } from "react-native";
@@ -15,8 +16,8 @@ import { readBookingConversations, deliverBookingMessage,loadBookingMessageDraft
 import { onSessionChanged } from "@/lib/sessionEvents";
 import { locationMessage, readLocationMessage, type PlaceDraft } from "@/data/contactPlaces";
 import { MessageLocationBubble, MessageLocationTools } from "./MessageLocationTools";
-import { GoToolAction, GoToolPanel, GoToolRailToggle } from "@/components/ui/GoToolRail";
-import { MESSAGE_ATTACHMENT_UNAVAILABLE, MessageAttachmentPreview, MessageSharePicker, useMessageAttachments } from "./messages/MessageTools";
+import { GoToolPanel, GoToolRailToggle } from "@/components/ui/GoToolRail";
+import { MessageAttachmentMenu, MessageAttachmentPreview, MessageSharePicker, useMessageAttachments } from "./messages/MessageTools";
 import {
   Animated,
   AppState,
@@ -32,6 +33,7 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -70,6 +72,8 @@ export type GoConversation = {
   unread: number;
 };
 
+export type ChatAssistantContext = { bookingId?: string; counterpartId?: string; contactId?: string };
+
 type MessagesScreenProps = {
   handedness?: "left" | "right";
   visible: boolean;
@@ -78,11 +82,7 @@ type MessagesScreenProps = {
   onGoToLanding?: () => void;
   assistant?: React.ReactNode;
   recentContacts: { name: string; phone: string }[];
-  onCreateGo: (params: {
-    contactName: string;
-    contactPhone: string;
-    contextText: string;
-  }) => void;
+  onCreateGo: (context: ChatAssistantContext) => void;
   onPickDeviceContact: () => Promise<{ name: string; phone: string } | null>;
   /** Cuando se provee, abre directamente el hilo de este contacto al abrir la pantalla. */
   initialContact?: { name: string; phone: string };
@@ -96,6 +96,7 @@ type MessagesScreenProps = {
 
 const STORAGE_KEY = "go_messages_v1";
 const screen = Dimensions.get("window");
+const CHAT_NAV_HEIGHT = 122;
 
 const C = {
   bg:           "#F7F8FA",
@@ -271,6 +272,7 @@ export function MessagesScreen({
   initialBookingId, initialContext,businessId,
 }: MessagesScreenProps) {
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const { lang, t } = useLanguage();
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
@@ -294,7 +296,9 @@ export function MessagesScreen({
   const [sending,setSending]=useState(false);
   const [saveLocation,setSaveLocation]=useState<PlaceDraft>();
   const [chatArea, setChatArea] = useState({ x: 0, y: 0, width: 0, height: 0 });
-  const toolHeight=Math.max(0,chatArea.height-(chatArea.height>=208?80:0));
+  const floatingNavigation = !keyboardVisible && windowHeight - insets.top - insets.bottom >= 495 ;
+  const navigationSpace = floatingNavigation ? CHAT_NAV_HEIGHT : 0;
+  const toolHeight = Math.max(0, chatArea.height - navigationSpace);
   const ownerRef=useRef<string|null>(null),generation=useRef(0),sendLock=useRef(false),localReadGeneration=useRef(0),readRevision=useRef(0);
   const screenState=useRef({view,activeConv});screenState.current={view,activeConv};
   const attachmentIdentity=[ownerRef.current??"anonymous",businessId??"personal",activeConv?.id??"none"].join(":");
@@ -406,7 +410,7 @@ export function MessagesScreen({
           if(!alive||generation.current!==token)return;
           if(!inputRef.current){inputRef.current=draft||"";setInput(draft||"");}
           else await saveBookingMessageDraft(owner,id,inputRef.current);
-          if(!initialBookingId)throw new Error(initialContext.kind==="booking"?"Esta reserva local no tiene una conversación compartida en el servidor. Tu borrador se conserva; no se ha enviado ningún mensaje.":"Esta tarea no dispone de un vínculo de comunicación verificable en el servidor. Tu borrador se conserva; no se ha enviado ningún mensaje.");
+          if(!initialBookingId)return;
         }
         const read=++readRevision.current,rows=await readBookingConversations(owner,initialBookingId,initialBookingId?undefined:businessId);
         if(!alive||generation.current!==token||readRevision.current!==read)return;
@@ -522,16 +526,42 @@ export function MessagesScreen({
   };
 
   const sendMessage = async () => {
-    if (!activeConv) return;
-    if(attachments.items.length){setMessageError(MESSAGE_ATTACHMENT_UNAVAILABLE+". No se ha enviado el texto ni los adjuntos; el borrador se conserva.");return;}
-    if (!input.trim()) return;
-    if(activeConv.actionId&&!activeConv.bookingId){setMessageError(initialContext?.kind==="booking"?"Esta reserva local no tiene una conversación compartida en el servidor. Tu borrador se conserva; no se ha enviado ningún mensaje.":"Esta tarea no dispone de un vínculo de comunicación verificable en el servidor. Tu borrador se conserva; no se ha enviado ningún mensaje.");return;}
-    if(activeConv.bookingId){
-      if(!ownerRef.current){setMessageError("Inicia sesión para enviar el mensaje.");return;}
-      await sendBookingContent(activeConv,input.trim(),input).catch(()=>{});
+    if (!activeConv || !input.trim()) return;
+    if (attachments.items.length) {
+      setMessageError(lang === "en" ? "Remove the attachments or share them from your device first." : "Retira los adjuntos o compártelos desde el dispositivo.");
       return;
     }
-    setMessageError("No disponible hasta activar la conversación compartida. Tu borrador se conserva; no se ha enviado ningún mensaje.");
+    const owner = ownerRef.current;
+    const thread = activeConv;
+    if (!owner || !thread.bookingId) {
+      setMessageError(lang === "en"
+        ? owner ? "This contact has no active GO conversation. Your draft is saved on this device." : "Sign in to send a message."
+        : owner ? "Este contacto no tiene un chat GO activo. Tu borrador sigue en el dispositivo." : "Inicia sesión para enviar el mensaje.");
+      return;
+    }
+    const draft = input;
+    if (confirmedThread) {
+      await sendBookingContent(thread, draft.trim(), draft).catch(() => {});
+      return;
+    }
+    if (sendLock.current) return;
+    const token = generation.current;
+    sendLock.current = true;
+    setSending(true);
+    let verified;
+    try {
+      const rows = await readBookingConversations(owner, thread.bookingId);
+      verified = rows.find(row => row.bookingId === thread.bookingId && row.counterpartId);
+      if (!verified) throw Error(lang === "en" ? "This reservation has no active GO conversation." : "Esta reserva no tiene un chat GO activo.");
+    } catch (error) {
+      if (generation.current === token) setMessageError(errorText(error));
+    } finally {
+      sendLock.current = false;
+      if (generation.current === token) setSending(false);
+    }
+    if (verified && generation.current === token && ownerRef.current === owner && screenState.current.activeConv?.id === thread.id) {
+      await sendBookingContent({ ...thread, counterpartId: verified.counterpartId }, draft.trim(), draft).catch(() => {});
+    }
   };
 
   // ── Delete ────────────────────────────────────────────────────────────────
@@ -545,12 +575,33 @@ export function MessagesScreen({
   // ── Create GO from context ────────────────────────────────────────────────
 
   const handleCreateGo = () => {
-    if (!activeConv) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    const last5 = activeConv.messages.slice(-5)
-      .map((m) => `${m.senderId === "yo" ? "Yo" : activeConv.contactName}: ${readLocationMessage(m.text) ? "[Ubicación compartida]" : m.text}`).join("\n");
-    onCreateGo({ contactName: activeConv.contactName, contactPhone: activeConv.contactPhone, contextText: last5 });
+    Keyboard.dismiss();
+    const thread = view === "thread" ? activeConv : null;
+    if (thread?.bookingId && thread.counterpartId) {
+      onCreateGo({ bookingId: thread.bookingId, counterpartId: thread.counterpartId });
+    } else {
+      onCreateGo(thread && !thread.actionId && !thread.bookingId ? { contactId: thread.id } : {});
+    }
   };
+
+  const goButton = (
+    <GoPressable testID="message-open-go-ai" accessibilityRole="button"
+      accessibilityLabel={lang === "en" ? "Open GO AI" : "Abrir GO IA"}
+      showActivity={false} onPress={handleCreateGo} style={s.goButton}>
+      <GoAiIdentity size={52} />
+    </GoPressable>
+  );
+  const threadNavigation = (
+    <View testID="message-navigation-controls" style={[s.navigation, { alignItems: handedness === "left" ? "flex-start" : "flex-end" }]}>
+      {goButton}
+      <View style={[s.navigationRow, handedness === "left" && { flexDirection: "row" }]}>
+        <GoCloseButton level="panel" onPress={backToList} activeOpacity={0.8} style={s.fabBack}
+          accessibilityLabel={initialContext ? (lang === "en" ? "Back to card" : "Volver a la ficha") : (lang === "en" ? "Back to conversations" : "Volver a conversaciones")} />
+        {onGoToLanding && <GoCloseButton level="container" onPress={onGoToLanding} style={s.fabBack} activeOpacity={0.8}
+          testID="message-direct-landing" accessibilityLabel={lang === "en" ? "Go directly to Landing" : "Ir directamente al Landing"} />}
+      </View>
+    </View>
+  );
 
   // ── Start conversation ────────────────────────────────────────────────────
 
@@ -591,6 +642,8 @@ export function MessagesScreen({
         {view === "list" && (
           <KeyboardAvoidingView
             style={s.flex}
+            accessibilityElementsHidden={!!assistant}
+            importantForAccessibility={assistant ? "no-hide-descendants" : "auto"}
             behavior={Platform.OS === "ios" ? "padding" : "height"}
           >
             {/* Title — no back button here */}
@@ -601,18 +654,17 @@ export function MessagesScreen({
               </View>
             </View>
 
-            {/* Conversations list */}
+            <View style={s.flex}>
             <FlatList ref={listScrollRef}
               data={filteredConvs}
               keyExtractor={(c) => c.id}
-              contentContainerStyle={{ paddingHorizontal: 14, paddingTop: 8, paddingBottom: 110 }}
+              contentContainerStyle={{ paddingHorizontal: 14, paddingTop: 8, paddingBottom: CHAT_NAV_HEIGHT }}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
               ListEmptyComponent={
                 <View style={s.empty}>
                   <Feather name="message-circle" size={44} color="#333" />
                   <Text style={s.emptyText}>{t("msg_no_conv_yet")}</Text>
-                  <Text style={s.emptyHint}>{t("msg_tap_contacts_start")}</Text>
                 </View>
               }
               renderItem={({ item: conv }) => (
@@ -650,8 +702,13 @@ export function MessagesScreen({
               ItemSeparatorComponent={() => <View style={s.sep} />}
             />
 
-            {/* Bottom bar — sits just above keyboard */}
-            <View style={[s.bottomBar, { paddingBottom: pbBottom }]}>
+            <View testID="message-list-navigation" style={[s.navigation, s.listNavigation, handedness === "left" ? { left: 14 } : { right: 14 }]}>
+              {goButton}
+              <GoCloseButton level="panel" onPress={onClose} style={s.iconBtn} activeOpacity={0.75} accessibilityLabel={lang === "en" ? "Back" : "Volver"} />
+            </View>
+            </View>
+
+            <View style={[s.bottomBar, handedness === "left" && s.reverseRow, { paddingBottom: pbBottom }]}>
               {/* Search — left, flex */}
               <View style={s.searchBox}>
                 <Feather name="search" size={15} color={C.iconSub} style={{ marginLeft: 12 }} />
@@ -679,8 +736,6 @@ export function MessagesScreen({
                 <Feather name="users" size={18} color="#111827" />
               </TouchableOpacity>
 
-              {/* Close */}
-              <GoCloseButton level="panel" onPress={onClose} style={s.iconBtn} activeOpacity={0.75} accessibilityLabel="Volver"/>
             </View>
           </KeyboardAvoidingView>
         )}
@@ -689,12 +744,13 @@ export function MessagesScreen({
         {/* ═══ THREAD VIEW ═════════════════════════════════════════════════ */}
         {view === "thread" && activeConv && (
           <GestureDetector gesture={backGesture}>
-            <Reanimated.View style={[s.flex, swipeStyle]}>
+            <Reanimated.View style={[s.flex, swipeStyle]} accessibilityElementsHidden={!!assistant}
+              importantForAccessibility={assistant ? "no-hide-descendants" : "auto"}>
               <Animated.View style={[s.flex, { transform: [{ translateX: slideAnim }] }]}>
                 {/* Thread title — contact info only, no top buttons */}
-                <View testID="go-message-header" style={s.threadTitleRow}>
+                <View testID="go-message-header" style={[s.threadTitleRow, !floatingNavigation && handedness === "left" && s.reverseRow]}>
                   {activeConv.isGoUser ? <View testID="message-header-avatar-space" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: 36, height: 36 }} /> : <Avatar name={activeConv.contactName} isGoUser={false} size={36} />}
-                  <View style={{ flex: 1, marginLeft: 11 }}>
+                  <View style={{ flex: 1, marginHorizontal: 11 }}>
                     <Text style={s.threadName} numberOfLines={1}>
                       {activeConv.contactName
                         ? activeConv.contactName
@@ -713,7 +769,7 @@ export function MessagesScreen({
                     </View>
                   </View>
                   {keyboardVisible&&<TouchableOpacity accessibilityRole="button" accessibilityLabel="Ocultar teclado" onPress={()=>Keyboard.dismiss()} style={{minWidth:44,minHeight:44,alignItems:"center",justifyContent:"center"}}><Feather name="chevron-down" size={22} color={C.icon}/></TouchableOpacity>}
-                  {chatArea.height<208&&<GoCloseButton level="panel" accessibilityLabel={initialContext?"Volver a la ficha":"Volver a conversaciones"} onPress={backToList}/>}
+                  {(!floatingNavigation || chatArea.height > 0 && chatArea.height < CHAT_NAV_HEIGHT) && threadNavigation}
                 </View>
 
                 {/* Messages */}
@@ -726,8 +782,8 @@ export function MessagesScreen({
                   <View style={s.chatArea} onLayout={event => setChatArea(event.nativeEvent.layout)}>
                   <ScrollView
                     ref={threadScrollRef}
-                    style={{ marginBottom: 80, ...(chatArea.height<208?{marginBottom:0}:{}) }}
-                    contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-end", paddingLeft: handedness==="left"?54:12, paddingRight: handedness==="right"?54:12, paddingTop: 14, paddingBottom: 14 }}
+                    style={s.flex}
+                    contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-end", paddingLeft: handedness==="left"?54:12, paddingRight: handedness==="right"?54:12, paddingTop: 14, paddingBottom: 14 + navigationSpace }}
                     showsVerticalScrollIndicator={false}
                     bounces={false} scrollEventThrottle={16}
                     onScroll={event=>{const {contentOffset,contentSize,layoutMeasurement}=event.nativeEvent;followEnd.current=contentSize.height-layoutMeasurement.height-contentOffset.y<48;}}
@@ -740,11 +796,7 @@ export function MessagesScreen({
                       <View style={[s.empty, { paddingTop: 60 }]}>
                         <Feather name="message-circle" size={32} color="#2a2a2a" />
                         <Text style={s.emptyHint}>{t("msg_conv_start")}</Text>
-                        {!activeConv.isGoUser && (
-                          <Text style={[s.emptyHint, { color: "#555", marginTop: 6, textAlign: "center", paddingHorizontal: 30 }]}>
-                            {lang === "en" ? "Unavailable until the shared conversation is enabled" : "No disponible hasta activar la conversación compartida"}
-                          </Text>
-                        )}
+
                       </View>
                     )}
 
@@ -795,21 +847,28 @@ export function MessagesScreen({
                         </View>
                       );
                     })}
-                    <MessageAttachmentPreview items={attachments.items} onRemove={attachments.remove}/>
-                    {!confirmedThread&&<Text testID="message-unavailable" style={{color:C.textSub,paddingHorizontal:12,fontSize:12}}>{activeConv.bookingId?"Conversación compartida pendiente de confirmar. Tu borrador se conserva.":initialContext?.kind==="booking"?"Esta reserva local no tiene una conversación compartida en el servidor.":activeConv.actionId?"Esta tarea no tiene una conversación compartida en el servidor.":"No disponible hasta activar la conversación compartida"}</Text>}
+                    <MessageAttachmentPreview items={attachments.items} onRemove={attachments.remove} onShare={attachments.share}/>
                   </ScrollView>
-                  <View pointerEvents="box-none" style={{position:"absolute",top:0,left:12,right:12,bottom:chatArea.height>=208?80:0}}>
-                    <GoToolPanel handedness={handedness} testID="message-tools-panel" pointerEvents={toolsOpen?"auto":"none"}
-                      accessibilityElementsHidden={!toolsOpen} importantForAccessibility={toolsOpen?"auto":"no-hide-descendants"}
-                      style={{display:toolsOpen?"flex":"none",width:toolSection==="menu"?Math.ceil(Math.max(0,chatArea.width-24)*.56):Math.min(Math.max(0,chatArea.width-24),Math.max(288,Math.ceil((chatArea.width-24)*.78))),height:toolSection==="menu"?Math.min(toolHeight,Math.max(144,Math.round(toolHeight*.60))):toolHeight}}>
-                      <ScrollView bounces={false} keyboardShouldPersistTaps="handled" contentContainerStyle={[{paddingVertical:6},handedness==="right"?{paddingRight:44}:{paddingLeft:44}]}>
-                        {toolSection==="menu"&&<>
-                          <GoToolAction label="Fotografía / imagen" icon="image" disabled={attachments.busy} onPress={()=>{Keyboard.dismiss();void attachments.pick("photo");}}/>
-                          <GoToolAction label="Archivo / documento" icon="file-text" disabled={attachments.busy} onPress={()=>{Keyboard.dismiss();void attachments.pick("document");}}/>
-                          <GoToolAction label="Compartir mensaje" icon="share" disabled={!confirmedThread||!activeConv.messages.length} onPress={()=>{Keyboard.dismiss();setToolSection("share");}}/>
-                          <GoToolAction label="Ubicación" icon="map-pin" onPress={()=>{Keyboard.dismiss();setToolSection("location");}}/>
-                          <Text style={{color:C.textSub,fontSize:12,padding:8}}>{MESSAGE_ATTACHMENT_UNAVAILABLE}. Puedes seleccionar y retirar adjuntos locales antes de enviar; este canal todavía no los transporta.</Text>
-                        </>}
+                  <View pointerEvents="box-none" style={{ position: "absolute", top: 0, left: 12, right: 12, bottom: navigationSpace }}>
+                    <GoToolPanel handedness={handedness} testID="message-tools-panel" pointerEvents={toolsOpen ? "auto" : "none"}
+                      accessibilityElementsHidden={!toolsOpen} importantForAccessibility={toolsOpen ? "auto" : "no-hide-descendants"}
+                      style={{ display: toolsOpen ? "flex" : "none", width: Math.min(Math.max(0,chatArea.width-24), toolSection === "menu" ? 280 : 360), ...(toolSection !== "menu" && { height: toolHeight }) }}>
+                      {toolSection === "menu" && toolsOpen && <MessageAttachmentMenu
+                        lang={lang} busy={attachments.busy} handedness={handedness}
+                        onPick={attachments.pick}
+                        onShare={() => {
+                          if (confirmedThread && activeConv.messages.some(message => message.text.trim() && !readLocationMessage(message.text))) {
+                            setToolSection("share");
+                          } else {
+                            setToolsOpen(false);
+                            setMessageError(lang === "en" ? "There are no messages to share in this chat." : "Este chat no tiene mensajes para compartir.");
+                          }
+                        }}
+                        onLocation={() => setToolSection("location")}
+                      />}
+                      <ScrollView bounces={false} keyboardShouldPersistTaps="handled"
+                        style={toolSection === "menu" ? { display: "none" } : s.flex}
+                        contentContainerStyle={[{paddingVertical:6},handedness==="right"?{paddingRight:44}:{paddingLeft:44}]}>
                         {toolSection==="share"&&<MessageSharePicker key={attachmentIdentity} messages={activeConv.messages} canShare={confirmedThread} onBack={()=>setToolSection("menu")}/>}
                         <View style={{display:toolSection==="location"?"flex":"none"}}>
                           {visible&&<MessageLocationTools embedded key={activeConv.id} handedness={handedness}
@@ -826,13 +885,13 @@ export function MessagesScreen({
                     {visible&&!assistant&&<GoToolRailToggle bounds={{width:Math.max(0,chatArea.width-24),height:toolHeight}}
                       handedness={handedness} open={toolsOpen} testID="message-tools-toggle"
                       accessibilityLabel={toolsOpen?"Ocultar herramientas de mensajes":"Mostrar herramientas de mensajes"}
-                      onPress={()=>setToolsOpen(value=>!value)}/>}
+                      onPress={() => { Keyboard.dismiss(); setMessageError(""); setToolsOpen(value => !value); }}/>}
                   </View>
                   </View>{/* end chatArea */}
 
                   {!!attachments.error&&<Text accessibilityRole="alert" style={{color:C.red,paddingHorizontal:12}}>{attachments.error}</Text>}
                   {/* Thread input area — primary actions always accessible */}
-                  <View style={[s.inputArea, { paddingBottom: keyboardVisible?10:Math.max(insets.bottom, 10) + 4 }]}>
+                  <View style={[s.inputArea, handedness === "left" && s.reverseRow, { paddingBottom: keyboardVisible?10:Math.max(insets.bottom, 10) + 4 }]}>
                     {/* Text input — takes all available width */}
                     <TextInput
                       value={input}
@@ -847,43 +906,19 @@ export function MessagesScreen({
                       textAlignVertical="top"
                     />
 
-                    {/* Right column — GO (top) / ENVIAR (bottom) */}
-                    <View style={s.actionCol}>
-
-                      {/* GO — upper, used less often */}
-                      <TouchableOpacity
-                        onPress={handleCreateGo}
-                        style={[s.actionBtn, s.actionBtnGo]}
-                        activeOpacity={0.8}
-                      >
-                        <Text style={s.actionBtnLabelGo} {...(Platform.OS === "web" ? { translate: "no" as const } : {})}>GO</Text>
-                      </TouchableOpacity>
-
-                      {/* ENVIAR — lower, closest to thumb, most used */}
-                      <TouchableOpacity
-                        onPress={sendMessage}
-                        style={[s.actionBtn, s.actionBtnSend, { opacity: input.trim() ? 1 : 0.35 }]}
-                        activeOpacity={0.75}
-                        disabled={!input.trim() || sending || !confirmedThread || attachments.items.length>0}
-                      >
-                        <Feather name="send" size={18} color="#fff" />
-                        <Text style={s.actionBtnLabel}>{t("msg_send_btn")}</Text>
-                      </TouchableOpacity>
-                    </View>
+                    <GoPressable accessibilityRole="button" accessibilityLabel={t("msg_send_btn")}
+                      testID="message-send" onPress={sendMessage} busy={sending}
+                      style={[s.actionBtn, s.actionBtnSend, { opacity: input.trim() ? 1 : 0.35 }]}
+                      disabled={!input.trim() || sending}>
+                      <Feather name="send" size={18} color="#fff" />
+                    </GoPressable>
                   </View>
-                  {chatArea.height >= 208 && <View testID="message-floating-return" pointerEvents="box-none" style={{ position: "absolute", left: chatArea.x, top: chatArea.y + chatArea.height - 80, width: chatArea.width, height: 80 }}>
-                    <DraggableFAB navigation screenKey="messages"
-                buttonKey="back"
-                initialRight={8}
-                initialTop={8}
-                bounds={{ width: chatArea.width, height: 80 }}
-                buttonWidth={onGoToLanding ? 136 : 64}
-                maxH={64}>
-                <View testID="message-navigation-controls" style={{ flexDirection: "row", gap: 8 }}>
-                <GoCloseButton level="panel" onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}); backToList(); }} activeOpacity={0.8} style={s.fabBack} accessibilityLabel={initialContext?(lang==="en"?"Back to card":"Volver a la ficha"):(lang === "en" ? "Back to conversations" : "Volver a conversaciones")}/>
-                {onGoToLanding && <GoCloseButton level="container" testID="message-direct-landing" accessibilityLabel={lang === "en" ? "Go directly to Landing" : "Ir directamente al Landing"} activeOpacity={0.8} style={s.fabBack} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}); onGoToLanding(); }}/>}
-                </View>
-              </DraggableFAB>
+                  {floatingNavigation && chatArea.height >= CHAT_NAV_HEIGHT && <View testID="message-floating-return" pointerEvents="box-none"
+                    style={{ position: "absolute", left: chatArea.x, top: chatArea.y + chatArea.height - CHAT_NAV_HEIGHT, width: chatArea.width, height: CHAT_NAV_HEIGHT }}>
+                    <DraggableFAB navigation screenKey="messages" buttonKey="back" initialRight={8} initialTop={8}
+                      bounds={{ width: chatArea.width, height: CHAT_NAV_HEIGHT }} buttonWidth={onGoToLanding ? 96 : 56} maxH={104}>
+                      {threadNavigation}
+                    </DraggableFAB>
                   </View>}
                 </KeyboardAvoidingView>
               </Animated.View>
@@ -1073,20 +1108,12 @@ const s = StyleSheet.create({
     maxHeight: 120,
     minHeight: 52,
   },
-  // Right action column
-  actionCol: {
-    flexDirection: "column",
-    gap: 6,
-    alignItems: "stretch",
-    width: 76,
-  },
-  actionBtn: {
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 10,
-    gap: 4,
-  },
+  reverseRow: { flexDirection: "row-reverse" },
+  navigation: { alignItems: "center", gap: 6 },
+  navigationRow: { flexDirection: "row-reverse", gap: 8 },
+  listNavigation: { position: "absolute", bottom: 8 },
+  goButton: { width: 56, height: 54, alignItems: "center", justifyContent: "center" },
+  actionBtn: { width: 52, height: 52, borderRadius: 14, alignItems: "center", justifyContent: "center" },
   actionBtnSend: {
     backgroundColor: "#3D9A84",
     shadowColor: "#3D9A84",
@@ -1095,19 +1122,6 @@ const s = StyleSheet.create({
     shadowOffset: { width: 0, height: 0 },
     elevation: 4,
   },
-  actionBtnGo: {
-    backgroundColor: GO_ASSISTANT_GOLD,
-    borderWidth: 1.5,
-    borderColor: "#F8DF8B",
-  },
-  actionBtnClose: {
-    backgroundColor: "#F7F8FA",
-    borderWidth: 1,
-    borderColor: "rgba(0,0,0,0.1)",
-  },
-  actionBtnLabel:      { color: "#FFFFFF", fontSize: 10, fontFamily: "Inter_900Black", fontWeight: "900", letterSpacing: 0.8 },
-  actionBtnLabelGo:    { ...GO_ASSISTANT_LABEL, fontSize: 13, fontFamily: "Inter_900Black", fontWeight: "900", letterSpacing: 1.5 },
-  actionBtnLabelClose: { color: "#9CA3AF", fontSize: 9, fontWeight: "700", letterSpacing: 0.6 },
 
   // Messages
   dateDivider: { flexDirection: "row", alignItems: "center", marginVertical: 18, gap: 10 },
