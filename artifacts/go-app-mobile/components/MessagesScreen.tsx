@@ -4,7 +4,6 @@ import { GoPressable } from "@/components/ui/GoPressable";
 import { GoScreenCloseSurface, GoScreenCloseGuide } from "@/components/ui/GoScreenCloseSurface";
 import { GoScreenModal as Modal } from "@/components/ui/GoScreenModal";
 import type { ScrollViewInstance } from "react-native";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Feather } from "@expo/vector-icons";
 import { DraggableFAB } from "./DraggableFAB";
 import * as Haptics from "expo-haptics";
@@ -12,7 +11,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { LinearGradient } from "expo-linear-gradient";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { getAuthenticatedUserId } from "@/data/booking";
-import { readBookingConversations, deliverBookingMessage,loadBookingMessageDraft,saveBookingMessageDraft,clearBookingMessageDraft } from "@/data/goMessages";
+import { readBookingConversations, deliverBookingMessage,loadBookingMessageDraft,saveBookingMessageDraft,clearBookingMessageDraft,readLocalChatConversations,saveLocalChatConversations } from "@/data/goMessages";
 import { onSessionChanged } from "@/lib/sessionEvents";
 import { locationMessage, readLocationMessage, type PlaceDraft } from "@/data/contactPlaces";
 import { MessageLocationBubble, MessageLocationTools } from "./MessageLocationTools";
@@ -94,7 +93,6 @@ type MessagesScreenProps = {
 
 // ─── Design tokens ────────────────────────────────────────────────────────────
 
-const STORAGE_KEY = "go_messages_v1";
 const screen = Dimensions.get("window");
 const CHAT_NAV_HEIGHT = 122;
 
@@ -327,7 +325,7 @@ export function MessagesScreen({
 
   const persist = useCallback((convs: GoConversation[]) => {
     // Server conversations are never written into the old local contact store.
-    if(ownerRef.current)AsyncStorage.setItem(STORAGE_KEY+":"+ownerRef.current+":"+(businessId??"personal"), JSON.stringify(convs.filter(c=>!c.bookingId&&!c.actionId))).catch(() => {});
+    if(ownerRef.current)saveLocalChatConversations(ownerRef.current, convs, businessId).catch(() => {});
   }, [businessId]);
 
   useEffect(() => {
@@ -336,11 +334,8 @@ export function MessagesScreen({
       // The old unscoped store has no verifiable owner. Leave it intact on disk.
       getAuthenticatedUserId().then(async owner => {
         if(!owner||!alive||localReadGeneration.current!==localToken)return;
-        const raw=await AsyncStorage.getItem(STORAGE_KEY+":"+owner+":"+(businessId??"personal"));
-        if(await getAuthenticatedUserId()!==owner)return;
-        if(!alive||localReadGeneration.current!==localToken)return;
-        let convs: GoConversation[] = [];
-        if (raw) { try { const saved=JSON.parse(raw);if(Array.isArray(saved))convs=saved.filter(c=>c&&!c.bookingId&&!c.actionId); } catch {} }
+        const convs = await readLocalChatConversations(owner, businessId);
+        if (!alive || localReadGeneration.current !== localToken) return;
 
         // Si viene un contacto inicial desde un GO, abrir directamente su hilo.
         if (initialContact?.phone || initialContact?.name) {

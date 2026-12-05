@@ -3,6 +3,23 @@ import type { GoConversation } from "@/components/MessagesScreen";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 export type BookingConversation = GoConversation & { bookingId: string; businessId: string; counterpartId: string;inboxScope?:string };
+const chatContactKey = (owner: string, businessId?: string | null) => "go_messages_v1:" + owner + ":" + (businessId ?? "personal");
+
+export async function readLocalChatConversations(owner: string, businessId?: string | null): Promise<GoConversation[]> {
+  const raw = await AsyncStorage.getItem(chatContactKey(owner, businessId));
+  if (await getAuthenticatedUserId() !== owner) throw Error("La cuenta ha cambiado.");
+  if (!raw) return [];
+  let rows: unknown;
+  try { rows = JSON.parse(raw); } catch { return []; }
+  return Array.isArray(rows) ? rows.filter(row => row && !row.bookingId && !row.actionId
+    && typeof row.id === "string" && typeof row.contactName === "string" && typeof row.contactPhone === "string"
+    && Array.isArray(row.messages)) : [];
+}
+
+export function saveLocalChatConversations(owner: string, conversations: GoConversation[], businessId?: string | null) {
+  return AsyncStorage.setItem(chatContactKey(owner, businessId), JSON.stringify(conversations.filter(row => !row.bookingId && !row.actionId)));
+}
+
 function receipt(row:BookingConversation,bookingId:string|undefined,owner:string):BookingConversation{
   if(!row||typeof row.bookingId!=="string"||row.id!=="booking:"+row.bookingId||bookingId&&row.bookingId!==bookingId
     ||typeof row.businessId!=="string"||typeof row.counterpartId!=="string"||!row.counterpartId

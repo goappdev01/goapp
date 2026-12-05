@@ -162,7 +162,7 @@ import {
   getReceptionStatusColor,
   formatCountdownLabel,
 } from "@/hooks/useReceptionCountdown";
-import { MessagesScreen } from "@/components/MessagesScreen";
+import { MessagesScreen, type ChatAssistantContext } from "@/components/MessagesScreen";
 import { createCentralCommunicationActions } from "@/lib/centralCommunicationActions";
 import { CentralPersonalActions } from "@/components/booking-assistant/CentralPersonalActions";
 import { createCentralDeviceActions } from "@/lib/centralDeviceActions";
@@ -4208,6 +4208,11 @@ function HomeScreenContent() {
   const noteIdentity = completionIdentity;
   const noteIdentityRef = useRef(noteIdentity); noteIdentityRef.current = noteIdentity;
   const centralDeviceVisible = useRef(goChatOpen); centralDeviceVisible.current = goChatOpen;
+  const chatAssistantContext = useRef<{ owner: string; value: ChatAssistantContext } | undefined>(undefined);
+  const centralChatVisible = useRef(messagesOpen); centralChatVisible.current = messagesOpen;
+  useEffect(() => {
+    if (!goChatOpen || !messagesOpen) chatAssistantContext.current = undefined;
+  }, [goChatOpen, messagesOpen]);
   const centralDeviceActions = useMemo(() => {
     const scope = noteIdentity.scope;
     if (!scope) return undefined;
@@ -4216,7 +4221,29 @@ function HomeScreenContent() {
       return centralDeviceVisible.current && AppState.currentState === "active" && current.ready
         && current.scope?.userId === scope.userId && current.scope.context === scope.context;
     };
-    const communication = createCentralCommunicationActions(scope, active);
+    const communication = createCentralCommunicationActions(scope, active, {
+      context() {
+        const origin = chatAssistantContext.current;
+        return centralChatVisible.current && origin?.owner === scope.userId ? origin.value : undefined;
+      },
+      async findDeviceContacts(name, requestPermission) {
+        if (Platform.OS !== "ios" && Platform.OS !== "android") return [];
+        const current = await Contacts.getPermissionsAsync();
+        if (!active()) return [];
+        const access = current.granted || !requestPermission || !current.canAskAgain
+          ? current : await Contacts.requestPermissionsAsync();
+        if (!active()) return [];
+        if (!access.granted) {
+          if (requestPermission) throw Error("Permite el acceso a Contactos en Ajustes o elige un destinatario de tus chats o reservas GO.");
+          return [];
+        }
+        const { data: contacts, hasNextPage } = await Contacts.getContactsAsync({ name, fields: [Contacts.Fields.PhoneNumbers], pageSize: 50 });
+        if (!active()) return [];
+        if (hasNextPage) throw Error("Hay demasiados contactos con ese nombre. Indica el nombre completo.");
+        return contacts.flatMap(contact => [...new Set((contact.phoneNumbers ?? []).map(row => row.number).filter((number): number is string => !!number))]
+          .map(phone => ({ id: contact.id, name: contact.name, phone })));
+      },
+    });
     const device = createCentralDeviceActions(scope, active);
     return {
       key: scope.userId + ":" + scope.context,
@@ -6282,10 +6309,12 @@ function HomeScreenContent() {
     setAiListening(false);
   };
 
-  const openAi = (listenOnOpen = false, fromMessages = false) => {
+  const openAi = (listenOnOpen = false, fromMessages?: ChatAssistantContext) => {
     if (pendingCalendarGoRef.current) return;
     // The current native presenter retains the origin underneath this same assistant.
     if (goChatOpen) return;
+    const owner = noteIdentityRef.current.scope?.userId;
+    chatAssistantContext.current = fromMessages && owner ? { owner, value: fromMessages } : undefined;
     Haptics.selectionAsync();
     // Anclaje al sistema de tiempo global: refrescamos "now" en cada
     // apertura de la pantalla IA para que cualquier fecha relativa
@@ -14603,7 +14632,7 @@ function HomeScreenContent() {
         recentContacts={recentContacts}
         initialContact={initialMessagesContact ?? undefined}
         initialBookingId={initialMessagesBookingId ?? undefined} initialContext={initialMessagesContext??undefined}
-        onCreateGo={() => openAi(false, true)}
+        onCreateGo={context => openAi(false, context)}
         onPickDeviceContact={async () => {
           try {
             if (Platform.OS === "ios" || Platform.OS === "android") {

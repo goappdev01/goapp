@@ -1,9 +1,10 @@
 import { Linking } from "react-native";
 import { normalizeBookingText, parseTaskPatch } from "@workspace/api-zod";
+import type { ChatAssistantContext } from "@/components/MessagesScreen";
 import type { GoEntry } from "@/components/AgendaOperativa";
 import { getAdminAccess } from "@/data/adminAccess";
 import { changeBookingRequest, getLiveCustomerBookings, type Booking } from "@/data/booking";
-import { deliverBookingMessage, readBookingConversations, type BookingConversation } from "@/data/goMessages";
+import { deliverBookingMessage, readBookingConversations, readLocalChatConversations, type BookingConversation } from "@/data/goMessages";
 import { localToday } from "./bookingAssistant";
 import { centralNoteInstruction } from "./centralNoteActions";
 import { awaitingCompletion, ownedCompletionEntry, pendingCompletion, type CompletionEntry } from "./goActionCompletion";
@@ -17,10 +18,23 @@ import type { TaskScope } from "./goTaskReminders";
 export type LocalCommunicationReply = { answer: string; speech?: string; plain: true };
 type Item = { key: string; kind: "mensaje" | "ficha" | "reserva" | "propuesta" | "aviso"; from: string; at?: number;
   body: string; thread?: BookingConversation; booking?: Booking; pending?: boolean };
+type ChatContact = { id: string; name: string; phone: string };
+type ChatRecipient = {
+  name: string;
+  thread?: BookingConversation;
+  booking?: Booking;
+  contact?: ChatContact & { source: "chat" | "device" };
+};
+type ChatOptions = {
+  context: () => ChatAssistantContext | undefined;
+  findDeviceContacts: (name: string, requestPermission: boolean) => Promise<ChatContact[]>;
+};
+type ChatMessage = { body: string; whatsapp: boolean };
 type Draft =
   | { kind: "go"; thread: BookingConversation; text: string }
   | { kind: "whatsapp"; booking: Booking; phone: string; text: string }
   | { kind: "whatsapp-contact"; entry: GoEntry; phone: string; text: string }
+  | { kind: "whatsapp-chat"; contact: NonNullable<ChatRecipient["contact"]>; text: string }
   | { kind: "proposal"; item: Item; booking: Booking; decision: "accept" | "reject" };
 const clean = normalizeBookingText;
 const read = /^(?:lee(?:me)?|muestra(?:me)?|consulta|resume|resumeme|explica(?:me)?|que (?:he recibido|recibi|avisos?|notificaciones?|mensajes?))\b/;
@@ -54,6 +68,8 @@ function reviews(draft: Draft): LocalCommunicationReply {
     const verb = draft.decision === "accept" ? "Aceptar" : "Rechazar";
     return safeReply(`${verb} propuesta de cambio · ${place(draft.booking)}\n${draft.item.body}\nDi «Confirmo la propuesta» o «Cancela la comunicación».`);
   }
+  if (draft.kind === "whatsapp-chat")
+    return safeReply(`Abrir borrador de WhatsApp para ${draft.contact.name} · teléfono terminado en ${draft.contact.phone.slice(-4)}\n${draft.text}\nDi «Confirmo abrir WhatsApp». El envío final se hace en WhatsApp.`);
   if (draft.kind === "whatsapp-contact")
     return safeReply(`Abrir borrador de WhatsApp para ${draft.entry.contactName} · teléfono terminado en ${draft.phone.slice(-4)}
 ${draft.text}
@@ -63,33 +79,42 @@ Di «Confirmo abrir WhatsApp». El envío final se hace en WhatsApp.`);
   return safeReply(`Enviar por GO a ${draft.thread.contactName} · reserva ${draft.thread.bookingId}\n${draft.text}\nDi «Confirmo enviar este mensaje» o «Cancela la comunicación».`);
 }
 
-export function createCentralCommunicationActions(scope: TaskScope, active: () => boolean) {
+export function createCentralCommunicationActions(scope: TaskScope, active: () => boolean, chatOptions?: ChatOptions) {
   let generation = 0;
   let busy = false;
   let selected: Item | null = null;
   let shown: Item[] = [];
   let draft: Draft | null = null;
-  const reset = () => { generation++; selected = null; shown = []; draft = null; };
+  let chatSelection: ChatRecipient | undefined;
+  let chatChoices: ChatRecipient[] = [];
+  let chatMessage: ChatMessage | undefined;
+  const reset = () => {
+    generation++; selected = null; shown = []; draft = null;
+    chatSelection = undefined; chatChoices = []; chatMessage = undefined;
+  };
 
   async function run(query: string, signal?: AbortSignal): Promise<LocalCommunicationReply | null> {
     const text = centralNoteInstruction(query.replace(/^\s*(?:oye\s+)?kai\b[\s,:;.!¿?¡-]*/i, ""));
     const n = clean(text).replace(/[.!?]+$/, "");
     const confirm = /^(?:confirmo enviar este mensaje|confirmo abrir whatsapp|confirmo la propuesta)$/.test(n);
-    const cancel = /^(?:cancela|descarta) la comunicacion$/.test(n) || !!draft && /^(?:cancela|no|descarta)$/.test(n);
+    const cancel = /^(?:cancela|descarta) la comunicacion$/.test(n) || !!(draft || chatMessage) && /^(?:cancela|no|descarta)$/.test(n);
     const correction = text.match(/^(?:corrige|cambia|reescribe) (?:el |mi )?(?:texto|mensaje) (?:a|por)\s*[: ,]*([^]+)$/i);
     const proposal = n.match(decision);
-    const select = n.match(/^(?:lee(?:me)? (?:exactamente )?(?:el |la )?|selecciona (?:el |la )?)(?:mensaje |ficha |propuesta )?(primero|primera|segundo|segunda|tercero|tercera|cuarto|cuarta|quinto|quinta|sexto|sexta|septimo|septima|octavo|octava|\d+)$/);
+    const chat = chatOptions?.context();
+    const chatSearch = chat ? n.match(/^(?:busca(?:me)?|encuentra|quien (?:tengo|esta) en)\s+(.+)$/) : null;
+    const chatReply = chat ? text.match(/^(?:d[ií]le|resp[oó]nde(?:le)?)\s+que\s+([^]+)$/i) : null;
+    const select = n.match(/^(?:lee(?:me)? (?:exactamente )?(?:el |la )?|(?:selecciona|elige) (?:el |la )?)(?:mensaje |ficha |propuesta )?(primero|primera|segundo|segunda|tercero|tercera|cuarto|cuarta|quinto|quinta|sexto|sexta|septimo|septima|octavo|octava|\d+)$/);
     const replay = /^(?:repite(?: la lectura)?|lee(?:lo|la) completo|lee(?:me)? (?:el |la )?(?:mensaje|ficha|propuesta) complet[oa])$/.test(n);
     const isRead = read.test(n) && subject.test(n);
-    const isWrite = reply.test(n) && (/\b(?:mensaje|whatsapp|nota de voz)\b/.test(n) || /^responde(?:le)?\b/.test(n));
-    if (!confirm && !cancel && !correction && !proposal && !select && !replay && !isRead && !isWrite) {
-      if (draft || selected || shown.length) reset();
+    const isWrite = !!chatReply || reply.test(n) && (/\b(?:mensaje|whatsapp|nota de voz)\b/.test(n) || /^responde(?:le)?\b/.test(n) || !!chat && /\b(?:diciendo|con el texto)\b/.test(n));
+    if (!confirm && !cancel && !correction && !proposal && !select && !replay && !isRead && !isWrite && !chatSearch) {
+      if (draft || selected || shown.length || chatSelection || chatChoices.length) reset();
       return null;
     }
     if (busy) throw Error("Espera a que termine la operación de Comunicación.");
     busy = true;
     const turn = generation;
-    const valid = () => active() && !signal?.aborted && generation === turn;
+    const valid = () => active() && !signal?.aborted && generation === turn && (!chat || chatOptions?.context() === chat);
     const check = () => { if (!valid()) throw Error("La conversación o la cuenta ha cambiado."); };
     const options = { signal };
     const inbox = (id?: string) => readBookingConversations(scope.userId, id, null, options);
@@ -98,6 +123,100 @@ export function createCentralCommunicationActions(scope: TaskScope, active: () =
       const match = rows.filter(row => row.id === id && row.customerId === scope.userId);
       return match.length === 1 ? match[0] : undefined;
     };
+    const normalizeContact = (source: "chat" | "device", contact: ChatContact): ChatRecipient => {
+      const phone = verifiedWhatsAppNumber(contact.phone);
+      return { name: contact.name, contact: { ...contact, phone: phone ?? "", source } };
+    };
+    async function localContacts() {
+      const rows = await readLocalChatConversations(scope.userId);
+      check();
+      return rows.map(row => normalizeContact("chat", { id: row.id, name: row.contactName, phone: row.contactPhone }));
+    }
+    const matchName = (name: string, target: string) => named(name) === target || named(name).startsWith(target + " ");
+    async function resolveRecipients(target: string) {
+      const name = named(target).replace(/^(?:(?:el |la |mi )?contacto (?:de )?|a )/, "");
+      const appointments = /\b(?:citas?|visitas?|calendario)\b/.test(name);
+      if (appointments) {
+        const [rows, threads] = await Promise.all([bookings(), inbox()]);
+        check();
+        const day = dayFilter(name, localToday());
+        const upcoming = /\bproxim[ao]\b/.test(name);
+        let visits = rows.filter(row => row.customerId === scope.userId && ["CONFIRMED", "ACCEPTED"].includes(row.status)
+          && (!day || localDate(stamp(row)) === day) && (day && !upcoming || stamp(row) > Date.now()))
+          .sort((a, b) => stamp(a) - stamp(b));
+        if (upcoming && visits.length) visits = visits.filter(row => stamp(row) === stamp(visits[0]));
+        return visits.map(booking => {
+          const linked = threads.filter(thread => thread.bookingId === booking.id);
+          return { name: place(booking), booking, thread: linked.length === 1 ? linked[0] : undefined };
+        });
+      }
+      const [threads, locals] = await Promise.all([inbox(), localContacts()]);
+      check();
+      const matches: ChatRecipient[] = threads.filter(thread => matchName(thread.contactName, name))
+        .map(thread => ({ name: thread.contactName, thread }));
+      const seenPhones = new Set(threads.filter(thread => matchName(thread.contactName, name))
+        .map(thread => verifiedWhatsAppNumber(thread.contactPhone)).filter(Boolean));
+      for (const recipient of locals.filter(row => matchName(row.name, name))) {
+        const phone = recipient.contact?.phone;
+        if (phone && seenPhones.has(phone)) continue;
+        if (phone) seenPhones.add(phone);
+        matches.push(recipient);
+      }
+      if (!matches.length && chatOptions && name) {
+        const contacts = await chatOptions.findDeviceContacts(name, true);
+        check();
+        matches.push(...contacts.filter(contact => matchName(contact.name, name)).map(contact => normalizeContact("device", contact)));
+      }
+      return matches;
+    }
+    const recipientLabel = (recipient: ChatRecipient) => [recipient.name,
+      recipient.booking && when(stamp(recipient.booking)),
+      recipient.thread ? "Chat GO" : recipient.contact?.phone || recipient.booking && verifiedWhatsApp(recipient.booking) ? "Borrador de WhatsApp disponible" : "Sin chat GO activo",
+      recipient.contact?.phone && "teléfono terminado en " + recipient.contact.phone.slice(-4),
+    ].filter(Boolean).join(" · ");
+    function chooseRecipient(recipient: ChatRecipient, message?: ChatMessage) {
+      chatSelection = recipient;
+      chatChoices = [];
+      chatMessage = undefined;
+      if (!message) return safeReply(recipientLabel(recipient));
+      if (message.whatsapp) {
+        if (recipient.contact?.phone) draft = { kind: "whatsapp-chat", contact: recipient.contact, text: message.body };
+        else if (recipient.booking) {
+          const phone = verifiedWhatsApp(recipient.booking);
+          if (phone) draft = { kind: "whatsapp", booking: recipient.booking, phone, text: message.body };
+        }
+        if (!draft) return safeReply("Este destinatario no tiene un número de WhatsApp confirmado. Revisa su ficha o elige otro contacto.");
+      } else if (recipient.thread) {
+        draft = { kind: "go", thread: recipient.thread, text: message.body };
+      } else {
+        return safeReply(recipient.contact?.phone || recipient.booking && verifiedWhatsApp(recipient.booking)
+          ? "Este contacto no tiene un chat GO activo. Puedes decir «Prepara un WhatsApp para este contacto diciendo que…»."
+          : "Este contacto no tiene un chat GO activo. Elige una conversación activa o abre la ficha de la reserva.");
+      }
+      return reviews(draft);
+    }
+    function presentRecipients(recipients: ChatRecipient[], message?: ChatMessage) {
+      chatSelection = undefined;
+      chatChoices = recipients;
+      chatMessage = message;
+      if (!recipients.length) return safeReply("No encontré ese destinatario en tus chats, contactos o reservas autorizados. Indica el nombre completo o selecciona Contactos en CHAT.");
+      if (recipients.length === 1) return chooseRecipient(recipients[0], message);
+      if (recipients.length > 8) { chatChoices = []; chatMessage = undefined; return safeReply("Hay más de ocho coincidencias. Indica el nombre completo o una fecha más precisa."); }
+      return safeReply("Encontré varios destinatarios. Elige una opción.\n" + recipients.map((recipient, index) => `${index + 1}. ${recipientLabel(recipient)}`).join("\n"));
+    }
+    async function currentChatRecipient() {
+      if (chatSelection) return chatSelection;
+      if (chat?.bookingId && chat.counterpartId) {
+        const threads = await inbox(chat.bookingId);
+        check();
+        const thread = threads.length === 1 && threads[0].counterpartId === chat.counterpartId ? threads[0] : undefined;
+        return thread ? { name: thread.contactName, thread } : undefined;
+      }
+      if (chat?.contactId) {
+        const matches = (await localContacts()).filter(recipient => recipient.contact?.id === chat.contactId);
+        if (matches.length === 1) return matches[0];
+      }
+    }
     function readItem(item: Item) {
       selected = item;
       const heading = item.kind === "reserva" || item.kind === "propuesta" && item.booking ? "Datos registrados" : "Lectura literal";
@@ -111,7 +230,7 @@ export function createCentralCommunicationActions(scope: TaskScope, active: () =
         reset();
         throw Error("Comunicación por GO IA requiere acceso ADMIN autorizado.");
       }
-      if (cancel) { draft = null; return safeReply("Borrador descartado."); }
+      if (cancel) { draft = null; chatMessage = undefined; chatChoices = []; return safeReply("Borrador descartado."); }
       if (confirm) {
         const reviewed = draft;
         if (!reviewed) return safeReply("No hay una comunicación lista para confirmar.");
@@ -125,6 +244,19 @@ export function createCentralCommunicationActions(scope: TaskScope, active: () =
           await deliverBookingMessage(scope.userId, reviewed.thread.bookingId, reviewed.text, "text", options);
           check(); draft = null;
           return safeReply(`Mensaje guardado en Comunicación GO para ${reviewed.thread.contactName} en la misma reserva.`);
+        }
+        if (reviewed.kind === "whatsapp-chat" && n === "confirmo abrir whatsapp") {
+          const contacts = reviewed.contact.source === "chat" ? await localContacts()
+            : (await chatOptions!.findDeviceContacts(reviewed.contact.name, false)).map(contact => normalizeContact("device", contact));
+          check();
+          const matches = contacts.filter(row => row.contact?.id === reviewed.contact.id && row.name === reviewed.contact.name
+            && row.contact?.phone === reviewed.contact.phone);
+          if (matches.length !== 1) {
+            draft = null; return safeReply("Cambió el contacto o su permiso. Vuelve a revisar el destinatario.");
+          }
+          await Linking.openURL(whatsappUrl(reviewed.contact.phone, reviewed.text));
+          check(); draft = null;
+          return safeReply("Borrador abierto en WhatsApp. Revisa y envía desde WhatsApp.");
         }
         if (reviewed.kind === "whatsapp-contact" && n === "confirmo abrir whatsapp") {
           const contacts = await ownedWhatsAppContacts(scope, reviewed.entry.contactName);
@@ -173,8 +305,12 @@ export function createCentralCommunicationActions(scope: TaskScope, active: () =
         return reviews(draft);
       }
       draft = null;
+      if (chatSearch) return presentRecipients(await resolveRecipients(chatSearch[1]));
       if (select) {
         const index = /^\d+$/.test(select[1]) ? Number(select[1]) - 1 : ordinals.indexOf(select[1].replace(/a$/, "o"));
+        if (chatChoices.length) return chatChoices[index]
+          ? chooseRecipient(chatChoices[index], chatMessage)
+          : safeReply("Elige uno de los destinatarios mostrados.");
         return shown[index] ? readItem(shown[index]) : safeReply("Consulta primero la bandeja y elige una de las referencias mostradas.");
       }
       if (replay) return selected ? readItem(selected) : safeReply("Selecciona primero el mensaje o la ficha que quieres leer.");
@@ -192,11 +328,23 @@ export function createCentralCommunicationActions(scope: TaskScope, active: () =
       }
       if (isWrite) {
         const to = text.match(/\b(?:a|para)\s+(.+?)\s+(?:diciendo(?: que)?|con el texto)\s*[: ,]*([^]+)$/i);
-        const response = text.match(/^resp[oó]nde(?:le)?\s+que\s+([^]+)$/i);
+        const response = chatReply ?? text.match(/^resp[oó]nde(?:le)?\s+que\s+([^]+)$/i);
         const channel = clean(to ? text.slice(0, to.index) : response ? "responde" : text);
         if (/\bnota de voz\b/.test(channel)) return safeReply("Este canal admite texto. Dicta el contenido y revísalo antes de enviar el mensaje GO.");
         const body = (to?.[2] ?? response?.[1])?.trim();
         if (!body || body.length > 1000) return safeReply("Indica destinatario y texto. Por ejemplo, «Prepara un mensaje para Taller Sur diciendo que llego a las cinco».");
+        if (chat) {
+          const target = to?.[1];
+          const whatsapp = /\bwhatsapp\b/.test(channel);
+          const message = { body, whatsapp };
+          if (target && !/^(?:este contacto|esta persona|el contacto seleccionado)$/i.test(target)) {
+            return presentRecipients(await resolveRecipients(target), message);
+          }
+          const recipient = await currentChatRecipient();
+          if (recipient) return chooseRecipient(recipient, message);
+          if (chatChoices.length) return presentRecipients(chatChoices, message);
+          return safeReply("Indica el contacto o la cita para preparar el mensaje.");
+        }
         if (/\bwhatsapp\b/.test(channel)) {
           const contact = to?.[1].match(/^(?:el |mi )?contacto (.+)$/i)?.[1];
           if (contact) {
