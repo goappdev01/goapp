@@ -407,6 +407,7 @@ const ROOT_INFO_EN: Record<string, string> = {
 };
 
 const MODULE_INFO_EN: Record<string, string> = {
+  go_calculator: ROADMAP_DESC_EN.go_calculator,
   // GO HUMANITY (H1–H12)
   vulnerabilidad:
     "Vulnerabilidad groups the systems designed to detect real human needs and connect problems with possible solutions.\n\nIt includes areas such as GO Observatory, homeless people, hunger and other situations of risk or exclusion.\n\nIts goal is to improve the ability to observe, prioritise and coordinate help in an ethical and protected way.",

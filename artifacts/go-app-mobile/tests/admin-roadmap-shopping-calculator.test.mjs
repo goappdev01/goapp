@@ -46,7 +46,7 @@ const dom=n=>n?[n,...n.childNodes.flatMap(dom)]:[];
 for(const lang of ['es','en'])test('real ADMIN Roadmap navigates to both entries and their information in '+lang,async()=>{
  const records=new Map();let sequence=0;
  function host(kind){return p=>{const key=React.useRef(++sequence).current;records.set(key,{kind,props:p});return React.createElement(kind==='Text'?'span':'div',{'data-native':kind},p.children);};}
- const native={...rn,View:host('View'),Text:host('Text'),ScrollView:host('ScrollView'),TouchableOpacity:host('TouchableOpacity'),Modal:p=>p.visible?React.createElement('div',{},p.children):null};
+ const native={...rn,View:host('View'),Text:host('Text'),ScrollView:host('ScrollView'),TouchableOpacity:host('TouchableOpacity'),Modal:p=>{if(p.visible)records.set('info-modal',{kind:'Modal',props:p});return p.visible?React.createElement('div',{},p.children):null;}};
  const ui=moduleFor(canonical,{'react-native':native,'@/contexts/LanguageContext':{useLanguage:()=>({lang})}});
  function Host(){const [navStack,setNavStack]=React.useState([]);return React.createElement(ui.GoRoadmapScreen,{navStack,setNavStack});}
  const container=document.createElement('div'),root=createRoot(container);
@@ -62,6 +62,7 @@ for(const lang of ['es','en'])test('real ADMIN Roadmap navigates to both entries
   assert.ok(!card.textContent.includes(lang==='es'?'Terminado':'Done'));
   const info=[...records.values()].filter(n=>n.kind==='TouchableOpacity'&&text(n.props.children)==='i').at(-1);assert.ok(info);
   await React.act(()=>info.props.onPress({stopPropagation(){}}));
-  assert.ok(container.textContent.includes(lang==='es'?'Módulo pendiente de validación integral':'Module validation pending'));
+  assert.ok(records.has('info-modal'));
+  assert.ok(text(records.get('info-modal').props.children).includes(lang==='es'?'Módulo pendiente de validación integral':'Module validation pending'));
  }finally{await React.act(()=>root.unmount());}
 });
