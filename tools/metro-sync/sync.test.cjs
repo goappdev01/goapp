@@ -17,19 +17,53 @@ test('starting a managed Metro refuses an occupied port instead of launching a d
 test('scheduled execution finds the existing explicit Git without Codex PATH',()=>{const f=fixture(),beforePath=process.env.PATH,beforeGit=process.env.GO_SYNC_GIT;try{const executable=cp.execFileSync(process.platform==='win32'?'where.exe':'which',['git'],{encoding:'utf8'}).trim().split(/\r?\n/)[0];process.env.GO_SYNC_GIT=executable;process.env.PATH='';assert.equal(readBuildInfo(f.dir,8088).sha,f.first);}finally{process.env.PATH=beforePath;if(beforeGit===undefined)delete process.env.GO_SYNC_GIT;else process.env.GO_SYNC_GIT=beforeGit;f.remove();}});
 
 
-test('managed development Metro removes inherited CI and keeps API and LAN configuration',async()=>{const f=fixture();let child;const inherited=process.env.CI;try{const mobile=path.join(f.dir,'artifacts/go-app-mobile'),cli=path.join(mobile,'node_modules/expo/bin/cli'),result=path.join(mobile,'observed-environment.json');fs.mkdirSync(path.dirname(cli),{recursive:true});fs.writeFileSync(path.join(mobile,'.env.local'),'EXPO_PUBLIC_API_URL=https://api-dev.example.invalid/api\n');fs.writeFileSync(cli,'require("node:fs").writeFileSync('+JSON.stringify(result)+',JSON.stringify({ci:process.env.CI??null,api:process.env.EXPO_PUBLIC_API_URL,host:process.env.REACT_NATIVE_PACKAGER_HOSTNAME}));');const server=http.createServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));const port=8088;await new Promise(r=>server.close(r));process.env.CI='1';child=await start({workspace:f.dir,host:'127.0.0.1',port,branch:'desarrollo',mode:'development',environment:'development',referenceBranch:'desarrollo'},f.dir);for(let n=0;n<40&&!fs.existsSync(result);n++)await new Promise(r=>setTimeout(r,50));assert.equal(fs.existsSync(result),true);assert.deepEqual(JSON.parse(fs.readFileSync(result,'utf8')),{ci:null,api:'https://api-dev.example.invalid/api',host:'127.0.0.1'});assert.equal(process.env.CI,'1');}finally{if(inherited===undefined)delete process.env.CI;else process.env.CI=inherited;f.remove();}});
+// Simulate an available port while exercising the official supported-port checks.
+// The separate occupied-port test still uses a real listening socket.
+async function waitForFixtureExit(pid) {
+  if (!pid) return;
+  const deadline = Date.now() + 10000;
+  for (;;) {
+    try { process.kill(pid, 0); } catch (error) {
+      if (error.code === 'ESRCH') return;
+      throw error;
+    }
+    if (Date.now() >= deadline) throw Error('The fixture process did not exit');
+    await new Promise(resolve => setTimeout(resolve, 30));
+  }
+}
+
+function startWithFreePort(expectedPort) {
+  const { EventEmitter } = require('node:events');
+  const vm = require('node:vm');
+  const scope = { module: { exports: {} }, process, URL, setTimeout, console, require(name) {
+    if (name !== 'node:net') return require(name);
+    return { connect({ host, port }) {
+      assert.equal(host, '127.0.0.1');
+      assert.equal(port, expectedPort);
+      const socket = new EventEmitter();
+      socket.setTimeout = () => {};
+      socket.destroy = () => {};
+      queueMicrotask(() => socket.emit('error', Error('Fixture: connection refused')));
+      return socket;
+    } };
+  } };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'sync.cjs'), 'utf8'), scope);
+  return scope.module.exports.start;
+}
+
+test('managed development Metro removes inherited CI and keeps API and LAN configuration',async()=>{const f=fixture();let child;const inherited=process.env.CI;try{const mobile=path.join(f.dir,'artifacts/go-app-mobile'),cli=path.join(mobile,'node_modules/expo/bin/cli'),result=path.join(mobile,'observed-environment.json');fs.mkdirSync(path.dirname(cli),{recursive:true});fs.writeFileSync(path.join(mobile,'.env.local'),'EXPO_PUBLIC_API_URL=https://api-dev.example.invalid/api\n');fs.writeFileSync(cli,'require("node:fs").writeFileSync('+JSON.stringify(result)+',JSON.stringify({ci:process.env.CI??null,api:process.env.EXPO_PUBLIC_API_URL,host:process.env.REACT_NATIVE_PACKAGER_HOSTNAME}));');const port=8088;process.env.CI='1';child=await startWithFreePort(port)({workspace:f.dir,host:'127.0.0.1',port,branch:'desarrollo',mode:'development',environment:'development',referenceBranch:'desarrollo'},f.dir);for(let n=0;n<40&&!fs.existsSync(result);n++)await new Promise(r=>setTimeout(r,50));assert.equal(fs.existsSync(result),true);assert.deepEqual(JSON.parse(fs.readFileSync(result,'utf8')),{ci:null,api:'https://api-dev.example.invalid/api',host:'127.0.0.1'});assert.equal(process.env.CI,'1');}finally{if(inherited===undefined)delete process.env.CI;else process.env.CI=inherited;await waitForFixtureExit(child);f.remove();}});
 test('official start works on the existing Node without unsupported flags and preserves explicit port/API',async()=>{
- const f=fixture();try{
+ const f=fixture();let child;try{
   const mobile=path.join(f.dir,'artifacts/go-app-mobile'),cli=path.join(mobile,'node_modules/expo/bin/cli'),result=path.join(f.dir,'started.json');
   fs.mkdirSync(path.dirname(cli),{recursive:true});fs.writeFileSync(path.join(mobile,'.env.example'),'EXPO_PUBLIC_API_URL=https://api-dev.example.invalid/api\n');
   fs.writeFileSync(cli,`require('node:fs').writeFileSync(${JSON.stringify(result)},JSON.stringify({args:process.execArgv,port:process.env.RCT_METRO_PORT,api:process.env.EXPO_PUBLIC_API_URL,ci:process.env.CI??null}));`);
-  const listener=require('node:net').createServer();await new Promise(r=>listener.listen(0,'127.0.0.1',r));const port=8088;await new Promise(r=>listener.close(r));
-  await start({workspace:f.dir,host:'127.0.0.1',port,branch:'desarrollo',mode:'development',environment:'development',referenceBranch:'desarrollo'},f.dir);
+  const port=8088;
+  child=await startWithFreePort(port)({workspace:f.dir,host:'127.0.0.1',port,branch:'desarrollo',mode:'development',environment:'development',referenceBranch:'desarrollo'},f.dir);
   const deadline=Date.now()+10000;while(!fs.existsSync(result)&&Date.now()<deadline)await new Promise(r=>setTimeout(r,30));
   const actual=JSON.parse(fs.readFileSync(result,'utf8'));assert.equal(actual.port,String(port));assert.equal(actual.api,'https://api-dev.example.invalid/api');
   assert.equal(actual.args.includes('--use-system-ca'),process.allowedNodeEnvironmentFlags.has('--use-system-ca'));
   assert.equal(actual.ci,null,'Resident Metro must retain file watching even when the parent runs unattended');
- }finally{f.remove();}
+ }finally{await waitForFixtureExit(child);f.remove();}
 });
 
 test('real isolated upstream publication fast-forwards desarrollo; pending work and development divergence remain intact',async()=>{
@@ -84,6 +118,6 @@ test('environment never silently falls back to example endpoints or accepts cred
 test('published viewer refuses an unpublished local commit before launching',async()=>{
  const f=fixture();try{f.git('switch','-c','codex/pc3-view');f.git('update-ref','refs/remotes/origin/codex/pc3-view',f.first);
  fs.writeFileSync(path.join(f.dir,'data.txt'),'not published');f.git('commit','-am','Own work');
- await assert.rejects(start({workspace:f.dir,port:8090,branch:'codex/pc3-view',mode:'published',publishedRef:'origin/codex/pc3-view',environment:'development',referenceBranch:'desarrollo'},f.dir),/PUBLISHED_REFERENCE_REQUIRED/);
+ await assert.rejects(startWithFreePort(8090)({workspace:f.dir,port:8090,branch:'codex/pc3-view',mode:'published',publishedRef:'origin/codex/pc3-view',environment:'development',referenceBranch:'desarrollo'},f.dir),/PUBLISHED_REFERENCE_REQUIRED/);
  }finally{f.remove();}
 });
