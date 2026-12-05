@@ -1,3 +1,4 @@
+import { GoPageTurnFrame, useGoPageTurn } from "./GoPageTurn";
 import React,{useEffect,useState,useRef} from "react";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {PanResponder,KeyboardAvoidingView,Modal,PixelRatio,Platform,ScrollView,Switch,Text,TextInput,TouchableOpacity,View} from "react-native";
@@ -57,9 +58,14 @@ export function LandingActionCompletion({model,frame,onPropose,onPendingList,lan
  useEffect(()=>{if(model.doc){setDuration(String(model.doc.preferences.defaultDurationMinutes));setHours(String(model.doc.preferences.reminderMinutes/60));}},[model.doc?.preferences]);
  useEffect(()=>{if(entry && model.doc)setActionHours(String((model.doc.records[completionKey(entry)]?.reminderMinutes ?? model.doc.preferences.reminderMinutes)/60));},[entry?.id,model.doc]);
  const navigationRef=useRef({rows,index,select:model.setSelected});navigationRef.current={rows,index,select:model.setSelected};
+ const compact=visible === undefined && (anchorAbove || frame.height<180);
+ const pageTurn=useGoPageTurn({threshold:20,state:()=>({index:navigationRef.current.index,total:navigationRef.current.rows.length,
+  key:(model.scope?.userId??"")+":"+(model.scope?.context??"")+":"+tab+":"+navigationRef.current.rows.map(row=>row.id).join("|"),enabled:visible!==false&&!!model.doc&&!!model.scope&&(!compact||expanded)}),
+  select:next=>{const n=navigationRef.current;if(n.rows[next])n.select(n.rows[next].id);}});
  const [swipe]=useState(()=>PanResponder?.create?.({
   onMoveShouldSetPanResponder:(_e,g)=>navigationRef.current.rows.length>1&&Math.abs(g.dx)>8&&Math.abs(g.dx)>Math.abs(g.dy)*1.4,
-  onPanResponderRelease:(_e,g)=>{const n=navigationRef.current;const next=n.index+(g.dx < -20?1:g.dx>20?-1:0);if(next!==n.index&&next>=0&&next<n.rows.length)n.select(n.rows[next].id);}
+  onPanResponderGrant:()=>pageTurn.begin(),onPanResponderMove:(_e,g)=>pageTurn.move(g.dx),
+  onPanResponderRelease:(_e,g)=>pageTurn.finish(g.dx),onPanResponderTerminate:()=>pageTurn.cancel(),
  }));
  if(visible===false)return null;
  const document=model.doc;
@@ -68,7 +74,6 @@ export function LandingActionCompletion({model,frame,onPropose,onPendingList,lan
   <Text accessibilityLiveRegion="polite" style={{color:"#facc15",fontSize:12}}>{label("No se pudieron leer las confirmaciones. No se ha modificado ningún dato.","Confirmations could not be read. No data has been changed.")}</Text>
  </View>;
  if(!document || !model.scope || !model.unresolved.length && !model.pending.length && !model.savingCount && !model.failedDecisions?.length)return null;
- const compact=visible === undefined && (anchorAbove || frame.height<180);
  const fontScale=Math.max(1,PixelRatio?.getFontScale?.() ?? 1);
  const modalPadding=Math.max(18,insets.left,insets.right);
  const modalWidth=(availableWidth ?? frame.width)+insets.left+insets.right-modalPadding*2;
@@ -76,7 +81,7 @@ export function LandingActionCompletion({model,frame,onPropose,onPendingList,lan
  const card={backgroundColor:"#0e1624",borderColor:"rgba(251,146,60,0.48)",borderWidth:1,borderRadius:18};
  const button={minHeight:44,paddingHorizontal:8,justifyContent:"center" as const,flexShrink:1};
  const text={color:"#ffffff",fontSize:12,fontWeight:"700" as const};
- const controls=(showSettings=false)=> <View testID="action-completion-controls" {...swipe?.panHandlers} style={{gap:6}}>
+ const controls=(showSettings=false)=> <GoPageTurnFrame turn={pageTurn} motionActive={expanded ? showSettings : !showSettings} testID="action-completion-controls" {...swipe?.panHandlers} style={{gap:6}}>
   <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:4}}>
    <TouchableOpacity style={button} onPress={()=>setTab("unresolved")}><Text style={{...text,color:tab==="unresolved"?"#ffffff":"#aeb7c6"}}>{label("Por confirmar","To confirm")} · {model.unresolved.length}</Text></TouchableOpacity>
    <TouchableOpacity style={button} onPress={()=>setTab("pending")}><Text style={{...text,color:tab==="pending"?"#facc15":"#aeb7c6"}}>{label("Pendientes","Pending")} · {model.pending.length}</Text></TouchableOpacity>
@@ -142,7 +147,7 @@ export function LandingActionCompletion({model,frame,onPropose,onPendingList,lan
   {!!entry&&<Text testID="completion-alarm-status" accessibilityLiveRegion="polite" style={{color:"#cbd5e1",fontSize:12}}>{model.alarmStatus?.(entry) ?? "Alarma no activada"}</Text>}
   {!!model.error&&<Text accessibilityLiveRegion="polite" style={{color:"#facc15",fontSize:12}}>{model.error}</Text>}
   {!!model.feedback&&<Text accessibilityLiveRegion="polite" style={{color:"#facc15",fontSize:12}}>{model.feedback}</Text>}
- </View>;
+ </GoPageTurnFrame>;
  return <>
   <View testID="landing-action-completion" pointerEvents="box-none" onLayout={event=>{if(anchorAbove)onCompactHeight?.(event.nativeEvent.layout.height);}} style={{position:"absolute",left:frame.x,...position,width:frame.width,...(anchorAbove?{minHeight:44}:{height:Math.max(0,frame.height),justifyContent:"flex-end"}),zIndex:90}}>
    {compact?<TouchableOpacity accessibilityRole="button" style={{...button,minHeight:44,backgroundColor:"#141b29",borderColor:"#fb923c",borderWidth:1,borderRadius:12}}

@@ -7,6 +7,7 @@ export const presentation=evaluate('data/goEntryPresentation.ts');
 const components=evaluate('components/GoEntryDetails.tsx',{
  '@expo/vector-icons':{Feather:native('Feather')},
  'react-native':{...rn,TouchableOpacity:native('TouchableOpacity')},
+ '../constants/colors':evaluate('constants/colors.ts'),
  '@/data/goEntryPresentation':presentation,
  '@/data/reservationCardPolicy':evaluate('data/reservationCardPolicy.ts'),
  '@/contexts/LanguageContext':{useLanguage:()=>({lang:'es',t:k=>k})},
