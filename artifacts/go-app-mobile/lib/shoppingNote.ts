@@ -1,3 +1,6 @@
+import { convertShoppingMeasure, usableShoppingMeasure, type ShoppingMeasureInput, type ShoppingDisplayUnit } from "./shoppingMeasures";
+import { validTesoFoodCode, type ShoppingTesoDraft } from "./shoppingTeso";
+
 /** Local, versioned extension of NoteDocument. No remote catalogue or inferred package sizes. */
 export const SHOPPING_CATEGORIES = [
   ["produce", "A", "Frutas y verduras"], ["bakery", "B", "Panadería y repostería"],
@@ -11,19 +14,24 @@ export type ShoppingCategory = typeof SHOPPING_CATEGORIES[number][0];
 export const SHOPPING_UNITS = ["unidades", "docenas", "paquetes", "kg", "g", "litros", "ml"] as const;
 export type ShoppingUnit = typeof SHOPPING_UNITS[number];
 export type MeasureUnit = Exclude<ShoppingUnit, "paquetes">;
+export type ShoppingPreferences={updatePrices:boolean;recommendations:boolean;measureSystem:"metric"|"us"};
+export type ShoppingBudget={amount:number;currency:string};
+export const defaultShoppingPreferences=():ShoppingPreferences=>({updatePrices:false,recommendations:true,measureSystem:"metric"});
 export type ShoppingPrice = {
   id:string; store:string; price:number; currency:string; observedOn:string;
   purchaseUnit:ShoppingUnit; packageQuantity?:number; packageUnit?:MeasureUnit; brand:string; format:string; variety?:string; product?:string;
-  perPresentation?:true;
+  perPresentation?:true; origin?:"user"|"business"|"estimate"; measureInput?:ShoppingMeasureInput;
 };
 export type ShoppingItem = {
   id:string; revision:number; name:string; category:ShoppingCategory; quantity:number; unit:ShoppingUnit;
   packageQuantity?:number; packageUnit?:MeasureUnit; bought:boolean; usual:boolean; selected:boolean;
   order:number; notes:string; preferredStore?:string; prices:ShoppingPrice[]; selectedPriceId?:string;
+  measureInput?:ShoppingMeasureInput; tesoDraft?:ShoppingTesoDraft; commercialReferences?:import("./shoppingCommercialContracts").ShoppingCommercialReference[];
   brand?:string; variety?:string; format?:string; favorite?:boolean; customCatalog?:boolean; catalogHidden?:boolean; catalogStamp?:number;
 };
 /** Raw input is deliberately retained: an unfinished decimal is not a committed item. */
 export type ShoppingEditorDraft = {
+  measureQuantity?:string; measureUnit?:ShoppingDisplayUnit;
   id:string; expectedRevision?:number; name:string; category:ShoppingCategory; quantity:string; unit:ShoppingUnit; originalQuantity?:string;
   packageQuantity:string; packageUnit:MeasureUnit; notes:string; usual:boolean;
   store:string; price:string; currency:string; observedOn:string; priceQuantity:string; priceUnit:MeasureUnit;
@@ -32,7 +40,8 @@ export type ShoppingEditorDraft = {
 export type ShoppingDocument = {
   version:1; categoryOrder:ShoppingCategory[]; collapsed:ShoppingCategory[]; items:ShoppingItem[];
   operations:string[]; pendingEditor?:ShoppingEditorDraft; store?:string;
-  purchases?:{id:string; date:string; store:string; items:ShoppingItem[]}[];
+  budget?:ShoppingBudget; preferences?:ShoppingPreferences; dismissedSuggestions?:string[];
+  purchases?:{id:string; date:string; store:string; items:ShoppingItem[]; estimatedTotals?:Record<string,number>; receipt?:ShoppingBudget}[];
   locations?:{store:string; itemId:string; aisle:string; x?:number; y?:number}[];
   checkouts?:{store:string; x:number; y:number}[];
 };
@@ -49,7 +58,8 @@ export type ShoppingOperation = { operationId:string } & (
   {type:"quantity"; id:string; value:number} | {type:"delete"; id:string; confirmed:true} |
   {type:"catalogVisibility";id:string;hidden:boolean} | {type:"store"; value:string} | {type:"favorite"; id:string; value:boolean} | {type:"favorite"; product:ShoppingCatalogReference; value:boolean} |
   {type:"price"; id:string; value:number; unit:ShoppingUnit; observationId:string} |
-  {type:"location"; id:string; aisle:string} | {type:"finish"; confirmed:true} |
+  {type:"preferences";value:ShoppingPreferences} | {type:"budget";value?:ShoppingBudget} | {type:"dismissSuggestion";key:string} | {type:"tesoDraft";id:string;value?:ShoppingTesoDraft} |
+  {type:"location"; id:string; aisle:string} | {type:"finish"; confirmed:true;receipt?:ShoppingBudget} |
   {type:"repeatPurchase"; purchaseId:string; ids:string[]} |
   {type:"category"; id:string; category:ShoppingCategory} |
   {type:"collapse"; category:ShoppingCategory; value:boolean} |
@@ -64,8 +74,11 @@ export const shoppingName = (s:string) => s.trim().toLocaleLowerCase("es").norma
 export const emptyShopping = ():ShoppingDocument => ({version:1,categoryOrder:SHOPPING_CATEGORIES.map(c=>c[0]),collapsed:[],items:[],operations:[]});
 export function shoppingDecimal(value:string, optional=false):number|undefined {
   const s=value.trim(); if(!s && optional)return undefined;
-  if(!/^\d+(?:[.,]\d+)?$/.test(s))throw Error("Introduce un número válido, por ejemplo 1,5.");
-  const n=Number(s.replace(",","."));
+  const spanishGrouped=/^\d{1,3}(?:\.\d{3})+,\d+$/.test(s);
+  const integerGrouped=/^\d{1,3}(?:\.\d{3}){2,}$/.test(s);
+  if(!/^\d+(?:[.,]\d+)?$/.test(s)&&!spanishGrouped&&!integerGrouped)throw Error("Introduce un número válido, por ejemplo 1,5 o 1.250,50.");
+  // A single dot keeps its established decimal meaning; mixed Spanish grouping is unambiguous.
+  const n=Number((spanishGrouped||integerGrouped?s.replace(/\./g,""):s).replace(",","."));
   if(!Number.isFinite(n)||n<=0||n>1e9)throw Error("La cantidad o el precio debe ser mayor que 0 y menor o igual a 1.000.000.000.");
   return n;
 }
@@ -113,6 +126,11 @@ export function validateShopping(doc:ShoppingDocument):void {
   for(const purchase of doc.purchases||[])validateShopping({...emptyShopping(),items:purchase.items});
   if(doc.locations!==undefined&&(!Array.isArray(doc.locations)||doc.locations.some(p=>typeof p.store!=="string"||typeof p.itemId!=="string"||typeof p.aisle!=="string"||[p.x,p.y].some(n=>n!==undefined&&(typeof n!=="number"||!Number.isFinite(n))))))throw Error("La ubicación guardada no es válida.");
   if(doc.checkouts!==undefined&&(!Array.isArray(doc.checkouts)||doc.checkouts.some(p=>typeof p.store!=="string"||![p.x,p.y].every(Number.isFinite))))throw Error("La caja guardada no es válida.");
+  const validMoney=(value:ShoppingBudget)=>value&&Number.isFinite(value.amount)&&value.amount>=0&&value.amount<=1e9&&/^[A-Z]{3}$/.test(value.currency);
+  if(doc.budget!==undefined&&!validMoney(doc.budget))throw Error("Revisa el presupuesto y su moneda.");
+  if(doc.preferences!==undefined&&(!doc.preferences||typeof doc.preferences.updatePrices!=="boolean"||typeof doc.preferences.recommendations!=="boolean"||!["metric","us"].includes(doc.preferences.measureSystem)))throw Error("Revisa las preferencias de compra.");
+  if(doc.dismissedSuggestions!==undefined&&(!Array.isArray(doc.dismissedSuggestions)||doc.dismissedSuggestions.some(key=>typeof key!=="string")))throw Error("Las sugerencias guardadas no son válidas.");
+  if(doc.purchases?.some(p=>p.receipt!==undefined&&!validMoney(p.receipt)))throw Error("Revisa el importe declarado del ticket.");
   const ids=new Set<string>();
   for(const item of doc.items){
     if(!item.id||ids.has(item.id)||!Number.isInteger(item.revision)||item.revision<1||typeof item.name!=="string"||!item.name.trim()
@@ -153,7 +171,9 @@ export function suggestShoppingCategory(name:string,doc:ShoppingDocument):Shoppi
 }
 export function shoppingEditor(item?:ShoppingItem):ShoppingEditorDraft {
   const last=item?.prices.find(p=>p.id===item.selectedPriceId)||item?.prices.at(-1);
+  const measure=usableShoppingMeasure(item?.measureInput,item?.packageQuantity,item?.packageUnit);
   return {id:item?.id||shoppingId(),expectedRevision:item?.revision,name:item?.name||"",category:item?.category||"other",quantity:String(item?.quantity??1),unit:item?.unit||"unidades",
+    ...(measure?{measureQuantity:measure.quantity,measureUnit:measure.unit}:{}),
     packageQuantity:item?.packageQuantity===undefined?"":String(item.packageQuantity),packageUnit:item?.packageUnit||"kg",notes:item?.notes||"",usual:item?.usual??true,
     store:item?.preferredStore||"",price:"",currency:last?.currency||"EUR",observedOn:localShoppingDate(),priceQuantity:"",priceUnit:"kg",brand:item?.brand??last?.brand??"",format:item?.format??last?.format??"",variety:item?.variety||"",favorite:item?.favorite||false,customCatalog:item?.customCatalog,observationId:shoppingId()};
 }
@@ -163,8 +183,11 @@ function editorItem(d:ShoppingEditorDraft,doc:ShoppingDocument):ShoppingItem {
   const old=doc.items.find(i=>i.id===d.id),name=d.name.trim();
   if(!name)throw Error("Escribe el nombre del producto.");
   if(old?.revision!==d.expectedRevision)throw Error("El artículo cambió durante la edición. Conserva el borrador y vuelve a abrir el artículo.");
-  if(doc.items.some(i=>i.id!==d.id&&i.category===d.category&&shoppingName(i.name)===shoppingName(name)&&shoppingName(i.brand??i.prices.at(-1)?.brand??"")===shoppingName(d.brand)&&shoppingName(i.format??i.prices.at(-1)?.format??"")===shoppingName(d.format)&&shoppingName(i.variety||"")===shoppingName(d.variety||"")&&i.packageQuantity===shoppingDecimal(d.packageQuantity,true)&&i.packageUnit===(d.packageQuantity.trim()?d.packageUnit:undefined)))throw Error("Ya existe esa presentación. Edita su fila para cambiar cantidad.");
-  const quantity=shoppingQuantity(d.quantity),size=shoppingDecimal(d.packageQuantity,true);
+  const measured=d.measureQuantity?.trim()?convertShoppingMeasure(shoppingDecimal(d.measureQuantity)!,d.measureUnit||d.packageUnit):undefined;
+  const quantity=shoppingQuantity(d.quantity),size=d.measureQuantity!==undefined?measured?.quantity:shoppingDecimal(d.packageQuantity,true);
+  const sizeUnit=measured?.unit??d.packageUnit;
+  const measureInput=measured&&d.measureQuantity!==undefined?{quantity:d.measureQuantity.trim(),unit:d.measureUnit||d.packageUnit,canonicalQuantity:measured.quantity,canonicalUnit:measured.unit}:undefined;
+  if(doc.items.some(i=>i.id!==d.id&&i.category===d.category&&shoppingName(i.name)===shoppingName(name)&&shoppingName(i.brand??i.prices.at(-1)?.brand??"")===shoppingName(d.brand)&&shoppingName(i.format??i.prices.at(-1)?.format??"")===shoppingName(d.format)&&shoppingName(i.variety||"")===shoppingName(d.variety||"")&&i.packageQuantity===size&&i.packageUnit===(size===undefined?undefined:sizeUnit)))throw Error("Ya existe esa presentación. Edita su fila para cambiar cantidad.");
   const prices=[...(old?.prices||[])];let selectedPriceId=old?.selectedPriceId;
   if(d.price.trim()){
     // A manually entered price may be useful before a supermarket is chosen.
@@ -174,14 +197,14 @@ function editorItem(d:ShoppingEditorDraft,doc:ShoppingDocument):ShoppingItem {
     if(!shoppingDate(d.observedOn))throw Error("La fecha del precio debe ser AAAA-MM-DD y existir.");
     const explicitSize=d.pricePerPresentation?undefined:shoppingDecimal(d.priceQuantity,true);
     const priceSize=explicitSize??(isShoppingMeasure(d.unit)?1:size);
-    const priceUnit=explicitSize!==undefined?d.priceUnit:isShoppingMeasure(d.unit)?d.unit:d.packageUnit;
+    const priceUnit=explicitSize!==undefined?d.priceUnit:isShoppingMeasure(d.unit)?d.unit:sizeUnit;
     prices.push({id:d.observationId,store:priceStore,price:shoppingDecimal(d.price)!,currency:d.currency.trim().toUpperCase(),observedOn:d.observedOn,
-      purchaseUnit:d.unit,...(d.pricePerPresentation?{perPresentation:true as const}:{packageQuantity:priceSize,packageUnit:priceSize===undefined?undefined:priceUnit}),
-      brand:d.brand.trim(),format:d.format.trim(),variety:d.variety?.trim()||"",product:name});
+      purchaseUnit:d.unit,...(d.pricePerPresentation?{perPresentation:true as const,...(size!==undefined&&!isShoppingMeasure(d.unit)?{packageQuantity:size,packageUnit:sizeUnit}:{})}:{packageQuantity:priceSize,packageUnit:priceSize===undefined?undefined:priceUnit}),
+      origin:"user",...(measureInput?{measureInput}:{}),brand:d.brand.trim(),format:d.format.trim(),variety:d.variety?.trim()||"",product:name});
     selectedPriceId=d.observationId;
   }
   return {...old,id:d.id,revision:(old?.revision||0)+1,name,category:d.category,quantity,unit:d.unit,
-    packageQuantity:size,packageUnit:size===undefined?undefined:d.packageUnit,bought:old?.bought??false,usual:d.usual,selected:old?.selected??!d.catalogOnly,
+    packageQuantity:size,packageUnit:size===undefined?undefined:sizeUnit,measureInput,bought:old?.bought??false,usual:d.usual,selected:old?.selected??!d.catalogOnly,
     order:old?.category===d.category?old.order:Math.max(-1,...doc.items.filter(i=>i.category===d.category).map(i=>i.order))+1,notes:d.notes,preferredStore:d.store.trim(),prices,selectedPriceId,
     brand:d.brand.trim(),format:d.format.trim(),variety:d.variety?.trim()||"",favorite:d.favorite??old?.favorite??false,...((d.customCatalog||old?.customCatalog)?{customCatalog:true,catalogStamp:Date.now()}:{} )};
 }
@@ -248,13 +271,23 @@ export function applyShoppingOperation(current:ShoppingDocument,op:ShoppingOpera
       const i=item(op.id);const priceStore=doc.store||"Sin supermercado";
       if(!positive(op.value)||op.unit!==i.unit||!op.observationId)throw Error("Introduce el precio de esta presentación.");
       const previous=shoppingPriceFor(i,priceStore);
-      const p:ShoppingPrice={id:op.observationId,store:priceStore,price:op.value,currency:previous?.currency||"EUR",observedOn:localShoppingDate(),purchaseUnit:i.unit,perPresentation:true,
+      const p:ShoppingPrice={id:op.observationId,store:priceStore,price:op.value,origin:"user",currency:previous?.currency||"EUR",observedOn:localShoppingDate(),purchaseUnit:i.unit,perPresentation:true,...(i.packageQuantity!==undefined&&!isShoppingMeasure(i.unit)?{packageQuantity:i.packageQuantity,packageUnit:i.packageUnit}:{}),
         brand:i.brand??previous?.brand??"",format:i.format??previous?.format??""};
       p.product=i.name;p.variety=i.variety||"";p.brand=i.brand??i.prices.at(-1)?.brand??"";p.format=i.format??i.prices.at(-1)?.format??"";
-      i.prices.push(p);i.selectedPriceId=p.id;break;
+      i.prices.push(p);i.selectedPriceId=p.id;i.catalogStamp=Date.now();break;
     }
     case "location": {item(op.id);if(!doc.store)throw Error("Selecciona un supermercado.");if(typeof op.aisle!=="string")throw Error("Ubicación inválida.");doc.locations=(doc.locations||[]).filter(l=>l.store!==doc.store||l.itemId!==op.id);if(op.aisle.trim())doc.locations.push({store:doc.store,itemId:op.id,aisle:op.aisle.trim()});break;}
-    case "finish": {if(op.confirmed!==true)throw Error("Confirma el cierre de la compra.");const picked=doc.items.filter(i=>i.selected&&i.bought);if(!picked.length)throw Error("No hay productos cogidos para guardar.");doc.purchases=[...(doc.purchases||[]),{id:op.operationId,date:localShoppingDate(),store:doc.store||"",items:JSON.parse(JSON.stringify(picked))}];for(const i of picked)i.selected=false;break;}
+    case "preferences": doc.preferences={...op.value};break;
+    case "budget": if(op.value)doc.budget={...op.value};else delete doc.budget;break;
+    case "dismissSuggestion": if(!op.key||op.key.length>500)throw Error("Sugerencia no válida.");doc.dismissedSuggestions=[...new Set([...(doc.dismissedSuggestions||[]),op.key])];break;
+    case "tesoDraft": {const i=item(op.id);if(op.value){if(!validTesoFoodCode(op.value.code)||typeof op.value.comment!=="string"||op.value.comment.length>300||op.value.itemId!==i.id||op.value.name!==i.name||op.value.brand!==(i.brand||"")||op.value.format!==(i.format||"")||op.value.variety!==(i.variety||"")||!shoppingDate(op.value.date))throw Error("Revisa la valoración y la presentación del producto.");i.tesoDraft={...op.value};}else delete i.tesoDraft;break;}
+    case "finish": {
+      if(op.confirmed!==true)throw Error("Confirma el cierre de la compra.");
+      if(doc.purchases?.some(p=>p.id===op.operationId))break;
+      const picked=doc.items.filter(i=>i.selected&&i.bought);if(!picked.length)throw Error("No hay productos cogidos para guardar.");
+      doc.purchases=[...(doc.purchases||[]),{id:op.operationId,date:localShoppingDate(),store:doc.store||"",items:JSON.parse(JSON.stringify(picked)),estimatedTotals:shoppingEstimate({...doc,items:picked}).totals,...(op.receipt?{receipt:{...op.receipt}}:{})}];
+      for(const i of picked)i.selected=false;break;
+    }
     case "repeatPurchase": {
       const purchase=doc.purchases?.find(row=>row.id===op.purchaseId);
       const ids=new Set(op.ids);
@@ -302,10 +335,26 @@ export function groupedShopping(doc:ShoppingDocument,filter:ShoppingFilter){
     items:group.items.filter(({item})=>item.selected&&item.bought===bought),
   })));
 }
+/** Exact decimal fractions from the existing numeric contract; no persisted data is rewritten. */
+function shoppingFraction(value:number):[bigint,bigint]|null {
+  if(!Number.isFinite(value)||value<0)return null;
+  const match=String(value).match(/^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i);if(!match)return null;
+  const scale=(match[2]?.length||0)-Number(match[3]||0),coefficient=BigInt(match[1]+(match[2]||""));
+  return scale>=0?[coefficient,10n**BigInt(scale)]:[coefficient*10n**BigInt(-scale),1n];
+}
+const shoppingMinor=(numerator:bigint,denominator:bigint)=>(numerator*200n+denominator)/(denominator*2n);
+function shoppingMoney(minor:bigint):number|undefined {
+  const integer=Number(minor);if(!Number.isSafeInteger(integer))return undefined;
+  const value=integer/100,fraction=shoppingFraction(value);
+  return fraction&&shoppingMinor(...fraction)===minor?value:undefined;
+}
 export function normalizedShoppingPrice(p:ShoppingPrice):{value:number;unit:"kg"|"l"|"unidad"}|null {
-  if(!positive(p.packageQuantity)||!p.packageUnit)return null;
-  const divisor=p.packageQuantity*(p.packageUnit==="g"||p.packageUnit==="ml"?0.001:p.packageUnit==="docenas"?12:1);
-  return {value:p.price/divisor,unit:p.packageUnit==="kg"||p.packageUnit==="g"?"kg":p.packageUnit==="litros"||p.packageUnit==="ml"?"l":"unidad"};
+  if(!positive(p.packageQuantity)||!p.packageUnit||!positive(p.price))return null;
+  const price=shoppingFraction(p.price)!,quantity=shoppingFraction(p.packageQuantity)!;
+  const divisor=p.packageUnit==="g"||p.packageUnit==="ml"?1000n:1n,multiplier=p.packageUnit==="docenas"?12n:1n;
+  const value=Number(price[0]*quantity[1]*divisor)/Number(price[1]*quantity[0]*multiplier);
+  if(!Number.isFinite(value))return null;
+  return {value,unit:p.packageUnit==="kg"||p.packageUnit==="g"?"kg":p.packageUnit==="litros"||p.packageUnit==="ml"?"l":"unidad"};
 }
 export function comparableShoppingPrices(prices:ShoppingPrice[]) {
   const groups=new Map<string,ShoppingPrice[]>();
@@ -325,23 +374,35 @@ export function shoppingPriceFor(item:ShoppingItem,store?:string) {
 export function shoppingPresentationPrice(item:ShoppingItem,store?:string):ShoppingPrice|undefined {
   const price=shoppingPriceFor(item,store);
   if(!price||price.purchaseUnit!==item.unit)return undefined;
-  if(price.perPresentation||price.packageQuantity===undefined)return price;
+  if(price.perPresentation){if(!isShoppingMeasure(item.unit)&&price.packageQuantity!==undefined&&(price.packageQuantity!==item.packageQuantity||price.packageUnit!==item.packageUnit))return undefined;return price;}
+  if(price.packageQuantity===undefined)return price;
   const sameBasis=isShoppingMeasure(item.unit)
     ? price.packageQuantity===1&&price.packageUnit===item.unit
     : price.packageQuantity===item.packageQuantity&&price.packageUnit===item.packageUnit;
   return sameBasis?price:undefined;
 }
 export function shoppingSubtotal(i:ShoppingItem,store?:string) {
-  const p=shoppingPresentationPrice(i,store);
-  const amount=p&&isShoppingQuantity(i.quantity)?i.quantity*p.price:undefined;
-  return {amount:amount!==undefined&&Number.isFinite(amount)?Math.round((amount+Number.EPSILON)*100)/100:undefined,currency:p?.currency||"EUR"};
+  const p=shoppingPresentationPrice(i,store),price=p&&positive(p.price)?shoppingFraction(p.price):null;
+  const amount=price&&isShoppingQuantity(i.quantity)?shoppingMoney(shoppingMinor(price[0]*BigInt(i.quantity),price[1])):undefined;
+  return {amount,currency:p?.currency||"EUR"};
+}
+export function shoppingPreferences(doc?:ShoppingDocument):ShoppingPreferences{return {...defaultShoppingPreferences(),...doc?.preferences};}
+export function shoppingOptionalAmount(raw:string):number|undefined {if(!raw.trim())return undefined;if(/^0+(?:[.,]0+)?$/.test(raw.trim()))return 0;return shoppingDecimal(raw);}
+export function shoppingBudgetProjection(doc:ShoppingDocument){
+  const total=shoppingEstimate(doc),cart=shoppingEstimate(doc,true),pending=shoppingEstimate({...doc,items:doc.items.filter(i=>!i.bought)}),budget=doc.budget;
+  let margin:number|undefined;
+  if(budget){const a=shoppingFraction(budget.amount)!,b=shoppingFraction(total.totals[budget.currency]||0)!;const cents=shoppingMinor(...a)-shoppingMinor(...b);const absolute=shoppingMoney(cents<0n?-cents:cents);if(absolute!==undefined)margin=cents<0n?-absolute:absolute;}
+  return {total,cart,pending,budget,margin,partial:total.unknown>0||!!budget&&Object.keys(total.totals).some(c=>c!==budget.currency)};
 }
 export function shoppingEstimate(doc:ShoppingDocument,boughtOnly=false) {
-  const totals:Record<string,number>={};let unknown=0;
+  const totals:Record<string,number>={},minorTotals=new Map<string,{minor:bigint;count:number}>();let unknown=0;
   for(const i of doc.items.filter(i=>i.selected&&(!boughtOnly||i.bought))){
     const {amount,currency}=shoppingSubtotal(i,doc.store);
-    if(amount===undefined)unknown++;else totals[currency]=Math.round(((totals[currency]||0)+amount)*100)/100;
+    if(amount===undefined){unknown++;continue;}
+    const fraction=shoppingFraction(amount)!,previous=minorTotals.get(currency)||{minor:0n,count:0};
+    minorTotals.set(currency,{minor:previous.minor+shoppingMinor(...fraction),count:previous.count+1});
   }
+  for(const [currency,total]of minorTotals){const amount=shoppingMoney(total.minor);if(amount===undefined)unknown+=total.count;else totals[currency]=amount;}
   return {totals,unknown};
 }
 /** Future GO IA adapter accepts structured fields only. The caller must show this preview and confirm it. */

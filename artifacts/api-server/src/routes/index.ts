@@ -1,4 +1,5 @@
 import { Router, type IRouter } from "express";
+import pickupRouter from "./pickup";
 import healthRouter from "./health";
 import bookingAssistantRouter from "./booking-assistant";
 import centralAssistantRouter from "./central-assistant";
@@ -24,6 +25,7 @@ import goSpacesRouter from "./goSpaces";
 const router: IRouter = Router();
 
 router.use(healthRouter);
+router.use("/supabase/pickup", pickupRouter);
 router.use("/supabase/admin/finance", financialPlansRouter);
 router.use("/supabase/admin/spaces", goSpacesRouter);
 router.use("/supabase/admin/ai-usage", adminAiUsageRouter);

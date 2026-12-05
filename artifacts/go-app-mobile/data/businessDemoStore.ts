@@ -830,15 +830,16 @@ export function getBusinessDemoSetupState(config: BusinessConfig, plan?: FloorPl
   requireField(1, located, "location");
   requireField(2, !!config.activeDays?.length, "activeDays");
   if (config.activeDays?.length) requireField(2, schedule, "schedule");
-  requireField(3, !!config.services?.length, "services");
-  for (const [index, service] of (config.services ?? []).entries()) {
+  const foodPickup = config.sectorId === "alimentacion";
+  if (!foodPickup) requireField(3, !!config.services?.length, "services");
+  for (const [index, service] of (foodPickup ? [] : config.services ?? []).entries()) {
     const field = (name: string) => name + ":" + (index + 1);
     requireField(3, !!service.name?.trim(), field("serviceName"));
     requireField(3, Number.isFinite(service.duration) && service.duration > 0, field("serviceDuration"));
     requireField(3, Number.isFinite(service.price) && service.price >= 0, field("servicePrice"));
     requireField(3, service.capacity === undefined || Number.isInteger(service.capacity) && service.capacity > 0, field("serviceCapacity"));
   }
-  requireField(4, !!config.plantillaItems?.some(item => item.count > 0), "spaces");
+  if (!foodPickup) requireField(4, !!config.plantillaItems?.some(item => item.count > 0), "spaces");
   requireField(5, marked.has(5), "bookingReview");
   for (const [index, value] of [config.paymentPolicy, config.approvalPolicy, config.cancelPolicy].entries())
     requireField(5, Number.isInteger(value) && value >= 0 && value <= (index === 0 || index === 2 ? 2 : 1), ["paymentPolicy", "approvalPolicy", "cancelPolicy"][index]);

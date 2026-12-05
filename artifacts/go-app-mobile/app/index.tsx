@@ -25030,7 +25030,7 @@ function HomeScreenContent() {
   };
   function renderUnifiedNoteEditor(){
     const scope=noteIdentity.scope;
-    if(unifiedNoteSeed.shopping||unifiedNoteInitial?.note?.shopping)return <GoShoppingNote presentCentralActions={presentShoppingActions} visible={notesOpen} scope={scope} ready={noteIdentity.ready} handedness={handedness}
+    if(unifiedNoteSeed.shopping||unifiedNoteInitial?.note?.shopping)return <GoShoppingNote presentCentralActions={presentShoppingActions} onGoToLanding={goDirectlyToLanding} visible={notesOpen} scope={scope} ready={noteIdentity.ready} handedness={handedness}
       onClose={()=>{if(shoppingFromLanding.current){shoppingFromLanding.current=false;setNotesOpen(false);setUnifiedNoteInitial(null);setUnifiedNoteSeed({});}else if(unifiedNoteSeed.shopping)setUnifiedNoteSeed(seed=>({...seed,shopping:false}));else{setNotesOpen(false);setUnifiedNoteInitial(null);setUnifiedNoteSeed({});}}}/>;
     const {linkedEntryId,goDraftId}=unifiedNoteSeed;
     const goAttachment=!!goDraftId || unifiedNoteInitial?.note?.destination==="go";
@@ -25099,7 +25099,7 @@ function HomeScreenContent() {
   }
   function renderExistingNote(entry:GoEntry,onClose:()=>void,navigation?:{onGoToLanding?:()=>void;closeRequested?:boolean}){
     const scope=noteIdentity.scope;
-    if(entry.note?.shopping)return <GoShoppingNote presentCentralActions={presentShoppingActions} key={entry.id} visible scope={scope} ready={noteIdentity.ready} handedness={handedness} initialListId={entry.id} onClose={onClose} closeRequested={navigation?.closeRequested}/>;
+    if(entry.note?.shopping)return <GoShoppingNote presentCentralActions={presentShoppingActions} key={entry.id} visible scope={scope} ready={noteIdentity.ready} handedness={handedness} initialListId={entry.id} onClose={onClose} onGoToLanding={navigation?.onGoToLanding??goDirectlyToLanding} closeRequested={navigation?.closeRequested}/>;
     return <GoNoteEditor presentCentralActions={presentNoteActions} key={entry.id} visible initial={entry} scope={scope} ready={noteIdentity.ready} handedness={handedness}
       cached={unifiedNoteEditCache.current.get(JSON.stringify(scope)+":"+entry.id)}
       onSave={saveNoteDraft} onDelete={deleteSavedNote} renderActions={renderSavedNoteActions} onGoToLanding={navigation?.onGoToLanding} closeRequested={navigation?.closeRequested}
