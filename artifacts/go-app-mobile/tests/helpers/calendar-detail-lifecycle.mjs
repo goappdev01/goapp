@@ -35,7 +35,7 @@ export async function detailFixture({ handedness = 'right', platform = 'ios', st
     './landing/landingPanels': evaluate('components/landing/landingPanels.ts') });
   const container = document.createElement('div'), root = createRoot(container);
   const settle = async fn => React.act(async () => { fn?.(); for (let i = 0; i < 10; i++) await Promise.resolve(); });
-  return { props, api, close, guide, ownership, calendarCloseResponder, nativeScroll, container, settle, get panCreations() { return panCreations; },
+  return { props, api, close, guide, ownership, calendarCloseResponder, createScreenCloseGesture: surface.createScreenCloseGesture, nativeScroll, container, settle, get panCreations() { return panCreations; },
     render: extra => settle(() => { const child = React.createElement(api.GoEntryDetailsSheet, { entry: detailEntry, handedness, onClose() {}, ...extra }); root.render(strict ? React.createElement(React.StrictMode, null, child) : child); }),
     nativeDismiss: () => settle(() => props.get('entry-details-modal').onDismiss()),
     pressClose: () => settle(() => props.get('Cerrar detalle').onPress({ stopPropagation() {} })), dispose: () => settle(() => root.unmount()) };

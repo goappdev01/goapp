@@ -16,6 +16,8 @@ export async function nestedCalendarFixture({ hand = 'right', homeSource = fs.re
   const calendarOpenRef = { current: true }, nativeConfigs = [];
   const scope = { useRef: x => ({ current: x }), useMemo: fn => fn(), PanResponder: responder, calendarOpenRef,
     createCalendarCloseResponder: detail.calendarCloseResponder.createCalendarCloseResponder,
+    createScreenCloseGesture: detail.createScreenCloseGesture,
+    calCloseGuideRef: { current: { x:292.5,y:422,width:97.5,height:422 } },
     calendarTouchRef: { current: null }, calendarGestureGrantedRef: { current: false }, monthGridOpenRef: { current: false }, calScreenWRef: { current: 390 },
     calendarGestureOwnership: detail.ownership, calCloseRef: { current: () => { counters.calendarCloses++; calendarOpenRef.current = false; } },
     calPanelCollapseRef: { current: () => counters.collapsed++ }, calOpenMonthGridRef: { current: () => counters.monthOpened++ },
@@ -49,7 +51,7 @@ export async function nestedCalendarFixture({ hand = 'right', homeSource = fs.re
     rootDown() { root.onTouchesDown?.({}); },
     rootStart() { root.onStart?.({ absoluteX: 380, absoluteY: 600 }); },
     rootEnd(dy = 180, success = true) { root.onEnd?.({ translationY: dy }, success); root.onFinalize?.(); },
-    async releaseDetail(stream, distance = 145, duration = 600) {
+    async releaseDetail(stream, distance = 260, duration = 600) {
       const pan = detail.props.get('entry-details-sheet');
       const down = stream.event(); pan.onStartShouldSetResponderCapture(down);
       const activation = stream.event(0, 13, 40); pan.onMoveShouldSetResponderCapture(activation); const claim = pan.onMoveShouldSetResponder(activation);

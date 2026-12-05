@@ -23,3 +23,9 @@ Se pueden estimar superficies incompletas, identificándolas como estimadas y si
 La entrada sectorial, los sectores y las áreas funcionales utilizan GO central y satélites configurables mediante el componente orbital común existente. Adaptar el número de satélites a las acciones reales; conservar los círculos sin deformaciones, los nombres completos y la tipografía uniforme. No sustituir esta navegación por cuadrículas o menús administrativos salvo instrucción expresa del propietario.
 
 Trabajar a pantalla completa. Perfil, promoción, vivienda y otros selectores de contexto se abren bajo demanda y se cierran tras elegir, conservando el contexto autorizado. No reservar paneles inferiores permanentes para selectores. GO IA, espacios guardados, calendario y actividad se integran en navegación compacta. Los formularios se reservan para introducir o editar información. Mantener las optimizaciones de carga y los motores existentes.
+
+# Cierre común por degradado
+
+Las ventanas que incorporen el degradado de cierre deben reutilizar GoScreenCloseSurface y GoScreenCloseGuide. Calendario utiliza el mismo createScreenCloseGesture como padre. No crear umbrales, reconocedores ni zonas táctiles independientes, ni añadir este gesto a pantallas sin degradado. Conservar su diseño y los botones de navegación.
+
+El gesto comienza en toda la extensión medida del degradado y requiere un deslizamiento deliberado hacia abajo: screenCloseDistance calcula el 25 % de la altura de la ventana, entre 180 y 260 puntos. No exigir velocidad. Un contacto cierra una sola ventana; cancelar eventos antiguos, multitáctiles o interrumpidos y devolver el control al scroll cuando corresponda. Conservar explícitamente touchHistory al adaptar eventos nativos.
