@@ -1,4 +1,5 @@
 import type { ScrollViewInstance, TextInputInstance, ViewInstance } from "react-native";
+import { useAdminAccess } from "@/contexts/GoAdminAccessContext";
 import { businessSpaceMetrics, businessControlScrollDelta, type BusinessControlRect } from "@/lib/businessSpaceLayout";
 import { BusinessWorkHoursSwitch } from "@/components/ui/BusinessWorkHoursSwitch";
 /**
@@ -3270,21 +3271,41 @@ function StepReservas({ saveRef }: { saveRef: StepSaveRef }) {
   const {styles:c, color:activityColor, foreground:activityForeground} = useBusinessActivityPresentation(baseConfigStyles);
   const { t, lang } = useLanguage();
   const { config, updateConfig } = useBusinessConfig();
+  const admin = useAdminAccess();
+  const restaurant = config.subId === "restaurante" && admin.allowed && !admin.checking;
+  const [tableDuration,setTableDuration] = useState(String(config.restaurantBooking?.durationMinutes ?? ""));
+  const [tableBuffer,setTableBuffer] = useState(String(config.restaurantBooking?.bufferMinutes ?? 0));
   const [policyDraft, setPolicyDraft] = useState(config.paymentPolicy);
   const [percentDraft, setPercentDraft] = useState(String(config.bookingDepositPercent ?? ""));
-  useEffect(() => { setPolicyDraft(config.paymentPolicy); setPercentDraft(String(config.bookingDepositPercent ?? "")); }, [config.businessId]);
+  useEffect(() => { setPolicyDraft(config.paymentPolicy); setPercentDraft(String(config.bookingDepositPercent ?? ""));
+    setTableDuration(String(config.restaurantBooking?.durationMinutes ?? ""));setTableBuffer(String(config.restaurantBooking?.bufferMinutes ?? 0)); }, [config.businessId]);
   useEffect(() => {
     saveRef.current = async () => {
+      if (restaurant && tableDuration.trim()) {
+        const duration=Number(tableDuration),buffer=Number(tableBuffer);
+        if(!/^\d+$/.test(tableDuration)||!Number.isInteger(duration)||duration<1||duration>1440
+          ||!/^\d+$/.test(tableBuffer)||!Number.isInteger(buffer)||buffer<0||buffer>240)
+          throw new Error(lang==="en"?"Check booking duration and the gap between tables.":"Revisa la duración de la reserva y el margen entre turnos.");
+        updateConfig({restaurantBooking:{...config.restaurantBooking,version:1,durationMinutes:duration,bufferMinutes:buffer}});
+      }
       if (policyDraft === 2) updateConfig({ paymentPolicy: 2, bookingDepositPercent: parsePartialBookingPercent(percentDraft) });
     };
     return () => { saveRef.current = null; };
-  }, [saveRef, policyDraft, percentDraft, updateConfig]);
+  }, [saveRef, policyDraft, percentDraft, updateConfig, restaurant,tableDuration,tableBuffer,config.restaurantBooking,lang]);
   const PAYMENT_OPTS = buildPaymentOptsCfg(t);
   const CANCEL_OPTS  = buildCancelOptsCfg(t);
   const sinPago = policyDraft === 0;
 
   return (
     <View>
+      {restaurant&&<View style={[c.sectionCard,{gap:8}]}>
+        <Text style={c.policyLabel}>{lang==="en"?"Table reservations · duration (minutes)":"Reservas por mesa · duración (minutos)"}</Text>
+        <TextInput testID="restaurant-booking-duration" accessibilityLabel={lang==="en"?"Booking duration in minutes":"Duración de la reserva en minutos"}
+          value={tableDuration} onChangeText={setTableDuration} keyboardType="number-pad" style={{backgroundColor:"#fff",color:"#000",padding:10,borderWidth:1,borderRadius:8}}/>
+        <Text style={c.policyLabel}>{lang==="en"?"Gap between reservations (minutes)":"Margen entre reservas (minutos)"}</Text>
+        <TextInput testID="restaurant-booking-buffer" accessibilityLabel={lang==="en"?"Gap between reservations":"Margen entre reservas"}
+          value={tableBuffer} onChangeText={setTableBuffer} keyboardType="number-pad" style={{backgroundColor:"#fff",color:"#000",padding:10,borderWidth:1,borderRadius:8}}/>
+      </View>}
       <PolicySection
         title={t("biz_booking_type")}
         opts={PAYMENT_OPTS}

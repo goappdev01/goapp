@@ -1,4 +1,5 @@
 import {GoPressable} from "@/components/ui/GoPressable";
+import { RestaurantTableFlow } from "./RestaurantTableFlow";
 import {GoNavigationFloating} from "@/components/ui/GoNavigationFloating";
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
 import {GoNavigationHand} from "@/components/ui/GoNavigationHand";
@@ -1347,6 +1348,15 @@ export function BookingSearchOverlay({
       <Text style={compactServices ? s.servicesSaveText : s.serviceTitle}>{t("save")}</Text>
     </TouchableOpacity>
   );
+
+  if (visible && internalAccess && !demoRepository && !changeSelection && selectedBusiness
+    && canonicalBookingActivity(selectedBusiness.category) === "restaurante") {
+    return <Modal visible presentationStyle="fullScreen" animationType="none" onRequestClose={handleDismissAll}>
+      <RestaurantTableFlow key={selectedBusiness.id} business={selectedBusiness}
+        onBack={() => {setSelectedBusiness(null);setSelectedItem(null);setSelectedServiceIds([]);setStep("search");}}
+        onClose={handleDismissAll}/>
+    </Modal>;
+  }
 
   return (
     <Modal visible={visible} transparent={false} presentationStyle="fullScreen" animationType="none" onRequestClose={handleClose}>

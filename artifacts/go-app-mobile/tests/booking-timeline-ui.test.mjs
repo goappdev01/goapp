@@ -86,7 +86,7 @@ function fixture(kind = "provider", overrides = {}) {
     assert.equal(new Headers(init.headers).get("Authorization"), publicCatalogue ? null : "Bearer test-only");
     const selectedBusiness = parsed.searchParams.get("business_id") ?? business;
     if (parsed.pathname.endsWith("/businesses")) return Response.json([
-      remoteBusiness(business, "Peluquería primera"), remoteBusiness(otherBusiness, "Peluquería segunda"),
+      {...remoteBusiness(business, "Peluquería primera"),...(state.restaurant ? {ui_metadata:{category:"restaurante"}} : {})}, remoteBusiness(otherBusiness, "Peluquería segunda"),
     ]);
     if (parsed.pathname.endsWith("/services")) {
       if (state.pendingServices.has(selectedBusiness)) return Response.json(await state.pendingServices.get(selectedBusiness).promise);
@@ -98,6 +98,14 @@ function fixture(kind = "provider", overrides = {}) {
     }
     if (parsed.pathname.endsWith("/booking-gap-policy"))return Response.json(1);
     if (parsed.pathname.endsWith("/booking-phase-policy"))return Response.json(1);
+    if (parsed.pathname.endsWith("/bookings/restaurant-table")) {
+      const saved=commands.get(body.request_key) ?? {id:bookingId,business_id:body.business_id,customer_id:user,
+        service_id:null,staff_id:null,party_size:body.party_size,restaurant_table_id:body.table_id,
+        starts_at:body.starts_at,ends_at:body.expected_plan.endsAt,status:"CONFIRMED",timing_snapshot:body.expected_plan};
+      commands.set(body.request_key,saved);
+      if(state.tableLoseReplyOnce){state.tableLoseReplyOnce=false;throw Error("Connection lost after commit");}
+      return Response.json([saved],{status:201});
+    }
     if (parsed.pathname.endsWith("/booking-availability")) {
       if (state.availabilityError) return Response.json({error: "Disponibilidad no verificada"}, {status: state.availabilityError});
       if (parsed.searchParams.get("datesOnly") === "true") return Response.json({ version: 1, phasePolicyVersion:1, gapPolicyVersion:1, timezone: "Europe/Madrid",
@@ -215,12 +223,12 @@ function fixture(kind = "provider", overrides = {}) {
     { id: "legacy", emoji: "👤", staffNames: ["Fake local professional"], staffServices: [[]] },
   ], activeDays: [], daySchedules: {}, staffSchedules: {}, openFrom: "00:00", openTo: "00:01" };
   const timers = new Map(); let timerId = 0;
-  const modules = {"@/components/ui/GoNavigationFloating":{GoNavigationFloating:"GoNavigationFloating"},"@/components/ui/GoCloseButton":{GoCloseButton:"GoCloseButton"},
+  const modules = {"./RestaurantTableFlow":{RestaurantTableFlow:"RestaurantTableFlow"},"@/components/ui/GoNavigationFloating":{GoNavigationFloating:"GoNavigationFloating"},"@/components/ui/GoCloseButton":{GoCloseButton:"GoCloseButton"},
     "@/components/ui/GoPressable": { GoPressable: "GoPressable" },
     "@/components/ui/GoNavigationHand": { GoNavigationHand: {} },
     "@workspace/api-zod": modulePublicationPolicy,
     "@/data/catalogMenu": catalogMenu,
-    "@/hooks/useBookingModulePublication": loadModulePublicationHook(React),
+    "@/hooks/useBookingModulePublication": loadModulePublicationHook(React,{context:state.restaurant?"ADMIN":"USER",owner:!!state.restaurant}),
     "./CatalogComplementSelector": { CatalogComplementSelector: "CatalogComplementSelector", CatalogQuoteBreakdown: "CatalogQuoteBreakdown" },
     "./BookingDesignPhotos": { BookingDesignPhotos: () => null },
     "./PartialPaymentSummary": { PartialPaymentSummary: "PartialPaymentSummary" },
@@ -300,7 +308,7 @@ function fixture(kind = "provider", overrides = {}) {
   }
   async function start() { render(); return settle(); }
   const back=async()=>{const control=nodes(tree).find(node=>node.props.testID==='booking-back')??buttons(tree).find(node=>node.props.onPress?.name==='handleBackOneLevel');assert.ok(control);control.props.onPress();render();return settle();};
-  return { api, state, calls, alerts, commands, writes, memory, navigation, hooks, start, render, settle, press, back,
+  return { api, reloadApi:()=>{const scope={...apiScope,exports:{}};vm.runInNewContext(source("data/booking.ts"),scope);return scope.exports;}, state, calls, alerts, commands, writes, memory, navigation, hooks, start, render, settle, press, back,
     tree: () => tree, setProps: values => { props = { ...props, ...values }; return render(); },
     timers: async () => { const pending = [...timers.values()]; timers.clear(); for (const callback of pending) callback(); return settle(); } };
 }
@@ -723,4 +731,24 @@ test('new reservation: a real authoritative conflict asks for a new time and nev
  f.state.confirmStatus=0;f.state.plans=undefined;
  nodes(f.tree()).find(n=>n.props.testID==='booking-date-'+tomorrow).props.onPress();f.render();await f.settle();await f.press('11:37');await f.press('BIZ_CONFIRM_BOOKING_BTN');
  assert.equal(f.commands.size,1);assert.equal(f.navigation.length,1);assert.equal(posted(f).at(-1).body.starts_at,planFor({date:tomorrow}).startsAt);
+});
+
+
+test('table confirmation reuses its durable key after a lost reply and a fresh module instance',async()=>{
+ const f=fixture('overlay',{tableLoseReplyOnce:true});
+ const plan={...planFor(),kind:'restaurant-table',tableId:'chosen',partySize:2,serviceIds:[],serviceDetails:[],staffId:null};
+ const input={businessId:business,partySize:2,tableId:'chosen',startsAt:plan.startsAt,requestKey:'table-first-key',expectedPlan:plan};
+ await assert.rejects(f.api.createRestaurantTableBooking(input));
+ const fresh=f.reloadApi();const result=await fresh.createRestaurantTableBooking({...input,requestKey:'different-local-key'});
+ const writes=f.calls.filter(call=>call.url.pathname.endsWith('/bookings/restaurant-table'));
+ assert.equal(writes.length,2);assert.equal(writes[0].body.request_key,writes[1].body.request_key);
+ assert.equal(result.id,bookingId);assert.equal(result.bookableItemId,'');assert.equal(result.restaurantTableId,'chosen');
+ assert.equal(f.commands.size,1);assert.ok([...f.memory.keys()].some(key=>key.startsWith('go_restaurant_table_request_v1:')));
+});
+
+
+test('ADMIN restaurant discovery enters the table flow without choosing a service or professional',async()=>{
+ const f=fixture('overlay',{restaurant:true});await f.start();await f.press('Peluquería primera');
+ const table=nodes(f.tree()).find(node=>node.type==='RestaurantTableFlow');assert.ok(table);assert.equal(table.props.business.id,business);
+ assert.equal(f.commands.size,0);table.props.onBack();await f.settle();assert.ok(!nodes(f.tree()).some(node=>node.type==='RestaurantTableFlow'));
 });
