@@ -82,12 +82,12 @@ for (const [density, width, fontScale, handedness] of [
     gesture._onUpdate(lower);
     app.runFrame(0); app.runFrame(16);
     const first = day.commands.at(-1).y;
-    assert.ok(Math.abs(first - initialY - 3.696) < .001);
+    assert.ok(Math.abs(first - initialY - 4) < .001);
     day.scroll.props.onScroll(scrollEvent({ y: initialY })); // delayed native echo
     gesture._onUpdate(finger(105, 599));
     app.runFrame(32);
     const second = day.commands.at(-1).y;
-    assert.ok(Math.abs(second - first - 3.696) < .001, "closer to the edge never accelerates");
+    assert.ok(Math.abs(second - first - 4) < .001, "closer to the edge never accelerates");
     for (let ms = 48; ms <= 480; ms += 16) app.runFrame(ms);
     const later = day.commands.at(-1).y;
     const laterSlot = clock();
@@ -101,7 +101,7 @@ for (const [density, width, fontScale, handedness] of [
     assert.equal(day.commands.at(-1).y, later);
     gesture._onUpdate(finger(105, 189));
     app.runFrame(512); app.runFrame(528);
-    assert.ok(Math.abs(day.commands.at(-1).y - later + 3.696) < .001);
+    assert.ok(Math.abs(day.commands.at(-1).y - later + 4) < .001);
     gesture._onUpdate(central);
     const interval = density === "15min" ? 15 : density === "30min" ? 30 : 60;
     const minute = Math.floor((central.absoluteY - 182 + day.commands.at(-1).y) / 40) * interval;
@@ -245,11 +245,11 @@ for(const viewMode of ['semana','dia'])for(const direction of [-1,1])test(viewMo
  assert.equal(clock(),target);gesture._onFinalize(finger(105,480),true);assert.deepEqual(moves,[[task.id,date,target]]);
 });
 
-for(const viewMode of ['semana','dia'])test(viewMode+': effective speed stays 231pt/s at a slower JS cadence, with bounded stalls and exact limits',()=>{
+for(const viewMode of ['semana','dia'])test(viewMode+': effective speed stays 250pt/s at a slower JS cadence, with bounded stalls and exact limits',()=>{
  const {app,day,pan}=setup({viewMode,nativeTop:300});const gesture=pan();gesture._onStart(finger(105,480));gesture._onUpdate(finger(105,715));app.runFrame(0);
  for(let time=50;time<=1000;time+=50)app.runFrame(time);
- assert.ok(Math.abs(day.commands.at(-1).y-871)<.001,'elapsed time is not discarded at every 32ms');
- app.runFrame(1500);assert.ok(Math.abs(day.commands.at(-1).y-894.1)<.001,'long JS stalls never cause a jump of several hours');
+ assert.ok(Math.abs(day.commands.at(-1).y-890)<.001,'elapsed time is not discarded at every 32ms');
+ app.runFrame(1500);assert.ok(Math.abs(day.commands.at(-1).y-915)<.001,'long JS stalls never cause a jump of several hours');
  for(let time=1550;time<=10000;time+=50)app.runFrame(time);
  assert.equal(day.commands.at(-1).y,day.max);assert.equal(app.frameCount(),0);
  gesture._onUpdate(finger(105,305));app.runFrame(10100);for(let time=10150;time<=25000;time+=50)app.runFrame(time);
@@ -262,7 +262,7 @@ for(const viewMode of ['semana','dia'])for(const direction of [-1,1])test(viewMo
  assert.equal(scroll.props.scrollEnabled,false,'the active card owns the touch; native manual scrolling yields only after activation');
  f.day.acknowledge(!scroll.props.scrollEnabled);gesture._onUpdate(finger(105,direction>0?715:305));f.app.runFrame(0);
  for(let ms=16;ms<=2400;ms+=16)f.app.runFrame(ms);
- assert.ok(Math.abs(f.day.nativeY()-(640+direction*554.4))<.001);
+ assert.ok(Math.abs(f.day.nativeY()-(640+direction*600))<.001);
  assert.equal(f.day.nativeOffsets.length,150);assert.ok(f.day.nativeOffsets.every((y,i,a)=>i===0||(y-a[i-1])*direction>0));
  gesture._onUpdate(finger(105,480));assert.equal(f.app.frameCount(),0);gesture._onFinalize(finger(105,480),true);
  const minutes=Math.floor((180+f.day.nativeY())/40)*30;assert.equal(f.moves[0][2],String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0'));
@@ -270,8 +270,8 @@ for(const viewMode of ['semana','dia'])for(const direction of [-1,1])test(viewMo
 for(const viewMode of ['semana','dia'])test(viewMode+': a blocked native scroller cannot fake clock progress or queue an unlimited jump',()=>{
  const f=setup({viewMode,nativeTop:300});const gesture=f.pan();gesture._onStart(finger(105,480));gesture._onUpdate(finger(105,715));
  const before=f.clock();f.day.acknowledge(false);f.app.runFrame(0);for(let ms=16;ms<=2400;ms+=16)f.app.runFrame(ms);
- assert.equal(f.day.nativeY(),640);assert.equal(f.clock(),before);assert.ok(f.day.commands.at(-1).y<=663.101);
- f.day.acknowledge(true);f.app.runFrame(2416);assert.ok(f.day.nativeY()>640);assert.ok(f.day.nativeY()<=663.101);gesture._onFinalize(finger(105,480),false);
+ assert.equal(f.day.nativeY(),640);assert.equal(f.clock(),before);assert.ok(f.day.commands.at(-1).y<=665.001);
+ f.day.acknowledge(true);f.app.runFrame(2416);assert.ok(f.day.nativeY()>640);assert.ok(f.day.nativeY()<=665.001);gesture._onFinalize(finger(105,480),false);
 });
 for(const viewMode of ['semana','dia'])test(viewMode+': queued empty-slot reservation and tap cannot escape a drag release; a fresh touch remains legitimate',()=>{
  const f=setup({viewMode});const tree=f.render();const slot=find(tree,n=>n.type?.name==='GoCalendarSlot'&&n.props.onLongPress);
@@ -288,7 +288,7 @@ for(const viewMode of ['semana','dia'])for(const direction of [-1,1])test(viewMo
  const f=setup({viewMode,nativeTop:148,nativeGeometry:geometry});const gesture=f.pan(),edge=finger(105,direction>0?799.3:50);
  gesture._onStart(finger(105,400));gesture._onUpdate(edge);f.app.runFrame(0);
  for(let ms=16;ms<=1600;ms+=16)f.app.runFrame(ms);
- assert.ok(Math.abs(f.day.nativeY()-(640+direction*369.6))<.001,'confirmed grid motion continues while the finger remains outside its visible edge');
+ assert.ok(Math.abs(f.day.nativeY()-(640+direction*400))<.001,'confirmed grid motion continues while the finger remains outside its visible edge');
  assert.ok(f.clock(),'target clock stays visible beyond the grid');
  gesture._onUpdate(finger(105,450));const stopped=f.day.nativeY();assert.equal(f.app.frameCount(),0);f.app.runFrame(2000);assert.equal(f.day.nativeY(),stopped);
  gesture._onUpdate(edge);f.app.runFrame(2016);f.app.runFrame(2032);assert.ok((f.day.nativeY()-stopped)*direction>0);
@@ -327,4 +327,23 @@ for(const y of [305,715])for(const direction of [-1,1])test('week lateral travel
  for(let ms=16;ms<=768;ms+=16){f.app.runFrame(ms);assert.equal(f.horizontal.length,ms/16,'lateral movement cannot yield to the vertical edge or pause on a new day');assert.ok(Math.abs(f.horizontal.at(-1).x-(initial+direction*600*ms/1000))<.001);}
  gesture._onUpdate(finger(195,480));const count=f.horizontal.length;f.app.runFrame(800);assert.equal(f.horizontal.length,count,'leaving the side stops lateral motion');
  gesture._onFinalize(finger(195,480),false);assert.equal(f.app.frameCount(),0);
+});
+
+
+for(const handedness of ['left','right'])for(const interaction of ['horizontal','vertical','card'])test('queued initial positioning yields to user '+interaction+'/'+handedness,()=>{
+ const f=setup({handedness});const pending=find(f.render(),n=>n.props.key==='retrasados'&&n.props.onLayout);assert.ok(pending);pending.props.onLayout(layout(0,0,176,510));
+ if(interaction==='horizontal'){f.rowScroll.props.onScrollBeginDrag();f.rowScroll.props.onScroll(scrollEvent({x:350}));}
+ else if(interaction==='vertical'){f.day.scroll.props.onScrollBeginDrag();f.day.scroll.props.onScroll(scrollEvent({y:700}));}
+ else{const gesture=f.pan();gesture._onStart(finger(105,380));gesture._onFinalize(finger(105,405),false);}
+ const horizontal=f.horizontal.length,vertical=f.day.commands.length;f.app.runTimers();
+ assert.equal(f.horizontal.length,horizontal,'a delayed opening timer must not recenter the columns after manual control');
+ assert.equal(f.day.commands.length,vertical,'a delayed opening timer must not reset the hours after manual control');
+ assert.equal(f.moves.length,0);assert.equal(f.reserves.length,0);
+});
+
+test('initial positioning and an explicit Today request still work until the user takes control',()=>{
+ const f=setup();const pending=find(f.render(),n=>n.props.key==='retrasados'&&n.props.onLayout);pending.props.onLayout(layout(120,0,176,510));
+ f.app.runTimers();assert.ok(f.horizontal.some(command=>command.x===108));
+ f.props.scrollToTodayToken=1;f.render();const before=f.horizontal.length;f.app.runTimers();assert.ok(f.horizontal.length>before);
+ f.props.scrollToTodayToken=2;f.render();f.rowScroll.props.onScrollBeginDrag();const manual=f.horizontal.length;f.app.runTimers();assert.equal(f.horizontal.length,manual);
 });

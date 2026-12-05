@@ -321,7 +321,7 @@ export type BookingChatMessage = {
 };
 
 const DRAG_EDGE_SIZE = 48;
-const DRAG_VERTICAL_SPEED = 231; // points per second, independent of finger position
+const DRAG_VERTICAL_SPEED = 250; // points per second, independent of finger position
 const DRAG_HORIZONTAL_SPEED = 600;
 const DRAG_DAY_HOLD_MS = 550;
 type DragPoint = { x: number; y: number };
@@ -1229,6 +1229,12 @@ export function AgendaBoard({
   const entryViews=useRef<Record<string,{node:any;dateISO?:string}>>({});
   const horizontalSize=useRef({viewport:0,content:0});
   const pendingBookingFocus=useRef<{entryId:string;dateISO:string;token:number;destination?:import("@/lib/unifiedNotes").NoteDestination}|null>(null);
+  // Delayed initial/Today positioning yields permanently to the current touch.
+  const scrollPositioningVersion = useRef(0);
+  const takeCalendarScrollControl = useCallback(() => {
+    scrollPositioningVersion.current++;
+    pendingBookingFocus.current = null;
+  }, []);
   const focusTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const focusAttemptRef=useRef<()=>void>(()=>{});
   const currentFocusRequest=useRef(scrollToDateToken);currentFocusRequest.current=scrollToDateToken;
@@ -1286,9 +1292,10 @@ export function AgendaBoard({
   // ── AUTO-SCROLL: horizontal → PENDIENTES/HOY on every mode switch ─
   // Doble intento (200ms + 700ms) para cubrir renders lentos en apertura inicial.
   useEffect(() => {
+    const positioningVersion = ++scrollPositioningVersion.current;
     if (scrollToDateToken?.entryId || viewMode !== "mes_lineal" && viewMode !== "semana") return;
     function doScroll(animated: boolean) {
-      if (currentFocusRequest.current?.entryId || dragItemRef.current) return;
+      if (positioningVersion !== scrollPositioningVersion.current || currentFocusRequest.current?.entryId || dragItemRef.current) return;
       // 1. Horizontal scroll → PENDIENTES column (just before HOY)
       const lay = colLayouts.current["retrasados"];
       if (lay) {
@@ -1315,8 +1322,9 @@ export function AgendaBoard({
   // ── SCROLL A HOY: disparado por scrollToTodayToken desde el botón HOY ─
   useEffect(() => {
     if (scrollToTodayToken === 0) return;
+    const positioningVersion = ++scrollPositioningVersion.current;
     const t = setTimeout(() => {
-      if (dragItemRef.current) return;
+      if (positioningVersion !== scrollPositioningVersion.current || dragItemRef.current) return;
       const lay = colLayouts.current["retrasados"];
       if (lay) {
         const x = Math.max(0, lay.x - 12);
@@ -1449,7 +1457,7 @@ export function AgendaBoard({
     measuredDragViewports.current={};
     refreshDragMeasurements();
     if (!dragEnabledRef.current || dragItemRef.current) return;
-    pendingBookingFocus.current = null;
+    takeCalendarScrollControl();
     traceCalendarDrag({phase:"start",x,y});
     const pickup = { x, y };
     dragScroll.current.pickup = pickup;
@@ -1460,7 +1468,7 @@ export function AgendaBoard({
     dropConsumed.current=false;dragItemRef.current=item;dragPressEntryId.current=item.id;setDragItem(item);
     setDragTargetColId(null);
     setDragTargetSlot(null);
-  }, [dragOverlayRef]);
+  }, [dragOverlayRef, takeCalendarScrollControl]);
 
   const canMoveNoteFromCalendar=(itemId:string)=>{
     const rows=currentEntriesRef.current.filter(item=>item.id===itemId),item=rows[0],origin=dragItemRef.current;
@@ -2574,7 +2582,7 @@ export function AgendaBoard({
           registerCard:(id,node)=>{if(node)entryViews.current[id]={node,dateISO:""};else delete entryViews.current[id];queueBookingFocus();},
           onCardLayout:queueBookingFocus,onLayout:event=>{colScrollViewH.current.notes=event.nativeEvent.layout.height;queueBookingFocus();},
           onContentSizeChange:(_width,height)=>{colContentH.current.notes=height;queueBookingFocus();},
-          onScroll:event=>{colScrollY.current.notes=event.nativeEvent.contentOffset.y;},onScrollBeginDrag:()=>{pendingBookingFocus.current=null;}
+          onScroll:event=>{colScrollY.current.notes=event.nativeEvent.contentOffset.y;},onScrollBeginDrag:takeCalendarScrollControl
         }:undefined}
         onToggle={()=>{setNotesExpanded(value=>!value);scrollViewRef.current?.scrollTo({x:Math.max(0,(colLayouts.current[col.id]?.x||0)-12),animated:true});}}/>
     </View>;
@@ -2897,7 +2905,7 @@ export function AgendaBoard({
                   : 12 + bottomContentInset }}
                 removeClippedSubviews={isPreview || (dragItem && dragItem.dateISO === col.dateISO) || scrollToDateToken?.entryId ? false : undefined}
                 onContentSizeChange={(_w, h) => { colContentH.current[col.id] = h; applyPreviewOffset(col.id); queueBookingFocus(); }}
-                onScrollBeginDrag={() => { pendingBookingFocus.current = null; if (!dragItemRef.current) dragScroll.current.verticalCommands.delete(col.id); }}
+                onScrollBeginDrag={() => { takeCalendarScrollControl(); if (!dragItemRef.current) dragScroll.current.verticalCommands.delete(col.id); }}
                 showsVerticalScrollIndicator={false}
                 nestedScrollEnabled
                 scrollEnabled={!dragItem}
@@ -3129,7 +3137,7 @@ export function AgendaBoard({
                 onLayout={e=>{colScrollViewH.current[col.id]=e.nativeEvent.layout.height;queueBookingFocus();}}
                 onContentSizeChange={(_w,h)=>{colContentH.current[col.id]=h;queueBookingFocus();}}
                 onScroll={e=>{colScrollY.current[col.id]=e.nativeEvent.contentOffset.y;}} scrollEventThrottle={50}
-                onScrollBeginDrag={()=>{pendingBookingFocus.current=null;}}
+                onScrollBeginDrag={takeCalendarScrollControl}
                 removeClippedSubviews={scrollToDateToken?.entryId?false:undefined}
                 style={s.colScroll}
                 contentContainerStyle={[s.colContent, { justifyContent: "flex-start", gap: compactGap, paddingBottom: 12 + bottomContentInset },scrollToDateToken?.entryId&&scrollToDateToken.dateISO===col.dateISO&&{paddingBottom:Math.max(12 + bottomContentInset,(colScrollViewH.current[col.id]||Dimensions.get("window").height)/2)}]}
@@ -3299,7 +3307,7 @@ export function AgendaBoard({
           queueBookingFocus();
         }}
         onContentSizeChange={w=>{horizontalSize.current.content=w;queueBookingFocus();}}
-        onScrollBeginDrag={() => { pendingBookingFocus.current = null; dragScroll.current.horizontalCommand = null; }}
+        onScrollBeginDrag={() => { takeCalendarScrollControl(); dragScroll.current.horizontalCommand = null; }}
         horizontal
         removeClippedSubviews={dragItem ? false : undefined}
         showsHorizontalScrollIndicator={false}

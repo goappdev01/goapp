@@ -57,12 +57,23 @@ test('VoiceOver longpress performs the same reservation action without changing 
 test('personal calendar and RESERVAR execute the same real Home handler, even for an enterprise account', () => {
   const board = find(node => (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && node.tagName.getText(ast) === 'AgendaBoard');
   const callback = board.attributes.properties.find(p => p.name?.getText(ast) === 'onReserveAtTime');
-  assert.equal(callback.initializer.expression.getText(ast), 'openCalendarReservation');
+  const handler = () => {};
+  for (const [origin, scope, expected] of [[false, 'spaces', handler], [true, 'all', handler], [true, 'spaces', undefined]]) {
+    const context = { exports: {}, spaceCalendarOriginRef: { current: origin }, spaceCalendarScope: scope, openCalendarReservation: handler };
+    vm.runInNewContext(transpile('exports.slot = ' + callback.initializer.expression.getText(ast)), context);
+    assert.equal(context.exports.slot, expected, 'personal reservations keep their handler; GO Espacios retains its existing scoped restriction');
+  }
   const button = find(node => ts.isJsxOpeningElement(node) && node.tagName.getText(ast) === 'TouchableOpacity'
     && node.attributes.properties.some(p => p.name?.getText(ast) === 'onPress' && p.initializer?.expression?.getText(ast) === 'openCalendarReservation'));
   assert.ok(button);
-  const overlay = find(node => (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && node.tagName.getText(ast) === 'BookingSearchOverlay');
-  assert.equal(overlay.attributes.properties.find(p => p.name?.getText(ast) === 'initialDateISO')?.initializer.expression.getText(ast), 'bookingInitialDateISO ?? undefined');
+  const overlay = find(node => (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && node.tagName.getText(ast) === 'BookingSearchOverlay'
+    && node.attributes.properties.some(p => p.name?.getText(ast) === 'visible' && p.initializer.expression.getText(ast).includes('showBookingFromCal')));
+  assert.ok(overlay);
+  const initialDate = overlay.attributes.properties.find(p => p.name?.getText(ast) === 'initialDateISO').initializer.expression.getText(ast);
+  for (const [centralDemoSelection, bookingInitialDateISO, expected] of [[undefined, '2030-01-22', '2030-01-22'], [undefined, null, undefined], [{ dateISO: '2030-01-25' }, '2030-01-22', '2030-01-25']]) {
+    const context = { exports: {}, centralDemoSelection, bookingInitialDateISO };
+    vm.runInNewContext(transpile('exports.date = ' + initialDate), context); assert.equal(context.exports.date, expected);
+  }
   for (const isBusinessMode of [false, true]) {
     const calls = [], scope = { exports: {}, isBusinessMode,
       Haptics: { ImpactFeedbackStyle: { Medium: 'medium' }, impactAsync: async () => {} },
