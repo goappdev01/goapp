@@ -19,6 +19,10 @@ function variable(name) {
   return find(home, node => ts.isVariableDeclaration(node) && node.name.getText(home) === name);
 }
 function responder(name, bindings) {
+  const {motionFixture}=require('./tests/helpers/page-turn-motion.cjs');const f=motionFixture({reduced:true});
+  const next=name==='nextCardPanRef',index=next?bindings.nextCardIdxRef:bindings.cambiosCardIdxRef,total=next?bindings.nextCardTotalRef:bindings.cambiosCardTotalRef;
+  const turn=f.api.createGoPageTurn(()=>({state:()=>({index:index.current,total:total.current,key:'synthetic',enabled:true}),threshold:next?20:24,select:next?bindings.nextCardSetIdxRef.current:bindings.setCambiosCardIdx}));
+  bindings.nextPageTurn=turn;bindings.changesPageTurn=turn;
   const create = find(variable(name), node => ts.isCallExpression(node)
     && node.expression.getText(home) === 'PanResponder.create');
   assert.ok(create);
@@ -49,7 +53,7 @@ for (const kind of ['next', 'changes']) {
       total.current = 3;
     }
     assert.equal(config.onStartShouldSetPanResponder, undefined, 'never capture a tap on touch-down');
-    const release = dx => config.onPanResponderRelease({}, { dx, dy: 0 });
+    const release = dx => { config.onPanResponderGrant(); config.onPanResponderRelease({}, { dx, dy: 0 }); };
     release(50); // already first
     release(-50); release(-50); release(-50); // next, next, already last
     release(50); release(50); release(50); // previous, previous, already first
@@ -83,7 +87,10 @@ test('indicator and card retain the same horizontal responder across the fixed h
       const fixed = hosts.find(node => slot(node) === 'header');
       const body = hosts.find(node => slot(node) === 'bodyFrame');
       assert.ok(fixed && body, 'header and fixed border share the horizontal responder outside vertical scrolling');
-      assert.equal(body.openingElement.getText(home).replace('flexShrink: 0, minHeight: 0, ', ''), fixed.openingElement.getText(home), 'only vertical sizing changes; original animation and responder are identical');
+      const attributes=node=>node.openingElement.attributes.properties.filter(p=>p.name?.getText(home)!=='style').map(p=>p.getText(home)).join('|');
+      assert.equal(attributes(body),attributes(fixed),'header and body share the same animation and responder');
+      const style=node=>vm.runInNewContext('('+node.openingElement.attributes.properties.find(p=>p.name?.getText(home)==='style').initializer.expression.getText(home)+')');
+      assert.equal(JSON.stringify(style(body)),JSON.stringify({flexShrink:0,minHeight:0}));assert.equal(JSON.stringify(style(fixed)),'{}');
     }
   }
 });
@@ -139,7 +146,8 @@ test('calendar header remains laid out but invisible and untouchable throughout 
     assert.equal(style.paddingBottom, 0, 'opening reservations does not add an empty margin');
   }
   const overlay = find(home, node => ts.isJsxSelfClosingElement(node)
-    && node.tagName.getText(home) === 'BookingSearchOverlay');
+    && node.tagName.getText(home) === 'BookingSearchOverlay'
+    && node.attributes.properties.some(p=>p.name?.getText(home)==='visible'&&p.initializer?.expression?.getText(home).includes('showBookingFromCal')));
   const visible = overlay.attributes.properties.find(attr => ts.isJsxAttribute(attr)
     && attr.name.getText(home) === 'visible').initializer.expression.getText(home);
   for (const [showBookingFromCal, checking, demoInitialBusinessId, demoBookingRepository, expected] of [
@@ -150,7 +158,7 @@ test('calendar header remains laid out but invisible and untouchable throughout 
     [true, false, 'demo-owner', {}, true],
   ]) {
     assert.equal(vm.runInNewContext(visible, {
-      showBookingFromCal, adminAccess: { checking }, demoInitialBusinessId, demoBookingRepository,
+      showBookingFromCal, adminAccess: { checking }, demoInitialBusinessId, demoBookingRepository, centralDemoSelection:undefined,
     }), expected, 'opening keeps the calendar handoff and requires a live authorized DEMO adapter');
   }
 });
