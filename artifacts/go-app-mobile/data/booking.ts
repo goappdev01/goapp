@@ -165,7 +165,7 @@ export type Booking = {
   bookableItemId: string;
   customerId: string;
   staffId?: string;      // ID del profesional asignado; undefined = sin preferencia / "cualquiera"
-  startInstant?:string;endInstant?:string;
+  startInstant?:string;endInstant?:string;createdInstant?:string;
   startDatetime: string; // ISO
   endDatetime: string; // ISO
   unitsReserved: number;
@@ -446,6 +446,7 @@ type RemoteBooking = {
   customer_id: string;
   starts_at: string;
   ends_at: string;
+  created_at?: string;
   status: "PENDING" | "CONFIRMED" | "CANCELLED" | "COMPLETED" | "NO_SHOW";
   notes?: string | null;
   change_proposal?: BookingChangeProposal;change_history?: BookingChangeEvent[];change_revision?: number;
@@ -528,7 +529,7 @@ function mapRemoteBooking(row: RemoteBooking): Booking {
     bookableItemId: row.service_id,
     customerId: row.customer_id,
     staffId: row.staff_id ?? undefined,
-    startInstant:row.starts_at,endInstant:row.ends_at,
+    startInstant:row.starts_at,endInstant:row.ends_at,createdInstant:row.created_at,
     timingSnapshot: row.timing_snapshot ?? undefined,
     catalogSnapshot: row.catalog_snapshot ?? undefined,
     totalPrice: row.total_price != null ? Number(row.total_price) : row.catalog_snapshot?.totalPrice,
@@ -2988,11 +2989,16 @@ export function computeRefundInfo(
   }
 }
 
+/** Marks calls from the ADMIN-only communication workflow on the existing booking routes. */
+export type GoAiCommunicationRequest = { signal?: AbortSignal };
+export const goAiCommunicationInit = (options?: GoAiCommunicationRequest): RequestInit => options
+  ? { headers: { "X-Go-AI-Communication": "1" }, signal: options.signal } : {};
+
 /** Customer-only live reads; never hide a network failure behind a local cache. */
-export async function getLiveCustomerBookings(): Promise<Booking[]> {
+export async function getLiveCustomerBookings(options?: GoAiCommunicationRequest, expectedOwner?: string): Promise<Booking[]> {
   const customerId = await getAuthenticatedUserId();
-  if (!customerId) throw new BookingAuthenticationError();
-  const rows = await supabaseApiRequest<RemoteBooking[]>("/supabase/bookings?negotiation=1", {}, true);
+  if (!customerId || expectedOwner && expectedOwner !== customerId) throw new BookingAuthenticationError();
+  const rows = await supabaseApiRequest<RemoteBooking[]>("/supabase/bookings?negotiation=1", goAiCommunicationInit(options), true, customerId);
   return rows.filter(row => row.customer_id === customerId).map(mapRemoteBooking);
 }
 
@@ -3000,11 +3006,11 @@ const bookingUpdateListeners=new Set<()=>void>();
 export function subscribeBookingUpdates(listener:()=>void){bookingUpdateListeners.add(listener);return()=>{bookingUpdateListeners.delete(listener);};}
 export function notifyBookingUpdated(){for(const listener of bookingUpdateListeners)listener();}
 /** No local-success fallback: real negotiation requires an authenticated server transaction. */
-export async function changeBookingRequest(id:string,operation:"propose"|"accept"|"reject"|"cancel"|"confirm",input:BookingChangeInput,expectedUserId:string):Promise<Booking>{
+export async function changeBookingRequest(id:string,operation:"propose"|"accept"|"reject"|"cancel"|"confirm",input:BookingChangeInput,expectedUserId:string,options?:GoAiCommunicationRequest):Promise<Booking>{
  if(!isRemoteBookingId(id))throw new BookingApiError("Esta reserva necesita su repositorio original.",400);
  try{
   if(!["cancel","reject"].includes(operation)){await requireRemoteGapPolicy(expectedUserId);await requireRemotePhasePolicy(expectedUserId);}
-  const row=await supabaseApiRequest<RemoteBooking>("/supabase/bookings/"+encodeURIComponent(id)+"/change",{method:"POST",body:JSON.stringify({operation,expectedRevision:input.expectedRevision ?? 0,...input})},true,expectedUserId);
+  const row=await supabaseApiRequest<RemoteBooking>("/supabase/bookings/"+encodeURIComponent(id)+"/change",{...goAiCommunicationInit(options),method:"POST",body:JSON.stringify({operation,expectedRevision:input.expectedRevision ?? 0,...input})},true,expectedUserId);
   const booking=mapRemoteBooking(row);notifyBookingUpdated();return booking;
  }catch(error){
   if(error instanceof BookingApiError && (error.status===501 || error.status===404 && error.code!=="BOOKING_NOT_FOUND"))throw new BookingApiError("El servidor todavía no permite negociar esta reserva. Su fecha y sus pagos siguen intactos.",error.status);
