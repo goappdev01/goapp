@@ -692,7 +692,8 @@
       "added": [
         "Validación de cantidad, presupuesto y horarios; propuesta concreta antes de aplicar cambios",
         "Controlador transaccional con contrato de idempotencia, revisión y capacidad; repositorio sintético solo en tests",
-        "Frontera cerrada con available:false y 503 mientras falta adaptador central autorizado; no falsa confirmación"
+        "Frontera cerrada con available:false y 503 mientras falta adaptador central autorizado; no falsa confirmación",
+        "Preparación privada de selección de Compras #936: referencias de origen separadas, notas solo por elección expresa y confirmación de destino/revisiones antes de construir la solicitud"
       ],
       "pending": [
         "PC1 y Nelson: acordar contrato/repositorio, RLS por cliente/comercio/sucursal, concurrencia y proyecciones antes de activar persistencia",
@@ -707,7 +708,10 @@
         "artifacts/api-server/tests/pickup.test.mjs",
         "artifacts/api-server/tests/pickup-routes.test.mjs",
         "artifacts/go-app-mobile/tests/pickup-native.test.mjs",
-        "docs/development/GO_PICKUP_PERSISTENCE_PENDING_20261205.md"
+        "docs/development/GO_PICKUP_PERSISTENCE_PENDING_20261205.md",
+        "artifacts/go-app-mobile/lib/shoppingPickup.ts",
+        "artifacts/go-app-mobile/tests/shopping-pickup.test.mjs",
+        "docs/development/GO_SHOPPING_PICKUP_936_20261205.md"
       ]
     }
   ],
