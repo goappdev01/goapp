@@ -44,3 +44,19 @@ Las reservas y datos de pruebas son ficticios; no se realizan reservas reales ni
 ## Criterio de entrega pendiente
 
 Publicar y comprobar el SHA y las fuentes efectivas de 8089, incluyendo el hook común, repositorio, comandos y viewport; mantener la configuración DEV y los procesos actuales. El propietario debe confirmar en iPhone: reserva ficticia → animación/ficha de Calendario → Landing/PRÓXIMA VISITA → cerrar/abrir GO; botones inmediatamente sobre la campana; apertura/cierre y desplazamiento. No declarar cierre ni continuar otras tarjetas hasta su aprobación física expresa.
+
+## Ajuste superior tras la aprobación física de 68817762
+
+El propietario confirma que PRÓXIMA VISITA aparece y el anclaje inferior es correcto. Este ajuste posterior es exclusivamente geométrico; no vuelve a modificar reservas, Calendario ni persistencia.
+
+La lectura del espacio disponible conservaba panel.y como techo aunque ese valor ya incorporaba una reserva de todo el ancho para controles laterales. El renderer acotado ignoraba los obstáculos laterales de adaptiveBody. Ahora el techo se obtiene del límite seguro real, el título y el teclado/contexto existente; no del alto del marco virtual ni del techo histórico de la ficha. El anclaje inferior sigue siendo exactamente el mismo.
+
+La cabecera se mide separadamente y puede ocupar la franja libre junto a HUMANITY y Ajustes, con márgenes laterales calculados solo cuando se solapan sus intervalos verticales. El cuerpo de ancho completo y todas sus operaciones quedan debajo de las huellas superiores protegidas. Se conserva el espacio del accesorio azul sin moverlo. No se estrecha ni desplaza el sistema orbital. La ficha conserva su alto natural cuando cabe; si no cabe en la zona realmente libre, un único scroller de cuerpo y operaciones permite acceder a todo el contenido, con cabecera visible. No se ocultan botones para aparentar que cabe.
+
+PRÓXIMA VISITA, PRÓXIMA TAREA y CAMBIOS PROPUESTOS comparten esa medición. ACCIONES utiliza la misma capacidad geométrica para el cuerpo completo: se retira el sublímite fijo de 80 puntos en sus detalles, y su desplazamiento solo se habilita cuando la altura medida supera el marco seguro. No cambian los handlers ni estados de las actuaciones.
+
+Validación dirigida: 91 pruebas correctas (landing-upper-capacity, landing-bell-anchor, landing-stabilization-render, landing-adaptive-next-card y landing-adaptive-panels). El nuevo caso reproduce una ficha completa de 386 puntos que antes heredaba un límite de 280 pese a existir 450 puntos hasta el límite seguro; conserva todas sus operaciones sin scroll cuando cabe. Se comprueban espacios globales/virtuales, traslación guardada, iPhone y tablet, ambas lateralidades, cabecera junto a controles, contenido largo, cambio de tamaño, cancelación de pulsación tras arrastre y ACCIONES con escalado de texto. La matriz de 60 geometrías aprobadas sigue idéntica. Medidas nativas inyectadas en harness: estas pruebas no sustituyen una captura física ni la tipografía/Yoga de iOS.
+
+Los fixtures heredados se actualizan para resolver los imports actuales, el contexto nextPanelKind y medir el cuerpo excluyendo la cabecera ahora fija. No se cambian los criterios funcionales. Se mantiene la limitación ya documentada de la batería global histórica: durante esta comprobación las aserciones antiguas de landing-completion-anchor sobre el texto de feedback también resultan incompatibles con la implementación previa, y su fixture completo no resuelve landingResponsiveLayout. No se modifica esa lógica ni se declara toda la suite histórica verde; ACCIONES tiene una regresión nueva aislada en landing-upper-capacity.
+
+Pendiente: comprobar físicamente en PC1 8089 los cuatro paneles con una ficha corta y otra extensa, confirmar el aprovechamiento superior y que Ajustes no tape información. No continuar tarjetas hasta aprobación expresa. 8088, GO Espacios, producción, base de datos y PC2 quedan intactos.

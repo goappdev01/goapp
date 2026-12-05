@@ -92,7 +92,8 @@ export function landingAdaptivePanelSpace({ panel, frame, insets, titleBottom, c
   return { availableHeight: Math.max(0, panelFloor - panelCeiling), width: panel.width, headerObstacles };
 }
 
-/** Cap only the card. The existing selectors, orbit and bottom anchor never move. */
+/** The lower anchor is fixed; the old panel/virtual-frame top is not a ceiling.
+ * Headers can use the free lane beside upper controls. Full-width bodies stop below them. */
 export function landingScrollPanelSpace({ panel, frame, insets, titleBottom, controls, offsetY = 0,
   confirmationHeight = 0, confirmationGap = 16 }: {
   panel: HumanityRect; frame: LandingFrame; insets: { top: number };
@@ -101,13 +102,15 @@ export function landingScrollPanelSpace({ panel, frame, insets, titleBottom, con
 }) {
   const x = panel.x + (frame.virtual ? frame.left : 0);
   const floor = panel.y + panel.height + (frame.virtual ? frame.top : 0) + offsetY;
-  const obstacles = controls.filter(rect => rect.x < x + panel.width && rect.x + rect.width > x);
-  const safeTop = Math.max(insets.top + 4, titleBottom > 0 ? titleBottom + 4 : 0,
-    panel.y + (frame.virtual ? frame.top : 0) + offsetY);
-  // The summary already excludes the header buttons horizontally; share that free lane.
-  const top = Math.max(safeTop + (confirmationHeight > 0 ? confirmationHeight + confirmationGap : 0),
-    ...obstacles.map(rect => rect.y + rect.height + 8));
-  return { availableHeight: Math.max(1, floor - top), width: panel.width, headerObstacles: [] };
+  const top = Math.max(insets.top + 4, titleBottom > 0 ? titleBottom + 4 : 0)
+    + (confirmationHeight > 0 ? confirmationHeight + confirmationGap : 0);
+  const headerObstacles = controls.filter(rect => rect.x < x + panel.width && rect.x + rect.width > x
+    && rect.y < floor && rect.y + rect.height > top).map(rect => ({
+      x: rect.x - x, y: rect.y - top, width: rect.width, height: rect.height,
+    }));
+  const bodyTop = Math.max(top, ...headerObstacles.map(rect => top + rect.y + rect.height + 8));
+  return { availableHeight: Math.max(1, floor - top), bodyAvailableHeight: Math.max(1, floor - bodyTop),
+    width: panel.width, headerObstacles };
 }
 
 /** A second selector row uses only the information area; orbital geometry is untouched. */

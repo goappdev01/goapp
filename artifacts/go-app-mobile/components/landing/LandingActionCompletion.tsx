@@ -48,6 +48,7 @@ export function LandingActionCompletion({model,frame,onPropose,onPendingList,lan
  const insets=useSafeAreaInsets();
  const [tab,setTab]=useState<"unresolved"|"pending">("unresolved"),[settings,setSettings]=useState(false),[expanded,setExpanded]=useState(false);
  const proposalAfterDismiss=useRef<CompletionEntry|null>(null);
+ const [inlineContentHeight,setInlineContentHeight]=useState(0);
  const [hours,setHours]=useState("24"),[actionHours,setActionHours]=useState("24"),[duration,setDuration]=useState("60");
  const en=lang==="en",label=(es:string,english:string)=>en?english:es;
  const rows=tab==="pending"?model.pending:model.unresolved;
@@ -86,10 +87,10 @@ export function LandingActionCompletion({model,frame,onPropose,onPendingList,lan
     <TouchableOpacity accessibilityLabel={label("Acción siguiente","Next action")} disabled={index>=rows.length-1} onPress={()=>model.setSelected(rows[index+1].id)} style={{minHeight:44,width:22,alignItems:"center",justifyContent:"center",opacity:index>=rows.length-1?0.3:1}}><Text style={text}>›</Text></TouchableOpacity>
    </View>
   </View>
-  {entry?<><ScrollView key={entry.id} testID="completion-action-details" nestedScrollEnabled bounces={false} style={{maxHeight:Math.round(80*fontScale),flexGrow:0,flexShrink:0}} contentContainerStyle={{gap:4}}>
+  {entry?<><View key={entry.id} testID="completion-action-details" style={{gap:4,flexShrink:0}}>
     <Text testID="completion-action-identity" style={{...text,fontSize:13,lineHeight:18}}>{entry.notes || entry.intentLabel || label("Acción","Action")}{entry.contactName?" · "+entry.contactName:""}</Text>
     <Text style={{color:"#cbd5e1",fontSize:12,lineHeight:17}}>{entry.dateISO} · {entry.time}{entry.professionalName?" · "+entry.professionalName:""}</Text>
-   </ScrollView>
+   </View>
    <View style={{flexDirection:"row",justifyContent:"space-between",gap:decisionGap}}>
     {([{status:"change",color:"#FF8C00",background:"#FF8C00",ink:"#ffffff",es:"PROPONER\nCAMBIO",en:"PROPOSE\nCHANGE"}, {status:"pending",color:"#f2ce6c",background:GO_PENDING_ACTION_YELLOW,ink:"#ffffff",es:"PENDIENTE",en:"PENDING"}, {status:"done",color:"#43b77a",background:GO_DONE_ACTION_GREEN,ink:"#ffffff",es:"REALIZADO",en:"DONE"}] as const).map(action=>{const followUp=model.status?.(entry),selected=action.status!=="change"&&followUp===action.status,inactive=action.status!=="change"&&!selected;return <TouchableOpacity key={action.status}
       accessibilityRole="button" accessibilityLabel={(en?action.en:action.es).replace("\n"," ")} disabled={model.isSaving?.(entry) ?? false}
@@ -147,7 +148,7 @@ export function LandingActionCompletion({model,frame,onPropose,onPendingList,lan
   <View testID="landing-action-completion" pointerEvents="box-none" onLayout={event=>{if(anchorAbove)onCompactHeight?.(event.nativeEvent.layout.height);}} style={{position:"absolute",left:frame.x,...position,width:frame.width,...(anchorAbove?{minHeight:44}:{height:Math.max(0,frame.height),justifyContent:"flex-end"}),zIndex:90}}>
    {compact?<TouchableOpacity accessibilityRole="button" style={{...button,minHeight:44,backgroundColor:"#141b29",borderColor:"#fb923c",borderWidth:1,borderRadius:12}}
      onPress={()=>setExpanded(true)}><Text style={text}>{label("Confirma tus acciones","Confirm your actions")} · {model.unresolved.length+model.pending.length}</Text></TouchableOpacity>
-    :<ScrollView testID="completion-inline-card" bounces={false} nestedScrollEnabled style={{...card,maxHeight:frame.height,flexGrow:0}} contentContainerStyle={{padding:8}}>{controls()}</ScrollView>}
+    :<ScrollView testID="completion-inline-card" bounces={false} nestedScrollEnabled scrollEnabled={inlineContentHeight>frame.height+0.5} showsVerticalScrollIndicator={inlineContentHeight>frame.height+0.5} onContentSizeChange={(_width,height)=>setInlineContentHeight(old=>old===height?old:height)} style={{...card,maxHeight:frame.height,flexGrow:0}} contentContainerStyle={{padding:8}}>{controls()}</ScrollView>}
   </View>
   <Modal transparent visible={expanded} animationType="fade" onRequestClose={()=>setExpanded(false)} onDismiss={()=>{
     const entry=proposalAfterDismiss.current;proposalAfterDismiss.current=null;

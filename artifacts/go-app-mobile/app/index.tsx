@@ -14508,6 +14508,11 @@ function HomeScreenContent() {
       keyboardHeight:kbHeight,safeTop:landingInformationInsets.top,offsetY:landingOffsetY,
       controls:[...closeHeaderObstacles,...landingInformationControls,landingNavigationCloseRect]});
   })();
+  // Read only: upper information may grow beside these controls; no orbital input changes.
+  const landingUpperPanelControls = [...closeHeaderObstacles, landingHumanityFixedRect, landingNavigationCloseRect,
+    // Keep the established upper accessory footprint clear; never move the blue settings control.
+    { x: screen.width - insets.right - 8 - closeHeaderHeight, y: landingInformationInsets.top,
+      width: closeHeaderHeight, height: closeHeaderHeight }];
   // Keep the approved header reservation: relocating QR must not shift panels or confirmations.
   const landingHeaderControls = [
     { x: closeQrX, y: closeQrY - landingOffsetY, width: closeQrSize, height: closeQrSize },
@@ -15351,9 +15356,9 @@ function HomeScreenContent() {
       <LandingContentViewport frame={landingFrame.virtual?{...landingFrame,height:Math.max(landingFrame.height,landingDisplayPanels.commands.y+landingDisplayPanels.commands.height)}:landingFrame} offsetY={landingOffsetY} animatedStyle={compactLandingActive?landingOrbitDrag.panelStyle:undefined} closingGesture={universalSwipeGesture}>
       {landingActionsOpen && (() => {
         const space = landingScrollPanelSpace({panel:landingDisplayPanels.region,frame:landingFrame,insets:landingInformationInsets,
-          titleBottom:0,controls:landingInformationControls,offsetY:landingOffsetY});
+          titleBottom:0,controls:landingUpperPanelControls,offsetY:landingOffsetY});
         const floor=landingDisplayPanels.region.y+landingDisplayPanels.region.height;
-        const height=space.availableHeight;
+        const height=space.bodyAvailableHeight;
         return renderLandingActionCompletion({x:landingDisplayPanels.region.x,y:floor-height,
           width:landingDisplayPanels.region.width,height});
       })()}
@@ -15448,7 +15453,7 @@ function HomeScreenContent() {
           ? landingFrame.baseline + landingFrame.height - landingDisplayPanels.changes.y - landingDisplayPanels.changes.height
           : screen.height - landingDisplayPanels.changes.y - landingDisplayPanels.changes.height;
         const changesCardSpace = landingScrollPanelSpace({ panel: landingDisplayPanels.changes, frame: landingFrame,
-          insets: landingInformationInsets, titleBottom: 0, controls: landingInformationControls, offsetY: landingOffsetY });
+          insets: landingInformationInsets, titleBottom: 0, controls: landingUpperPanelControls, offsetY: landingOffsetY });
 
         // Resolver datos de visualización según tipo
         let cardAccent   = ACCENT;
@@ -15713,7 +15718,7 @@ function HomeScreenContent() {
         const PANEL_W = landingDisplayPanels.next.width;
         const INFO_W = PANEL_W;
         const nextCardSpace = landingScrollPanelSpace({ panel: landingDisplayPanels.next, frame: landingFrame,
-          insets: landingInformationInsets, titleBottom: 0, controls: landingInformationControls, offsetY: landingOffsetY, });
+          insets: landingInformationInsets, titleBottom: 0, controls: landingUpperPanelControls, offsetY: landingOffsetY, });
         const nextCardAvailableHeight = nextCardSpace.availableHeight;
         const headerObstacles = nextCardSpace.headerObstacles;
         const PANEL_ACTION_GAP = Math.round(12 * uiScaleFactor);
