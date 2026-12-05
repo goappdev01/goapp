@@ -1,3 +1,4 @@
+import {shoppingPickupImports} from './shopping-pickup-ui.mjs';
 import assert from 'node:assert/strict';import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),h=require('./unified-note-fixture.cjs');
 export async function shoppingFixture(){
@@ -12,7 +13,7 @@ export async function shoppingFixture(){
  return {disk,model,api,open,run,doc,add};
 }
 
-export async function shoppingUI(f,{handedness='right',width=390,height=844,fontScale=1,startList=true,nativeResponder=false,nativeNavigation=false,scope=f.disk.scope,ready=true,
+export async function shoppingUI(f,{handedness='right',width=390,height=844,fontScale=1,startList=true,nativeResponder=false,nativeNavigation=false,pickupPreview=false,scope=f.disk.scope,ready=true,
  adminAccess={userId:null,allowed:false,checking:false,unavailable:false},goView={view:'USER',isAdminView:false}}={}){
  // List-screen fixtures explicitly seed their synthetic destination before rendering; catalogue fixtures remain empty.
  if(startList&&ready&&scope&&!f.disk.rows.some(row=>f.disk.model.noteInScope(row,scope)&&row.note?.shopping))await f.open(scope,()=>true);
@@ -38,7 +39,7 @@ export async function shoppingUI(f,{handedness='right',width=390,height=844,font
   const pan={};for(const key of ['enabled','activateAfterLongPress','maxPointers','runOnJS','cancelsTouchesInView','activeOffsetX','failOffsetY'])pan[key]=value=>{pan[key+'Value']=value;return pan;};
   for(const key of ['onBegin','onStart','onUpdate','onEnd','onFinalize'])pan[key]=fn=>{pan[key+'Handler']=fn;return pan;};return pan;
  },Native:()=>({native:true}),Simultaneous:(pan,native)=>({pan,native})}};
- const globals={requestAnimationFrame:fn=>{frames.set(++frameId,fn);return frameId;},cancelAnimationFrame:id=>frames.delete(id)};
+ const globals={__DEV__:pickupPreview,requestAnimationFrame:fn=>{frames.set(++frameId,fn);return frameId;},cancelAnimationFrame:id=>frames.delete(id)};
  const board=h.load('components/boards/BoardDragSurface.tsx',{'react-native':native});
  const reorder=h.load('components/notes/ShoppingReorderSurface.tsx',{'react-native':native,'react-native-gesture-handler':gh,'@/components/boards/BoardDragSurface':board},globals);
  const keyboardHook=h.load('hooks/useGoNoteKeyboard.ts',{'react-native':native});
@@ -61,9 +62,10 @@ export async function shoppingUI(f,{handedness='right',width=390,height=844,font
   const close=h.load('components/ui/GoCloseButton.tsx',{'react-native':native,'@expo/vector-icons':icons,'./goNavigationAppearance':{useNavigationOpacity:()=>75}});
   const fab=h.load('components/DraggableFAB.tsx',{'react-native':{...native,Dimensions:{get:()=>({width,height})}},...safe,'@/components/ui/GoNavigationHand':hand,'react-native-reanimated':{__esModule:true,default:{View:host('AnimatedFAB')},useSharedValue:value=>React.useRef({value}).current,useAnimatedStyle:fn=>fn(),withSpring:value=>value,runOnJS:fn=>fn},'react-native-gesture-handler':gh,'@react-native-async-storage/async-storage':f.disk.storage,'expo-haptics':{selectionAsync(){},impactAsync(){},ImpactFeedbackStyle:{Light:'light'}}});
   const floating=h.load('components/ui/GoNavigationFloating.tsx',{'react-native':native,...safe,'./GoNavigationHand':hand,'@/components/DraggableFAB':fab,'react-native-gesture-handler':gh});
-  navigationImports={'@/components/ui/GoCloseButton':close,'@/components/ui/GoNavigationFloating':floating,'@/components/ui/GoScreenModal':h.load('components/ui/GoScreenModal.tsx',{'react-native':native})};
+  navigationImports={'@/components/ui/GoNavigationHand':hand,'@/components/ui/GoCloseButton':close,'@/components/ui/GoNavigationFloating':floating,'@/components/ui/GoScreenModal':h.load('components/ui/GoScreenModal.tsx',{'react-native':native})};
  }
- const {GoShoppingNote}=h.load('components/notes/GoShoppingNote.tsx',{'react-native':native,'react-native-gesture-handler':gh,'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:44,bottom:20,left:0,right:0})},'expo-linear-gradient':{LinearGradient:native.View},'expo-haptics':{selectionAsync:async()=>{calls.push(['haptic']);}},
+ const pickupImports=pickupPreview?shoppingPickupImports(h,native,f,scope,calls,navigationImports,globals):{'./ShoppingPickupFlow':{ShoppingPickupFlow:()=>null}};
+ const {GoShoppingNote}=h.load('components/notes/GoShoppingNote.tsx',{...pickupImports,'react-native':native,'react-native-gesture-handler':gh,'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:44,bottom:20,left:0,right:0})},'expo-linear-gradient':{LinearGradient:native.View},'expo-haptics':{selectionAsync:async()=>{calls.push(['haptic']);}},
   '@expo/vector-icons':icons,'@/components/ai/GoAiIdentity':{GoAiIdentity:host('GoAiIdentity')},'@/lib/goAiVisualState':h.load('lib/goAiVisualState.ts'),'@/lib/shoppingScreenLayout':h.load('lib/shoppingScreenLayout.ts'),'@/lib/shoppingProductArt':h.load('lib/shoppingProductArt.ts',{'./shoppingNote':f.model}),'@/lib/shoppingShare':h.load('lib/shoppingShare.ts',{'./shoppingNote':f.model}),'@/lib/shoppingExperience':experience,'@/lib/shoppingCatalog':catalog,'./ShoppingOrbitControl':orbitControl,'./ShoppingListOrbitMenu':listMenu,'./ShoppingProductRow':row,'./ShoppingPersonalPanel':personal,'@/lib/shoppingMeasures':h.load('lib/shoppingMeasures.ts'),'./ShoppingCatalogChoice':choice,'@/hooks/useBookingVoice':{useBookingVoice:()=>({status:'idle',error:'',abort(){},start:async()=>{calls.push(['voice-start']);},stop:async()=>{calls.push(['voice-stop']);}})},
   '@/components/ui/GoPressable':{GoPressable:native.TouchableOpacity},'@/components/ui/GoNavigationFloating':{GoNavigationFloating:({children,...props})=>React.createElement(native.View,{...props,testID:'shopping-navigation-frame'},children)},'@/components/ui/GoScreenModal':{GoScreenModal:native.Modal},'@/components/ui/GoCloseButton':{GoCloseButton:native.TouchableOpacity,GO_NAVIGATION_SIZE:64},'@/hooks/useGoNoteKeyboard':keyboardHook,
   '@/contexts/GoAdminAccessContext':{useAdminAccess:()=>adminAccess},'@/contexts/GoViewContext':{useGoView:()=>goView},'@/contexts/GoNotificationContext':{useGoNotification:()=>({deviceHaptics:true})},

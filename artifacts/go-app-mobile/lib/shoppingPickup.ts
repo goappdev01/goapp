@@ -65,7 +65,12 @@ export function prepareShoppingPickup(
   options: ShoppingPickupOptions,
 ): ShoppingPickupPrepared {
   assertPickupId(source.userId);
-  assertPickupId(source.listId);
+  if (
+    typeof source.listId !== "string" ||
+    !source.listId.trim() ||
+    source.listId.length > 1024
+  )
+    throw Error("La lista de origen no es válida.");
   if (
     !business.config.enabled ||
     business.id !== business.config.businessId ||
@@ -203,6 +208,7 @@ export function shoppingPickupSubmission(
     requestId: string;
     orderId: string;
   },
+  reviewedDraft?: PickupDraft,
 ) {
   if (
     authorization.confirmed !== true ||
@@ -231,9 +237,15 @@ export function shoppingPickupSubmission(
     );
   assertPickupId(authorization.requestId);
   assertPickupId(authorization.orderId);
+  const reviewed = reviewedDraft ?? prepared.draft;
+  if (
+    reviewed.businessId !== prepared.draft.businessId ||
+    reviewed.branchId !== prepared.draft.branchId
+  )
+    throw Error("El destino de la revisión ha cambiado.");
   const draft = validatePickupDraft({
-    ...prepared.draft,
-    lines: prepared.draft.lines.map((line) => ({ ...line })),
+    ...reviewed,
+    lines: reviewed.lines.map((line) => ({ ...line })),
     window: { ...window },
   });
   // The private list ID, owner, favourites, budget history and prices cannot reach this request.

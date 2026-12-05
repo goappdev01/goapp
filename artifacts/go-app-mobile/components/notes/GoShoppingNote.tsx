@@ -1,3 +1,4 @@
+import {ShoppingPickupFlow} from "./ShoppingPickupFlow";
 import {ShoppingListOrbitMenu} from "./ShoppingListOrbitMenu";
 import {ShoppingOrbitControl,ShoppingOrbitContents} from "./ShoppingOrbitControl";
 import { GoPressable } from "@/components/ui/GoPressable";
@@ -105,6 +106,8 @@ export function GoShoppingNote({visible,scope,ready:scopeReady,handedness,onClos
     if(review){setRecovery(review);setRecoveryChoices({});setLists(review.merged);setEntry(previous=>review.merged.find(row=>row.id===previous?.id)||review.merged.find(row=>!row.deleted&&row.estado!=="rechazado")||previous);setError("Revisa los cambios de la lista antes de guardar.");}
     else setError((value as Error).message);
   }
+  const [pickupOpen,setPickupOpen]=useState(false);
+  const pickupNavigation=useRef<{back:()=>void;close:()=>void}|null>(null);
   const [filter,setFilter]=useState<ShoppingFilter>("all"),[arrange,setArrange]=useState(false),[dragging,setDragging]=useState(false);
   const [editor,setEditor]=useState<ShoppingEditorDraft|null>(null),[draftStatus,setDraftStatus]=useState(""),[next,setNext]=useState<string[]|null>(null);
   const [repeat,setRepeat]=useState<{purchaseId:string;ids:string[]}|null>(null);
@@ -142,6 +145,7 @@ export function GoShoppingNote({visible,scope,ready:scopeReady,handedness,onClos
     }).catch(async e=>{if(valid()){captureShoppingError(e);setRestoreId(e instanceof ShoppingNoteDeletedError?e.noteId:null);}}).finally(()=>{if(valid())setLoading(false);});
     return()=>{generation.current++;};
   },[visible,ready,identity,retry,initialListId]);
+  useEffect(()=>{setPickupOpen(false);},[visible,identity,initialListId]);
   const observedLocalLists=useRef("");
   useEffect(()=>subscribeGoLog(()=>{
     const current=currentEntry.current,owner=latest.current.scope;if(!latest.current.visible||!latest.current.ready||!owner)return;
@@ -410,6 +414,9 @@ export function GoShoppingNote({visible,scope,ready:scopeReady,handedness,onClos
     catch(e){if(valid())captureShoppingError(e);}finally{if(valid()){lock.current=false;setBusy(false);}}
   }
   if(!visible)return null;
+  if(pickupOpen&&validView&&scope&&entry?.note?.shopping)return <GoScreenModal visible animationType="slide" onRequestClose={()=>pickupNavigation.current?.back()}>
+    <ShoppingPickupFlow key={identity+entry.id} navigationRef={pickupNavigation} handedness={handedness} allowSyntheticPreview={__DEV__} getSource={()=>{const owner=latest.current.scope,row=currentEntry.current;if(!owner||!latest.current.ready||!latest.current.visible||!row?.note?.shopping||row.deleted||!noteInScope(row,owner))return null;return {userId:owner.userId,listId:row.id,items:row.note.shopping.items.filter(item=>item.selected)};}} onBack={()=>setPickupOpen(false)} onClose={navigateClose}/>
+  </GoScreenModal>;
   return <GoScreenModal visible animationType="slide" onRequestClose={navigateBack}>
     <GestureHandlerRootView style={s.root}><View testID="shopping-layout-frame" ref={frameRef} collapsable={false} style={s.root} onLayout={measureNavigationObstacles}><KeyboardAvoidingView behavior={Platform.OS==="ios"?"padding":"height"} style={[s.root,{paddingTop:insets.top,paddingBottom:Math.max(8,insets.bottom),paddingHorizontal:Math.max(insets.left,insets.right)}]}>
       <View ref={headerRef} collapsable={false} onLayout={measureNavigationObstacles} style={[s.header,listHome&&s.listHeader,orbitHome&&s.orbitHeader,!!editor&&{display:"none"}]}>
@@ -426,6 +433,7 @@ export function GoShoppingNote({visible,scope,ready:scopeReady,handedness,onClos
       {!!error&&!personalMode&&<View style={s.message}><Text testID="shopping-error" accessibilityRole="alert" style={s.error}>{error}</Text>{!doc&&!recovery&&restoreId&&button("Restaurar mi lista",confirmRestore,"shopping-restore",true,loading)}{!doc&&!recovery&&restoreId&&button("Crear otra lista",()=>void newList("Compras"),"shopping-create-after-delete",false,loading)}{!doc&&!recovery&&lists.filter(row=>!row.deleted&&row.estado!=="rechazado").map(row=><React.Fragment key={row.id}>{button("Abrir «"+(row.note?.title||"Compras")+"»",()=>void openList(row.id),"shopping-recover-list-"+row.id)}</React.Fragment>)}{!doc&&!recovery&&button("Reintentar",()=>setRetry(v=>v+1),"shopping-retry",false,loading)}</View>}
       {doc&&<>
       <View testID="shopping-list-viewport" ref={listViewportRef} collapsable={false} onLayout={measureNavigationObstacles} style={[{flex:1,minHeight:0},(panel||adding)&&{display:"none"}]}>
+        {listHome&&validView&&<GoPressable testID="shopping-pickup-open" accessibilityRole="button" accessibilityLabel="Encargar para recoger" busy={busy} disabled={busy||dragging} onPress={async()=>{if(keyboard.isActive())await keyboard.dismiss();setPickupOpen(true);}} style={[s.button,{marginHorizontal:12,marginBottom:8,minHeight:44}]}><Text style={[s.buttonText,{fontSize:15,textAlign:"center"}]}>ENCARGAR PARA RECOGER</Text></GoPressable>}
         <ShoppingReorderSurface enabled={!busy&&!panel&&!adding&&!keyboard.visible&&!loading} onDrop={reorder} onDragging={setDragging} scrollRef={scroll}
           initialOffset={shoppingPositions.get(identity)||0} onOffsetChange={offset=>shoppingPositions.set(identity,offset)}>
           {more&&<View style={s.details}>

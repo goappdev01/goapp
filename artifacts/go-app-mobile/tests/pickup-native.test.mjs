@@ -15,3 +15,5 @@ for(const hand of ['left','right'])for(const width of [320,390,768])test('layout
  assert.ok(f.get('pickup-close').onPress);
  }finally{await f.close();}});
 test('entry wiring preserves service flow and food configuration does not demand duration or staff',()=>{const code=readFileSync('components/booking/BookingSearchOverlay.tsx','utf8');assert.match(code,/selectedCategory === "alimentacion" && remoteInternalAccess/);assert.match(code,/<PickupScreen onBack=.*setSelectedCategory\(null\)/);const setup=readFileSync('data/businessDemoStore.ts','utf8');assert.match(setup,/if \(!foodPickup\) requireField\(3/);assert.match(setup,/if \(!foodPickup\) requireField\(4/);});
+
+test('preparation-only mode cannot send even if an injected backend advertises availability',async()=>{const f=await pickupUI({screenProps:{prepareOnly:true}});try{await f.open();await fill(f);await f.press('pickup-review');await f.press('pickup-confirm');assert.equal(f.calls.send,0);assert.equal(f.engine.writes,0);assert.match(f.container.textContent,/No se ha enviado ningún encargo/);}finally{await f.close();}});

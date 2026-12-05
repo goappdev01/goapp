@@ -3,7 +3,7 @@ import {createRequire} from 'node:module';
 import * as contract from '../../../../lib/api-zod/src/pickup.ts';
 import {fixture as serviceFixture,customer,loadTs} from '../../../api-server/tests/helpers/pickup-fixture.mjs';
 const require=createRequire(import.meta.url),h=require('./react-lifecycle.cjs');
-export async function pickupUI({available=true,width=390,hand='right',disk=new Map(),api:override,category='pescaderia'}={}){
+export async function pickupUI({available=true,width=390,hand='right',disk=new Map(),api:override,category='pescaderia',screenProps={}}={}){
  const {React,createRoot,document,evaluate,rn}=h,props=new Map(),engine=serviceFixture(),calls={send:0,back:0,close:0,reads:0};let identity=customer.userId;
  const native=name=>p=>{const id=React.useId();props.set(id,{...p,native:name});return React.createElement('div',{'data-prop-id':id},typeof p.children==='function'?p.children({pressed:false}):p.children);};
  const components=Object.fromEntries(['View','Text','TextInput','ScrollView','Pressable','TouchableOpacity','KeyboardAvoidingView'].map(n=>[n,native(n)]));
@@ -20,7 +20,7 @@ export async function pickupUI({available=true,width=390,hand='right',disk=new M
  const container=document.createElement('div'),root=createRoot(container),settle=fn=>React.act(async()=>{await fn?.();for(let i=0;i<30;i++)await Promise.resolve();});
  const nodes=n=>[n,...n.childNodes.flatMap(nodes)],visible=()=>nodes(container).map(n=>props.get(n.attributes?.['data-prop-id'])).filter(Boolean);
  const get=id=>{const p=visible().find(p=>p.testID===id||p.accessibilityLabel===id);assert.ok(p,'Missing '+id);return p;};
- await settle(()=>root.render(React.createElement(PickupScreen,{client:api,userId:customer.userId,onBack(){calls.back++;},onClose(){calls.close++;}})));
+ await settle(()=>root.render(React.createElement(PickupScreen,{client:api,userId:customer.userId,...screenProps,onBack(){calls.back++;},onClose(){calls.close++;}})));
  const press=async id=>{const p=get(id);assert.ok(!p.disabled,'Disabled '+id);await settle(()=>p.onPress());};
  const input=(id,value)=>settle(()=>get(id).onChangeText(value));
  return{calls,engine,api,disk,get,visible,container,press,input,settle,async open(){await press('pickup-category-'+category);await press('pickup-business-synthetic-shop-synthetic-branch');},async close(){await settle(()=>root.unmount());},setUser(id){identity=id;}};

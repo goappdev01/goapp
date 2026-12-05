@@ -63,14 +63,28 @@ export function PickupScreen({
   onClose,
   client: injected,
   userId: injectedUserId,
+  preview,
+  prepareOnly = false,
+  prepareDraft,
+  validatePreparedDraft,
+  navigationRef,
 }: {
   onBack: () => void;
   onClose: () => void;
   client?: PickupClient;
   userId?: string;
+  preview?: { snapshot: PickupSnapshot };
+  prepareOnly?: boolean;
+  prepareDraft?: (business: PickupBusiness) => PickupDraft;
+  validatePreparedDraft?: (draft: PickupDraft) => void;
+  navigationRef?: React.MutableRefObject<{
+    back: () => void;
+    close: () => void;
+  } | null>;
 }) {
   const insets = useSafeAreaInsets(),
     hand = useContext(GoNavigationHand);
+  const previewDrafts = useRef(new Map<string, PickupDraftEnvelope>());
   const [userId, setUserId] = useState(injectedUserId ?? ""),
     [api, setApi] = useState<PickupClient | undefined>(injected);
   const [snapshot, setSnapshot] = useState(empty),
@@ -116,6 +130,10 @@ export function PickupScreen({
     }
   };
   const reload = async (client = api) => {
+    if (preview) {
+      setSnapshot(preview.snapshot);
+      return;
+    }
     if (!client) return;
     const cap = await client.capabilities();
     setAvailable(cap.version === 1 && cap.available);
@@ -125,6 +143,15 @@ export function PickupScreen({
   };
   useEffect(() => {
     let active = true;
+    if (preview) {
+      setUserId(injectedUserId ?? "preview-user");
+      setSnapshot(preview.snapshot);
+      setAvailable(false);
+      setNotice("");
+      return () => {
+        generation.current++;
+      };
+    }
     void (async () => {
       try {
         const session = injectedUserId
@@ -152,7 +179,7 @@ export function PickupScreen({
       active = false;
       generation.current++;
     };
-  }, [injected, injectedUserId]);
+  }, [injected, injectedUserId, preview]);
   const change = (value: PickupDraft) => {
     if (pending) return;
     setDraft(value);
@@ -163,16 +190,32 @@ export function PickupScreen({
     await guard(async () => {
       const version = ++generation.current;
       setReady(false);
-      const ds = pickupDraftStore(userId, b.id, b.branchId),
-        saved = await ds.load();
+      const memoryKey = b.id + ":" + b.branchId;
+      const ds = preview
+        ? {
+            load: async () => previewDrafts.current.get(memoryKey) ?? null,
+            save: async (envelope: PickupDraftEnvelope) => {
+              previewDrafts.current.set(
+                memoryKey,
+                JSON.parse(JSON.stringify(envelope)),
+              );
+            },
+          }
+        : pickupDraftStore(userId, b.id, b.branchId);
+      const prepared = prepareDraft?.(b);
+      const saved = await ds.load();
       if (generation.current !== version) return;
       store.current = ds;
       setBusiness(b);
       setDraft(
-        saved?.pending ? saved.draft : (repeated ?? saved?.draft ?? fresh(b)),
+        saved?.pending
+          ? saved.draft
+          : (repeated ?? saved?.draft ?? prepared ?? fresh(b)),
       );
       setPending(saved?.pending ?? null);
-      const d = saved?.pending ? saved.draft : (repeated ?? saved?.draft);
+      const d = saved?.pending
+        ? saved.draft
+        : (repeated ?? saved?.draft ?? prepared);
       if (d?.window.startsAt) {
         const format = (v: string, options: Intl.DateTimeFormatOptions) =>
           new Intl.DateTimeFormat("sv-SE", {
@@ -239,13 +282,25 @@ export function PickupScreen({
       pending,
       fields: { day, from, to, budget },
     });
-    setNotice("Borrador guardado en este dispositivo. Aún no se ha enviado.");
+    setNotice(
+      preview
+        ? "Borrador de prueba · No enviado."
+        : "Borrador guardado en este dispositivo. Aún no se ha enviado.",
+    );
   };
   const send = async () => {
+    if (preview || prepareOnly) {
+      setNotice(
+        "El envío real está pendiente de habilitación. No se ha enviado ningún encargo.",
+      );
+      return;
+    }
     if (sendLock.current || !api || !available || !store.current) return;
     sendLock.current = true;
     try {
-      const d = build(),
+      const checked = build();
+      validatePreparedDraft?.(checked);
+      const d = checked,
         operation = pending ?? {
           type: "create" as const,
           requestId: newPickupId(),
@@ -319,6 +374,13 @@ export function PickupScreen({
       onClose();
     });
   };
+  useEffect(() => {
+    if (!navigationRef) return;
+    navigationRef.current = { back, close };
+    return () => {
+      navigationRef.current = null;
+    };
+  });
   const editLine = (index: number, patch: Partial<PickupLine>) => {
     if (!draft || pending) return;
     change({
@@ -420,6 +482,11 @@ export function PickupScreen({
             : "Encarga y recoge en tu comercio"}
         </Text>
       </View>
+      {preview && (
+        <Text testID="pickup-synthetic-banner" style={s.notice}>
+          PRUEBA SINTÉTICA · Comercios ficticios · Sin envío
+        </Text>
+      )}
       {!!error && (
         <Text accessibilityRole="alert" style={s.error}>
           {error}
@@ -562,6 +629,7 @@ export function PickupScreen({
                     />
                     <View style={s.row}>
                       <TextInput
+                        testID={"pickup-line-quantity-" + line.id}
                         accessibilityLabel={"Cantidad " + line.title}
                         editable={!pending}
                         keyboardType="decimal-pad"
@@ -587,6 +655,7 @@ export function PickupScreen({
                       )}
                     </View>
                     <TextInput
+                      testID={"pickup-line-preparation-" + line.id}
                       accessibilityLabel={"Preparación " + line.title}
                       placeholder="Preparación (opcional)"
                       placeholderTextColor="#94A3B8"
@@ -677,6 +746,7 @@ export function PickupScreen({
                     .join(" · ")}
                 </Text>
                 <TextInput
+                  testID="pickup-date"
                   accessibilityLabel="Fecha de recogida"
                   placeholder="AAAA-MM-DD"
                   placeholderTextColor="#94A3B8"
@@ -686,6 +756,7 @@ export function PickupScreen({
                 />
                 <View style={s.row}>
                   <TextInput
+                    testID="pickup-window-from"
                     accessibilityLabel="Desde"
                     placeholder="Desde HH:MM"
                     placeholderTextColor="#94A3B8"
@@ -694,6 +765,7 @@ export function PickupScreen({
                     onChangeText={setFrom}
                   />
                   <TextInput
+                    testID="pickup-window-to"
                     accessibilityLabel="Hasta"
                     placeholder="Hasta HH:MM"
                     placeholderTextColor="#94A3B8"
@@ -704,6 +776,7 @@ export function PickupScreen({
                 </View>
                 {label("Presupuesto máximo (opcional)")}
                 <TextInput
+                  testID="pickup-budget"
                   accessibilityLabel="Presupuesto máximo en euros"
                   placeholder="Sin límite indicado"
                   placeholderTextColor="#94A3B8"
@@ -714,6 +787,7 @@ export function PickupScreen({
                 />
                 {label("Observaciones")}
                 <TextInput
+                  testID="pickup-notes"
                   accessibilityLabel="Observaciones"
                   multiline
                   style={s.input}
@@ -754,16 +828,30 @@ export function PickupScreen({
         {business && draft
           ? review
             ? button(
-                pending ? "Reintentar envío" : "Confirmar encargo",
-                () => guard(send),
+                prepareOnly || preview
+                  ? "Terminar revisión"
+                  : pending
+                    ? "Reintentar envío"
+                    : "Confirmar encargo",
+                () =>
+                  guard(async () => {
+                    if (prepareOnly || preview) {
+                      const checked = build();
+                      validatePreparedDraft?.(checked);
+                      setNotice(
+                        "Revisión completada. No se ha enviado ningún encargo. El envío real está pendiente de Nelson.",
+                      );
+                    } else await send();
+                  }),
                 "pickup-confirm",
-                !available,
+                !available && !prepareOnly && !preview,
               )
             : button(
                 "Revisar encargo",
                 () =>
                   guard(async () => {
                     const next = build();
+                    validatePreparedDraft?.(next);
                     setDraft(next);
                     await store.current?.save({
                       version: 1,

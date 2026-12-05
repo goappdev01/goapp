@@ -14,7 +14,7 @@ Las medidas directamente compatibles reutilizan el validador del contrato de rec
 
 ## Límites deliberados
 
-La interfaz orbital y navegación aprobadas de Compras no se modifican. #934 y el comparador conservan sus ramas; su aceptación física no se sustituye por estos tests. Este adaptador es una función operativa local con pruebas, **todavía no un botón de usuario conectado**.
+La interfaz orbital y navegación aprobadas de Compras no se modifican. #934 y el comparador conservan sus ramas; su aceptación física no se sustituye por estos tests. La orden posterior de conexión añade el botón **ENCARGAR PARA RECOGER** dentro de la lista activa. Usa el mismo formulario de #935 y este adaptador; la revisión es operativa. El envío central sigue pendiente y no se simula.
 
 Pendientes: revisión de contrato común de #935/#932; adaptador y RLS de Nelson; integración UI de #934 tras su aceptación; ofertas publicadas, stock confirmado, sucursales y permisos; mapas interiores y enlaces reales; consentimiento/operaciones GO IA comunes, avisos y calendario autenticados. No se inventan tiendas, precios, coordenadas, disponibilidad ni conexiones. No ejecutar SQL por este documento.
 
@@ -24,3 +24,8 @@ Desde el móvil: node --experimental-strip-types --test tests/shopping-pickup.te
 Se ejecuta la implementación TypeScript real con listas y comercios sintéticos, sin transportes reales. Comprueba minimización, revisión de medidas, identidad, revisiones concurrentes, ofertas cruzadas, no mutación y ausencia de envío automático.
 
 Sin cambios en BD, producción, MAIN, despliegues, pagos, inferencias, pilotos, PC1/PC3, GO Espacios ni los tres Metros. No habilitar un encargo real hasta verificar la persistencia central y la comprobación física correspondiente. La fábrica permanece parada.
+
+
+## Conexión física autorizada posteriormente
+
+El propietario autoriza el recorrido con datos sintéticos en 8089. Guía: GO_SHOPPING_PICKUP_PREVIEW_936_20261205.md. La rama incorpora por merge no destructivo b6a588dd7fcde5ce69fb857f43e4b83e8ee4ad35 de #934 para conservar su interfaz, navegación, favoritos y funciones. No modifica sus órbitas. Solo 8089 se actualizará al avance publicado, sin merge a desarrollo. Los comercios y productos de prueba están identificados, en memoria y disponibles únicamente mediante la opción de ensayo DEV; no representan disponibilidad, recepción ni pedidos reales.
