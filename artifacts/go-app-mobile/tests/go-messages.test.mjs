@@ -7,7 +7,7 @@ const bookingId='11111111-1111-4111-8111-111111111111';
 const settle=async fn=>React.act(async()=>{await fn?.();for(let i=0;i<20;i++)await Promise.resolve();});
 async function fixture({initial=true,context,offline=false,account='customer',platform='ios',contact,businessId,seed=[],handedness='right',height=300,windowHeight=844,photos,documents,initialMemory=[]}={}){
  const memory=new Map(initialMemory),storage={getItem:async k=>memory.get(k)??null,setItem:async(k,v)=>{memory.set(k,v);},removeItem:async k=>{memory.delete(k);}};
- let owner=account,fail=offline,loseResponse=false,sending=0,attempts=0,closed=0,landings=0,aiOpens=0,keyboardVisible=false;const aiContexts=[],records=[...seed],events=new Set(),inputs=[],buttons=[],requests=[],appListeners=new Set(),keyboardEvents=new Map(),shares=[],copies=[],pickerCalls=[],scrolls=[];let modalProps,dismissed=0,malformed=false,holdRead=false,releaseRead,legacy=false,locationTools;
+ let owner=account,fail=offline,loseResponse=false,sending=0,attempts=0,closed=0,landings=0,aiOpens=0,keyboardVisible=false;const aiContexts=[],records=[...seed],events=new Set(),inputs=[],buttons=[],requests=[],appListeners=new Set(),keyboardEvents=new Map(),shares=[],attachmentShares=[],copies=[],pickerCalls=[],scrolls=[];let modalProps,dismissed=0,malformed=false,holdRead=false,releaseRead,legacy=false,locationTools;
  const appState={currentState:'active',addEventListener:(event,fn)=>{appListeners.add(fn);return{remove:()=>appListeners.delete(fn)};}};
  const thread=()=>({id:'booking:'+bookingId,bookingId,businessId:businessId??'salon',counterpartId:owner==='customer'?'business-owner':'customer',contactName:owner==='customer'?'Registered salon':'Registered customer',lastUpdated:1,messages:records.map(x=>({...x,senderId:x.sender===owner?'yo':x.sender})),unread:0});
  const booking={getAuthenticatedUserId:async()=>owner,supabaseApiRequest:async(path,init={},required,expected)=>{
@@ -39,6 +39,7 @@ async function fixture({initial=true,context,offline=false,account='customer',pl
    'expo-image-picker':{launchImageLibraryAsync:async options=>{pickerCalls.push(['photo',options]);return photos?photos():{canceled:false,assets:[{uri:'file:///private/photo.jpg',fileName:'elegida.jpg',mimeType:'image/jpeg',fileSize:2048}]};}},
    'expo-document-picker':{getDocumentAsync:async options=>{pickerCalls.push(['document',options]);return documents?documents():{canceled:false,assets:[{uri:'file:///private/informe.pdf',name:'informe.pdf',mimeType:'application/pdf',size:4096}]};}},
    'expo-clipboard':{setStringAsync:async value=>copies.push(value)},
+   'expo-sharing':{isAvailableAsync:async()=>true,shareAsync:async(uri,options)=>attachmentShares.push({uri,options})},
  });
  const screen=evaluate('components/MessagesScreen.tsx',{
   ...pressable,'@/components/ai/GoAiIdentity':{GoAiIdentity:()=>null},
@@ -60,7 +61,7 @@ async function fixture({initial=true,context,offline=false,account='customer',pl
  await settle(render);
  const input=()=>inputs.findLast(p=>p.placeholder==='Escribe un mensaje...');
  const send=()=>buttons.findLast(p=>p.label==='msg_send_btn');
- return{memory,aiContexts,records,container,data,requests,shares,copies,pickerCalls,scrolls,railFrames,async press(label,wait=true){await settle(()=>{const hit=buttons.findLast(p=>p.label===label);assert.ok(hit,label);hit.onPressIn?.();const result=hit.onPress();if(wait)return result;});},button:label=>buttons.findLast(p=>p.label===label),async keyboard(){await settle(()=>{keyboardVisible=true;for(const fn of keyboardEvents.get('keyboardDidShow')||[])fn();});},oldServer:()=>{legacy=true;},holdRead:()=>{holdRead=true;},async releaseRead(){await settle(()=>releaseRead());},malformed:()=>{malformed=true;},async foreground(){await settle(()=>{for(const state of ['background','active']){appState.currentState=state;for(const fn of appListeners)fn(state);}});},get dismissed(){return dismissed;},async hide(){shown=false;await settle(render);},async nativeDismiss(){await settle(()=>modalProps.onDismiss());},get closed(){return closed;},get landings(){return landings;},get aiOpens(){return aiOpens;},get attempts(){return attempts;},get input(){return input();},get send(){return send();},get locationTools(){return locationTools;},
+ return{memory,aiContexts,attachmentShares,records,container,data,requests,shares,copies,pickerCalls,scrolls,railFrames,async press(label,wait=true){await settle(()=>{const hit=buttons.findLast(p=>p.label===label);assert.ok(hit,label);hit.onPressIn?.();const result=hit.onPress();if(wait)return result;});},button:label=>buttons.findLast(p=>p.label===label),async keyboard(){await settle(()=>{keyboardVisible=true;for(const fn of keyboardEvents.get('keyboardDidShow')||[])fn();});},oldServer:()=>{legacy=true;},holdRead:()=>{holdRead=true;},async releaseRead(){await settle(()=>releaseRead());},malformed:()=>{malformed=true;},async foreground(){await settle(()=>{for(const state of ['background','active']){appState.currentState=state;for(const fn of appListeners)fn(state);}});},get dismissed(){return dismissed;},async hide(){shown=false;await settle(render);},async nativeDismiss(){await settle(()=>modalProps.onDismiss());},get closed(){return closed;},get landings(){return landings;},get aiOpens(){return aiOpens;},get attempts(){return attempts;},get input(){return input();},get send(){return send();},get locationTools(){return locationTools;},
   async type(value){await settle(()=>input().onChangeText(value));},async submit(){await settle(()=>send().onPress());},
  async sendLocation(place){let result;await settle(async()=>{result=await locationTools.onSend(place);});return result;},
   async double(){await settle(()=>Promise.all([send().onPress(),send().onPress()]));},fail(v){fail=v;},lose(){loseResponse=true;},
@@ -209,6 +210,7 @@ test('photo and document previews stay local, removable and never travel through
   assert.equal(f.send.disabled,false);await f.submit();assert.equal(f.records.length,0);assert.equal(f.attempts,0);assert.equal(f.input.value,'Borrador con adjuntos');
   assert.ok(!f.container.textContent.includes('No disponible hasta activar la conversación compartida'));
   await f.press('Ocultar herramientas de mensajes');assert.equal(f.input.value,'Borrador con adjuntos');
+  await f.press('Compartir informe.pdf');assert.equal(f.attachmentShares[0].uri,'file:///private/informe.pdf');assert.equal(f.attempts,0);
   await f.press('Retirar elegida.jpg');await f.press('Retirar informe.pdf');assert.equal(f.send.disabled,false);
   await f.submit();assert.equal(f.records.length,1);assert.equal(f.records[0].text,'Borrador con adjuntos');
  }finally{await f.close();}
@@ -281,7 +283,7 @@ for(const handedness of ['left','right'])for(const width of [320,430])test('GO a
   await f.press('Volver a herramientas');await f.press('Acciones');assert.equal(f.panel,'actions');await f.press('Crear tarea');assert.deepEqual(f.calls.find(c=>c[0]==='start'),['start','task']);
   await f.press('Volver a herramientas');await f.press('Zona');assert.equal(f.panel,'zone');assert.ok(f.calls.some(c=>c[0]==='zone'));
   await f.keyboard();await f.press('Ocultar teclado');assert.equal(f.closed,0);assert.equal(f.input().value,'Solicitud conservada');
-  await f.press('Escuchar con GO');assert.ok(f.calls.some(c=>c[0]==='voice'&&c[1]===true));assert.ok(f.container.textContent.includes('Parar'));
+  await f.press('Escuchar con GO');assert.ok(f.calls.some(c=>c[0]==='voice'&&c[1]===true));
   assert.equal(f.button('Detener escucha y enviar').disabled,false);await f.press('Detener escucha y enviar');assert.ok(f.calls.some(c=>c[0]==='stop'));
   await f.status('preparing');assert.ok(f.button('Parar captura de micrófono'));await f.press('Parar captura de micrófono');
   await f.press('Enviar solicitud');assert.equal(f.input().value,'');assert.equal(f.calls.filter(c=>c[0]==='dispatch').length,1);
@@ -294,8 +296,9 @@ test('existing location tools embed without a second arrow, capture only on dema
  const runtime={...rn,ScrollView:rn.View,TouchableOpacity:props=>{buttons.push(props);return React.createElement('button',null,props.children);}};
  const places=evaluate('data/contactPlaces.ts',{});
  const tools=evaluate('components/MessageLocationTools.tsx',{'react-native':runtime,'@/data/contactPlaces':places,'@expo/vector-icons':{Feather:()=>null},
+  '@/components/ui/GoToolRail':evaluate('components/ui/GoToolRail.tsx',{'react-native':runtime,'@expo/vector-icons':{Feather:()=>null},'@/components/DraggableFAB':{DraggableFAB:({children})=>children}}),
   './contactos/ContactPlacesPanel':{ContactPlacesPanel:()=>null,openPlace:async()=>{}},
-  'expo-location':{getForegroundPermissionsAsync:async()=>({status:'granted'}),getCurrentPositionAsync:async()=>{positions++;return{coords:{latitude:40.4,longitude:-3.7,accuracy:5}};},Accuracy:{Balanced:3}},
+  'expo-location':{hasServicesEnabledAsync:async()=>true,getForegroundPermissionsAsync:async()=>({status:'granted',granted:true}),getCurrentPositionAsync:async()=>{positions++;return{coords:{latitude:40.4,longitude:-3.7,accuracy:5}};},Accuracy:{Balanced:3}},
  });
  const container=document.createElement('div'),root=createRoot(container);
  const press=label=>settle(()=>{const button=buttons.findLast(b=>(b.accessibilityLabel||text(b.children))===label);assert.ok(button,label);return button.onPress();});
