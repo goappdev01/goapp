@@ -2125,7 +2125,7 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional, onRevealFi
           config, plan: config.businessId ? await loadFloorPlan(config.businessId) : null,
           bookings: isCloudId(config.businessId) ? await getLiveBusinessBookings(config.businessId!, who!.userId) : [], reservations: [],
         };
-        if (!demo && data.plan) data.reservations = await loadReservations(data.plan.id) as typeof data.reservations;
+        if (!demo && data.plan) data.reservations = await loadReservations(data.plan.id, config.businessId) as typeof data.reservations;
         return businessDemoGroupReservationState(data, id);
       };
       const linked = await inspect();

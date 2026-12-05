@@ -34,7 +34,7 @@ const viewPolicy=pure('data/goViewPolicy.ts');
 const ownerView=(view='BUSINESS',owner=true,allowed=true)=>{const resolved=viewPolicy.resolveGoView(view,owner,allowed,true);return{view:resolved,isOwner:owner,isAdminView:viewPolicy.isAuthorizedAdminView(resolved,allowed),isBusinessPreview:viewPolicy.isOwnerBusinessPreview(resolved,owner)};};
 const initial={businessName:'',address:'',cartaUrl:'',sectorId:null,subId:null,plantillaItems:[],activeDays:[],openFrom:'09:00',openTo:'18:00',daySchedules:{},services:[],paymentPolicy:0,approvalPolicy:0,cancelPolicy:0,bookingEnabled:false,completedSteps:[],paymentMethod:null,isBusinessActive:false,staffSchedules:{}};
 let sequence=0;
-async function fixture({delaySpaces=false,adminAllowed=true,ownerRole=true,checking=false,view='BUSINESS',serverBookings=false}={}){
+async function fixture({privateModel=false,delaySpaces=false,adminAllowed=true,ownerRole=true,checking=false,view='BUSINESS',serverBookings=false}={}){
  const owner='11111111-1111-4111-8111-'+String(++sequence).padStart(12,'0'),memory=new Map(),storage={getItem:async key=>memory.get(key)??null,setItem:async(key,value)=>memory.set(key,value)};
  const auth={userId:owner,allowed:true,isOwner:adminAllowed&&ownerRole,checking};const goView=ownerView(view,auth.isOwner,adminAllowed);let currentDemo;
  const makeBusiness=async(companyId)=>{
@@ -61,12 +61,12 @@ async function fixture({delaySpaces=false,adminAllowed=true,ownerRole=true,check
  const pressable=compile('components/ui/GoPressable.tsx',{'react-native':native,'./goPressAction':actionApi});
  const contractUi=compile('components/booking/RealisticContractSection.tsx',{'react-native':native,'../ui/GoPressable':pressable,'../espacios/commercialDemo':commercial,'../../data/realisticBookingContract':pure('data/realisticBookingContract.ts')});
  const hand=React.createContext('right');
- const gateway={loadPrivateCaptureSpaces:async()=>{network++;if(spacesGate)await spacesGate;return [{id:'old-private',name:'Old private space'}];},loadSpaceReconstructionJobs:async()=>[],openSpaceReconstructionModel:async()=>{throw Error('No private file fixture configured');}};
+ const gateway={loadPrivateCaptureSpaces:async()=>{network++;if(spacesGate)await spacesGate;return [{id:'old-private',name:'Old private space'}];},loadSpaceReconstructionJobs:async()=>privateModel?[{id:'private-job',created_at:'2026-12-05T10:00:00Z',state:'review',result_media_id:'private-file'}]:[],openSpaceReconstructionModel:async()=>{if(!privateModel)throw Error('No private file fixture configured');return{spaceId:'old-private',jobId:'private-job',versionId:'private-version',modelUrl:'https://synthetic.invalid/private.glb'};}};
  const imports={'react-native':native,'@react-native-async-storage/async-storage':{default:storage,__esModule:true},'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:44,bottom:20})},
   '@/components/ui/GoPressable':pressable,'@/components/ui/GoScreenModal':{GoScreenModal:({children})=>React.createElement(native.View,null,children)},
   '@/components/ui/GoNavigationFloating':{GoNavigationFloating:({children})=>React.createElement(native.View,null,children)},'@/components/ui/GoNavigationHand':{GoNavigationHand:hand},
   '@/components/ui/GoCloseButton':{GoCloseButton:props=>React.createElement(pressable.GoPressable,props)},'@/contexts/GoAdminAccessContext':{useAdminAccess:()=>auth},'@/contexts/GoViewContext':{useGoView:()=>goView},
-  '@/contexts/GoBusinessConfigContext':{useBusinessConfig:()=>({demo:currentDemo,config:currentDemo.getSnapshot().config})},'@/data/demoBookingRepository':repositoryApi,'@/data/realisticBookingAdapter':adapterApi,
+  '@/contexts/GoBusinessConfigContext':{useBusinessConfig:()=>({demo:auth.allowed?currentDemo:undefined,config:auth.allowed?currentDemo.getSnapshot().config:initial})},'@/data/demoBookingRepository':repositoryApi,'@/data/realisticBookingAdapter':adapterApi,
   '@/data/realisticBookingStore':storeApi,'@/data/realisticBookingContract':pure('data/realisticBookingContract.ts'),'@/components/espacios/goSpaceGateway':gateway,'@/components/espacios/SpaceCapturePanel':{SpaceCapturePanel:props=>{views.set('capture',props);return React.createElement(native.View,null);}},
   './PlanoEmpresaScreen':{PlanoEmpresaScreen:props=>{planProps=props;return React.createElement(native.View,null,'Plano de prueba');}},
   '@/data/realisticBookingDevFixture':{realisticBookingDevSourceUrl:()=> 'data:model/gltf-binary;base64,SYNTHETIC'},
@@ -179,4 +179,18 @@ test('the existing plan step remains among eight persisted steps and opens both 
   await settle(()=>buttons.get('business-open-floor-editor').onPress());assert.equal(opened,1);
   await settle(()=>buttons.get('business-open-realistic-3d').onPress());assert.equal(realistic,1);
  }finally{await settle(()=>root.unmount());}
+});
+
+test('a private owner-library model is not assigned to a business without explicit confirmation',async()=>{
+ const f=await fixture({privateModel:true});try{
+  await f.tap('Modelos');await f.tap('Capturas privadas existentes');await f.tap('Old private space');
+  await f.tap('Vincular modelo conservado');let consent=f.alerts.at(-1);assert.match(consent.message,/Establecimiento ficticio a/);
+  await settle(()=>consent.buttons.find(b=>b.text==='Cancelar').onPress());
+  let records=[...f.memory.values()].map(v=>{try{return JSON.parse(v);}catch{return null;}}).filter(v=>v?.schemaVersion===1&&v?.environment==='development');
+  assert.ok(records.every(v=>v.versions.length===0));
+  await f.tap('Vincular modelo conservado');consent=f.alerts.at(-1);
+  await settle(()=>consent.buttons.find(b=>b.text==='Vincular').onPress());
+  records=[...f.memory.values()].map(v=>{try{return JSON.parse(v);}catch{return null;}}).filter(v=>v?.schemaVersion===1&&v?.environment==='development');
+  const linked=records.find(v=>v.versions.length);assert.equal(linked.scope.businessId,f.demo.businessId);assert.equal(linked.versions[0].versionId,'private-version');
+ }finally{await f.close();}
 });

@@ -12,7 +12,7 @@ export const realisticBookingStorageKey = (scope: RealisticBookingScope): string
 /** Isolated local DEV document. Permission is injected from live identity, never from persisted flags. */
 export function createRealisticBookingStore(options: {
   scope: RealisticBookingScope; storage: RealisticBookingStorage; canUse: () => boolean;
-  isAdmin: () => boolean; now?: () => string;
+  isAdmin: () => boolean; now?: () => string; resourceIds?: () => readonly string[];
 }) {
   const scope = { ...options.scope }, key = realisticBookingStorageKey(scope);
   let snapshot = emptyRealisticBookingDocument(scope);
@@ -67,6 +67,8 @@ export function createRealisticBookingStore(options: {
       const model = next.versions.find(v => v.versionId === versionId);
       if (!model || model.state === "retirado") throw new Error("Selecciona una versión que pueda revisarse.");
       if (new Set(bindings.map(b => b.resourceId)).size !== bindings.length) throw new Error("Un recurso solo puede tener un punto por versión.");
+      const resources = options.resourceIds?.();
+      if (resources && bindings.some(b => !resources.includes(b.resourceId))) throw new Error("El recurso no pertenece al plano actual de esta empresa.");
       for (const binding of bindings) { const error = validateRealisticBinding(binding, model); if (error) throw new Error(error); }
       for (const binding of bindings) next.bindings = [...next.bindings.filter(b => b.modelVersionId !== versionId || b.resourceId !== binding.resourceId), copy(binding)];
       // An anchor edit revokes only this version's DEV publication, preserving older versions and anchors.
@@ -74,7 +76,7 @@ export function createRealisticBookingStore(options: {
       if (next.activeVersionId === versionId) next.activeVersionId = null;
     }),
     publishVersion: (versionId: string, input: { authorized: boolean; resourceIds: string[] }, expectedRevision: number) => change(expectedRevision, next => {
-      const error = canPublishRealisticVersion(next, versionId, input.resourceIds, input.authorized); if (error) throw new Error(error);
+      const error = canPublishRealisticVersion(next, versionId, options.resourceIds?.() ?? input.resourceIds, input.authorized); if (error) throw new Error(error);
       const model = next.versions.find(v => v.versionId === versionId)!;
       model.authorized = true; model.state = "publicado_dev"; next.activeVersionId = versionId;
     }),

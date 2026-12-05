@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
 import { loginApiBase } from "@/lib/loginResponse";
-import { readAuthSession, fetchWithAuth, AuthSessionRequiredError, type AuthSession } from "@/lib/authSession";
+import { readAuthSession, fetchWithAuth, captureAuthIdentity, isAuthIdentityCurrent, AuthSessionRequiredError, type AuthSession } from "@/lib/authSession";
 import { expandSearchTerms, normalize } from "./goSearchAliases";
 import type { ServiceTiming, BookingGapPolicy } from "./serviceTiming";
 import type { BookingTimeline } from "./bookingTimeline";
@@ -58,7 +58,7 @@ export function getBookingDesignSelections(booking: { designSelections?: unknown
 // A request hint only: the server independently verifies live ADMIN membership.
 // Never persisted, and never forwarded for a different authenticated identity.
 let internalBookingIdentity: string | null = null;
-export function setInternalBookingContext(userId: string | null): void { internalBookingIdentity = userId; }
+export function setInternalBookingContext(userId: string | null): void { if (userId === null || userId !== internalBookingIdentity) parents.clear(); internalBookingIdentity = userId; }
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -401,7 +401,15 @@ export async function supabaseApiRequest<T>(path: string, init: RequestInit = {}
   const session = publicRead && !internalBookingIdentity ? null : await getStoredSession();
   if (expectedUserId && session?.user?.id !== expectedUserId) throw new BookingAuthenticationError();
   const publicCatalogue = publicRead && (!session || session.user.id !== internalBookingIdentity);
-  const run = () => performSupabaseRequest<T>(path, init, requireToken, session, publicCatalogue);
+  const identity = !publicCatalogue && session ? await captureAuthIdentity() : null;
+  if (session && !publicCatalogue && (!identity || identity.userId !== session.user.id)) throw new BookingAuthenticationError();
+  const run = async () => {
+    if (identity && !await isAuthIdentityCurrent(identity)) throw new BookingAuthenticationError();
+    const result = await performSupabaseRequest<T>(path, init, requireToken, session, publicCatalogue);
+    // fetchWithAuth checks headers; the body may finish after a logout/account switch.
+    if (identity && !await isAuthIdentityCurrent(identity)) throw new BookingAuthenticationError();
+    return result;
+  };
   if (path.startsWith("/supabase/manage") && init.method && init.method !== "GET") {
     const result = managementWrites.then(run, run);
     managementWrites = result.catch(() => undefined);
@@ -721,14 +729,17 @@ function windowBody(w: Omit<AvailabilityWindow, "id">) {
 }
 export async function getOwnedBookableItems(businessId: string, expectedUserId?: string): Promise<BookableItem[]> {
   const rows = await supabaseApiRequest<RemoteService[]>(`${management}/businesses/${businessId}/services`, {}, true, expectedUserId);
+  if (!Array.isArray(rows) || rows.some(row => !row || row.business_id !== businessId)) throw new BookingApiError("La información recibida no corresponde a esta empresa.", 502);
   return remember(rows.filter(row => !row.ui_metadata?.archived).map(mapRemoteService));
 }
 export async function getOwnedStaff(businessId: string, expectedUserId?: string): Promise<Staff[]> {
   const rows = await supabaseApiRequest<RemoteStaff[]>(`${management}/businesses/${businessId}/staff`, {}, true, expectedUserId);
+  if (!Array.isArray(rows) || rows.some(row => !row || row.business_id !== businessId)) throw new BookingApiError("La información recibida no corresponde a esta empresa.", 502);
   return remember(rows.filter(row => !row.ui_metadata?.archived).map(mapStaff));
 }
 export async function getOwnedAvailabilityWindows(businessId: string, expectedUserId?: string): Promise<AvailabilityWindow[]> {
   const rows = await supabaseApiRequest<RemoteWindow[]>(`${management}/businesses/${businessId}/availability`, {}, true, expectedUserId);
+  if (!Array.isArray(rows) || rows.some(row => !row || row.business_id !== businessId)) throw new BookingApiError("La información recibida no corresponde a esta empresa.", 502);
   return remember(rows.filter(row => !row.ui_metadata?.archived).map(mapWindow));
 }
 async function deactivateRemote(resource: string, id: string, businessId?: string): Promise<void> {
