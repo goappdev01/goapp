@@ -14506,6 +14506,10 @@ function HomeScreenContent() {
         if (!await adminAccess.refresh() || !await isAuthIdentityCurrent(identity)) return false;
         switch (review.destination) {
           case "landing": goDirectlyToLanding(); return true;
+          case "shopping":
+            // Reuse the current ADMIN native presenter through GoScreenHost.
+            adminModuleReturnRef.current = { destination: review.destination, userId, entered: false };
+            setAdminModulesLandingReturn(true); openLandingShopping(); return true;
           case "messages": setMessagesOpen(true); break;
           case "central-ai": openAi(false); break;
           case "sports-demo": setSportsEventsOpen(true); break;
@@ -14523,8 +14527,8 @@ function HomeScreenContent() {
   useEffect(() => {
     const entry = adminModuleReturnRef.current;
     if (!entry) return;
-    if (entry.userId !== adminAccess.userId || (!adminAccess.allowed && !adminAccess.checking)) { adminModuleReturnRef.current = null; return; }
-    const open = entry.destination === "messages" ? messagesOpen : entry.destination === "central-ai" ? goChatOpen
+    if (entry.userId !== adminAccess.userId || (!adminAccess.allowed && !adminAccess.checking)) { if (entry.destination === "shopping") setNotesOpen(false); adminModuleReturnRef.current = null; return; }
+    const open = entry.destination === "shopping" ? notesOpen : entry.destination === "messages" ? messagesOpen : entry.destination === "central-ai" ? goChatOpen
       : entry.destination === "sports-demo" ? sportsEventsOpen : entry.destination === "humanity" ? humanityOpen
       : entry.destination === "routes" ? rutasMode : entry.destination === "support" ? supportAdminOpen : empresaOpen;
     if (open) { entry.entered=true; return; }
@@ -14534,7 +14538,7 @@ function HomeScreenContent() {
     adminModuleReturnRef.current = null;
     if (entry.destination === "reservas-demo") void handleSelectOwnerView("ADMIN");
     else if (goView.isAdminView && adminAccess.allowed) setAdminDashOpen(true);
-  }, [messagesOpen, goChatOpen, sportsEventsOpen, humanityOpen, rutasMode, supportAdminOpen, empresaOpen, adminAccess.userId, adminAccess.allowed, adminAccess.checking, goView.view, goView.loaded]);
+  }, [notesOpen, messagesOpen, goChatOpen, sportsEventsOpen, humanityOpen, rutasMode, supportAdminOpen, empresaOpen, adminAccess.userId, adminAccess.allowed, adminAccess.checking, goView.view, goView.loaded]);
   if (!authBootstrapComplete || !modeLoaded) {
     return (
       <View style={{ flex: 1, backgroundColor: "#F7F6F2", alignItems: "center", justifyContent: "center" }}>
@@ -20324,6 +20328,7 @@ function HomeScreenContent() {
         visible={adminDashOpen}
         initialBusinessModules={adminModulesLandingReturn}
         onOpenModule={openAdminBusinessModule}
+        moduleOverlay={adminDashOpen && adminModuleReturnRef.current?.destination === "shopping" ? renderUnifiedNoteEditor() : null}
         onClose={() => setAdminDashOpen(false)}
         onOpenContext={goView.isOwner ? openOwnerContextSelector : undefined}
         onOpenTools={() => { setAdminDashOpen(false); handleOpenOptions(); }}
@@ -21993,7 +21998,7 @@ function HomeScreenContent() {
         </View>
       </BottomSheet>
 
-      {!calOpen && !listOpen && renderUnifiedNoteEditor()}
+      {!calOpen && !listOpen && !(adminDashOpen && adminModuleReturnRef.current?.destination === "shopping") && renderUnifiedNoteEditor()}
 
       {/* LISTADO GLOBAL — vista de todos los GO */}
       <BottomSheet

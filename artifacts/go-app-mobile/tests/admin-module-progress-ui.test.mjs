@@ -5,10 +5,10 @@ const require=createRequire(import.meta.url),h=require('./helpers/react-lifecycl
 const {React,createRoot,document,evaluate}=h;
 const row=(key,percent=null)=>({module_key:key,assessment:{...contract.initialAdminModuleAssessment(key),percent,basis:percent===null?'pending':'estimated'},revision:0,updated_at:'2026-11-28T18:00:00Z',updated_by:null});
 const walk=n=>[n,...(n.childNodes??[]).flatMap(walk)];
-async function fixture({allowed=true,owner=true,request,lang='es'}={}){
+async function fixture({allowed=true,owner=true,request,lang='es',canOpen=k=>k==='the_go',onOpen}={}){
  let identity={allowed,userId:'11111111-1111-4111-8111-111111111111',level:owner?'owner':'technical',permissions:['admin.access'],checking:false,unavailable:false},calls=[],opened=[],infos=[],dismissed=0,back=null;
- const native=name=>({children,...props})=>React.createElement('div',{ref:node=>{if(node)node.nativeProps={...props,name};}},children);
- const rn=Object.fromEntries(['View','Text','ScrollView','TouchableOpacity','TextInput','ActivityIndicator'].map(name=>[name,native(name)]));rn.Keyboard={dismiss:()=>dismissed++};
+ const native=name=>({children,...props})=>React.createElement('div',{ref:node=>{if(node)node.nativeProps={...props,name,style:typeof props.style==='function'?Object.assign({},...props.style({pressed:false}).filter(Boolean)):props.style};}},typeof children==='function'?children({pressed:false}):children);
+ const rn=Object.fromEntries(['View','Text','ScrollView','TouchableOpacity','TextInput','ActivityIndicator','Pressable'].map(name=>[name,native(name)]));rn.Keyboard={dismiss:()=>dismissed++};rn.StyleSheet={create:x=>x};rn.Alert={alert(){}};
  const requestMock=async(...args)=>{calls.push(args);return request?request(...args):args[3]?{history:[]}:{records:[row('reservas',7),row('the_go',50),row('alarmas',100)]};};
  const imports={'react-native':rn,'@workspace/api-zod':contract,'@/data/adminModuleProgress':{adminModuleProgressRequest:requestMock},'@/contexts/GoAdminAccessContext':{useAdminAccess:()=>identity},'@/contexts/GoViewContext':{useGoView:()=>({isAdminView:true})},'@/contexts/LanguageContext':{useLanguage:()=>({lang})},'react-native-safe-area-context':{useSafeAreaInsets:()=>({bottom:34})},'@expo/vector-icons':{Feather:()=>null}};
  imports['./AdminModulesFrame']={AdminModuleScrollEndPaddingContext:React.createContext(178)};
@@ -16,10 +16,11 @@ async function fixture({allowed=true,owner=true,request,lang='es'}={}){
  imports['./adminProgressGeometry']=evaluate('components/empresa/adminProgressGeometry.ts',imports);
  imports['react-native-svg']={__esModule:true,default:native('Svg'),Circle:native('Circle'),Path:native('Path')};
  imports['./AdminProgressOutline']=evaluate('components/empresa/AdminProgressOutline.tsx',imports);
+ imports['@/components/ui/GoPressable']=evaluate('components/ui/GoPressable.tsx',{'react-native':rn,'./goPressAction':evaluate('components/ui/goPressAction.ts')});
  const {AdminBusinessModulesPanel}=evaluate('components/empresa/AdminBusinessModulesPanel.tsx',imports);
  const container=document.createElement('div'),root=createRoot(container);
  const onBackChange=value=>{back=value;};
- const render=()=>root.render(React.createElement(AdminBusinessModulesPanel,{modules:contract.ADMIN_BUSINESS_MODULES,onInfo:v=>infos.push(v),onOpen:k=>opened.push(k),canOpen:k=>k==='the_go',onBackChange}));
+ const render=()=>root.render(React.createElement(AdminBusinessModulesPanel,{modules:contract.ADMIN_BUSINESS_MODULES,onInfo:v=>infos.push(v),onOpen:k=>{opened.push(k);return onOpen?.(k);},canOpen,onBackChange}));
  await React.act(async()=>render());
  const all=()=>walk(container).filter(node=>node.nativeProps),byId=id=>all().find(node=>node.nativeProps.testID===id),button=(label,within=container)=>walk(within).find(node=>node.nativeProps?.name==='TouchableOpacity'&&node.textContent===label);
  const press=async node=>{assert.ok(node);assert.ok(!node.nativeProps.disabled);await React.act(async()=>node.nativeProps.onPress());};
@@ -29,7 +30,7 @@ test('rendered panel places readable legend first, sorts all modules globally an
  const f=await fixture();try{
   const root=f.byId('admin-business-modules');assert.equal(root.firstChild.nativeProps.testID,'admin-module-state-legend');
   const cards=f.all().filter(node=>node.nativeProps.testID?.startsWith('admin-module-card-'));
-  assert.equal(cards.length,24);assert.deepEqual(cards.slice(0,3).map(node=>node.nativeProps.testID),['admin-module-card-alarmas','admin-module-card-the_go','admin-module-card-reservas']);
+  assert.equal(cards.length,contract.ADMIN_BUSINESS_MODULES.length);assert.deepEqual(cards.slice(0,3).map(node=>node.nativeProps.testID),['admin-module-card-alarmas','admin-module-card-the_go','admin-module-card-reservas']);
   assert.match(cards[0].textContent,/Dependencia crítica/);assert.doesNotMatch(f.container.textContent,/DEMO no equivale|Etiqueta anterior|Fuente localizada|Revisión inicial|Criterios y evidencias/);
   assert.match(cards.at(-1).textContent,/Por evaluar/);
   await f.press(f.byId('admin-module-open-the_go'));assert.deepEqual(f.opened,['the_go']);
@@ -73,14 +74,14 @@ test('read-only administrator can inspect history but cannot edit progress or sa
  }finally{await f.close();}
 });
 
-test('all 24 compact cards preserve full descriptions, notes, sources and submodule information in their secondary details, in both languages',async()=>{
+test('all compact cards preserve full descriptions, notes, sources and submodule information in their secondary details, in both languages',async()=>{
  for(const lang of ['es','en']){const f=await fixture({lang});try{
   assert.equal(f.hasBack(),false);const initialCalls=f.calls.length;
   for(const module of contract.ADMIN_BUSINESS_MODULES){
    const card=f.byId('admin-module-card-'+module.key);assert.ok(card);
-   assert.equal(walk(card).filter(n=>n.nativeProps?.name==='TouchableOpacity').length,module.key==='the_go'?2:1);
+   assert.equal(walk(card).filter(n=>['TouchableOpacity','Pressable'].includes(n.nativeProps?.name)).length,module.key==='the_go'?2:1);
    assert.ok(walk(card).some(n=>n.nativeProps?.numberOfLines===2));
-   assert.ok(walk(card).filter(n=>n.nativeProps?.name==='TouchableOpacity').every(n=>n.nativeProps.style.minHeight>=44));
+   assert.ok(walk(card).filter(n=>['TouchableOpacity','Pressable'].includes(n.nativeProps?.name)).every(n=>n.nativeProps.style.minHeight>=44));
    assert.doesNotMatch(card.textContent,/Etiqueta anterior|Previous label|Fuente localizada/);
    await f.press(f.byId('admin-module-details-'+module.key));const details=f.byId('admin-module-details');assert.ok(details);
    assert.ok(details.textContent.includes(lang==='en'?module.info_en:module.info));
@@ -88,7 +89,7 @@ test('all 24 compact cards preserve full descriptions, notes, sources and submod
    if(module.nota)assert.ok(details.textContent.includes(lang==='en'?(module.nota_en??module.nota):module.nota));
    for(const chip of lang==='en'?module.chips_en:module.chips)assert.ok(details.textContent.includes(chip));
    for(const evidence of contract.initialAdminModuleAssessment(module.key).evidence)assert.ok(details.textContent.includes(evidence.source));
-   for(const sub of module.submodulos??[]){const name=lang==='en'?(sub.label_en??sub.label):sub.label;const button=walk(details).find(n=>n.nativeProps?.name==='TouchableOpacity'&&n.textContent.includes(name));await f.press(button);assert.equal(f.infos.at(-1).desc,lang==='en'?sub.info_en:sub.info);}
+   for(const sub of module.submodulos??[]){const name=lang==='en'?(sub.label_en??sub.label):sub.label;const button=walk(details).find(n=>['TouchableOpacity','Pressable'].includes(n.nativeProps?.name)&&n.textContent.includes(name));await f.press(button);assert.equal(f.infos.at(-1).desc,lang==='en'?sub.info_en:sub.info);}
    await f.back();assert.ok(f.byId('admin-business-modules'));assert.equal(f.hasBack(),false);
   }
   assert.equal(f.calls.length,initialCalls,'Browsing details never writes, refetches history or changes assessments');
@@ -114,4 +115,21 @@ test('compact percentage badge keeps long decimal values on one line within the 
   assert.equal(value.nativeProps.numberOfLines,1);assert.equal(value.nativeProps.adjustsFontSizeToFit,true);assert.equal(value.nativeProps.style.maxWidth,38);
   assert.ok(value.nativeProps.maxFontSizeMultiplier>=1.4);
  }finally{await f.close();}
+});
+
+
+test('GO Compras appears once with real pending progress and duplicate-safe immediate opening feedback',async()=>{
+ let finish;const waiting=new Promise(resolve=>{finish=resolve;});
+ const f=await fixture({canOpen:key=>key==='compras',onOpen:()=>waiting});
+ try{
+  const card=f.byId('admin-module-card-compras');assert.ok(card);assert.match(card.textContent,/GO Compras/);assert.match(card.textContent,/En desarrollo/);assert.match(card.textContent,/Por evaluar/);
+  assert.equal(f.all().filter(n=>n.nativeProps.testID==='admin-module-card-compras').length,1);
+  let button=f.byId('admin-module-open-compras');assert.ok(button);const press=button.nativeProps.onPress;
+  await React.act(async()=>{press({});press({});});assert.deepEqual(f.opened,['compras']);
+  button=f.byId('admin-module-open-compras');assert.equal(button.nativeProps.accessibilityState.busy,true);assert.equal(button.nativeProps.disabled,true);
+  assert.ok(f.all().some(n=>n.nativeProps.name==='ActivityIndicator'));
+  await React.act(async()=>finish(true));assert.equal(f.byId('admin-module-open-compras').nativeProps.accessibilityState.busy,false);
+  await f.press(f.byId('admin-module-details-compras'));assert.equal(f.byId('admin-module-evaluate').nativeProps.disabled,true,'no official row means no attempt to create progress metadata');
+  assert.ok(f.calls.every(args=>!args[2]),'opening and reading the unassessed module makes no progress writes');
+ }finally{finish?.(true);await f.close();}
 });

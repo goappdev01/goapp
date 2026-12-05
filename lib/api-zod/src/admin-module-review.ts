@@ -3,7 +3,7 @@ import { ADMIN_MODULE_CRITERIA, type AdminModuleAssessment } from "./admin-modul
 
 export const ADMIN_MODULE_REVIEW_DATE = "2026-11-28";
 export const ADMIN_MODULE_REVIEW_BASE = "64ef315e6d4e2a26b518e375e60d24e4214ad3d1";
-export type AdminModuleDestination = "landing" | "reservas-demo" | "messages" | "ethics" | "humanity" | "sports-demo" | "routes" | "financial" | "support" | "central-ai";
+export type AdminModuleDestination = "landing" | "reservas-demo" | "messages" | "ethics" | "humanity" | "sports-demo" | "routes" | "financial" | "support" | "central-ai" | "shopping";
 type Review = {
   state: AdminModuleAssessment["state"];
   finding: string;
@@ -21,6 +21,7 @@ export const ADMIN_MODULE_REVIEW: Record<string, Review> = {
   etica_55: { state: "development", mode: "documentation", destination: "ethics", finding: "Ventanas documentales de ética y revisión 11/99 existentes. No se certifica un motor de evaluación automática ni cumplimiento integral.", sources: [mobile+"components/empresa/GoEticaScreen.tsx", mobile+"components/empresa/GoEthicsPillarsScreen.tsx", mobile+"tests/ethics-pillars.test.mjs"] },
   comunicacion: { state: "development", mode: "production", destination: "messages", finding: "Mensajería existente y contratos de conversaciones de reservas. El acceso conserva la identidad y el contexto personal ADMIN; no habilita datos de otras empresas.", sources: [mobile+"components/MessagesScreen.tsx", api+"tests/booking-messages.test.mjs"] },
   turnos_multienvio: { state: "development", mode: "design", finding: "Controles de turnos y envío múltiple en Landing. No se acredita una pantalla autónoma ni aceptación de todo el alcance.", sources: [mobile+"app/index.tsx"] },
+  compras: { state: "development", mode: "production", destination: "shopping", finding: "Interfaz de supermercados, catálogo y listas personales existente. El acceso ADMIN reutiliza GO Compras; no acredita finalización integral, precios vigentes ni habilitación comercial.", sources: [mobile+"components/notes/GoShoppingNote.tsx", mobile+"lib/shoppingExperience.ts", mobile+"app/index.tsx"] },
   humanity: { state: "design", mode: "documentation", destination: "humanity", finding: "Ventana Humanity existente con arquitectura documental; no acredita activación de los servicios sociales planificados.", sources: [mobile+"components/HumanityScreen.tsx", mobile+"components/empresa/GoRoadmapScreen.tsx"] },
   vecinos: { state: "design", mode: "design", finding: "Definición en arquitectura; no se localiza una interfaz funcional independiente con navegación autorizada.", sources: [mobile+"components/empresa/GoRoadmapScreen.tsx"] },
   tengo_quiero_compartir: { state: "design", mode: "design", finding: "Definición del motor transversal en arquitectura. No se acredita un destino funcional específico del módulo.", sources: [mobile+"components/empresa/GoRoadmapScreen.tsx"] },
