@@ -163,10 +163,13 @@ export async function listShoppingLists(scope:TaskScope,active:()=>boolean):Prom
   return lists;
 }
 export type ShoppingListCreation = {id:string;operation:Extract<ShoppingOperation,{type:"addCatalog"}>};
-export async function createShoppingList(scope:TaskScope,active:()=>boolean,name:string,creation?:ShoppingListCreation):Promise<GoEntry>{
+export async function createShoppingList(scope:TaskScope,active:()=>boolean,name:string,options?:ShoppingListCreation|{favorite?:boolean;unique?:boolean}):Promise<GoEntry>{
+  const creation=options&&"operation" in options?options:undefined;
+  const preferencesOptions=options&&! ("operation" in options)?options:undefined;
   await check(scope,active);if(!name.trim())throw Error("Escribe un nombre para la lista.");
   const entry=await updateShoppingLog(scope,active,async rows=>{
     await check(scope,active);
+    if(preferencesOptions?.unique&&rows.some(row=>noteInScope(row,scope)&&row.note?.shopping&&!row.deleted&&row.estado!=="rechazado"&&shoppingName(row.note.title)===shoppingName(name)))throw Error("Ya existe una lista activa con ese nombre.");
     if(creation){
       if(!creation.id||!creation.operation.operationId||creation.operation.type!=="addCatalog")throw Error("No se pudo identificar el guardado de la lista.");
       const existing=rows.find(row=>row.id===creation.id);
@@ -178,7 +181,7 @@ export async function createShoppingList(scope:TaskScope,active:()=>boolean,name
     }
     const draft={...noteDraft(),...(creation?{id:creation.id}:{}),title:name.trim(),content:"Lista personal de compra",destination:"pending" as const};
     if(rows.some(row=>row.id===draft.id))throw Error("El identificador de la lista ya existe.");
-    const created=buildNoteEntry(draft,scope);created.note!.shopping=emptyShopping();
+    const created=buildNoteEntry(draft,scope);created.note!.shopping={...emptyShopping(),...(preferencesOptions?.favorite?{favorite:true}:{})};
     const preferences=rows.find(row=>noteInScope(row,scope)&&!row.deleted&&row.note?.shopping?.preferences)?.note?.shopping?.preferences;
     if(preferences)created.note!.shopping.preferences={...preferences};
     return creation?applyListOperation([created,...rows],scope,created,creation.operation):{entries:[created,...rows],result:created};
