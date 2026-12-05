@@ -11,8 +11,8 @@ const plain=x=>JSON.parse(JSON.stringify(x)),base=()=>plain(contract.initialAdmi
 test('the single shared catalogue preserves all 24 previous modules, submodules, information and commercial metadata',()=>{
  const source=execFileSync('git',['show','64ef315e6d4e2a26b518e375e60d24e4214ad3d1:artifacts/go-app-mobile/components/empresa/GoAdminDashboard.tsx'],{encoding:'utf8'}),ast=ts.createSourceFile('admin.tsx',source,99,true,4);let value;
  for(const node of ast.statements)if(ts.isVariableStatement(node))for(const declaration of node.declarationList.declarations)if(declaration.name.getText(ast)==='MODULOS_EMPRESA_ROADMAP')value=declaration.initializer.getText(ast);
- const c={};vm.runInNewContext('catalogue='+value,c);assert.deepEqual(plain(contract.ADMIN_BUSINESS_MODULES),plain(c.catalogue));
- assert.equal(new Set(contract.ADMIN_BUSINESS_MODULES.map(module=>module.key)).size,24);
+ const c={};vm.runInNewContext('catalogue='+value,c);assert.deepEqual(plain(contract.ADMIN_BUSINESS_MODULES.filter(module=>module.key!=="compras")),plain(c.catalogue));
+ assert.equal(new Set(contract.ADMIN_BUSINESS_MODULES.map(module=>module.key)).size,25);
  for(const module of contract.ADMIN_BUSINESS_MODULES){const initial=contract.initialAdminModuleAssessment(module.key);assert.equal(initial.percent,null);assert.equal(initial.basis,'pending');assert.ok(contract.adminModuleAssessmentSchema.safeParse(initial).success);for(const source of contract.ADMIN_MODULE_REVIEW[module.key].sources)assert.ok(fs.existsSync('../../'+source),source);}
 });
 test('percentages require explicit estimated/verified basis, evidence and criteria, and never change access or commercial publication',()=>{
@@ -47,11 +47,11 @@ test('client transport is identity-bound, uses the existing API and preserves re
  current=false;await assert.rejects(adminModuleProgressRequest('A'),/sesión/);identity={userId:'B'};const previous=calls.length;await assert.rejects(adminModuleProgressRequest('A'),/sesión/);assert.equal(calls.length,previous);
 });
 
-const home=fs.readFileSync('app/index.tsx','utf8'),homeAst=ts.createSourceFile('home.tsx',home,99,true,4);let opening;
+const home=fs.readFileSync('app/index.tsx','utf8').replace(/\r\n/g,'\n'),homeAst=ts.createSourceFile('home.tsx',home,99,true,4);let opening;
 function find(node){if(ts.isVariableDeclaration(node)&&node.name.getText(homeAst)==='openAdminBusinessModule')opening=node.initializer.getText(homeAst);ts.forEachChild(node,find);}find(homeAst);
 function moduleEntry({owner=false,allowed=true,current=true,refresh=async()=>true}={}){
  const calls=[],ref={current:null},busy={current:false};const c={exports:{},ADMIN_MODULE_REVIEW:contract.ADMIN_MODULE_REVIEW,adminModuleOpeningRef:busy,adminAccess:{userId:'A',allowed,checking:false,unavailable:false,isOwner:owner,refresh},goView:{isAdminView:true},captureAuthIdentity:async()=>({userId:'A'}),isAuthIdentityCurrent:async()=>current,
-  handleSelectOwnerView:async(...args)=>{calls.push(['context',...args]);return true;},goDirectlyToLanding:()=>calls.push('landing'),setMessagesOpen:()=>calls.push('messages'),openAi:listen=>calls.push(['ai',listen]),setSportsEventsOpen:()=>calls.push('sports'),setHumanityOpen:()=>calls.push('humanity'),setRutasMode:()=>calls.push('routes'),openSupportAdmin:kind=>calls.push(['support',kind]),adminModuleReturnRef:ref,setAdminModulesLandingReturn:()=>{},setAdminDashOpen:()=>calls.push('close-admin'),showToast:()=>calls.push('error')};
+  handleSelectOwnerView:async(...args)=>{calls.push(['context',...args]);return true;},goDirectlyToLanding:()=>calls.push('landing'),openLandingShopping:()=>calls.push('shopping'),setMessagesOpen:()=>calls.push('messages'),openAi:listen=>calls.push(['ai',listen]),setSportsEventsOpen:()=>calls.push('sports'),setHumanityOpen:()=>calls.push('humanity'),setRutasMode:()=>calls.push('routes'),openSupportAdmin:kind=>calls.push(['support',kind]),adminModuleReturnRef:ref,setAdminModulesLandingReturn:()=>{},setAdminDashOpen:()=>calls.push('close-admin'),showToast:()=>calls.push('error')};
  vm.runInNewContext(ts.transpileModule('exports.open='+opening,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,c);return{open:c.exports.open,calls,ref,busy};
 }
 test('direct destinations reuse existing components and authorized context, without automatically listening, spending or activating services',async()=>{

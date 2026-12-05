@@ -4,6 +4,8 @@ import { AdminModulesFrame } from "./AdminModulesFrame";
 import { GoEticaScreen } from "./GoEticaScreen";
 const MODULOS_EMPRESA_ROADMAP = ADMIN_BUSINESS_MODULES;
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
+import { GoPressable } from "@/components/ui/GoPressable";
+import { GoScreenHost } from "@/components/ui/GoScreenModal";
 import {GoNavigationRail} from "@/components/ui/GoNavigationRail";
 import {useGoNoteKeyboard} from "@/hooks/useGoNoteKeyboard";
 import { OwnerContextModal as Modal } from "@/components/debug/OwnerContextIndicator";
@@ -247,6 +249,7 @@ const SECTIONS: Array<{
 interface Props {
   visible:  boolean;
   onClose:  () => void;
+  moduleOverlay?: React.ReactNode;
   onOpenContext?: () => void;
   onOpenTools?: () => void;
   onOpenEspacios?: () => void;
@@ -254,7 +257,7 @@ interface Props {
   initialBusinessModules?: boolean;
 }
 
-export function GoAdminDashboard({ visible, onClose, onOpenContext, onOpenTools, onOpenEspacios, onOpenModule, initialBusinessModules = false }: Props) {
+export function GoAdminDashboard({ visible, onClose, onOpenContext, onOpenTools, onOpenEspacios, onOpenModule, moduleOverlay, initialBusinessModules = false }: Props) {
   const adminAccess = useAdminAccess();
   const goView = useGoView();
   const insets  = useSafeAreaInsets();
@@ -290,6 +293,7 @@ export function GoAdminDashboard({ visible, onClose, onOpenContext, onOpenTools,
     } finally { setBridgeOpening(false); }
   };
 
+  const moduleLayerBack = useRef<(() => boolean) | null>(null);
   const fabBottom = insets.bottom + 24;
 
   const goSection = (sec: AdminSection) => {
@@ -353,9 +357,9 @@ export function GoAdminDashboard({ visible, onClose, onOpenContext, onOpenTools,
   />;
 
   return (
-    <Modal visible={visible} animationType="slide" transparent={false} onRequestClose={onClose} supportedOrientations={financialView && visible ? ["portrait", "landscape-left", "landscape-right"] : ["portrait"]}>
+    <Modal visible={visible} animationType="slide" transparent={false} onRequestClose={() => { if (!moduleLayerBack.current?.()) onClose(); }} supportedOrientations={financialView && visible ? ["portrait", "landscape-left", "landscape-right"] : ["portrait"]}>
       <StatusBar style={financialView ? "dark" : "light"} />
-      <SafeAreaView style={[s.root, financialView && { backgroundColor: "#FFFFFF" }]}>
+      <SafeAreaView pointerEvents={moduleOverlay ? "none" : "auto"} accessibilityElementsHidden={!!moduleOverlay} importantForAccessibility={moduleOverlay ? "no-hide-descendants" : "auto"} style={[s.root, financialView && { backgroundColor: "#FFFFFF" }]}>
 
         {/* ── Header ── */}
         <View style={[s.header, financialView && { backgroundColor: "#FFFFFF", borderBottomColor: "#E2E6EB", paddingVertical: 5, paddingLeft: 64, paddingRight: 64, minHeight: 44 }]}>
@@ -406,12 +410,13 @@ export function GoAdminDashboard({ visible, onClose, onOpenContext, onOpenTools,
         )}
 
         {section === "modulos_empresa" && <AdminModulesFrame controls={navigationButtons}>
-            <View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Abrir GO Espacios DEMO ADMIN"
-          testID="admin-go-espacios-card" activeOpacity={0.82}
-          onPress={() => { void adminAccess.refresh().then(allowed => {
+        <AdminBusinessModulesPanel modules={MODULOS_EMPRESA_ROADMAP} onInfo={setInfoPanel}
+          leadingModule={<GoPressable accessibilityRole="button" accessibilityLabel="Abrir GO Espacios DEMO ADMIN"
+          testID="admin-go-espacios-card"
+          onPress={async () => {
+            const allowed = await adminAccess.refresh();
             if (allowed && goView.isAdminView) onOpenEspacios?.();
-          }).catch(() => {}); }}
+          }}
           style={{ backgroundColor: CARD, borderRadius: 16, borderWidth: 1, borderColor: "#679bd0",
             padding: 16, marginBottom: 14, flexDirection: "row", alignItems: "center", gap: 13 }}>
           <View style={{ width: 48, height: 48, borderRadius: 14, backgroundColor: "#17304f",
@@ -424,15 +429,13 @@ export function GoAdminDashboard({ visible, onClose, onOpenContext, onOpenTools,
             <Text style={{ color: "#8fb7e7", fontSize: 10, fontWeight: "800" }}>DEMO · ADMIN</Text>
           </View>
           <Feather name="chevron-right" size={19} color="#8fb7e7" />
-        </TouchableOpacity>
-            </View>
-        <AdminBusinessModulesPanel modules={MODULOS_EMPRESA_ROADMAP} onInfo={setInfoPanel}
+        </GoPressable>}
           onBackChange={back => { businessModulesBack.current = back; }}
           canOpen={key => { const review=ADMIN_MODULE_REVIEW[key];return !!review?.destination && (!review.ownerOnly||adminAccess.isOwner) && (["financial","ethics"].includes(review.destination)||!!onOpenModule); }}
           onOpen={key => {const review=ADMIN_MODULE_REVIEW[key];if(!review?.destination||review.ownerOnly&&!adminAccess.isOwner)return;
             if(review.destination==="financial"){goSection("projections");setModuleOrigin(true);}
             else if(review.destination==="ethics"){setSection("module_ethics");setModuleOrigin(true);}
-            else void onOpenModule?.(key);}}/></AdminModulesFrame>}
+            else return onOpenModule?.(key);}}/></AdminModulesFrame>}
 
         {section === "siguientes_modulos" && (
           <ScrollView
@@ -654,6 +657,9 @@ export function GoAdminDashboard({ visible, onClose, onOpenContext, onOpenTools,
         </Modal>
 
       </SafeAreaView>
+      {!!moduleOverlay && <View testID="admin-module-overlay" accessibilityViewIsModal style={StyleSheet.absoluteFill}>
+        <GoScreenHost registerBack={handler => { moduleLayerBack.current = handler; }}>{moduleOverlay}</GoScreenHost>
+      </View>}
     </Modal>
   );
 }
