@@ -4,6 +4,7 @@ import { AdminModulesFrame } from "./AdminModulesFrame";
 import { GoEticaScreen } from "./GoEticaScreen";
 const MODULOS_EMPRESA_ROADMAP = ADMIN_BUSINESS_MODULES;
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
+import { GoScreenHost } from "@/components/ui/GoScreenModal";
 import {GoNavigationRail} from "@/components/ui/GoNavigationRail";
 import {useGoNoteKeyboard} from "@/hooks/useGoNoteKeyboard";
 import { OwnerContextModal as Modal } from "@/components/debug/OwnerContextIndicator";
@@ -247,6 +248,7 @@ const SECTIONS: Array<{
 interface Props {
   visible:  boolean;
   onClose:  () => void;
+  moduleOverlay?: React.ReactNode;
   onOpenContext?: () => void;
   onOpenTools?: () => void;
   onOpenEspacios?: () => void;
@@ -254,7 +256,7 @@ interface Props {
   initialBusinessModules?: boolean;
 }
 
-export function GoAdminDashboard({ visible, onClose, onOpenContext, onOpenTools, onOpenEspacios, onOpenModule, initialBusinessModules = false }: Props) {
+export function GoAdminDashboard({ visible, onClose, onOpenContext, onOpenTools, onOpenEspacios, onOpenModule, moduleOverlay, initialBusinessModules = false }: Props) {
   const adminAccess = useAdminAccess();
   const goView = useGoView();
   const insets  = useSafeAreaInsets();
@@ -290,6 +292,7 @@ export function GoAdminDashboard({ visible, onClose, onOpenContext, onOpenTools,
     } finally { setBridgeOpening(false); }
   };
 
+  const moduleLayerBack = useRef<(() => boolean) | null>(null);
   const fabBottom = insets.bottom + 24;
 
   const goSection = (sec: AdminSection) => {
@@ -353,9 +356,9 @@ export function GoAdminDashboard({ visible, onClose, onOpenContext, onOpenTools,
   />;
 
   return (
-    <Modal visible={visible} animationType="slide" transparent={false} onRequestClose={onClose} supportedOrientations={financialView && visible ? ["portrait", "landscape-left", "landscape-right"] : ["portrait"]}>
+    <Modal visible={visible} animationType="slide" transparent={false} onRequestClose={() => { if (!moduleLayerBack.current?.()) onClose(); }} supportedOrientations={financialView && visible ? ["portrait", "landscape-left", "landscape-right"] : ["portrait"]}>
       <StatusBar style={financialView ? "dark" : "light"} />
-      <SafeAreaView style={[s.root, financialView && { backgroundColor: "#FFFFFF" }]}>
+      <SafeAreaView pointerEvents={moduleOverlay ? "none" : "auto"} accessibilityElementsHidden={!!moduleOverlay} importantForAccessibility={moduleOverlay ? "no-hide-descendants" : "auto"} style={[s.root, financialView && { backgroundColor: "#FFFFFF" }]}>
 
         {/* ── Header ── */}
         <View style={[s.header, financialView && { backgroundColor: "#FFFFFF", borderBottomColor: "#E2E6EB", paddingVertical: 5, paddingLeft: 64, paddingRight: 64, minHeight: 44 }]}>
@@ -432,7 +435,7 @@ export function GoAdminDashboard({ visible, onClose, onOpenContext, onOpenTools,
           onOpen={key => {const review=ADMIN_MODULE_REVIEW[key];if(!review?.destination||review.ownerOnly&&!adminAccess.isOwner)return;
             if(review.destination==="financial"){goSection("projections");setModuleOrigin(true);}
             else if(review.destination==="ethics"){setSection("module_ethics");setModuleOrigin(true);}
-            else void onOpenModule?.(key);}}/></AdminModulesFrame>}
+            else return onOpenModule?.(key);}}/></AdminModulesFrame>}
 
         {section === "siguientes_modulos" && (
           <ScrollView
@@ -654,6 +657,9 @@ export function GoAdminDashboard({ visible, onClose, onOpenContext, onOpenTools,
         </Modal>
 
       </SafeAreaView>
+      {!!moduleOverlay && <View testID="admin-module-overlay" accessibilityViewIsModal style={StyleSheet.absoluteFill}>
+        <GoScreenHost registerBack={handler => { moduleLayerBack.current = handler; }}>{moduleOverlay}</GoScreenHost>
+      </View>}
     </Modal>
   );
 }
