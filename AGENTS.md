@@ -17,3 +17,9 @@ Los listados interactivos cortos se agrupan desde abajo, inmediatamente encima d
 # Fidelidad espacial de GO Espacios
 
 Se pueden estimar superficies incompletas, identificándolas como estimadas y sin atribuirles precisión métrica. No alterar la distribución observada, la posición u orientación del mobiliario, puertas ni ventanas. Vincular cualquier elemento modelado a evidencia visual localizada; si la ubicación no está comprobada, conservarla pendiente en vez de inventarla. Las versiones retiradas de la presentación se ocultan de forma recuperable: conservar sus originales, modelos, datos técnicos e incidencias y el acceso a la versión exacta desde una incidencia.
+
+# Cierre común por degradado
+
+Las ventanas que incorporen el degradado de cierre deben reutilizar GoScreenCloseSurface y GoScreenCloseGuide. Calendario utiliza el mismo createScreenCloseGesture como padre. No crear umbrales, reconocedores ni zonas táctiles independientes, ni añadir este gesto a pantallas sin degradado. Conservar su diseño y los botones de navegación.
+
+El gesto comienza en toda la extensión medida del degradado y requiere un deslizamiento deliberado hacia abajo: screenCloseDistance calcula el 25 % de la altura de la ventana, entre 180 y 260 puntos. No exigir velocidad. Un contacto cierra una sola ventana; cancelar eventos antiguos, multitáctiles o interrumpidos y devolver el control al scroll cuando corresponda. Conservar explícitamente touchHistory al adaptar eventos nativos.
