@@ -98,7 +98,12 @@ test('white Reservations invokes the existing booking engine directly, without o
  const booking=nodes.filter(n=>ts.isJsxSelfClosingElement(n)&&n.tagName.getText(ast)==='BookingSearchOverlay'&&n.getText(ast).includes('visible={showBookingFromCal'));assert.equal(booking.length,1);
  for(let parent=booking[0].parent;parent;parent=parent.parent)assert.ok(!(ts.isJsxElement(parent)&&parent.openingElement.tagName.getText(ast)==='Modal'),'Booking source is mounted outside the closed Calendar modal');
  const prior=bookingNodes.find(n=>ts.isJsxSelfClosingElement(n)&&n.tagName.getText(bookingAst)==='BookingSearchOverlay'&&n.getText(bookingAst).includes('visible={showBookingFromCal'));
- assert.equal(booking[0].getText(ast).replace(/\s+/g,''),prior.getText(bookingAst).replace(/\s+/g,''),'same released booking props, permissions, repository, save, return and cancellation callbacks');
+ const stableProps=(node,tree)=>node.attributes.properties
+  .filter(prop=>!ts.isJsxAttribute(prop)||!['openCalendarOnConfirmation','onBookingConfirmed'].includes(prop.name.getText(tree)))
+  .map(prop=>prop.getText(tree).replace(/\s+/g,''));
+ assert.deepEqual(stableProps(booking[0],ast),stableProps(prior,bookingAst),'preserve permissions, repository, return and cancellation props');
+ assert.ok(booking[0].attributes.properties.some(prop=>ts.isJsxAttribute(prop)&&prop.name.getText(ast)==='openCalendarOnConfirmation'&&!prop.initializer),'confirmed reservations reuse the calendar transition');
+ assert.match(attr(booking[0],'onBookingConfirmed').getText(ast),/if \(demoBookingRepository\) \{ await customerBookings\.refresh\(\); return; \}/);
  assert.match(decl('anyOverlayOpen').getText(ast),/showBookingFromCal/);
 });
 test('Help keeps the current support action; Admin and Espacios keep exactly their effective authorization predicates',()=>{
