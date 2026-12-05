@@ -33,7 +33,7 @@ export type CentralDeviceActions = { key: string; run: (text: string, signal?:Ab
 export type PersonalGoActions = { key: string; title: string; introduction: string; run: (text: string) => Promise<string> };
 
 /** Reuses the existing chat/composer/voice lifecycle in read-only consultation mode. */
-export function CentralAssistant({userId,spaceIncidentId,spaceWorkspace,boardId,onOpenBoard,demoBookings,personal,deviceActions,...props}:BookingAssistantProps&{userId:string;spaceIncidentId?:string|null;spaceWorkspace?:boolean;boardId?:string|null;onOpenBoard?:(id:string)=>void;demoBookings?:CentralDemoBookingContext;personal?:PersonalGoActions;deviceActions?:CentralDeviceActions}){
+export function CentralAssistant({userId,spaceIncidentId,spaceWorkspace,boardId,onOpenBoard,demoBookings,personal,deviceActions,onOpenCatalogueGeneration,...props}:BookingAssistantProps&{userId:string;spaceIncidentId?:string|null;spaceWorkspace?:boolean;boardId?:string|null;onOpenBoard?:(id:string)=>void;demoBookings?:CentralDemoBookingContext;personal?:PersonalGoActions;deviceActions?:CentralDeviceActions;onOpenCatalogueGeneration?:()=>void}){
   const {locale}=useLanguage();
   const [cancelRequest,setCancelRequest]=useState(0);
   const [composerPrefill,setComposerPrefill]=useState<CentralConsultationPrefill>();
@@ -237,6 +237,12 @@ export function CentralAssistant({userId,spaceIncidentId,spaceWorkspace,boardId,
       <GoPressable accessibilityRole="button" disabled={model.busy||model.submitting} onPress={()=>model.cancelBoardProposal().catch(e=>setCloudError((e as Error).message))} style={{minHeight:44,padding:12}}><Text>Descartar cambio</Text></GoPressable>
     </View>;
   const controls=<View testID="central-ai-conversation-status">
+    {!boardId && !spaceIncidentId && !spaceWorkspace && onOpenCatalogueGeneration &&
+      <GoPressable testID="central-ai-generate-catalogue" accessibilityRole="button"
+        onPress={onOpenCatalogueGeneration} disabled={model.busy || model.submitting || demoPending || devicePending}
+        style={{ minHeight: 48, padding: 12, marginBottom: 8, backgroundColor: "#FFF4CD", borderRadius: 12 }}>
+        <Text style={{ color: "#403017", fontWeight: "700" }}>Generar mi catálogo y configurar mis ventas</Text>
+      </GoPressable>}
     {!!spaceWorkspace && !!spaceRequest && <GoPressable testID="central-ai-space-open" onPress={async () => {
       try { await executeSpaceNavigation(userId, spaceRequest); props.onClose(); }
       catch (failure) { setCloudError(failure instanceof Error ? failure.message : 'No se pudo abrir esta sección.'); }
