@@ -1,3 +1,4 @@
+import { GoPageTurnFrame, useGoPageTurn } from "@/components/landing/GoPageTurn";
 import {LandingHumanityShortcut} from "@/components/landing/LandingHumanityShortcut";
 import {landingHumanityCorner} from "@/components/landing/landingHumanityCorner";
 import {landingApprovedCornerControls} from "@/components/landing/landingApprovedCornerControls";
@@ -3898,7 +3899,8 @@ function HomeScreenContent() {
   // PanResponder refs — mirrors of state for the once-created PanResponder
   const nextCardIdxRef = useRef(0);
   const nextCardTotalRef = useRef(0);
-  const nextCardSlideAnim = useRef(new Animated.Value(0)).current;
+  const nextPageViewRef = useRef(false), changesPageViewRef = useRef(false);
+  const nextPageKeyRef = useRef(""), changesPageKeyRef = useRef("");
   const nextCardSetIdxRef = useRef<(idx: number) => void>(() => {});
   // Confirmación de eliminación de tarjeta (id del GO en espera de 2º toque)
   const [nextCardDeleteConfirm, setNextCardDeleteConfirm] = useState<string | null>(null);
@@ -4923,84 +4925,35 @@ function HomeScreenContent() {
     }),
   ).current;
 
-  // Carrusel PRÓXIMA — PanResponder único para toda la banda superior.
-  // Cubre indicador + tarjeta sin zonas muertas; reclama solo gestos claramente horizontales.
-  const nextCardPanRef = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_e, g) => {
-        const absX = Math.abs(g.dx);
-        const absY = Math.abs(g.dy);
-        return nextCardTotalRef.current > 1 && absX > 8 && absX > absY * 1.4;
-      },
-      onMoveShouldSetPanResponderCapture: (_e, g) => {
-        const absX = Math.abs(g.dx);
-        const absY = Math.abs(g.dy);
-        return nextCardTotalRef.current > 1 && absX > 8 && absX > absY * 1.4;
-      },
-      onPanResponderGrant: () => {
-        // Stop any running animation and reset to 0 so the card never drifts
-        // from a non-zero intermediate value between gestures.
-        nextCardSlideAnim.stopAnimation();
-        nextCardSlideAnim.setValue(0);
-      },
-      onPanResponderRelease: (_e, g) => {
-        const safeIdx = Math.min(nextCardIdxRef.current, nextCardTotalRef.current - 1);
-        const total = nextCardTotalRef.current;
-        if (g.dx < -20 && safeIdx < total - 1) {
-          Animated.sequence([
-            Animated.timing(nextCardSlideAnim, { toValue: -18, duration: 90, useNativeDriver: true }),
-            Animated.timing(nextCardSlideAnim, { toValue: 0, duration: 130, useNativeDriver: true }),
-          ]).start(() => nextCardSlideAnim.setValue(0));
-          nextCardSetIdxRef.current(safeIdx + 1);
-          Haptics.selectionAsync().catch(() => {});
-        } else if (g.dx > 20 && safeIdx > 0) {
-          Animated.sequence([
-            Animated.timing(nextCardSlideAnim, { toValue: 18, duration: 90, useNativeDriver: true }),
-            Animated.timing(nextCardSlideAnim, { toValue: 0, duration: 130, useNativeDriver: true }),
-          ]).start(() => nextCardSlideAnim.setValue(0));
-          nextCardSetIdxRef.current(safeIdx - 1);
-          Haptics.selectionAsync().catch(() => {});
-        } else {
-          // Swipe too short or at boundary — ensure value is clean.
-          nextCardSlideAnim.setValue(0);
-        }
-      },
-      // Handle system-level gesture termination (notifications, edge swipes,
-      // native ScrollViews stealing the responder). Without this, the
-      // Animated.Value can be left at a non-zero intermediate position and
-      // the gesture system enters a frozen state for all subsequent touches.
-      onPanResponderTerminate: () => {
-        nextCardSlideAnim.stopAnimation();
-        nextCardSlideAnim.setValue(0);
-      },
-      onPanResponderTerminationRequest: () => false,
-    }),
-  ).current;
-
-  // Same horizontal-only negotiation as Próxima, across header and card.
-  // Taps and vertical gestures stay with the existing child/background controls.
-  const cambiosCardPanRef = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_e, g) => {
-        return cambiosCardTotalRef.current > 1 && Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4;
-      },
-      onMoveShouldSetPanResponderCapture: (_e, g) => {
-        return cambiosCardTotalRef.current > 1 && Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4;
-      },
-      onPanResponderRelease: (_e, g) => {
-        const total = cambiosCardTotalRef.current;
-        const safeIdx = Math.min(cambiosCardIdxRef.current, total - 1);
-        const nextIdx = g.dx < -24 && safeIdx < total - 1 ? safeIdx + 1
-          : g.dx > 24 && safeIdx > 0 ? safeIdx - 1 : safeIdx;
-        if (nextIdx !== safeIdx) {
-          LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-          setCambiosCardIdx(nextIdx);
-          Haptics.selectionAsync().catch(() => {});
-        }
-      },
-      onPanResponderTerminationRequest: () => false,
-    }),
-  ).current;
+  // The original carousel selectors and thresholds remain the navigation authority.
+  const nextPageTurn = useGoPageTurn({ threshold: 20,
+    state: () => ({ index: nextCardIdxRef.current, total: nextCardTotalRef.current, key: nextPageKeyRef.current, enabled: nextPageViewRef.current }),
+    select: index => { nextCardSetIdxRef.current(index); Haptics.selectionAsync().catch(() => {}); },
+  });
+  const changesPageTurn = useGoPageTurn({ threshold: 24,
+    state: () => ({ index: cambiosCardIdxRef.current, total: cambiosCardTotalRef.current, key: changesPageKeyRef.current, enabled: changesPageViewRef.current }),
+    select: index => { setCambiosCardIdx(index); Haptics.selectionAsync().catch(() => {}); },
+  });
+  nextPageViewRef.current = false; changesPageViewRef.current = false;
+  // One existing responder per carousel, shared by header and body; never claim taps or vertical scroll.
+  const nextCardPanRef = useRef(PanResponder.create({
+    onMoveShouldSetPanResponder: (_e, g) => nextCardTotalRef.current > 1 && Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4,
+    onMoveShouldSetPanResponderCapture: (_e, g) => nextCardTotalRef.current > 1 && Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4,
+    onPanResponderGrant: () => nextPageTurn.begin(),
+    onPanResponderMove: (_e, g) => nextPageTurn.move(g.dx),
+    onPanResponderRelease: (_e, g) => nextPageTurn.finish(g.dx),
+    onPanResponderTerminate: () => nextPageTurn.cancel(),
+    onPanResponderTerminationRequest: () => false,
+  })).current;
+  const cambiosCardPanRef = useRef(PanResponder.create({
+    onMoveShouldSetPanResponder: (_e, g) => cambiosCardTotalRef.current > 1 && Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4,
+    onMoveShouldSetPanResponderCapture: (_e, g) => cambiosCardTotalRef.current > 1 && Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4,
+    onPanResponderGrant: () => changesPageTurn.begin(),
+    onPanResponderMove: (_e, g) => changesPageTurn.move(g.dx),
+    onPanResponderRelease: (_e, g) => changesPageTurn.finish(g.dx),
+    onPanResponderTerminate: () => changesPageTurn.cancel(),
+    onPanResponderTerminationRequest: () => false,
+  })).current;
 
   // ── MONTH GRID BOTTOM SHEET ──────────────────────────────────────────
   // Las animaciones de la cuadrícula viven en calFlow; se exponen aquí como
@@ -15073,6 +15026,8 @@ function HomeScreenContent() {
         cambiosCardTotalRef.current = total;
 
         if (!cambiosOpen) return null;
+        changesPageViewRef.current = true;
+        changesPageKeyRef.current = (adminAccess.userId ?? "") + ":" + goView.view + ":" + allPendientes.map(item => item.kind === "hold" ? item.booking.id : item.g.id).join("|");
 
         // ── ESTADO ABIERTO — panel con tarjeta + swipe ────────────────
         const BTN_H   = Math.round(Math.min(80, Math.max(56, 64 * uiScaleFactor)));
@@ -15119,7 +15074,7 @@ function HomeScreenContent() {
         }
 
         return (
-          <View
+          <GoPageTurnFrame turn={changesPageTurn}
             key="pendientes-open-panel"
             testID={item.kind === "cambio" ? "landing-change-group" : undefined}
             pointerEvents="box-none"
@@ -15303,7 +15258,7 @@ function HomeScreenContent() {
             </LandingCardContents>
 
             {/* botón de cierre eliminado — lo gestiona el botón único flotante */}
-          </View>
+          </GoPageTurnFrame>
         );
       })()}
 
@@ -15315,6 +15270,8 @@ function HomeScreenContent() {
           Esto cumple: "los botones nacen desde la zona más cercana al GO hacia arriba".
           Sin overlay, sin creación activa. */}
       {nextAppointment && !anyOverlayOpen && !isActivelyCreating && !cambiosOpen && !nextAptMinimized && !rutasMode && (() => {
+        nextPageViewRef.current = true;
+        nextPageKeyRef.current = (adminAccess.userId ?? "") + ":" + goView.view + ":" + nextPanelKind + ":" + nextPanelAppointments.map(item => item.g.id).join("|");
         const total = nextPanelAppointments.length;
         const safeIdx = Math.min(nextCardIdx, total - 1);
         const activeApt = nextPanelAppointments[safeIdx] ?? nextPanelAppointments[0];
@@ -15400,9 +15357,9 @@ function HomeScreenContent() {
               footerGap={Math.round(3 * uiScaleFactor)} overflowing={false} onHeight={() => {}}
               contentContainerStyle={{ gap: PANEL_ACTION_GAP }}
               bodyFrame={(body) => (
-              <Animated.View
+              <GoPageTurnFrame turn={nextPageTurn}
                 {...nextCardPanRef.panHandlers}
-                style={{ flexShrink: 0, minHeight: 0, transform: [{ translateX: nextCardSlideAnim }] }}
+                style={{ flexShrink: 0, minHeight: 0 }}
               >
 
 
@@ -15454,11 +15411,11 @@ function HomeScreenContent() {
 
 
               </View>
-              </Animated.View>
+              </GoPageTurnFrame>
               )}
-              header={<Animated.View
+              header={<GoPageTurnFrame turn={nextPageTurn}
                 {...nextCardPanRef.panHandlers}
-                style={{ transform: [{ translateX: nextCardSlideAnim }] }}
+                style={{  }}
               >
               {/* ── INDICADOR DE POSICIÓN — flechas dinámicas + puntos ── */}
               <View
@@ -15556,7 +15513,7 @@ function HomeScreenContent() {
                   </Animated.View>
                 )}
               </View>
-              </Animated.View>}>
+              </GoPageTurnFrame>}>
 
 
               {/* Cabecera fija y tarjeta reutilizan el mismo gesto horizontal. */}
