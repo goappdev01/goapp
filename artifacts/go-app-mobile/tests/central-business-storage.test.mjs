@@ -4,7 +4,13 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import vm from 'node:vm';
 const require=createRequire(import.meta.url),ts=require('typescript');
-const load=(file,imports={})=>{const exports={};vm.runInNewContext(ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,{exports,console,require:key=>{if(key in imports)return imports[key];throw Error('Unexpected '+key)}});return exports};
+const load=(file,imports={})=>{const exports={};vm.runInNewContext(ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,{exports,console,require:key=>{if(key in imports)return imports[key];if(key==='./goSectorData')return sectorAPI;throw Error('Unexpected '+key)}});return exports};
+// Load the real sector policy/table without mounting unrelated React hooks.
+const sectorAPI=(()=>{
+ const source=ts.createSourceFile('goSectorData.ts',readFileSync('data/goSectorData.ts','utf8'),ts.ScriptTarget.Latest,true);
+ const selected=source.statements.filter(node=>ts.isFunctionDeclaration(node)&&node.name?.text==='businessActivityUsesFloorPlan'||ts.isVariableStatement(node)&&node.declarationList.declarations.some(declaration=>declaration.name.getText(source)==='SECTORS'));
+ assert.equal(selected.length,2);const exports={};vm.runInNewContext(ts.transpileModule(selected.map(node=>node.getText(source)).join('\n'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,{exports});return exports;
+})();
 const owner='11111111-1111-4111-8111-111111111111',company='22222222-2222-4222-8222-222222222222',prefix='go_owner_business_demo_v1:'+owner;
 const clone=v=>JSON.parse(JSON.stringify(v));
 const initial={businessName:'',address:'',cartaUrl:'',sectorId:null,subId:null,plantillaItems:[],activeDays:[0,1,2,3,4],openFrom:'09:00',openTo:'20:00',daySchedules:{},services:[],paymentPolicy:0,approvalPolicy:0,cancelPolicy:0,bookingEnabled:false,completedSteps:[],paymentMethod:null,isBusinessActive:false,staffSchedules:{}};
@@ -173,4 +179,36 @@ test('acknowledging a historical conflict never suppresses a later changed recov
  await instance(server,device).catalog.load();localCopy.config.address='Changed historical copy';device.map.set(key,JSON.stringify(localCopy));
  const b=instance(server,device);await b.catalog.load();assert.equal(b.warnings[0].code,'local_version_preserved');
  assert.notEqual(b.catalog.getSelectedStore().getSnapshot().config.address,'Changed historical copy');assert.equal(JSON.parse(device.map.get(key)).config.address,'Changed historical copy');
+});
+
+test('three consecutive bookings survive a durable SQL restart, share Calendar/Landing projection and respect cancellation and deliberate removal',async()=>{
+ const {mkdtemp,rm}=await import('node:fs/promises'),{tmpdir}=await import('node:os'),path=await import('node:path');
+ const {PGlite}=createRequire(path.join(process.cwd(),'../api-server/package.json'))('@electric-sql/pglite');
+ const dir=await mkdtemp(path.join(tmpdir(),'go-booking-refresh-'));let db=new PGlite(dir);
+ const server={transport:{read:async id=>(await db.query('select revision,payload from docs where id=$1',[id])).rows[0]??{revision:0,payload:null},
+  write:async(id,payload,expected)=>{const r=await db.query('insert into docs(id,revision,payload) values($1,1,$2) on conflict(id) do update set revision=docs.revision+1,payload=excluded.payload where docs.revision=$3 returning revision,payload',[id,payload,expected]);if(!r.rows.length)throw Object.assign(Error('Changed'),{status:409});return r.rows[0];}}};
+ const math=load('data/bookingServices.ts'),core=load('data/businessDemoStore.ts'),repoAPI=load('data/demoBookingRepository.ts',{'./businessDemoStore':core,'./bookingServices':math});
+ const open=async()=>{const store=instance(server).make();await store.load();return{store,repo:repoAPI.createDemoBookingRepository(store,{now:()=>Date.parse('2030-01-07T08:00:00')})};};
+ try{
+  await db.exec('create table docs(id text primary key,revision integer,payload jsonb)');
+  const a=await open();await a.store.updateConfig({businessName:'Synthetic salon',sectorId:'belleza',subId:'peluqueria',address:'Synthetic address',activeDays:[0,1,2,3,4],openFrom:'09:00',openTo:'18:00',services:[{name:'Synthetic service',duration:30,price:0}],plantillaItems:[{id:'posts',label:'Posts',count:1,staffNames:['Synthetic professional'],staffServices:[['Synthetic service']]}],completedSteps:[0,1,2,3,4,5,6,7]});
+  await a.store.saveFloorPlan({id:a.store.planId,businessId:a.store.businessId,elements:[{id:'post',label:'Synthetic professional',type:'silla',status:'disponible',reservable:true,x:10,y:20,width:30,height:40,capacity:1}]});
+  const item=(await a.repo.getBookableItems(a.store.businessId))[0],staff=(await a.repo.getStaff(a.store.businessId))[0],ids=[];
+  for(const hour of ['10','11','12']){
+   const input={businessId:a.store.businessId,bookableItemId:item.id,customerId:owner,staffId:staff.id,startDatetime:`2030-01-07T${hour}:00:00`,endDatetime:`2030-01-07T${hour}:30:00`,unitsReserved:1,peopleCount:1};
+   const held=await a.repo.createHold(input);assert.equal(held.ok,true);const confirmed=await a.repo.claimSlot({...held.booking,status:'CONFIRMED',holdExpiresAt:undefined});assert.equal(confirmed.ok,true);ids.push(confirmed.booking.id);
+   const persisted=(await db.query('select payload from docs where id=$1',[company])).rows[0].payload;
+   assert.equal(persisted.bookings.length,ids.length);assert.equal(persisted.entries.length,ids.length);assert.equal(persisted.reservations.length,ids.length);
+  }
+  assert.equal(new Set(ids).size,3);await db.close();db=new PGlite(dir);
+  const b=await open(),rows=await b.repo.getMyBookings(owner),cards=b.repo.getCustomerEntries();
+  assert.deepEqual(clone(rows.map(b=>b.id)),ids);assert.deepEqual(clone(cards.map(e=>e.bookingId)),ids);assert.deepEqual(clone(b.store.getSnapshot().reservations.map(r=>r.bookingId)),ids);
+  assert.ok(cards.every(e=>e.bookingStatus==='confirmada'));
+  await b.repo.getMyBookings(owner);await b.repo.getMyBookings(owner);assert.equal((await b.repo.getMyBookings(owner)).length,3);
+  await b.repo.cancelBooking(ids[0]);await db.close();db=new PGlite(dir);
+  const c=await open();assert.equal((await c.repo.getMyBookings(owner)).find(b=>b.id===ids[0]).status,'CANCELLED');assert.equal(c.repo.getCustomerEntries().find(e=>e.bookingId===ids[0]).bookingStatus,'cancelada');
+  const reservation=c.store.getSnapshot().reservations.find(r=>r.bookingId===ids[1]).id;
+  await c.store.transactBookings(data=>{data.bookings=data.bookings.filter(b=>b.id!==ids[1]);data.reservations=data.reservations.filter(r=>r.id!==reservation);data.entries=data.entries.filter(e=>e.reservationId!==reservation);});
+  const d=await open();assert.equal((await d.repo.getMyBookings(owner)).some(b=>b.id===ids[1]),false);assert.equal((await d.repo.getMyBookings(owner)).filter(b=>b.status==='CONFIRMED').length,1);
+ }finally{await db.close();const target=path.resolve(dir);assert.equal(path.dirname(target),path.resolve(tmpdir()));assert.ok(path.basename(target).startsWith('go-booking-refresh-'));await rm(target,{recursive:true,force:true});}
 });
