@@ -5,7 +5,7 @@ Esta rama parte de `origin/desarrollo` (f5f1df48abcc14bc4e3a83ab0489d1ec760074ee
 ## Reutilización y entrega
 
 - Entrada en el paso Plano del asistente de ocho pasos. El plano habitual sigue disponible.
-- Solo ADMIN, vista ADMIN y negocio de prueba local de la cuenta actual. No habilita el servicio para clientes registrados.
+- Solo cuenta propietaria ADMIN, vista Empresa de prueba y negocio local de la cuenta actual. La presentación Empresa no elimina la comprobación de autorización ADMIN. No habilita el servicio para clientes registrados.
 - Tarifas vacías configurables: superficie, reconstrucción, almacenamiento, mantenimiento y actualizaciones; totales mensuales/anuales explícitos. El desglose explica los totales, no se suma automáticamente.
 - Contratación simulada con copia inmutable de las condiciones. Sin precios definitivos preinstalados.
 - Referencias a modelos privados conservados: misma pasarela autorizada, URL temporal resuelta al abrir y nunca persistida. No se asigna automáticamente la demo privada a un negocio.
@@ -31,7 +31,7 @@ Las necesidades anteriores quedan preparadas para revisión de Nelson. No se eje
 
 ## Prueba física en PC1 8089
 
-1. Abrir la vista ADMIN y una Empresa de prueba local (DEMO); acceder a Configuración → Plano → Modo realista 3D.
+1. Con la cuenta propietaria ADMIN, elegir la vista Empresa y una empresa de prueba local; acceder a Configuración → Plano → Modo realista 3D.
 2. En Servicio, configurar importes de prueba y confirmar la contratación simulada. No hay cargos.
 3. En Modelos, guardar una zona y escoger un modelo privado ya conservado. Abrir Captura GO Espacios permite usar su biblioteca, con nuevos procesamientos bloqueados. Para probar únicamente los recursos puede usarse la geometría sintética identificada.
 4. En Recursos, seleccionar un recurso del plano y mantener pulsada su superficie; confirmar su correspondencia. Repetir para los recursos reservables.

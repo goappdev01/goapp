@@ -30,11 +30,13 @@ const businessApi=pure('data/businessDemoStore.ts');
 let registeredCalls=0; const repositoryApi=pure('data/demoBookingRepository.ts',{'./registeredBookingRepository':{withRegisteredBookingAuthority:base=>new Proxy(base,{get(target,key){const value=target[key];return typeof value==='function'?async()=>{registeredCalls++;throw Error('Registered backend forbidden');}:value;}})}});
 const adapterApi=pure('data/realisticBookingAdapter.ts');
 const commercial=pure('components/espacios/commercialDemo.ts');
+const viewPolicy=pure('data/goViewPolicy.ts');
+const ownerView=(view='BUSINESS',owner=true,allowed=true)=>{const resolved=viewPolicy.resolveGoView(view,owner,allowed,true);return{view:resolved,isOwner:owner,isAdminView:viewPolicy.isAuthorizedAdminView(resolved,allowed),isBusinessPreview:viewPolicy.isOwnerBusinessPreview(resolved,owner)};};
 const initial={businessName:'',address:'',cartaUrl:'',sectorId:null,subId:null,plantillaItems:[],activeDays:[],openFrom:'09:00',openTo:'18:00',daySchedules:{},services:[],paymentPolicy:0,approvalPolicy:0,cancelPolicy:0,bookingEnabled:false,completedSteps:[],paymentMethod:null,isBusinessActive:false,staffSchedules:{}};
 let sequence=0;
-async function fixture({delaySpaces=false,adminAllowed=true,isAdminView=true,serverBookings=false}={}){
+async function fixture({delaySpaces=false,adminAllowed=true,ownerRole=true,checking=false,view='BUSINESS',serverBookings=false}={}){
  const owner='11111111-1111-4111-8111-'+String(++sequence).padStart(12,'0'),memory=new Map(),storage={getItem:async key=>memory.get(key)??null,setItem:async(key,value)=>memory.set(key,value)};
- const auth={userId:owner,allowed:true,checking:false};const goView={isAdminView};let currentDemo;
+ const auth={userId:owner,allowed:true,isOwner:adminAllowed&&ownerRole,checking};const goView=ownerView(view,auth.isOwner,adminAllowed);let currentDemo;
  const makeBusiness=async(companyId)=>{
   const demo=businessApi.createBusinessDemoStore({ownerUserId:owner,companyId:companyId==="a"?"22222222-2222-4222-8222-222222222222":"33333333-3333-4333-8333-333333333333",storage,initialConfig:initial,canUse:()=>auth.allowed});
   await demo.updateConfig({businessName:'Establecimiento ficticio '+companyId,address:'Dirección exclusivamente ficticia',sectorId:'restauracion',subId:'restaurante',activeDays:[0,1,2,3,4,5,6],openFrom:'09:00',openTo:'18:00',services:[{name:'Servicio de prueba',duration:30,price:0}],plantillaItems:[{id:'mesas',label:'Mesas',emoji:'mesa',count:2,capacity:4}],completedSteps:[0,1,2,3,4,5,6,7]});
@@ -86,6 +88,7 @@ const anchor=model=>({spaceId:model.spaceId,versionId:model.versionId,roomId:nul
 
 test('real panel press flow configures simulated contract, preserves exact resource points and confirms one shared calendar booking',async()=>{
  const f=await fixture();try{
+  assert.equal(f.goView.view,'BUSINESS');assert.equal(f.goView.isBusinessPreview,true);assert.equal(f.goView.isAdminView,false);
   await f.tap('Configurar tarifas DEV');
   for(const [label,value]of [['Modalidad','Tarifa sintética'],['Desde m²','1'],['Hasta m² · opcional','100'],['Inicial · €','0'],['Mensual · €','0']])await f.input(label,value);
   await f.toggle('Modalidad disponible en prueba',true);await f.tap('Guardar tarifa de prueba');
@@ -101,7 +104,7 @@ test('real panel press flow configures simulated contract, preserves exact resou
   await settle(()=>consent.buttons.find(b=>b.text==='Autorizar prueba').onPress());
   await f.tap('Vista cliente');assert.equal(f.viewer.model.versionId,draft.versionId);assert.equal(f.viewer.model.authorized,true);
   assert.equal(f.viewer.bindings.length,2);assert.equal(f.viewer.mode,'customer');
-  await f.input('Fecha YYYY-MM-DD','2030-01-07');await f.tap('Mesa 1');await f.tap('10:00');await f.tap('Retener horario');
+  await f.input('Fecha YYYY-MM-DD','2030-01-07');await f.tap('Mesa 1');await f.tap('10:00');await f.tap('Mesa 2');await f.tap('Mesa 1');await f.tap('Retener horario');
   assert.equal(f.demo.getSnapshot().bookings.length,1);assert.equal(f.demo.getSnapshot().bookings[0].status,'HOLD');
   await f.tap('Confirmar reserva de prueba');const snapshot=f.demo.getSnapshot();
   assert.equal(snapshot.bookings.length,1);assert.equal(snapshot.bookings[0].status,'CONFIRMED');assert.equal(snapshot.bookings[0].elementId,'original-0');
@@ -131,8 +134,8 @@ test('switching a permitted company while a private list loads cannot expose the
 
 
 
-test('unauthorized ADMIN and USER view cannot open or persist the realistic DEV workflow',async()=>{
- for(const options of [{adminAllowed:false},{isAdminView:false}]){
+test('owner authorization and real BUSINESS presentation are required; USER, ADMIN alone and revalidation are denied',async()=>{
+ for(const options of [{adminAllowed:false},{ownerRole:false},{view:'USER'},{view:'ADMIN'},{checking:true}]){
   const before=registeredCalls,f=await fixture(options);try{
    assert.match(f.container.textContent,/disponible en una empresa de prueba local/);
    assert.ok(!f.buttons.has('Configurar tarifas DEV'));assert.ok(!f.buttons.has('Modelos'));
@@ -163,7 +166,7 @@ test('the existing plan step remains among eight persisted steps and opens both 
  const host=name=>props=>{if(props.testID)buttons.set(props.testID,props);return React.createElement('div',null,props.children);};
  const context={exports:{},__DEV__:true,React,useState:React.useState,View:host('View'),Text:host('Text'),GoPressable:host('Button'),Feather:()=>null,
   useBusinessActivityPresentation:()=>({styles:{bigBtn:{},bigBtnTxt:{}},color:value=>value,foreground:'#000'}),baseConfigStyles:{},PURPLE:'#708',
-  useLanguage:()=>({t:value=>value}),useAdminAccess:()=>({allowed:true}),useGoView:()=>({isAdminView:true}),
+  useLanguage:()=>({t:value=>value}),useAdminAccess:()=>({allowed:true,isOwner:true,checking:false}),useGoView:()=>ownerView(),
   Haptics:{impactAsync:async()=>{},ImpactFeedbackStyle:{Medium:'medium'}},RealisticBookingPanel:()=>{realistic++;return React.createElement('div',null,'Realistic workflow');}};
  const code=ts.transpileModule(functionText('buildStepsCfg')+'\n'+functionText('StepPlano')+'\nexports.steps=buildStepsCfg;exports.Step=StepPlano;',
   {compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React}}).outputText;

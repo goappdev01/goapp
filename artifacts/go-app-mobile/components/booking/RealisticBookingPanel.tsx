@@ -39,7 +39,7 @@ export function RealisticBookingPanel({ onClose }: { onClose: () => void }) {
 function RealisticBookingSession({ onClose }: { onClose: () => void }) {
   const admin = useAdminAccess(), goView = useGoView(), { demo, config } = useBusinessConfig();
   const hand = useContext(GoNavigationHand), insets = useSafeAreaInsets();
-  const allowed = __DEV__ && admin.allowed && goView.isAdminView && !!demo
+  const allowed = __DEV__ && admin.allowed && admin.isOwner && !admin.checking && goView.isBusinessPreview && !!demo
     && !demo.serverBookings && demo.ownerUserId === admin.userId && config.businessId === demo.businessId;
   const live = useRef({ allowed, userId: admin.userId, businessId: demo?.businessId });
   live.current = { allowed, userId: admin.userId, businessId: demo?.businessId };
@@ -108,7 +108,8 @@ function RealisticBookingSession({ onClose }: { onClose: () => void }) {
       .finally(() => { if (token === slotGeneration.current) setLoadingSlots(false); });
     return () => { slotGeneration.current++; };
   }, [allowed, tab, adapter, demo, serviceId, date, people, resourceSignature, bookingRevision]);
-  useEffect(() => { setStart(""); setHold(null); setConfirmed(null); }, [serviceId,date,people,resourceId]);
+  useEffect(() => { setStart(""); setHold(null); setConfirmed(null); }, [serviceId,date,people]);
+  useEffect(() => { setConfirmed(null); }, [resourceId,start]);
   const loadSource = (m: RealisticBookingModel): Promise<void> => {
     if (sourceRequest.current?.versionId === m.versionId) return sourceRequest.current.promise;
     const token = ++sourceGeneration.current, userId = admin.userId, businessId = demo?.businessId;
@@ -147,7 +148,7 @@ function RealisticBookingSession({ onClose }: { onClose: () => void }) {
     {text:"Autorizar prueba",onPress:()=>{ void run(async () => { if (!store || !model || !doc) return;
       await store.publishVersion(model.versionId,{authorized:true,resourceIds:resources.filter(e=>e.reservable).map(e=>e.id)},doc.revision); setNotice("Versión autorizada en DEV."); }); }},
   ]);
-  if (!allowed || !store || !demo || !repository || !adapter) return <GoScreenModal visible onRequestClose={onClose}><View style={[s.page,{paddingTop:insets.top+24}]}><Text style={s.title}>Modo realista 3D · DEV</Text><Text>La prueba está disponible en una empresa de prueba local, desde la vista ADMIN. Las empresas registradas conservan su plano habitual.</Text>{button("Volver",onClose)}</View></GoScreenModal>;
+  if (!allowed || !store || !demo || !repository || !adapter) return <GoScreenModal visible onRequestClose={onClose}><View style={[s.page,{paddingTop:insets.top+24}]}><Text style={s.title}>Modo realista 3D · DEV</Text><Text>La prueba está disponible en una empresa de prueba local, desde la vista Empresa de una cuenta propietaria ADMIN. Las empresas registradas conservan su plano habitual.</Text>{button("Volver",onClose)}</View></GoScreenModal>;
   return <GoScreenModal visible onRequestClose={onClose}><KeyboardAvoidingView behavior={Platform.OS==="ios"?"padding":"height"} style={[s.page,{paddingTop:insets.top+8,paddingBottom:insets.bottom}]}>
     <Text style={s.title}>Modo realista 3D</Text><Text style={s.caption}>{config.businessName} · DEV sin cargos</Text>
     <View style={s.row}>{(["servicio","modelos","recursos","cliente"] as Tab[]).map(t=><React.Fragment key={t}>{button(t==="cliente"?"Vista cliente":t[0].toUpperCase()+t.slice(1),()=>setTab(t),t===tab)}</React.Fragment>)}</View>
@@ -192,7 +193,7 @@ function RealisticBookingSession({ onClose }: { onClose: () => void }) {
         {!hold && button("Retener horario",()=>run(async()=>{const slot=selectedSlots.find(s=>s.startDatetime===start);if(!resourceId||!slot||!slot.isAvailable)throw Error("Elige un recurso y horario disponible.");
           const result=await adapter.createHold(resourceId,{businessId:demo.businessId,customerId:demo.ownerUserId,bookableItemId:serviceId,startDatetime:slot.startDatetime,endDatetime:slot.endDatetime,peopleCount:Number(people),unitsReserved:1});
           if(!mounted.current || !live.current.allowed)return;if(!result.ok)throw Error("El horario acaba de ocuparse. Elige otro.");setHold(result.booking);
-        }),false,!start||!resourceId||!!confirmed)}
+        }),false,!start||!resourceId||!!confirmed||!selectedSlots.some(slot=>slot.startDatetime===start&&slot.isAvailable))}
         {hold && button("Confirmar reserva de prueba",()=>run(async()=>{const result=await adapter.confirmHold(hold.elementId!,hold);if(!mounted.current || !live.current.allowed)return;if(!result.ok)throw Error("No se pudo confirmar. Actualiza la disponibilidad.");setConfirmed(result.booking);setHold(null);setNotice("Reserva de prueba confirmada y guardada en el calendario del mismo motor.");}))}
         {hold && button("Liberar horario",()=>run(async()=>{ await repository.cancelBooking(hold.id);setHold(null);setNotice("Horario liberado. No se ha confirmado ninguna reserva."); }))}
         {confirmed && <Text style={s.card}>Confirmada · {confirmed.startDatetime.replace("T"," ")} · {resources.find(e=>e.id===confirmed.elementId)?.label} · {confirmed.id}</Text>}

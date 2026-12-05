@@ -3356,7 +3356,7 @@ function StepPlano({
         <Feather name="map" size={20} color={activityForeground} />
         <Text style={[c.bigBtnTxt,{color:activityForeground}]}>{t("biz_layout_btn")}</Text>
       </GoPressable>
-      {__DEV__ && admin.allowed && goView.isAdminView && <GoPressable testID="business-open-realistic-3d" onPress={() => setRealistic(true)} style={[c.bigBtn, { backgroundColor: color }]}>
+      {__DEV__ && admin.allowed && admin.isOwner && !admin.checking && goView.isBusinessPreview && <GoPressable testID="business-open-realistic-3d" onPress={() => setRealistic(true)} style={[c.bigBtn, { backgroundColor: color }]}>
         <Feather name="box" size={20} color={activityForeground} /><Text style={[c.bigBtnTxt,{color:activityForeground}]}>Modo realista 3D</Text>
       </GoPressable>}
       {realistic && <RealisticBookingPanel onClose={() => setRealistic(false)} />}
