@@ -61,6 +61,7 @@ export interface BookingAssistantProps {
   visible: boolean;
   listenRequest?: number;
   onClose: () => void;
+  onDismiss?: () => void;
   onGoToLanding?: () => void;
   onBack?: () => void;
   handedness?: "left" | "right";
@@ -75,6 +76,7 @@ export function BookingAssistantScreen({
   visible,
   listenRequest,
   onClose,
+  onDismiss,
   onGoToLanding,
   onBack,
   handedness = "right",
@@ -326,6 +328,7 @@ export function BookingAssistantScreen({
   return (
     <ScreenSurface
       visible={visible}
+      onDismiss={onDismiss}
       onShow={() => {
         if (!visible || consultation?.voiceEnabled === false || listenRequest === undefined || consumedListenRequest.current === listenRequest) return;
         consumedListenRequest.current = listenRequest;

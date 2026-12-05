@@ -2922,6 +2922,16 @@ function HomeScreenContent() {
   const [modeOpen, setModeOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [goChatOpen, setGoChatOpen] = useState(false);
+  const pendingCatalogueGeneration = useRef<{ owner: string; business: string } | null>(null);
+  const finishCatalogueGeneration = () => {
+    const target = pendingCatalogueGeneration.current;
+    pendingCatalogueGeneration.current = null;
+    if (target && adminAccess.isOwner && goView.isAdminView
+      && target.owner === adminAccess.userId && target.business === ownerDemo.demo?.businessId) router.push("/go-visual-generar");
+  };
+  useEffect(() => {
+    if (!goChatOpen && Platform.OS !== "ios") finishCatalogueGeneration();
+  }, [goChatOpen]);
   const [spaceAiIncidentId, setSpaceAiIncidentId] = useState<string | null>(null);
   const openedSpaceAiContext = useRef<string | null>(null);
   const openedSpaceAiHomeToken = useRef<string | null>(null);
@@ -14551,8 +14561,12 @@ function HomeScreenContent() {
 
   const goChatScreen = (<GOChatScreen
         onOpenCatalogueGeneration={goView.isAdminView && adminAccess.isOwner && ownerDemo.loaded && ownerDemo.demo
-          ? () => { setGoChatOpen(false); setMessagesOpen(false); router.push("/go-visual-generar"); }
-          : undefined}
+          && !calOpen && !directLandingExit && !messagesOpen && !calculatorOpen && !remindOpen
+          ? () => {
+            pendingCatalogueGeneration.current = { owner: adminAccess.userId!, business: ownerDemo.demo!.businessId };
+            setGoChatOpen(false);
+          } : undefined}
+        onDismiss={finishCatalogueGeneration}
         deviceActions={centralDeviceActions}
         onGoToLanding={goDirectlyToLanding}
         visible={goChatOpen}
