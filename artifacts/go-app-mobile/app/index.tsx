@@ -163,6 +163,7 @@ import {
   formatCountdownLabel,
 } from "@/hooks/useReceptionCountdown";
 import { MessagesScreen } from "@/components/MessagesScreen";
+import { createCentralCommunicationActions } from "@/lib/centralCommunicationActions";
 import { CentralPersonalActions } from "@/components/booking-assistant/CentralPersonalActions";
 import { createCentralDeviceActions } from "@/lib/centralDeviceActions";
 import type { NoteActionsPresenter } from "@/components/notes/GoNoteEditor";
@@ -4210,11 +4211,19 @@ function HomeScreenContent() {
   const centralDeviceActions = useMemo(() => {
     const scope = noteIdentity.scope;
     if (!scope) return undefined;
-    return { key: scope.userId + ":" + scope.context, run: createCentralDeviceActions(scope, () => {
+    const active = () => {
       const current = noteIdentityRef.current;
       return centralDeviceVisible.current && AppState.currentState === "active" && current.ready
         && current.scope?.userId === scope.userId && current.scope.context === scope.context;
-    }) };
+    };
+    const communication = createCentralCommunicationActions(scope, active);
+    const device = createCentralDeviceActions(scope, active);
+    return {
+      key: scope.userId + ":" + scope.context,
+      reset: communication.reset,
+      run: async (text: string, signal?: AbortSignal) =>
+        await communication.run(text, signal) ?? await device(text, signal),
+    };
   }, [noteIdentity.scope?.userId, noteIdentity.scope?.context]);
   useEffect(()=>{setRemindOpen(false);setRemindTitle("");setRemindText("");setRemindTime("");setCalculatorOpen(false);setSocialOpen(false);
     void torchController.stop().then(()=>setTorchActive(false)).catch(()=>{});
