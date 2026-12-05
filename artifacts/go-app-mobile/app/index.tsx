@@ -73,7 +73,7 @@ import { isArchivedNote, linkedNotesForEntry, noteDocument, noteInScope, validNo
 import { saveUnifiedNote, moveUnifiedNote, discardUnifiedNoteDraft, discardExclusiveGoNote } from "@/lib/unifiedNoteStore";
 import { noteReminderOperationCurrent } from "@/lib/goNoteSaveProgress";
 import { savedNoteTarget, type NoteRevealTarget } from "@/lib/goNoteNavigation";
-import { CalendarCloseGuide } from "@/components/ui/CalendarCloseGuide";
+import { GoScreenCloseGuide } from "@/components/ui/GoScreenCloseSurface";
 import { GoCalendarViewSelector } from "@/components/ui/GoCalendarViewSelector";
 import { GoBoardsPanel } from "@/components/boards/GoBoardsPanel";
 import { SportsEventsAdminPanel } from "@/components/sports/SportsEventsAdminPanel";
@@ -98,7 +98,7 @@ import * as Location from "expo-location";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { calendarGestureOwnership, type CalendarGestureTicket } from "@/lib/calendarGestureOwnership";
-import { createCalendarCloseResponder } from "@/lib/calendarCloseResponder";
+import { createScreenCloseGesture, type CloseGuideBounds } from "@/lib/screenCloseGesture";
 import {
   ActivityIndicator,
   Alert,
@@ -4882,22 +4882,26 @@ function HomeScreenContent() {
     }),
   ).current;
 
-  // ── ZONA DERECHA (≥75% del ancho) — control del panel/calendario ──────
-  // Zona central (0–75%): sólo navegación de fichas, NUNCA cierra.
-  // Zona derecha (75–100%): gestos de control:
-  //   • Drag corto (50–140 px) → minimizar / colapsar panel inferior.
-  //   • Drag largo  (> 140 px) → cerrar calendario completamente.
-  // El PanResponder se crea una sola vez; usa refs para leer valores vivos.
+  // The measured gradient uses the same long close as details, Messages and GO.
+  const calCloseGuideRef = useRef<CloseGuideBounds | null>(null);
   const calTopSwipeRef = useRef(
-    createCalendarCloseResponder({
-      enabled: () => calendarOpenRef.current,
-      canClaim: () => !monthGridOpenRef.current,
-      width: () => calScreenWRef.current,
+    createScreenCloseGesture({
+      parent: true,
+      enabled: () => calendarOpenRef.current && !monthGridOpenRef.current,
+      guide: () => calCloseGuideRef.current,
+      handedness: () => "right",
       onClose: () => calCloseRef.current(),
-      onCollapse: () => calPanelCollapseRef.current(),
-      onOpenMonth: () => calOpenMonthGridRef.current(),
+      scrollEnabled: () => {},
     }),
   ).current;
+  useEffect(() => {
+    if (!calOpen) { calTopSwipeRef.release(); calCloseGuideRef.current = null; }
+    return () => { calTopSwipeRef.release(); };
+  }, [calOpen, calTopSwipeRef]);
+
+  const measureCalendarCloseGuide = useCallback((bounds: CloseGuideBounds) => {
+    calCloseGuideRef.current = bounds;
+  }, []);
 
   // Month grid: close panel (↓) + month navigation (← →) — single combined PanResponder
   const monthGridCloseRef = useRef<() => void>(() => {});
@@ -21084,7 +21088,7 @@ function HomeScreenContent() {
               pointerEvents="none": puramente decorativa, nunca bloquea toques.
               LinearGradient horizontal: opaco en el borde, transparente hacia
               el centro. Ocupa el 25% derecho y la mitad inferior de la zona. */}
-          <CalendarCloseGuide />
+          <GoScreenCloseGuide testID="calendar-close-guide" onBounds={measureCalendarCloseGuide} />
 
           </View>
 
