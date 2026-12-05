@@ -11,17 +11,43 @@ import { incidentPinColor } from './modelIncidentHelpers';
 import { modelSurfaceIdentity } from './modelSurfaceIdentity';
 import type { CameraPose } from './spatialTypes';
 
+export type SpaceResourceMarker = { id: string; color: string; anchor: SpatialAnchorV2 };
+const noResourceMarkers: SpaceResourceMarker[] = [];
+
+function updateResourcePins(group: THREE.Group, markers: SpaceResourceMarker[], spaceId: string, versionId: string) {
+  for (const child of [...group.children]) {
+    group.remove(child);
+    if (child instanceof THREE.Mesh) { child.geometry.dispose(); (child.material as THREE.Material).dispose(); }
+  }
+  for (const { id, color, anchor } of markers) {
+    if (anchor.spaceId !== spaceId || anchor.versionId !== versionId
+      || anchor.location.mode !== 'mesh3d' || anchor.location.frameId !== versionId) continue;
+    const point = anchor.location.point;
+    if (![point.x, point.y, point.z].every(Number.isFinite)) continue;
+    const pin = new THREE.Mesh(new THREE.SphereGeometry(0.018, 12, 12),
+      new THREE.MeshBasicMaterial({ color: /^#[\da-f]{6}$/i.test(color) ? color : '#a16207', depthTest: false }));
+    pin.userData.resourceId = id;
+    pin.scale.setScalar(Math.max(Number(group.userData.radius) || 1, 0.1));
+    pin.position.set(point.x, point.y, point.z); pin.renderOrder = 997; group.add(pin);
+  }
+}
+
 type Props = { dom?: import('expo/dom').DOMProps; sourceUrl: string; spaceId: string;
   versionId: string; clearSelectionToken: number; initialCamera?: CameraPose;
   savedIncidents: { id: string; status: string; anchor: SpatialAnchorV2 }[];
-  focusRequest: { token: number; anchor: SpatialAnchorV2 } | null };
+  focusRequest: { token: number; anchor: SpatialAnchorV2 } | null;
+  resourceMarkers?: SpaceResourceMarker[]; selectionEnabled?: boolean };
 
 export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
-  clearSelectionToken, savedIncidents, focusRequest, initialCamera }: Props) {
+  clearSelectionToken, savedIncidents, focusRequest, initialCamera,
+  resourceMarkers = noResourceMarkers, selectionEnabled = true }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const markerRef = useRef<THREE.Mesh | null>(null);
   const clearRef = useRef<(() => void) | null>(null);
   const savedGroupRef = useRef<THREE.Group | null>(null);
+  const resourceGroupRef = useRef<THREE.Group | null>(null);
+  const resourceMarkersRef = useRef(resourceMarkers);
+  const selectionEnabledRef = useRef(selectionEnabled);
   const focusRef = useRef<((anchor: SpatialAnchorV2) => void) | null>(null);
   const navigationRef = useRef<((mode: 'general' | 'interior') => void) | null>(null);
   const moveRef = useRef({ forward: 0, right: 0 });
@@ -32,15 +58,20 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
   focusRequestRef.current = focusRequest;
   savedAnchorsRef.current = savedIncidents;
   initialCameraRef.current = initialCamera;
+  resourceMarkersRef.current = resourceMarkers;
+  selectionEnabledRef.current = selectionEnabled;
   const [message, setMessage] = useState('Cargando malla privada…');
-  const send = (kind: 'ready' | 'error' | 'progress' | 'selection' | 'incident', value: unknown) => {
+  const send = (kind: 'ready' | 'error' | 'progress' | 'selection' | 'incident' | 'resource', value: unknown) => {
     try {
       (window as Window & { ReactNativeWebView?: { postMessage: (message: string) => void } })
-        .ReactNativeWebView?.postMessage(JSON.stringify({ type: 'GO_SPACE_MODEL', kind, value }));
+        .ReactNativeWebView?.postMessage(JSON.stringify({ type: 'GO_SPACE_MODEL', spaceId, versionId, kind, value }));
     } catch { setMessage('No se pudo comunicar el punto seleccionado.'); }
   };
 
   useEffect(() => { clearRef.current?.(); }, [clearSelectionToken]);
+  useEffect(() => {
+    if (resourceGroupRef.current) updateResourcePins(resourceGroupRef.current, resourceMarkers, spaceId, versionId);
+  }, [resourceMarkers, spaceId, versionId]);
   useEffect(() => {
     const group = savedGroupRef.current;
     if (!group) return;
@@ -116,6 +147,8 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
       new THREE.MeshBasicMaterial({ color: 0x39e6bd, depthTest: false }));
     marker.visible = false; marker.renderOrder = 999; scene.add(marker); markerRef.current = marker;
     const savedGroup = new THREE.Group(); scene.add(savedGroup); savedGroupRef.current = savedGroup;
+    const resourceGroup = new THREE.Group(); scene.add(resourceGroup); resourceGroupRef.current = resourceGroup;
+    updateResourcePins(resourceGroup, resourceMarkersRef.current, spaceId, versionId);
     for (const { id, status, anchor } of savedAnchorsRef.current) {
       if (anchor.spaceId !== spaceId || anchor.versionId !== versionId
         || anchor.location.mode !== 'mesh3d') continue;
@@ -150,7 +183,7 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
     let fingers = 0, selectionFired = false, timer: ReturnType<typeof setTimeout> | null = null;
     const cancel = () => { if (timer) clearTimeout(timer); timer = null; };
     const select = (x: number, y: number) => {
-      if (!selected || !surfaces.length) return;
+      if (!selectionEnabledRef.current || !selected || !surfaces.length) return;
       const rect = canvas.getBoundingClientRect();
       const mouse = new THREE.Vector2(((x - rect.left) / rect.width) * 2 - 1,
         -((y - rect.top) / rect.height) * 2 + 1);
@@ -183,7 +216,7 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
       }
       start = { id: event.pointerId, x: event.clientX, y: event.clientY };
       navigationStart = { ...start };
-      timer = setTimeout(() => {
+      if (selectionEnabledRef.current) timer = setTimeout(() => {
         if (start?.id === event.pointerId && fingers === 1) {
           selectionFired = true; select(start.x, start.y);
         }
@@ -224,8 +257,12 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
         const ray = new THREE.Raycaster();
         ray.setFromCamera(new THREE.Vector2((event.clientX - rect.left) / rect.width * 2 - 1,
           -(event.clientY - rect.top) / rect.height * 2 + 1), camera);
-        const pin = ray.intersectObjects(savedGroup.children, false)[0]?.object;
-        if (typeof pin?.userData.incidentId === 'string') send('incident', pin.userData.incidentId);
+        const resource = ray.intersectObjects(resourceGroup.children, false)[0]?.object;
+        if (typeof resource?.userData.resourceId === 'string') send('resource', resource.userData.resourceId);
+        else {
+          const pin = ray.intersectObjects(savedGroup.children, false)[0]?.object;
+          if (typeof pin?.userData.incidentId === 'string') send('incident', pin.userData.incidentId);
+        }
       }
       touches.delete(event.pointerId); fingers = touches.size; pinchDistance = null;
       cancel(); start = null; navigationStart = null;
@@ -290,12 +327,14 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
       const radius = Math.max(size.length() / 2, 0.01);
       loadedCenter = center.clone(); loadedRadius = radius;
       savedGroup.userData.radius = radius;
+      resourceGroup.userData.radius = radius;
       camera.position.copy(center).add(new THREE.Vector3(radius * 1.3, radius * 0.8, radius * 1.3));
       camera.near = Math.max(radius / 10000, 0.0001); camera.far = radius * 100;
       camera.updateProjectionMatrix(); controls.target.copy(center);
       controls.minDistance = Math.max(radius / 1000, 0.001); controls.maxDistance = radius * 8;
       marker.scale.setScalar(Math.max(radius * 0.008, 0.001));
       for (const pin of savedGroup.children) pin.scale.setScalar(Math.max(radius * 0.8, 0.1));
+      for (const pin of resourceGroup.children) pin.scale.setScalar(Math.max(radius, 0.1));
       controls.update(); setMessage('');
       if (focusRequestRef.current) focusRef.current?.(focusRequestRef.current.anchor);
       else if (initialCameraRef.current) switchMode('interior');
@@ -312,7 +351,7 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
             material.dispose(); } } });
       renderer.dispose(); if (canvas.parentNode === root) root.removeChild(canvas);
       window.removeEventListener('keydown', keyDown); window.removeEventListener('keyup', keyUp);
-      clearRef.current = null; markerRef.current = null; savedGroupRef.current = null; focusRef.current = null;
+      clearRef.current = null; markerRef.current = null; savedGroupRef.current = null; resourceGroupRef.current = null; focusRef.current = null;
       navigationRef.current = null; moveRef.current = { forward: 0, right: 0 };
     };
   }, [sourceUrl, spaceId, versionId]);

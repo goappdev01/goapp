@@ -27,7 +27,7 @@ export function floorPlanPersistenceSignature(plan: FloorPlan | null | undefined
   return JSON.stringify(stable({ ...content, elements: plan.elements.map(({ status: _status, ...element }) => element) }));
 }
 const revisions = new Map<string, number>();
-const preferenceKeys = new Set(["cal_density", "cal_show_hours", "go_cal_size_v1", "cal_day_night_mode_v1", "go_business_calendar_work_hours", "reservas_config_visible_v1"]);
+const preferenceKeys = new Set(["go_company_directory_reference_v1", "cal_density", "cal_show_hours", "go_cal_size_v1", "cal_day_night_mode_v1", "go_business_calendar_work_hours", "reservas_config_visible_v1"]);
 const demoClientSeeds: DemoBusinessClient[] = [
   { id: "demo-client-sol", name: "Cliente Sol · DEMO", favorite: true, observations: "Cliente habitual.", servicePreferences: "Corte corto." },
   { id: "demo-client-luna", name: "Cliente Luna · DEMO", favorite: false, observations: "Prefiere atención por la mañana.", servicePreferences: "Peinado natural." },
@@ -598,9 +598,16 @@ export function createBusinessDemoStore(options: { ownerUserId: string; storage:
     });
     configBatch = batch; configSave = batch.promise; return batch.promise;
   };
+  const freezeSnapshot = <T,>(value: T): T => {
+    if (value && typeof value === "object" && !Object.isFrozen(value)) {
+      for (const child of Object.values(value)) freezeSnapshot(child);
+      Object.freeze(value);
+    }
+    return value;
+  };
   const api = {
     ownerUserId, businessId, planId, documentKey: options.companyId ?? "legacy", reservationBookingId, get serverBookings(){ return usesServerBookings(); },
-    getSnapshot: () => snapshot,
+    getSnapshot: () => { assertAllowed(); return freezeSnapshot(snapshot); },
     // Validate an old document without entering its I/O queue (the remote adapter may already be loading that key).
     validateSnapshot: (raw: string) => { assertAllowed(); return clone(decode(raw)); },
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },

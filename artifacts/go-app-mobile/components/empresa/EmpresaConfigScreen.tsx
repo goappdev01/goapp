@@ -1,3 +1,6 @@
+import { RealisticBookingPanel } from "@/components/booking/RealisticBookingPanel";
+import { useAdminAccess } from "@/contexts/GoAdminAccessContext";
+import { useGoView } from "@/contexts/GoViewContext";
 import type { ScrollViewInstance, TextInputInstance, ViewInstance } from "react-native";
 import { businessSpaceMetrics, businessControlScrollDelta, type BusinessControlRect } from "@/lib/businessSpaceLayout";
 import { BusinessWorkHoursSwitch } from "@/components/ui/BusinessWorkHoursSwitch";
@@ -2122,7 +2125,7 @@ function StepEspacios({ currentSector, saveRef, onRevealProfessional, onRevealFi
           config, plan: config.businessId ? await loadFloorPlan(config.businessId) : null,
           bookings: isCloudId(config.businessId) ? await getLiveBusinessBookings(config.businessId!, who!.userId) : [], reservations: [],
         };
-        if (!demo && data.plan) data.reservations = await loadReservations(data.plan.id) as typeof data.reservations;
+        if (!demo && data.plan) data.reservations = await loadReservations(data.plan.id, config.businessId) as typeof data.reservations;
         return businessDemoGroupReservationState(data, id);
       };
       const linked = await inspect();
@@ -3339,6 +3342,8 @@ function StepPlano({
 }) {
   const {styles:c, color:activityColor, foreground:activityForeground} = useBusinessActivityPresentation(baseConfigStyles);
   const { t } = useLanguage();
+  const admin = useAdminAccess(), goView = useGoView();
+  const [realistic, setRealistic] = useState(false);
   const color = currentSector?.color ?? activityColor(PURPLE);
 
   return (
@@ -3351,7 +3356,10 @@ function StepPlano({
         <Feather name="map" size={20} color={activityForeground} />
         <Text style={[c.bigBtnTxt,{color:activityForeground}]}>{t("biz_layout_btn")}</Text>
       </GoPressable>
-
+      {__DEV__ && admin.allowed && admin.isOwner && !admin.checking && goView.isBusinessPreview && <GoPressable testID="business-open-realistic-3d" onPress={() => setRealistic(true)} style={[c.bigBtn, { backgroundColor: color }]}>
+        <Feather name="box" size={20} color={activityForeground} /><Text style={[c.bigBtnTxt,{color:activityForeground}]}>Modo realista 3D</Text>
+      </GoPressable>}
+      {realistic && <RealisticBookingPanel onClose={() => setRealistic(false)} />}
     </View>
   );
 }
