@@ -28,7 +28,7 @@ export function GoCatalogAiConversation({scope,visible,context,available,checkin
     :reason==="budget"?label("GO IA no está disponible en este momento.","GO IA is unavailable at the moment.")
     :label("GO IA no está disponible. Inténtalo más tarde.","GO IA is unavailable. Try again later.");
   return <BookingAssistantScreen key={scope} embedded visible={visible} handedness={hand==="left"?"left":"right"} onClose={onClose} onBack={onClose}
-    consultation={{scopeKey:scope,title:"GO IA",sourceText:"",navigationKey:"catalog-ai",compactConversation:true,noticeVisible:false,
+    consultation={{scopeKey:scope,title:"GO IA",sourceText:"",navigationKey:"catalog-ai",compactConversation:true,
       pending,inputMaxLength:4000,composerPrefill,introduction:context??label("Tu catálogo","Your catalogue"),
       voiceEnabled:support.available&&!locked,voiceOptions:{directRecognition:{locale:locale??(lang==="en"?"en-GB":"es-ES")}},reviewVoiceText:true,
       respond:available&&!pending?async text=>{

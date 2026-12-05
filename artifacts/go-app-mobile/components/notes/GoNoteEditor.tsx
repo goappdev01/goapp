@@ -1,3 +1,4 @@
+import { GoAiLimitNotice } from "@/components/booking-assistant/GoAiLimitNotice";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { GoPressable } from "@/components/ui/GoPressable";
 import { Alert, Keyboard, KeyboardAvoidingView, Linking, Platform, ScrollView, Share, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View, type TextInputProps } from "react-native";
@@ -77,6 +78,7 @@ export function GoNoteEditor({visible,initial,seed,scope,ready,handedness,onClos
   const toggleTop=Math.max(8,Math.min(toggleBoundsHeight-56,Math.round(workspaceBounds.height*.74)));
   const [locations,setLocations]=useState<{latitude:number;longitude:number;label:string}[]>([]);
   const [preparing,setPreparing]=useState(false),[preparedNotice,setPreparedNotice]=useState(""),[floatingNotice,setFloatingNotice]=useState("");
+  const [showDictationNotice, setShowDictationNotice] = useState(false);
   const [noticeExpanded,setNoticeExpanded]=useState(false);
   const preparation=useRef(0),draftRef=useRef(draft);draftRef.current=draft;
   const saveLock=useRef(false),workLock=useRef(false),session=useRef(""),latest=useRef({scope,ready,visible,id:draft.id});latest.current={scope,ready,visible,id:draft.id};
@@ -126,8 +128,8 @@ export function GoNoteEditor({visible,initial,seed,scope,ready,handedness,onClos
   useEffect(()=>{const feedback=voice.error||voice.notice;if(visible&&feedback)setFloatingNotice(feedback);},[visible,voice.error,voice.notice]);
   useEffect(()=>setNoticeExpanded(false),[floatingNotice]);
   useEffect(()=>{if(!floatingNotice||noticeExpanded)return;const timer=setTimeout(()=>setFloatingNotice(""),6000);return()=>clearTimeout(timer);},[floatingNotice,noticeExpanded]);
-  useEffect(()=>{if(!visible){setCentralOpen(false);preparation.current++;setPreparing(false);setFloatingNotice("");}},[visible]);
-  useEffect(()=>setCentralOpen(false),[scope?.userId,scope?.context]);
+  useEffect(()=>{if(!visible){setCentralOpen(false);setShowDictationNotice(false);preparation.current++;setPreparing(false);setFloatingNotice("");}},[visible]);
+  useEffect(()=>{setCentralOpen(false);setShowDictationNotice(false);},[scope?.userId,scope?.context]);
   async function prepare(text:string){
     const base=draftRef.current,expected=latest.current.scope,epoch=++preparation.current;
     if(base.security){setFloatingNotice("Las notas de seguridad no están activadas y no se envían a la IA.");return;}
@@ -368,8 +370,14 @@ export function GoNoteEditor({visible,initial,seed,scope,ready,handedness,onClos
     <View testID="note-editor-root" style={s.root} onLayout={event=>setFrameHeight(event.nativeEvent.layout.height)}>
     <GoScreenCloseSurface testID="unified-note-screen" handedness={handedness} onClose={back} enabled={!busy&&!toolFinishing&&!attachmentBusy&&!closingSaved} scrollRefs={[scroll,toolsScroll]} style={s.root}>
       <KeyboardAvoidingView testID="KeyboardFrame" behavior="padding" style={{flex:1,paddingTop:insets.top+8,paddingHorizontal:Math.max(12,insets.left,insets.right)}}>
-        <View style={s.header}><Text testID="note-heading" accessibilityRole="header" onPress={()=>void hideKeyboard()} style={s.heading}>NOTA</Text></View>
+        <GoAiLimitNotice visible={showDictationNotice&&!draft.security} appearance="light">
+          {({ indicator, notice }) => <>
+        <View style={s.header}>
+          <Text testID="note-heading" accessibilityRole="header" onPress={()=>void hideKeyboard()} style={s.heading}>NOTA</Text>
+          {indicator&&<View style={{position:"absolute", [handedness==="left"?"left":"right"]:0}}>{indicator}</View>}
+        </View>
         <View ref={workspaceView} collapsable={false} testID="note-writing-workspace" style={s.workspace} onLayout={event=>{const {x,y,width,height}=event.nativeEvent.layout;setWorkspaceBounds(current=>Math.abs(current.width-width)<=1&&Math.abs(current.height-height)<=1&&Math.abs(current.x-x)<=1&&Math.abs(current.y-y)<=1?current:{x,y,width,height});}}>
+        {notice}
         <ScrollView ref={scroll} testID="unified-note-scroll" style={s.writing}
           onLayout={event=>{const height=Math.max(120,Math.floor(event.nativeEvent.layout.height-110));setWritingHeight(current=>Math.abs(current-height)<=2?current:height);}}
           keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" bounces={false} alwaysBounceVertical={false} overScrollMode="never" automaticallyAdjustKeyboardInsets={false} automaticallyAdjustContentInsets={false} contentInsetAdjustmentBehavior="never" removeClippedSubviews={false} contentContainerStyle={{paddingBottom:12,gap:12}}>
@@ -403,10 +411,12 @@ export function GoNoteEditor({visible,initial,seed,scope,ready,handedness,onClos
         <View testID="note-editor-footer" onLayout={event=>{const {height,y}=event.nativeEvent.layout;footerHeight.current=height;if(Number.isFinite(y))setFooterBottom(y+height);}} style={[s.footer,{paddingBottom:Math.max(insets.bottom,12),flexDirection:handedness==="left"?"row-reverse":"row"}]}>
           <TouchableOpacity testID="unified-note-save" accessibilityRole="button" disabled={busy||toolFinishing||closingSaved||attachmentBusy||preparing||voice.status!=="idle"} activeOpacity={0.78} onPress={()=>void save()} style={s.save}><LinearGradient pointerEvents="none" colors={["rgba(255,255,255,0.58)","rgba(255,255,255,0.02)"]} style={[StyleSheet.absoluteFill,{borderRadius:18}]}/><Text style={s.saveText}>{busy?"GUARDANDO…":"GUARDAR"}</Text></TouchableOpacity>
           <GoPressable testID="note-microphone" accessibilityRole="button" accessibilityLabel={voice.status==="listening"?"Detener escucha de GO":presentCentralActions&&!goAttachment?"Abrir GO para acciones de Notas":"Hablar con GO para preparar la nota"} accessibilityState={{selected:voice.status==="listening",disabled:busy||attachmentBusy||preparing||voice.status==="preparing"||voice.status==="transcribing"}}
-            disabled={busy||attachmentBusy||preparing||voice.status==="preparing"||voice.status==="transcribing"} onPress={()=>{if(draftRef.current.security){setFloatingNotice("Las notas de seguridad no están activadas y no se envían a la IA.");return;}if(!latest.current.ready){setFloatingNotice("Espera a que se verifique tu cuenta para hablar con GO.");return;}if(presentCentralActions&&!goAttachment){voice.abort();Keyboard.dismiss();setCentralOpen(true);return;}void voice.toggle();}} style={[assistantStyles.goButton,s.go,{backgroundColor:"transparent",borderWidth:0,overflow:"visible",padding:0,gap:0}]}>
+            disabled={busy||attachmentBusy||preparing||voice.status==="preparing"||voice.status==="transcribing"} onPress={()=>{if(draftRef.current.security){setFloatingNotice("Las notas de seguridad no están activadas y no se envían a la IA.");return;}if(!latest.current.ready){setFloatingNotice("Espera a que se verifique tu cuenta para hablar con GO.");return;}if(presentCentralActions&&!goAttachment){voice.abort();Keyboard.dismiss();setCentralOpen(true);return;}setShowDictationNotice(true);void voice.toggle();}} style={[assistantStyles.goButton,s.go,{backgroundColor:"transparent",borderWidth:0,overflow:"visible",padding:0,gap:0}]}>
             <GoAiIdentity testID="note-go-identity" size={58} activity={assistantActivity({voice:voice.status,busy:preparing||busy,error:!!voice.error})}/></GoPressable>
           <View testID="note-navigation-slot" pointerEvents="none" accessibilityElementsHidden style={{width:initial&&onGoToLanding?136:64,height:64}}/>
         </View>
+          </>}
+        </GoAiLimitNotice>
       </KeyboardAvoidingView>
     </GoScreenCloseSurface>
     <View testID="note-tools-floating-layer" pointerEvents="box-none" style={{position:"absolute",left:workspaceBounds.x,top:workspaceBounds.y,width:workspaceBounds.width,height:workspaceBounds.height,zIndex:40}}>
