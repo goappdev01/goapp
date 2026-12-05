@@ -75,3 +75,10 @@ export async function settleCentralTurn(authorization: string | undefined, id: s
   usage: { input: number; output: number; cost: number; calls: number }, certain: boolean) {
   return centralControl(authorization, "settle", { id, ...usage, certain });
 }
+
+// Reviewed 2026-12-06: web_search $10/1,000 calls; content tokens use the model tariff.
+export const CENTRAL_WEB_SEARCH_MICRO_USD=10000;
+export function centralWebUsageCost(input:unknown,output:unknown,searchCalls:number){
+ if(!Number.isSafeInteger(searchCalls)||searchCalls<0||searchCalls>1)throw new CentralAiError('AI_USAGE_UNKNOWN','No se pudo confirmar el consumo de búsqueda.');
+ return centralUsageCost(input,output)+searchCalls*CENTRAL_WEB_SEARCH_MICRO_USD;
+}
