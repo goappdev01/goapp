@@ -1,3 +1,4 @@
+import { PickupScreen } from "./PickupScreen";
 import {GoPressable} from "@/components/ui/GoPressable";
 import {GoNavigationFloating} from "@/components/ui/GoNavigationFloating";
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
@@ -357,8 +358,8 @@ export function BookingSearchOverlay({
   changeSelection,
   onProposalSubmit,
 }: BookingSearchOverlayProps) {
-  const { publication, internalAccess } = useBookingModulePublication(visible, !!demoRepository);
-  const visibleSectors = visibleBookingSectors(SECTORS, publication, internalAccess);
+  const { publication, internalAccess, remoteInternalAccess } = useBookingModulePublication(visible, !!demoRepository);
+  const visibleSectors = visibleBookingSectors(SECTORS, publication, internalAccess).filter(sector => sector.id !== "alimentacion" || remoteInternalAccess);
   const businessVisible = (business: Business) => bookingActivityEnabled(business.category, publication, internalAccess);
   const cancelSelectedBooking = (id: string) => demoRepository
     ? demoRepository.cancelBooking(id).catch(() => undefined)
@@ -1306,15 +1307,14 @@ export function BookingSearchOverlay({
                           </View>
                         );
                       })() : (
-                        /* ── Vista de categorías madre (9 sectores) ── */
+                        /* ── Categorías publicadas; alimentación es piloto interno. ── */
                         <View style={s.categoryGrid}>
                           {Array.from({ length: Math.ceil(SECTORS.length / 3) }, (_, rowIdx) => SECTORS.slice(rowIdx * 3, rowIdx * 3 + 3))
                             .filter(row => row.some(sector => visibleSectors.some(visible => visible.id === sector.id))).map((row) => (
                             <View key={row[0].id} testID="booking-category-row" style={s.categoryRow}>
                               {row.map((sector) => visibleSectors.some(visible => visible.id === sector.id) ? (
-                                <TouchableOpacity
+                                <GoPressable
                                   key={sector.id} testID={"booking-category-"+sector.id} accessibilityRole="button"
-                                  activeOpacity={0.72}
                                   onPress={() => {
                                     Haptics.selectionAsync().catch(() => {});
                                     setSelectedCategory(sector.id);
@@ -1329,8 +1329,9 @@ export function BookingSearchOverlay({
                                   <Text style={[s.categoryChipLabel, { color: "#FFFFFF" }]}>
                                     {trSector(sector.label, lang)}
                                   </Text>
-                                </TouchableOpacity>
+                                </GoPressable>
                               ) : <View key={sector.id} pointerEvents="none" accessible={false} style={{flex:1}} />)}
+                              {row.length < 3 && Array.from({length:3-row.length},(_,i)=><View key={"empty-"+i} pointerEvents="none" accessible={false} style={{flex:1}} />)}
                             </View>
                           ))}
                         </View>
@@ -1346,6 +1347,13 @@ export function BookingSearchOverlay({
         : [s.serviceCard, { borderColor: accentColor, opacity: serviceSelection && catalogQuote?.ready ? 1 : 0.45 }]}>
       <Text style={compactServices ? s.servicesSaveText : s.serviceTitle}>{t("save")}</Text>
     </TouchableOpacity>
+  );
+
+  // Common pickup intent never creates a service HOLD.
+  if (selectedCategory === "alimentacion" && remoteInternalAccess) return (
+    <Modal visible={visible} presentationStyle="fullScreen" animationType="none" onRequestClose={() => setSelectedCategory(null)}>
+      <PickupScreen onBack={() => setSelectedCategory(null)} onClose={onDismissAll ?? onClose} />
+    </Modal>
   );
 
   return (

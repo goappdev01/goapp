@@ -1,3 +1,4 @@
+import * as pickup from '../../../../lib/api-zod/src/pickup.ts';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -7,7 +8,7 @@ const ts = createRequire(path.join(process.cwd(), 'package.json'))('typescript')
 const compile = file => ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { esModuleInterop: false, alwaysStrict: false,
   module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
 } }).outputText;
-const policyScope = { exports: {} };
+const policyScope = { exports: {}, require(name) { if(name === './pickup') return pickup; throw Error('Unexpected '+name); } };
 vm.runInNewContext(compile(fileURLToPath(new URL('../../../../lib/api-zod/src/module-publication.ts', import.meta.url))), policyScope);
 export const modulePublicationPolicy = policyScope.exports;
 
