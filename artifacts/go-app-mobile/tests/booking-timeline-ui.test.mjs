@@ -215,7 +215,7 @@ function fixture(kind = "provider", overrides = {}) {
     { id: "legacy", emoji: "👤", staffNames: ["Fake local professional"], staffServices: [[]] },
   ], activeDays: [], daySchedules: {}, staffSchedules: {}, openFrom: "00:00", openTo: "00:01" };
   const timers = new Map(); let timerId = 0;
-  const modules = {"@/components/ui/GoNavigationFloating":{GoNavigationFloating:"GoNavigationFloating"},"@/components/ui/GoCloseButton":{GoCloseButton:"GoCloseButton"},
+  const modules = {"@/components/ui/GoScreenModal":{GoScreenModal:"Modal"},"./BookingScreenBoundary":{BookingScreenBoundary:"BookingScreenBoundary"},"@/components/ui/GoNavigationFloating":{GoNavigationFloating:"GoNavigationFloating"},"@/components/ui/GoCloseButton":{GoCloseButton:"GoCloseButton"},
     "@/components/ui/GoPressable": { GoPressable: "GoPressable" },
     "@/components/ui/GoNavigationHand": { GoNavigationHand: {} },
     "@workspace/api-zod": modulePublicationPolicy,
