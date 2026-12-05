@@ -102,6 +102,8 @@ export function LandingCardContents(props: LandingCardProps) {
 function BoundedLandingCardContents(props: LandingCardProps) {
   const moved = React.useRef(false), start = React.useRef({ x: 0, y: 0 });
   const maxHeight = Math.max(1, props.boundedHeight!);
+  const [naturalHeight,setNaturalHeight]=React.useState(0);
+  const needsScroll=naturalHeight>maxHeight+0.5;
   const scrollRef = React.useRef<import("react-native").ScrollViewInstance>(null);
   React.useEffect(() => { scrollRef.current?.scrollTo({y:0,animated:false}); }, [props.scrollKey]);
   const body = <View testID="landing-card-body" style={[props.contentContainerStyle, { flexShrink: 0 }]}
@@ -111,7 +113,8 @@ function BoundedLandingCardContents(props: LandingCardProps) {
       style={{ maxHeight, flexGrow: 0, flexShrink: 1, minHeight: 0 }}
       contentContainerStyle={{ flexGrow: 0 }} bounces={false} alwaysBounceVertical={false}
       overScrollMode="never" directionalLockEnabled nestedScrollEnabled
-      showsVerticalScrollIndicator keyboardShouldPersistTaps="handled"
+      scrollEnabled={needsScroll} showsVerticalScrollIndicator={needsScroll} keyboardShouldPersistTaps="handled"
+      onContentSizeChange={(_width,height)=>setNaturalHeight(old=>old===height?old:height)}
       onTouchStartCapture={event => { start.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY }; moved.current = false; }}
       onTouchMoveCapture={event => { if (Math.abs(event.nativeEvent.pageX - start.current.x) > 8 || Math.abs(event.nativeEvent.pageY - start.current.y) > 8) moved.current = true; }}
       onScrollBeginDrag={() => { moved.current = true; }}
