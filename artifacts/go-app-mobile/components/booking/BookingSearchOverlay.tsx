@@ -1,3 +1,5 @@
+import { BookingScreenBoundary } from "./BookingScreenBoundary";
+import { GoScreenModal as Modal } from "@/components/ui/GoScreenModal";
 import {GoPressable} from "@/components/ui/GoPressable";
 import {GoNavigationFloating} from "@/components/ui/GoNavigationFloating";
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
@@ -11,7 +13,6 @@ import {
   Animated,
   Dimensions,
   Keyboard,
-  Modal,
   PanResponder,
   Platform,
   ScrollView,
@@ -472,7 +473,8 @@ export function BookingSearchOverlay({
   const [searching, setSearching] = useState(false);
   const [selectedBusiness, setSelectedBusiness] = useState<Business | null>(null);
   const [partyText, setPartyText] = useState("2");
-  const restaurantBooking = !demoRepository?.store.serverBookings && canonicalBookingActivity(selectedBusiness?.category) === "restaurante";
+  const serverBookings = demoRepository && selectedBusiness ? demoRepository.usesServerBookings(selectedBusiness.id) : !!demoRepository?.store.serverBookings;
+  const restaurantBooking = !serverBookings && canonicalBookingActivity(selectedBusiness?.category) === "restaurante";
   const partySize = restaurantBooking ? (changeSelection?.peopleCount ?? Number(partyText)) : 1;
   const validPartySize = Number.isInteger(partySize) && partySize >= 1 && partySize <= 40;
   const [recentBizs, setRecentBizs] = useState<Business[]>([]);
@@ -509,7 +511,7 @@ export function BookingSearchOverlay({
   // Anti-doble-reserva: true cuando claimSlot o isSlotOccupied detectan conflicto
   const [slotTakenError, setSlotTakenError] = useState(false);
 
-  const availabilityDays = getDaysRange(21, demoRepository && !demoRepository.store.serverBookings ? undefined : selectedBusiness?.timezone);
+  const availabilityDays = getDaysRange(21, demoRepository && !serverBookings ? undefined : selectedBusiness?.timezone);
   const daysWithInitialDate = withSelectedBookingDate(availabilityDays, isValidBookingDateISO(initialDateISO) ? initialDateISO : "");
   const days = withSelectedBookingDate(daysWithInitialDate, selectedDate);
 
@@ -738,12 +740,12 @@ export function BookingSearchOverlay({
   useEffect(() => {
     let current = true;
     setAvailableDates(null);
-    if (!visible || demoRepository && !demoRepository.getAvailableDates || step !== "slots" || !selectedBusiness || !selectedItem) return;
+    if (!visible || step !== "slots" || !selectedBusiness || !selectedItem) return;
     const staffId = selectedStaff && selectedStaff !== "none" ? selectedStaff.id : undefined;
     if (restaurantBooking && !validPartySize) return;
-    void (demoRepository?.getAvailableDates ? demoRepository.getAvailableDates(selectedBusiness.id, selectedServices.map(service => service.id), availabilityDays[0], staffId, availabilityDays.length).then(availableDates=>({availableDates})) : getTimelineAvailability(selectedBusiness.id, selectedServices.map(service => service.id), availabilityDays[0], staffId, { days: availabilityDays.length, datesOnly: true, ...(restaurantBooking ? { partySize } : {}), ...(changeSelection?{changeBookingId:changeSelection.bookingId}:{}) }))
+    void Promise.resolve().then(() => demoRepository ? demoRepository.getAvailableDates(selectedBusiness.id, selectedServices.map(service => service.id), availabilityDays[0], staffId, availabilityDays.length, restaurantBooking ? partySize : undefined).then(availableDates=>({availableDates})) : getTimelineAvailability(selectedBusiness.id, selectedServices.map(service => service.id), availabilityDays[0], staffId, { days: availabilityDays.length, datesOnly: true, ...(restaurantBooking ? { partySize } : {}), ...(changeSelection?{changeBookingId:changeSelection.bookingId}:{}) }))
       .then(result => { if (current) setAvailableDates(result.availableDates); })
-      .catch(error => { if (current) { setAvailableDates([]); setSlotError(error instanceof Error ? error.message : "No se pudieron consultar las fechas."); } });
+      .catch(error => { if (current) { setAvailableDates([]); setSlotError(error instanceof Error ? error.message : "No se pudo consultar la disponibilidad."); } });
     return () => { current = false; };
   }, [visible, step, selectionScope, demoRepository]);
 
@@ -762,7 +764,7 @@ export function BookingSearchOverlay({
     Keyboard.dismiss();
     Haptics.selectionAsync().catch(() => {});
     setSelectedBusiness(b);
-    setSelectedDate(isValidBookingDateISO(initialDateISO) ? initialDateISO : getDaysRange(1, demoRepository && !demoRepository.store.serverBookings ? undefined : b.timezone)[0]);
+    setSelectedDate(isValidBookingDateISO(initialDateISO) ? initialDateISO : getDaysRange(1, demoRepository && !demoRepository.usesServerBookings(b.id) ? undefined : b.timezone)[0]);
     setItems([]); setSelectedItem(null); setSelectedServiceIds([]);setDesignSelections([]);setDesignError(""); setSelectedServices([]); setSelectedStaff(null); setSlots([]);
     if (!demoRepository) {
       onProviderSelected?.(b);
@@ -976,7 +978,7 @@ export function BookingSearchOverlay({
         // A local HOLD may expire while its chosen slot is still free. Renew the
         // same selection internally; remote review IDs stay stable for retries.
         // Never replace an ID after an uncertain confirmation attempt.
-        if (demoRepository && !demoRepository.store.serverBookings && reviewHold.holdExpiresAt
+        if (demoRepository && !serverBookings && reviewHold.holdExpiresAt
           && Date.parse(reviewHold.holdExpiresAt) <= Date.now() && submittedHoldId.current !== reviewHold.id) {
           const {id,status,holdExpiresAt,paymentStatus,...selection}=reviewHold;
           const renewed=await demoRepository.createHold(selection);
@@ -1030,7 +1032,7 @@ export function BookingSearchOverlay({
       if (!result.ok) {
         // Expired local drafts already release capacity; cancelling one would
         // incorrectly project an unconfirmed draft into reservation history.
-        const expiredLocalHold=demoRepository && !demoRepository.store.serverBookings && reviewHold.holdExpiresAt
+        const expiredLocalHold=demoRepository && !serverBookings && reviewHold.holdExpiresAt
           && Date.parse(reviewHold.holdExpiresAt)<=Date.now();
         if(!expiredLocalHold)void cancelSelectedBooking(reviewHold.id).catch(() => {});
         setActiveHold(null);
@@ -1350,6 +1352,7 @@ export function BookingSearchOverlay({
 
   return (
     <Modal visible={visible} transparent={false} presentationStyle="fullScreen" animationType="none" onRequestClose={handleClose}>
+      <BookingScreenBoundary resetKey={visible} onBack={handleClose}>
       <View testID="booking-overlay-frame" style={[s.overlay, {
         paddingTop: insets.top,
         paddingBottom: keyboardVisible ? keyboardHeight : insets.bottom,
@@ -1991,7 +1994,7 @@ export function BookingSearchOverlay({
 
                   {/* Cancellation Policy — solo si el negocio tiene una política explícita */}
                   {changeSelection ? <View style={{gap:6}}><Text style={s.policyNote}>{lang==="en"?"Only a proposal is sent. The original reservation and recorded payments remain unchanged until agreement.":"Solo se envía una propuesta. La reserva original y los pagos registrados se mantienen hasta el acuerdo."}</Text>
-                    {(!demoRepository||demoRepository.store.serverBookings)&&<Text style={s.policyNote}>{lang==="en"?"This server currently negotiates date/time only. Changes to services, professional or price cannot be sent yet.":"Este servidor solo negocia fecha y hora. Los cambios de servicios, profesional o precio todavía no pueden enviarse."}</Text>}</View> : selectedBusiness.cancellationPolicy ? (() => {
+                    {(!demoRepository||serverBookings)&&<Text style={s.policyNote}>{lang==="en"?"This server currently negotiates date/time only. Changes to services, professional or price cannot be sent yet.":"Este servidor solo negocia fecha y hora. Los cambios de servicios, profesional o precio todavía no pueden enviarse."}</Text>}</View> : selectedBusiness.cancellationPolicy ? (() => {
                     const policy = selectedBusiness.cancellationPolicy;
                     const price  = summaryItem!.price;
                     const info   = computeRefundInfo(policy, activeHold!, price);
@@ -2189,6 +2192,7 @@ export function BookingSearchOverlay({
         {step !== "confirmed" && !servicesFooterVisible && navigationControls}
 
       </View>
+      </BookingScreenBoundary>
     </Modal>
   );
 }
