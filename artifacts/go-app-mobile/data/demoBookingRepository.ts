@@ -321,6 +321,11 @@ function createLocalDemoBookingRepository(store: BusinessDemoStore, options: Rep
       if(booking.changeProposal)booking.changeHistory=[...(booking.changeHistory ?? []),{proposal:clone(booking.changeProposal),outcome:"cancelled",actor:"customer",at:now()}];
       delete booking.changeProposal;booking.status = "CANCELLED"; syncReservation(data,booking);
     }),
+    // Persisted reservation records only; this read never authorizes availability or a new booking.
+    getPersistedBookings: (customerId=store.ownerUserId) => {
+      if (customerId!==store.ownerUserId) throw new Error("Identidad de reserva diferente.");
+      return store.getSnapshot().bookings.filter(booking=>booking.status!=="EXPIRED" && (booking.status!=="HOLD" || booking.source==="floor")).map(clone);
+    },
     getMyBookings: async (customerId=store.ownerUserId) => { if (customerId!==store.ownerUserId) throw new Error("Identidad DEMO diferente.");
       return (await store.load()).bookings.filter(booking=>booking.status!=="EXPIRED" && (booking.status!=="HOLD" || booking.source==="floor")).map(clone); },
     getCustomerEntries: () => store.getSnapshot().entries.filter(entry=>!entry.deleted).map(entry=> ({ ...entry,
@@ -369,6 +374,7 @@ export function createDemoCatalogBookingRepository(catalog: import("./businessDe
       if (candidates.length !== 1) throw new Error("Reserva DEMO no disponible o ambigua. Selecciona su empresa.");
       await candidates[0].cancelCustomerEntry(id);
     },
+    getPersistedBookings: (customerId = catalog.ownerUserId) => repositories().flatMap(repo => repo.getPersistedBookings(customerId)),
     getMyBookings: async (customerId = catalog.ownerUserId) => (await Promise.all(repositories().map(repo => repo.getMyBookings(customerId)))).flat(),
     getCustomerEntries: () => repositories().flatMap(repo => repo.getCustomerEntries().map(entry => ({ ...entry, id: entry.id + "@" + repo.businessId }))),
   };

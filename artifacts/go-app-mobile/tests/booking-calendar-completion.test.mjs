@@ -16,7 +16,7 @@ test('ADMIN sees only its already-authorized owner booking projection; other acc
 });
 test('owner calendar uses the persisted repository instead of replacing its records with an inactive empty projection',()=>{
  const calendar=all.find(n=>ts.isJsxSelfClosingElement(n)&&n.tagName.getText(ast)==='DemoCustomerCalendar');assert.ok(calendar);
- assert.equal(calendar.attributes.properties.some(p=>p.name?.getText(ast)==='entries'),false);
+ assert.equal(calendar.attributes.properties.find(p=>p.name?.getText(ast)==='entries').initializer.expression.getText(ast),'customerBookings.entries');
  assert.ok(calendar.attributes.properties.some(p=>p.name?.getText(ast)==='repository'&&p.initializer.expression.getText(ast)==='demoBookingRepository'));
  const search=all.find(n=>ts.isJsxSelfClosingElement(n)&&n.tagName.getText(ast)==='BookingSearchOverlay');assert.ok(search.attributes.properties.some(p=>p.name?.getText(ast)==='openCalendarOnConfirmation'));
 });

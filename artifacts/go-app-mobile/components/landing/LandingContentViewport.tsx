@@ -1,18 +1,20 @@
+import Reanimated from "react-native-reanimated";
 import React from "react";
 import { Pressable, ScrollView, StyleSheet, View, type ScrollViewProps } from "react-native";
 import type { LegacyPanGesture as PanGesture } from "react-native-gesture-handler";
 import type { LandingFrame } from "./landingResponsiveLayout";
 
 /** Fixed layers preserve card and transport coordinates and never capture vertical scrolling. */
-export function LandingContentViewport({ frame, children, offsetY = 0 }: {
-  frame: LandingFrame; offsetY?: number; closingGesture: PanGesture; children: React.ReactNode;
+export function LandingContentViewport({ frame, children, offsetY = 0, animatedStyle }: {
+  frame: LandingFrame; offsetY?: number; animatedStyle?: React.ComponentProps<typeof Reanimated.View>["style"]; closingGesture: PanGesture; children: React.ReactNode;
 }) {
+  const content = animatedStyle ? <Reanimated.View pointerEvents="box-none" style={[frame.virtual?{height:frame.height,width:frame.width}:StyleSheet.absoluteFill,animatedStyle]}>{children}</Reanimated.View> : children;
   if (!frame.virtual) return <View testID="landing-content-static" pointerEvents="box-none"
-    style={[StyleSheet.absoluteFill, offsetY ? { transform: [{ translateY: offsetY }] } : undefined]}>{children}</View>;
+    style={[StyleSheet.absoluteFill, offsetY ? { transform: [{ translateY: offsetY }] } : undefined]}>{content}</View>;
   return <View testID="landing-content-column" pointerEvents="box-none"
     style={{ position: "absolute", left: frame.left, top: frame.top + offsetY,
       width: frame.width, height: frame.height, zIndex: 7 }}>
-    <View pointerEvents="box-none" style={{ height: frame.height, width: frame.width }}>{children}</View>
+    <View pointerEvents="box-none" style={{ height: frame.height, width: frame.width }}>{content}</View>
   </View>;
 }
 

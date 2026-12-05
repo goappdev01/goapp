@@ -187,7 +187,7 @@ import { entryHeading, entryIdentity, entryIsReservation, entryMapsUrl, entryMes
 import { changeTask } from "@/lib/goTaskManagement";
 import { LandingPanelCommands } from "@/components/landing/LandingPanelCommands";
 import { compactLandingOrbit, landingOrbitSafeBounds, redistributeLandingLowerArc } from "@/components/landing/landingLowerArc";
-import { splitLandingAppointments, landingBellPanelFrames, landingPanelFrames, landingActionPanelFrames, landingActionsBesideNote, landingScrollPanelSpace, placeLandingClose, landingCurrentEntry } from "@/components/landing/landingPanels";
+import { splitLandingAppointments, landingPaintedBell, landingBellPanelFrames, landingPanelFrames, landingActionPanelFrames, landingActionsBesideNote, landingScrollPanelSpace, placeLandingClose, landingCurrentEntry } from "@/components/landing/landingPanels";
 import { fitLandingScale, landingPresetScale, landingDockBounds, landingContentFrame,
   landingContentWidth, landingActionGrid, landingContentBottom, clampLandingControlBottom, LANDING_SATELLITE_DEGREES, landingShoppingShortcut, landingFourthLevelSize, landingShoppingPreferred, fitLandingShoppingShortcut } from "@/components/landing/landingResponsiveLayout";
 import { LandingShoppingCart } from "@/components/landing/LandingShoppingCart";
@@ -14376,7 +14376,7 @@ function HomeScreenContent() {
   })();
   // Actual exterior shortcuts may extend above the main ring on narrow devices.
   // Raise only the existing information rows enough to clear those painted controls.
-  const landingDisplayPanels = (() => {
+  const landingFixedLayoutPanels = (() => {
     const panels=landingActionPanelFrames(landingPanels,landingSelectorFloor,
       !landingActionsSlot && landingHasActionSelector && (landingHasNext || landingHasChanges));
     const bell=compactLandingActive ? (compactLandingGeometry.obstacles.find(rect=>rect.key==='reminder') ?? compactLandingGeometry.obstacles.find(rect=>rect.key==='bell')) : null;
@@ -14450,7 +14450,7 @@ function HomeScreenContent() {
       ...(compactLandingGeometry.anchored.reservations?[{...compactLandingGeometry.anchored.reservations,circular:true}]:[]),
       ...(landingSocialSlotRect?[{...landingSocialSlotRect,circular:true}]:[]),...(landingEspaciosRect?[{...landingEspaciosRect,circular:true}]:[]),...(landingShoppingRect?[{...landingShoppingRect,circular:true}]:[]),
       landingNavigationCloseRect,{x:landingQrPosition.x-closeQrHit,y:landingQrPosition.y-closeQrHit,width:closeQrSize+2*closeQrHit,height:closeQrSize+2*closeQrHit},
-      ...[landingDisplayPanels.commands,landingDisplayPanels.region].map(rect=>{const box=toLandingRootRect(rect);return {...box,y:box.y+landingOffsetY};}),
+      ...[landingFixedLayoutPanels.commands,landingFixedLayoutPanels.region].map(rect=>{const box=toLandingRootRect(rect);return {...box,y:box.y+landingOffsetY};}),
       ...(landingActionsRootRect?[landingActionsRootRect]:[])],
   }):null;
   const landingAccessSlots={orbital:landingSocialSlotRect,lowerLeft:landingCornerAdminSlot};
@@ -14499,6 +14499,15 @@ function HomeScreenContent() {
     onError:message=>showToast(message,"error"),
   });
 
+  const landingDisplayPanels = (() => {
+    const panels=landingActionPanelFrames(landingPanels,landingSelectorFloor,
+      !landingActionsSlot && landingHasActionSelector && (landingHasNext || landingHasChanges));
+    const bell=compactLandingActive ? landingPaintedBell(compactLandingGeometry.directTools,fourthLevel.visualSize,landingOrbitDrag.position) : null;
+    if(!bell)return panels;
+    return landingBellPanelFrames(panels,{bell,frame:landingFrame,screenHeight:screen.height,
+      keyboardHeight:kbHeight,safeTop:landingInformationInsets.top,offsetY:landingOffsetY,
+      controls:[...closeHeaderObstacles,...landingInformationControls,landingNavigationCloseRect]});
+  })();
   // Keep the approved header reservation: relocating QR must not shift panels or confirmations.
   const landingHeaderControls = [
     { x: closeQrX, y: closeQrY - landingOffsetY, width: closeQrSize, height: closeQrSize },
@@ -15339,7 +15348,7 @@ function HomeScreenContent() {
         )}
       </View>
 
-      <LandingContentViewport frame={landingFrame} offsetY={landingOffsetY} closingGesture={universalSwipeGesture}>
+      <LandingContentViewport frame={landingFrame.virtual?{...landingFrame,height:Math.max(landingFrame.height,landingDisplayPanels.commands.y+landingDisplayPanels.commands.height)}:landingFrame} offsetY={landingOffsetY} animatedStyle={compactLandingActive?landingOrbitDrag.panelStyle:undefined} closingGesture={universalSwipeGesture}>
       {landingActionsOpen && (() => {
         const space = landingScrollPanelSpace({panel:landingDisplayPanels.region,frame:landingFrame,insets:landingInformationInsets,
           titleBottom:0,controls:landingInformationControls,offsetY:landingOffsetY});
@@ -20889,7 +20898,7 @@ function HomeScreenContent() {
             {/* AgendaBoard shares the existing view/settings header with month navigation. */}
             <View testID="calendar-agenda-viewport" style={{ flex: 1 }}>
             {demoCustomerCalendarSelected ? (demoBookingRepository
-              ? <View style={{ flex: 1 }}><DemoCustomerCalendar toolsControl={renderCalendarToolsToggle()} viewMode={calBgViewMode} onViewModeChange={changeCalendarView} showHours={calBgShowHours} density={calBgDensity} calSizeKey={calSize} calDayNightMode={calBgDayNightMode} dragEnabled={calOpen && !monthGridOpen && !calReservasOpen && !showBookingFromCal} dragOverlayRef={calendarDragOverlay} onGoToLanding={goDirectlyToLanding} renderMessageScreen={renderEntryMessageScreen} scrollToTodayToken={calScrollToTodayToken} onOpenMessage={(entry, back) => openEntryMessage(entry, back, true)} onResolveEntry={resolveEntry} canResolveEntry={canResolveEntry} handedness={handedness} repository={demoBookingRepository} onProposeChange={entry=>openBookingProposal(entry)} onDropBooking={(entry,destination)=>dropBookingProposal(entry,destination,"customer")} onAcceptProposal={acceptProposal} onRejectProposal={rejectProposal} focus={demoCalendarFocus} onPersonal={() => setDemoCustomerCalendarSelected(false)} /></View>
+              ? <View style={{ flex: 1 }}><DemoCustomerCalendar toolsControl={renderCalendarToolsToggle()} viewMode={calBgViewMode} onViewModeChange={changeCalendarView} showHours={calBgShowHours} density={calBgDensity} calSizeKey={calSize} calDayNightMode={calBgDayNightMode} dragEnabled={calOpen && !monthGridOpen && !calReservasOpen && !showBookingFromCal} dragOverlayRef={calendarDragOverlay} onGoToLanding={goDirectlyToLanding} renderMessageScreen={renderEntryMessageScreen} scrollToTodayToken={calScrollToTodayToken} onOpenMessage={(entry, back) => openEntryMessage(entry, back, true)} onResolveEntry={resolveEntry} canResolveEntry={canResolveEntry} handedness={handedness} repository={demoBookingRepository} entries={customerBookings.entries} refreshError={!!customerBookings.error} onProposeChange={entry=>openBookingProposal(entry)} onDropBooking={(entry,destination)=>dropBookingProposal(entry,destination,"customer")} onAcceptProposal={acceptProposal} onRejectProposal={rejectProposal} focus={demoCalendarFocus} onPersonal={() => setDemoCustomerCalendarSelected(false)} /></View>
               : <Text style={{color:"#ffffff",padding:16}}>Verificando autorización del propietario…</Text>) : (<AgendaBoard
                 searchable={!(spaceCalendarOriginRef.current && spaceCalendarScope === 'spaces')}
                 dragEnabled={calOpen && !monthGridOpen && !calReservasOpen && !showBookingFromCal}

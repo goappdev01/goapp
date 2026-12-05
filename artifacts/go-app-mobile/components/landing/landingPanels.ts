@@ -25,7 +25,7 @@ export function landingCommandSlots(frame: HumanityRect) {
   const columns = 3;
   const width = (frame.width - (columns - 1) * 8) / columns;
   return Array.from({ length: 3 }, (_, index) => ({
-    x: index % columns * (width + 8), y: Math.floor(index / columns) * 54,
+    x: index % columns * (width + 8), y: Math.max(0, frame.height - 46),
     width, height: 46,
   }));
 }
@@ -138,9 +138,15 @@ export function landingActionsBesideNote(nodes: readonly (HumanityRect & {key:st
 export function landingBellPanelFrames(panels: ReturnType<typeof landingPanelFrames>, {bell,frame,screenHeight,keyboardHeight=0,safeTop,controls=[],offsetY=0,gap=6}:{bell:HumanityRect;frame:LandingFrame;screenHeight:number;keyboardHeight?:number;safeTop:number;controls?:readonly HumanityRect[];offsetY?:number;gap?:number}) {
  const originX=frame.virtual?frame.left:0,originY=(frame.virtual?frame.top:0)+offsetY;
  const left=originX+panels.region.x,right=left+panels.region.width;
- const floor=Math.min(bell.y-gap,screenHeight-Math.max(0,keyboardHeight)-gap,frame.virtual?originY+frame.height:Infinity);
+ const floor=Math.min(bell.y-gap,screenHeight-Math.max(0,keyboardHeight)-gap);
  const top=Math.max(safeTop,...controls.filter(r=>r.x<right&&r.x+r.width>left&&r.y<floor&&r.y+r.height>safeTop).map(r=>r.y+r.height+gap));
  const commands={...panels.commands,y:floor-originY-panels.commands.height};
  const region={...panels.region,y:top-originY,height:Math.max(0,commands.y-gap-(top-originY))};
  return {commands,region,next:region,changes:region};
+}
+
+/** Paint bounds of the real reminder, including its saved orbital translation. NOTA is not the bell. */
+export function landingPaintedBell(tools: readonly (HumanityRect & {key:string})[], visualSize:number, position:{x:number;y:number}):HumanityRect|null {
+ const bell=tools.find(tool=>tool.key==="reminder");
+ return bell?{x:bell.x+(bell.width-visualSize)/2+position.x,y:bell.y+(bell.height-visualSize)/2+position.y,width:visualSize,height:visualSize}:null;
 }
