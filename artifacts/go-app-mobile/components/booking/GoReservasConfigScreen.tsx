@@ -192,13 +192,14 @@ function useGoReservasContent({ onOpenMessage,onResolveEntry,canResolveEntry, on
   const isPhone = Platform.OS === "ios" ? !Platform.isPad : viewportWidth < 600;
   const { config, calendarWorkHours } = useBusinessConfig();
   const { lang, t }  = useLanguage();
-  const [liveProfessionals, setLiveProfessionals] = useState<import("@/data/booking").Staff[]>([]);
+  const [professionalState, setProfessionalState] = useState<{businessId?:string;rows:import("@/data/booking").Staff[]}>({rows:[]});
+  const liveProfessionals = professionalState.businessId === config.businessId ? professionalState.rows : [];
   useEffect(() => {
-    let current = true; setLiveProfessionals([]);
+    let current = true; setProfessionalState({businessId:config.businessId,rows:[]});
     if (!demoStore && config.businessId) {
       void (async () => {
         try { const {getOwnedStaff}=require("@/data/booking") as typeof import("@/data/booking");
-          const staff=await getOwnedStaff(config.businessId!); if(current)setLiveProfessionals(staff.filter(person=>person.active));
+          const staff=await getOwnedStaff(config.businessId!); if(current)setProfessionalState({businessId:config.businessId,rows:staff.filter(person=>person.active)});
         } catch { /* canonical bookings remain readable; no alternate account cache */ }
       })();
     }
@@ -400,11 +401,14 @@ function useGoReservasContent({ onOpenMessage,onResolveEntry,canResolveEntry, on
   }, [navigateToDayISO]);
 
   // ── Floor plan data ───────────────────────────────────────────────────────
-  const [reservas,  setReservas]  = useState<FloorReservation[]>([]);
-  const [elements,  setElements]  = useState<FloorElement[]>([]);
+  const [storedReservations, setReservas] = useState<FloorReservation[]>([]);
+  const [storedElements, setElements] = useState<FloorElement[]>([]);
+  const [floorBusinessId,setFloorBusinessId] = useState<string|null>(null);
   const [loading,   setLoading]   = useState(true);
 
-  const businessId   = demoStore?.businessId ?? "my_business";
+  const businessId   = demoStore?.businessId ?? config.businessId ?? "";
+  const reservas = floorBusinessId === businessId ? storedReservations : [];
+  const elements = floorBusinessId === businessId ? storedElements : [];
   const businessName = config.businessName?.trim() || "Mi negocio";
   const templateId   = config.subId ?? undefined;
   const [floorReadRevision, setFloorReadRevision] = useState(0);
@@ -417,12 +421,12 @@ function useGoReservasContent({ onOpenMessage,onResolveEntry,canResolveEntry, on
         .catch(error => { reportStorageError(error); return null; });
       const planId = plan?.id ?? demoStore?.planId;
       const res = planId
-        ? await (demoStore ? demoStore.loadReservations(planId) : loadReservations(planId))
+        ? await (demoStore ? demoStore.loadReservations(planId) : loadReservations(planId, businessId))
           .catch(error => { reportStorageError(error); return [] as FloorReservation[]; })
         : [];
       if (!active) return;
       setReservas(res);
-      setElements(plan?.elements ?? []);
+      setElements(plan?.elements ?? []); setFloorBusinessId(businessId);
     })().finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [businessId, demoStore, demoSnapshot, floorReadRevision]);

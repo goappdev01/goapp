@@ -159,3 +159,25 @@ test('a business profile confirms as the same customer in its own or another bus
     assert.equal(new Headers(write.init.headers).has('x-go-internal-modules'),false);
   }
 });
+
+test('protected body arriving after logout and account switch is rejected before exposing company data', async () => {
+  for (const loginAgainAsSameOwner of [false,true]) {
+    let finish, started; const began=new Promise(resolve=>started=resolve);
+    const f=fixture({expired:false,reply:async()=>({ok:true,status:200,text:()=>{started();return new Promise(resolve=>finish=resolve);}})});
+    const request=f.api.getOwnedBusinesses(user); await began;
+    await f.auth.clearAuthSession();
+    await f.auth.saveAuthSession({...session('empresa',false),user:{id:loginAgainAsSameOwner?user:other}});
+    finish(JSON.stringify([{id:own,name:'Previous account private business',booking_enabled:true}]));
+    await assert.rejects(request,e=>e.code==='AUTH_REQUIRED');
+  }
+});
+test('owned service and professional responses reject rows belonging to another company', async () => {
+  for(const [method,row] of [
+    ['getOwnedStaff',{id:staff,business_id:other,display_name:'Foreign professional',active:true}],
+    ['getOwnedBookableItems',{id:service,business_id:other,name:'Foreign service',duration_minutes:30,active:true}],
+    ['getOwnedAvailabilityWindows',{id:staff,business_id:other,weekday:1,start_time:'09:00',end_time:'10:00'}],
+  ]) {
+    const f=fixture({expired:false,reply:async()=>Response.json([row])});
+    await assert.rejects(f.api[method](own,user),e=>e.status===502);
+  }
+});

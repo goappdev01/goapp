@@ -25,6 +25,7 @@ import { realisticBookingDevSourceUrl } from "@/data/realisticBookingDevFixture"
 import { RealisticResourceView } from "./RealisticResourceView";
 import { RealisticContractSection } from "./RealisticContractSection";
 
+let nextRealisticSession = 0;
 type Tab = "servicio" | "modelos" | "recursos" | "cliente";
 const uid = () => globalThis.crypto?.randomUUID?.() ?? "local-" + Date.now() + "-" + Math.random().toString(36).slice(2);
 const today = () => { const d = new Date(); return [d.getFullYear(), String(d.getMonth()+1).padStart(2,"0"), String(d.getDate()).padStart(2,"0")].join("-"); };
@@ -34,21 +35,23 @@ type Availability = "available" | "occupied" | "unavailable" | "unknown";
 /** DEV orchestration only. The existing viewer and booking repository own rendering and availability. */
 export function RealisticBookingPanel({ onClose }: { onClose: () => void }) {
   const admin = useAdminAccess(), { demo } = useBusinessConfig();
-  return <RealisticBookingSession key={String(admin.userId)+":"+String(demo?.businessId)} onClose={onClose}/>;
+  const scopeKey = useMemo(() => ++nextRealisticSession, [demo, admin.userId]);
+  return <RealisticBookingSession key={scopeKey} onClose={onClose}/>;
 }
 function RealisticBookingSession({ onClose }: { onClose: () => void }) {
   const admin = useAdminAccess(), goView = useGoView(), { demo, config } = useBusinessConfig();
   const hand = useContext(GoNavigationHand), insets = useSafeAreaInsets();
   const allowed = __DEV__ && admin.allowed && admin.isOwner && !admin.checking && goView.isBusinessPreview && !!demo
     && !demo.serverBookings && demo.ownerUserId === admin.userId && config.businessId === demo.businessId;
-  const live = useRef({ allowed, userId: admin.userId, businessId: demo?.businessId });
-  live.current = { allowed, userId: admin.userId, businessId: demo?.businessId };
+  const live = useRef({ allowed, userId: admin.userId, businessId: demo?.businessId, demo });
+  live.current = { allowed, userId: admin.userId, businessId: demo?.businessId, demo };
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const store = useMemo(() => demo && admin.userId ? createRealisticBookingStore({
     scope: { ownerUserId: admin.userId, businessId: demo.businessId }, storage: AsyncStorage,
-    canUse: () => mounted.current && live.current.allowed && live.current.userId === demo.ownerUserId && live.current.businessId === demo.businessId,
+    canUse: () => mounted.current && live.current.allowed && live.current.userId === demo.ownerUserId && live.current.businessId === demo.businessId && live.current.demo === demo,
     isAdmin: () => live.current.allowed,
+    resourceIds: () => demo.getSnapshot().plan?.elements.filter(e=>e.reservable&&!e.demoArchived).map(e=>e.id) ?? [],
   }) : null, [demo, admin.userId]);
   const repository = useMemo(() => demo ? createDemoBookingRepository(demo) : null, [demo]);
   const adapter = useMemo(() => repository ? createRealisticBookingAdapter(repository) : null, [repository]);
@@ -68,7 +71,7 @@ function RealisticBookingSession({ onClose }: { onClose: () => void }) {
   const generation = useRef(0), slotGeneration = useRef(0), sourceGeneration = useRef(0);
   const sourceRequest = useRef<{versionId:string;promise:Promise<void>} | null>(null);
   const run = async (action: () => Promise<unknown>) => {
-    if (operation.current || !live.current.allowed) return;
+    if (!mounted.current || operation.current || !live.current.allowed) return;
     operation.current = true; setBusy(true); setError(""); setNotice("");
     try { await action(); } catch (e) { if (mounted.current && live.current.allowed) setError(message(e)); }
     finally { operation.current = false; if (mounted.current) setBusy(false); }
@@ -83,7 +86,7 @@ function RealisticBookingSession({ onClose }: { onClose: () => void }) {
     void repository.getBookableItems(demo.businessId).then(items => { if (token === generation.current && live.current.allowed) { setServices(items); setServiceId(items[0]?.id ?? ""); } }).catch(e => { if (live.current.allowed) setError(message(e)); });
     return () => { generation.current++; unsub(); unbook(); };
   }, [store, repository, demo, allowed]);
-  const resources = (demo?.getSnapshot().plan?.elements ?? []).filter(e => !e.demoArchived);
+  const resources = (allowed ? demo?.getSnapshot().plan?.elements ?? [] : []).filter(e => !e.demoArchived);
   const resourceSignature = JSON.stringify(resources.map(e => [e.id,e.reservable,e.status,e.capacity]));
   const selectedModel = doc?.versions.find(v => v.versionId === versionId) ?? null;
   const publishedModel = doc?.versions.find(v => v.versionId === doc.activeVersionId) ?? null;
@@ -158,10 +161,13 @@ function RealisticBookingSession({ onClose }: { onClose: () => void }) {
         <Text style={s.heading}>Plantas y zonas</Text><View style={s.row}><TextInput accessibilityLabel="Planta" placeholder="Planta" style={s.input} value={floorName} onChangeText={setFloorName}/><TextInput accessibilityLabel="Estancia o zona" placeholder="Estancia / terraza" style={s.input} value={roomName} onChangeText={setRoomName}/></View>
         {button("Guardar zona",()=>run(async()=>{ await store.updateZones([...doc.zones,{id:uid(),floorName:floorName.trim(),roomName:roomName.trim()}],doc.revision);setFloorName("");setRoomName(""); }))}
         <View style={s.row}>{doc.zones.map(z=><React.Fragment key={z.id}>{button(z.floorName+" · "+z.roomName,()=>setZoneId(z.id),zoneId===z.id)}</React.Fragment>)}</View>
+        <Text style={s.caption}>Biblioteca privada de tu cuenta. Ninguna captura se asigna al negocio sin confirmación.</Text>
         {button("Capturas privadas existentes",()=>run(async()=>{ const rows=await loadPrivateCaptureSpaces(admin.userId!);if(mounted.current && live.current.allowed)setSpaces(rows); }))}
         {spaces.map(p=><View key={p.id}>{button(p.name,()=>run(async()=>{ setJobs([]);setSpace(p);const rows=await loadSpaceReconstructionJobs(admin.userId!,p.id);if(mounted.current && live.current.allowed)setJobs(rows); }),space?.id===p.id)}</View>)}
-        {jobs.map(j=><View key={j.id}><Text style={s.caption}>{new Date(j.created_at).toLocaleDateString()} · {j.state}</Text>{j.result_media_id && button("Revisar modelo conservado",()=>run(async()=>{
-          if(!space)return;const result=await openSpaceReconstructionModel(admin.userId!,space.id,j.id);if(!mounted.current || !live.current.allowed)return;
+        {jobs.map(j=><View key={j.id}><Text style={s.caption}>{new Date(j.created_at).toLocaleDateString()} · {j.state}</Text>{j.result_media_id && button("Vincular modelo conservado",()=>run(async()=>{
+          if(!space)return;
+          const accepted=await new Promise<boolean>(resolve=>Alert.alert("Vincular a esta empresa",space.name+" → "+config.businessName+". El archivo original seguirá privado; no se copiarán profesionales ni recursos de otro negocio.",[{text:"Cancelar",style:"cancel",onPress:()=>resolve(false)},{text:"Vincular",onPress:()=>resolve(true)}],{cancelable:true,onDismiss:()=>resolve(false)}));
+          if(!accepted||!mounted.current||!live.current.allowed)return;const result=await openSpaceReconstructionModel(admin.userId!,space.id,j.id);if(!mounted.current || !live.current.allowed)return;
           const existing=doc.versions.find(v=>v.versionId===result.versionId);
           if(!existing)await store.saveVersion({id:uid(),spaceId:space.id,versionId:result.versionId,jobId:j.id,label:space.name,zoneId:zoneId||undefined,state:"revision",authorized:false,createdAt:new Date().toISOString()},doc.revision);
           setVersionId(result.versionId);setSource({versionId:result.versionId,url:result.modelUrl});setTab("recursos");

@@ -143,3 +143,12 @@ test('floors and rooms are preserved, and a model can refer only to a configured
   await f.store.updateZones([{id:'upper',floorName:'Primera planta',roomName:'Sala'}],2);
   const doc=await f.create().load();assert.equal(doc.zones.length,2);assert.equal(doc.versions[0].zoneId,'ground');
 });
+
+test('current company resource authority rejects foreign bindings and incomplete caller publication lists',async()=>{
+ const f=fixture();await prepared(f);
+ const guarded=api.createRealisticBookingStore({scope:f.scope,storage:f.storage,canUse:()=>true,isAdmin:()=>true,resourceIds:()=>['original-resource-a','another-current-resource']});
+ const current=await guarded.load();
+ await assert.rejects(guarded.saveBindings('version-a',[binding('foreign-company-resource')],current.revision),/no pertenece/);
+ await assert.rejects(guarded.publishVersion('version-a',{authorized:true,resourceIds:['original-resource-a']},current.revision),/todos los recursos/);
+ assert.equal((await guarded.load()).revision,current.revision);
+});

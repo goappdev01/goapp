@@ -1,3 +1,4 @@
+import { onSessionChanged } from "@/lib/sessionEvents";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -40,13 +41,16 @@ export function OwnerBusinessDemoProvider({ children, initialConfig }: {
   const admin = useAdminAccess();
   const adminRef = useRef(admin);
   adminRef.current = admin;
-  const mounted = useRef(false);
+  const mounted = useRef(true);
+  const sessionEpoch = useRef(0);
+  const [sessionVersion, setSessionVersion] = useState(0);
+  useEffect(() => onSessionChanged(() => { sessionEpoch.current++; permission.current.allowed = false; setSessionVersion(v => v + 1); }), []);
   const permission = useRef({ userId: admin.userId, allowed: false });
   permission.current = { userId: admin.userId, allowed: admin.isOwner && !admin.checking };
   const catalog = useMemo(() => {
     if (!admin.userId) return undefined;
-    const userId = admin.userId;
-    const canUse = () => mounted.current && permission.current.allowed && permission.current.userId === userId
+    const userId = admin.userId, epoch = sessionEpoch.current;
+    const canUse = () => mounted.current && epoch === sessionEpoch.current && permission.current.allowed && permission.current.userId === userId
       && AppState.currentState === "active";
     const storage = createCentralBusinessStorage({ ownerUserId: userId, local: AsyncStorage,
       remote: businessDocumentApi(userId), canUse,
@@ -56,8 +60,14 @@ export function OwnerBusinessDemoProvider({ children, initialConfig }: {
         canUse, initialConfig, storage: { getItem: async () => raw, setItem: async () => { throw new Error("El original local es de solo lectura."); } } }).validateSnapshot(raw),
     });
     return createBusinessDemoCatalog({ ownerUserId: userId, storage, initialConfig, serverBookings: false, canonicalBookingActivities: ["unas"], canUse });
-  }, [admin.userId, initialConfig]);
-  const store = catalog?.getSelectedStore();
+  }, [admin.userId, initialConfig, sessionVersion]);
+  const retainedStore = useRef<{catalog:BusinessDemoCatalog;store:BusinessDemoStore;userId:string|null}|undefined>(undefined);
+  const activeStore = permission.current.allowed && AppState.currentState === "active" ? catalog?.getSelectedStore() : undefined;
+  if (activeStore && catalog) retainedStore.current = {catalog,store:activeStore,userId:admin.userId};
+  // Retain identity only for a native permission/revalidation operation. No data
+  // is exposed until the same owner is authorized and foreground hydration finishes.
+  const store = activeStore ?? (retainedStore.current?.catalog === catalog && retainedStore.current?.userId === admin.userId
+    && (admin.isOwner || admin.checking) ? retainedStore.current?.store : undefined);
   const [catalogReady, setCatalogReady] = useState<BusinessDemoCatalog>();
   const [syncFailure, setSyncFailure] = useState<BusinessDemoCatalog>();
   const reloadCatalog = useRef<() => Promise<void>>(async () => {});
@@ -185,7 +195,7 @@ export function OwnerBusinessDemoProvider({ children, initialConfig }: {
     return () => { active = false; unsubscribe(); };
   }, [store, catalog, catalogReady, admin.isOwner, admin.checking, finishLocation]);
   const syncProblem = permission.current.allowed && !!catalog && syncFailure === catalog;
-  const usable = permission.current.allowed && !syncProblem && ready === store && !!store && catalogReady === catalog;
+  const usable = permission.current.allowed && AppState.currentState === "active" && !syncProblem && ready === store && !!store && catalogReady === catalog;
   useEffect(() => {
     const route = locationReturn.current;
     if (route && (admin.userId !== route.userId || (!admin.checking && !admin.isOwner))) clearLocationReturn(route.token);
