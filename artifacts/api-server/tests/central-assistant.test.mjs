@@ -29,11 +29,11 @@ for(const http of [false,true])test('central route '+(http?'real Express HTTP':'
  }};
  const supabase=h.load(path.join(root,'artifacts/api-server/src/lib/supabase.ts'),{},globals),permissions=h.load(path.join(root,'artifacts/api-server/src/lib/adminPermissions.ts'));
  const auth=h.load(path.join(root,'artifacts/api-server/src/middleware/requireAdmin.ts'),{'../lib/supabase':supabase,'../lib/adminPermissions':permissions},globals);
- const parser=h.load(path.join(root,'lib/api-zod/src/booking-assistant.ts'),{zod:require('zod')});
+ const parser=h.load(path.join(root,'lib/api-zod/src/booking-assistant.ts'),{zod:require('zod'),'./pickup':h.load(path.join(root,'lib/api-zod/src/pickup.ts'))});
  const contract={...h.load(path.join(root,'lib/api-zod/src/central-assistant.ts'),{zod:require('zod')}),...parser,...h.load(path.join(root,'lib/api-zod/src/task-creation.ts'),{'./booking-assistant':parser}),
   ...h.load(path.join(root,'lib/api-zod/src/instruction-review.ts'),{zod:require('zod')})};
  const budget=h.load(path.join(root,'artifacts/api-server/src/lib/centralAiBudget.ts'),{'node:crypto':require('node:crypto'),'./supabase':supabase},globals);
- const publication=h.load(path.join(root,'lib/api-zod/src/module-publication.ts'));
+ const publication=h.load(path.join(root,'lib/api-zod/src/module-publication.ts'),{'./pickup':h.load(path.join(root,'lib/api-zod/src/pickup.ts'))});
  const bookingTools=h.load(path.join(root,'artifacts/api-server/src/lib/centralAiBookingTools.ts'),{'node:crypto':require('node:crypto'),'./supabase':supabase,'./centralAiBudget':budget,'@workspace/api-zod':{...contract,...publication}},globals);
  const temporal=h.load(path.join(root,'artifacts/api-server/src/lib/centralAiTemporal.ts'),{},globals);
  const spaceTools=h.load(path.join(root,'artifacts/api-server/src/lib/centralAiSpaceTools.ts'),{'./centralAiBookingTools':bookingTools,'@workspace/api-zod':contract},globals);

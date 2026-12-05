@@ -23,10 +23,11 @@ const identity = {
  GO_VOICE_EAS_PROJECT_ID:'11111111-1111-4111-8111-111111111111',
  GO_VOICE_IOS_BUNDLE_IDENTIFIER:'com.example.go.voice.dev',
 };
-const voiceEnv = {...eas.build['voice-ios-dev'].env,...identity};
+const devApi='https://api-dev.example.invalid/api';
+const voiceEnv = {...eas.build['voice-ios-dev'].env,...identity,GO_AUTHORIZED_DEV_API_URL:devApi,EXPO_PUBLIC_API_URL:devApi,EXPO_PUBLIC_DOMAIN:'api-dev.example.invalid'};
 function resolveApp(env, hasRecognizer = true) {
  const context = {
-  module:{exports:{}}, process:{env},
+  module:{exports:{}}, process:{env}, URL,
   require:name=>{
    if(name==='node:os')return {hostname:()=>''};
    assert.equal(name,'./scripts/native-speech-config.cjs');
@@ -45,7 +46,8 @@ test('voice EAS produces its own iOS app and scheme with a bundled client and th
  assert.equal(profile.developmentClient,false);
  assert.equal(profile.ios.simulator,false);
  assert.equal(profile.ios.buildConfiguration,'Release');
- assert.equal(profile.env.EXPO_PUBLIC_API_URL,'https://goapp-api-desarrollo.up.railway.app/api');
+ assert.equal(profile.env.EXPO_PUBLIC_API_URL,undefined);
+ assert.equal(profile.env.EXPO_PUBLIC_DOMAIN,undefined);
  const config=resolveApp(voiceEnv);
  assert.equal(config.ios.bundleIdentifier,identity.GO_VOICE_IOS_BUNDLE_IDENTIFIER);
  assert.equal(config.scheme,'go-app-voice-dev');
@@ -56,8 +58,8 @@ test('voice EAS produces its own iOS app and scheme with a bundled client and th
 
 test('voice EAS rejects production, conflicting native profiles, missing signing identity and missing speech',()=>{
  for(const env of [
-  {...voiceEnv,EXPO_PUBLIC_API_URL:eas.build['spaces-development'].env.EXPO_PUBLIC_API_URL},
-  {...voiceEnv,EXPO_PUBLIC_DOMAIN:'goapp-api-production.up.railway.app'},
+  {...voiceEnv,EXPO_PUBLIC_API_URL:'https://production.example.invalid/api'},
+  {...voiceEnv,EXPO_PUBLIC_DOMAIN:'production.example.invalid'},
   {...voiceEnv,GO_SPACES_NATIVE_CAPTURE:'1'},
   {EAS_BUILD_PROFILE:'voice-ios-dev'},
  ])assert.throws(()=>resolveApp(env),/perfil voice-ios-dev/);

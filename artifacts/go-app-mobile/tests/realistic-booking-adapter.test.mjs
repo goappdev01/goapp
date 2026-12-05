@@ -16,6 +16,7 @@ function load(file, imports = {}) {
   } }).outputText;
   vm.runInNewContext(code, { exports, Date, Intl, Set, Map, console, require(key) {
     if (key in imports) return imports[key];
+    if(key==="@workspace/api-zod")return load("../../lib/api-zod/src/pickup.ts");
     throw Error('Network/native dependency forbidden: ' + key);
   } });
   return exports;

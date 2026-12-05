@@ -123,4 +123,3 @@ export function prepareSolutionShoppingCommand(input: {
       resourceIds: materials.map(resource => resource.id) },
     execution: 'not_executed', requiresCentralAuthorization: true, purchaseConfirmed: false };
 }
-

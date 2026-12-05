@@ -6,7 +6,7 @@ import {createRequire} from "node:module";
 import vm from "node:vm";
 const ts=createRequire(import.meta.url)("typescript");
 const compile=file=>ts.transpileModule(readFileSync(file,"utf8"),{compilerOptions:{ esModuleInterop: false, alwaysStrict: false,target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React}}).outputText;
-function load(file,imports={}){const exports={};vm.runInNewContext(compile(file),{exports,console,Date,Intl,Set,Map,require:key=>{if(key in imports)return imports[key];throw Error("Forbidden real dependency: "+key);}});return exports;}
+function load(file,imports={}){const exports={};vm.runInNewContext(compile(file),{exports,console,Date,Intl,Set,Map,require:key=>{if(key in imports)return imports[key];if(key==="@workspace/api-zod")return load("../../lib/api-zod/src/pickup.ts");throw Error("Forbidden real dependency: "+key);}});return exports;}
 const sectorData=load("data/goSectorData.ts",{"react":{},"@react-native-async-storage/async-storage":{},"@/data/goSectorTranslations":load("data/goSectorTranslations.ts"),"@/data/hairSalonBaseCatalog":load("data/hairSalonBaseCatalog.ts")});
 const storeModule=load("data/businessDemoStore.ts",{"./goSectorData":sectorData}),repoModule=load("data/demoBookingRepository.ts",{"./businessDemoStore":storeModule,"./bookingServices":load("data/bookingServices.ts")});
 const owner="11111111-1111-4111-8111-111111111111";

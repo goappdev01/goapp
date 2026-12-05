@@ -37,7 +37,7 @@ function loadPure(name, imports = {}) {
     if (key === "@workspace/api-zod") return pickup;
     if (key === "./goSectorData") return loadPure("data/goSectorData.ts", { react: {}, "@react-native-async-storage/async-storage": {}, "@/data/goSectorTranslations": loadPure("data/goSectorTranslations.ts"), "@/data/hairSalonBaseCatalog": loadPure("data/hairSalonBaseCatalog.ts") });
     throw new Error("Unexpected runtime dependency: " + key);
-  }, console, Date: TestDate, Set, Map });
+  }, console, process:{env:{}}, Date: TestDate, Set, Map });
   return exports;
 }
 const storeModule = loadPure("data/businessDemoStore.ts");
@@ -124,7 +124,7 @@ test("normal or technical identities cannot use the DEMO store and IDs cannot ta
   const f = dataFixture(); f.authorize(false);
   await assert.rejects(f.store.load(), /no está autorizado/); assert.equal(f.reads.length, 0);
   f.authorize(true);
-  await assert.rejects(f.store.updateConfig({ businessId: other }), /empresa real/);
+  await assert.rejects(async()=>f.store.updateConfig({ businessId: other }), /empresa real/);
   await assert.rejects(f.store.loadFloorPlan("my_business"), /empresa real/);
   await assert.rejects(f.store.loadReservations("fp_real"), /plano ajeno/);
   await assert.rejects(f.store.saveFloorPlan({ ...floor(f.store), id: "fp_real" }), /plano ajeno/);
@@ -316,7 +316,7 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
   function load(name) {
     if (cache.has(name)) return cache.get(name);
     const exports = {}; cache.set(name,exports);
-    vm.runInNewContext(compile(name, reactCompiler && ["contexts/GoBusinessConfigContext.tsx", "components/booking/GoReservasConfigScreen.tsx", "components/empresa/EmpresaConfigScreen.tsx"].includes(name)), { exports, console, Date, Set, Map, setTimeout: (callback, delay) => { const id = ++timerSequence; if (delay === 300) searchTimers.set(id, callback); if ([80,120,150,350].includes(delay)) floorTimers.set(id,callback); return id; }, clearTimeout(id) { searchTimers.delete(id); floorTimers.delete(id); },
+    vm.runInNewContext(compile(name, reactCompiler && ["contexts/GoBusinessConfigContext.tsx", "components/booking/GoReservasConfigScreen.tsx", "components/empresa/EmpresaConfigScreen.tsx"].includes(name)), { exports, console, process:{env:{}}, Date, Set, Map, setTimeout: (callback, delay) => { const id = ++timerSequence; if (delay === 300) searchTimers.set(id, callback); if ([80,120,150,350].includes(delay)) floorTimers.set(id,callback); return id; }, clearTimeout(id) { searchTimers.delete(id); floorTimers.delete(id); },
       setInterval: () => 1, clearInterval() {}, require(key) {
         if (realCompanyManager && key === "./DemoCompanyManager") return load("components/empresa/DemoCompanyManager.tsx");
         if (key === "@/hooks/useCatalogSources") return load("hooks/useCatalogSources.ts");
@@ -326,6 +326,7 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
         if (key in imports) return imports[key];
         if (key === "@/theme/businessActivityTheme") return load("theme/businessActivityTheme.ts");
         if (key === "@/theme/goAssistantColors") return load("theme/goAssistantColors.ts");
+        if(key === "./BookingScreenBoundary") return {BookingScreenBoundary:p=>p.children};
         if (key === "./PickupBusinessPanel") return componentMocks; // Food has its own real component tests.
         if (key === "./CatalogAssociationManager") return { CatalogAssociationManager: () => null };
         if (key === "./CatalogPhotoButton") return { CatalogPhotoButton: () => null };

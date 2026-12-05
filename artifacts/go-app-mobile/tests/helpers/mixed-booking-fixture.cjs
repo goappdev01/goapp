@@ -2,7 +2,7 @@ const fs=require('fs'),path=require('path'),vm=require('vm');
 const ts = require('typescript'), owner = '11111111-1111-4111-8111-111111111111', business = '22222222-2222-4222-8222-222222222222', service = '33333333-3333-4333-8333-333333333333', professional = '44444444-4444-4444-8444-444444444444';
 const plain = x => JSON.parse(JSON.stringify(x));
 function modules(api) { const cache = new Map(); function load(file) { file = path.resolve(file); if (cache.has(file))
-    return cache.get(file); const exports = {}; cache.set(file, exports); vm.runInNewContext(ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, { exports, console, Date, Intl, Set, Map, URLSearchParams, require(name) { if (name === 'react')
+    return cache.get(file); const exports = {}; cache.set(file, exports); vm.runInNewContext(ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, { exports, console, Date, Intl, Set, Map, URLSearchParams, require(name) { if(name === '@workspace/api-zod') return load(path.resolve('../../lib/api-zod/src/pickup.ts')); if (name === 'react')
         return {}; if (name === '@react-native-async-storage/async-storage')
         return { getItem() { throw Error('Real storage forbidden'); } }; if (name === './booking')
         return api; if (name === './catalogAssociations')

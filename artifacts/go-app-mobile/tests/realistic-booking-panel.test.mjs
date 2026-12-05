@@ -19,7 +19,7 @@ function pure(file,extra={}){
  file=path.normalize(file);if(cache.has(file))return cache.get(file);
  const source=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,exports={};
  vm.runInNewContext(source,{exports,console,Date,Intl,URL,Promise,Set,Map,require:key=>{
-  if(key in extra)return extra[key];if(key.startsWith('.'))return pure(path.resolve(path.dirname(file),key+'.ts'),extra);
+  if(key in extra)return extra[key];if(key==='@workspace/api-zod')return pure('../../lib/api-zod/src/pickup.ts');if(key.startsWith('.'))return pure(path.resolve(path.dirname(file),key+'.ts'),extra);
   if(key==='react'||key==='@react-native-async-storage/async-storage')return{};
   if(key.startsWith('@/data/'))return pure('data/'+key.slice(7)+'.ts',extra);
   throw Error('Forbidden dependency: '+key);

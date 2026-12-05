@@ -81,4 +81,3 @@ test('missing operation/list/source, invalid revisions and impossible dates cann
     assert.throws(() => prepareSolutionShoppingCommand({ ...input(), ...change }));
   for (const revision of [-1, 1.5, NaN]) { const request = input(); request.destination.revision = revision; assert.throws(() => prepareSolutionShoppingCommand(request)); }
 });
-

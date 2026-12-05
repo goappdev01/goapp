@@ -1,8 +1,6 @@
 const { hostname } = require("node:os");
 const { withNativeSpeechRecognition } = require("./scripts/native-speech-config.cjs");
 
-const VOICE_DEV_DOMAIN = "goapp-api-desarrollo.up.railway.app";
-
 const EXPO_GO_MACHINES = {
   "DESKTOP-CES4UCF": "RAÚL — PC1",
   "DESKTOP-D05P009": "TESO — PC2",
@@ -13,8 +11,12 @@ const EXPO_GO_MACHINES = {
 module.exports = ({ config }) => {
   const voiceDevBuild = process.env.EXPO_PUBLIC_GO_VOICE_DEV_BUILD === "1" || process.env.EAS_BUILD_PROFILE === "voice-ios-dev";
   if (voiceDevBuild) {
-    if (process.env.EXPO_PUBLIC_API_URL !== `https://${VOICE_DEV_DOMAIN}/api`
-      || process.env.EXPO_PUBLIC_DOMAIN !== VOICE_DEV_DOMAIN
+    let authorizedApi;
+    try { authorizedApi = new URL(process.env.GO_AUTHORIZED_DEV_API_URL); } catch {}
+    if (!authorizedApi || authorizedApi.protocol !== "https:" || authorizedApi.pathname !== "/api"
+      || authorizedApi.username || authorizedApi.password || authorizedApi.search || authorizedApi.hash
+      || process.env.EXPO_PUBLIC_API_URL !== authorizedApi.href
+      || process.env.EXPO_PUBLIC_DOMAIN !== authorizedApi.hostname
       || process.env.EXPO_PUBLIC_GO_VOICE_DEV_BUILD !== "1"
       || process.env.EXPO_PUBLIC_GO_VOICE_DIALOGUE_ENABLED !== "true"
       || process.env.GO_SPACES_NATIVE_CAPTURE === "1") {

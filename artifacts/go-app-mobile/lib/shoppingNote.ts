@@ -264,7 +264,7 @@ export function applyShoppingOperation(current:ShoppingDocument,op:ShoppingOpera
       const selected=item(op.id);selected.selected=op.value;if(op.value)delete selected.intent;break;
     }
     case "listFavorite": if(typeof op.value!=="boolean")throw Error("Favorito inválido.");doc.favorite=op.value;break;
-    case "budget": doc.budget={amount:op.amount,currency:op.currency};break;
+    case "budget": { const value="amount" in op?{amount:op.amount,currency:op.currency}:op.value; if(value)doc.budget={...value};else delete doc.budget;break; }
     case "intent": {
       const current=item(op.id);
       if(!current.selected)current.intent=op.value;
@@ -300,7 +300,6 @@ export function applyShoppingOperation(current:ShoppingDocument,op:ShoppingOpera
     }
     case "location": {item(op.id);if(!doc.store)throw Error("Selecciona un supermercado.");if(typeof op.aisle!=="string")throw Error("Ubicación inválida.");doc.locations=(doc.locations||[]).filter(l=>l.store!==doc.store||l.itemId!==op.id);if(op.aisle.trim())doc.locations.push({store:doc.store,itemId:op.id,aisle:op.aisle.trim()});break;}
     case "preferences": doc.preferences={...op.value};break;
-    case "budget": if(op.value)doc.budget={...op.value};else delete doc.budget;break;
     case "dismissSuggestion": if(!op.key||op.key.length>500)throw Error("Sugerencia no válida.");doc.dismissedSuggestions=[...new Set([...(doc.dismissedSuggestions||[]),op.key])];break;
     case "tesoDraft": {const i=item(op.id);if(op.value){if(!validTesoFoodCode(op.value.code)||typeof op.value.comment!=="string"||op.value.comment.length>300||op.value.itemId!==i.id||op.value.name!==i.name||op.value.brand!==(i.brand||"")||op.value.format!==(i.format||"")||op.value.variety!==(i.variety||"")||!shoppingDate(op.value.date))throw Error("Revisa la valoración y la presentación del producto.");i.tesoDraft={...op.value};}else delete i.tesoDraft;break;}
     case "finish": {

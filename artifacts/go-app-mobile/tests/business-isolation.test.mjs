@@ -17,7 +17,7 @@ function loader(overrides={}){
   const exports={};cache.set(file,exports);
   let code=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React,esModuleInterop:true}}).outputText;
   vm.runInNewContext(code,{exports,console,Date,Intl,Math,Promise,Set,Map,WeakSet,URL,URLSearchParams,setTimeout,clearTimeout,require:key=>{
-   if(key in overrides)return overrides[key];if(key==='react')return React;
+   if(key in overrides)return overrides[key];if(key==='@workspace/api-zod')return load('../../lib/api-zod/src/pickup.ts');if(key==='react')return React;
    if(key==='@react-native-async-storage/async-storage')return{};
    if(key==='./registeredBookingRepository')return{withRegisteredBookingAuthority:()=>{throw Error('Live booking forbidden');}};
    if(key.startsWith('@/'))return load(key.slice(2)+'.ts');

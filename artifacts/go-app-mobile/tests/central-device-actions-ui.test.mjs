@@ -62,6 +62,7 @@ test('changing account or incident cannot keep the preceding private prefill eve
  for(const change of [{userId:'other'},{spaceWorkspace:false,spaceIncidentId:'other-incident'}]){
   const f=fixture(async()=>null,{draft:{key:42,text:'Private context'}});f.props.spaceWorkspace=true;f.render();await tick();assert.ok(f.render().props.consultation.composerPrefill);
   const priorKey=f.render().props.key;Object.assign(f.props,change);f.render();assert.equal(f.render().props.consultation.composerPrefill,undefined);assert.notEqual(f.render().props.key,priorKey,'native composer input cannot follow another account or incident');assert.equal(f.provider.length,0);
+ }
 });
 
 test('iPhone without the recognizer uses keyboard dictation while a native build uses the same composer', async () => {
