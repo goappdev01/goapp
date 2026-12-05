@@ -25,7 +25,7 @@ const commandsExpression=commandsNode.attributes.properties.find(p=>p.name?.getT
 async function mountCommands(counts){
  const buttons=new Map();
  const native={...rn,View:props=>React.createElement('div',{'data-testid':props.testID,'data-layout':JSON.stringify(props.style)},props.children),TouchableOpacity:props=>{buttons.set(props.testID,props);return React.createElement('button',{'data-testid':props.testID,disabled:props.disabled},props.children)}};
- const ctx={exports:{},require:n=>n==='react'?React:n==='react-native'?native:n==='./landingPanels'?policy:undefined};
+ const ctx={exports:{},require:n=>n==='react'?React:n==='react-native'?native:n==='./landingPanels'?policy:n==='@/components/ui/GoPressable'?{GoPressable:native.TouchableOpacity}:undefined};
  vm.runInNewContext(ts.transpileModule(fs.readFileSync('components/landing/LandingPanelCommands.tsx','utf8'),{compilerOptions:{ alwaysStrict: false,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React,esModuleInterop:true}}).outputText,ctx);
  let state,clean;const actions=[],animations=[];
  Object.assign(ctx,{useState:React.useState,React,LandingPanelCommands:ctx.exports.LandingPanelCommands,

@@ -79,6 +79,7 @@ import { CalendarSearchSheet } from "./CalendarSearchSheet";
 import { businessCalendarClock, splitWorkHourEntries, workHourSlots, type WorkRange, type WorkSlot } from "@/data/businessCalendarWorkHours";
 
 export type GoEntry = {
+  moduleOrigin?: import("@/lib/goModuleHandoff").GoModuleEntrySource;
   /** Read-only catalogue category used by list presentation, never a state. */
   bookingCategory?: string;
   note?: import("@/lib/unifiedNotes").NoteDocument;

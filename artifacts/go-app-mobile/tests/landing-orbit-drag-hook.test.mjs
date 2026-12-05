@@ -15,14 +15,14 @@ async function mount(storage,overrides={}){
 test('native recognizer waits 500 ms, one pointer, blocks parent swipe; first move has no jump and duplicate release saves once',async()=>{
  const s=memory(),f=await mount(s);try{assert.ok(f.api.ready);assert.equal(f.api.gesture.config.activateAfterLongPress,500);assert.equal(f.api.gesture.config.minDistance,undefined);assert.equal(f.api.gesture.config.maxPointers,1);assert.equal(f.api.gesture.config.blocksExternalGesture,f.parent);assert.ok(f.api.gesture.config.enabled);
  f.api.startTouch();assert.equal(f.api.blocksTap(),false);await f.event('onStart',{translationX:4,translationY:6});assert.equal(f.api.dragging,true);assert.equal(f.api.blocksTap(),true);assert.equal(f.haptics.length,1);
- await f.event('onUpdate',{translationX:4,translationY:6});assert.deepEqual(n.plain(f.api.style()),{transform:[{translateX:0},{translateY:0}]});await f.event('onUpdate',{translationX:-26,translationY:-64});assert.deepEqual(n.plain(f.api.style()),{transform:[{translateX:-30},{translateY:-70}]});assert.deepEqual(n.plain(f.api.helpStyle()),n.plain(f.api.style()));
+ await f.event('onUpdate',{translationX:4,translationY:6});assert.deepEqual(n.plain(f.api.style()),{transform:[{translateX:0},{translateY:0}]});await f.event('onUpdate',{translationX:-26,translationY:-64});assert.deepEqual(n.plain(f.api.panelStyle()),{transform:[{translateY:-70}]});assert.deepEqual(n.plain(f.api.style()),{transform:[{translateX:-30},{translateY:-70}]});assert.deepEqual(n.plain(f.api.helpStyle()),n.plain(f.api.style()));
  await f.event('onEnd');await f.event('onEnd');await f.event('onFinalize');assert.equal(s.writes.length,1);const record=JSON.parse(s.writes[0][1]);assert.deepEqual(record.center,{x:170,y:330});assert.equal(f.api.dragging,false);assert.equal(f.api.blocksTap(),true);f.api.startTouch();assert.equal(f.api.blocksTap(),false);assert.equal(f.logs.length,1);assert.ok(!JSON.stringify(f.logs).includes('isolated-A'));
  }finally{await f.close();}
 });
 test('real file-backed preference survives unmount and a new app instance with exact last position',async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'go-orbit-hook-')),file=path.join(dir,'position.json'),storage={getItem:async()=>fs.existsSync(file)?fs.readFileSync(file,'utf8'):null,setItem:async(_k,v)=>fs.writeFileSync(file,v)};let first,second;
  try{first=await mount(storage);await first.event('onStart',{translationX:0,translationY:0});await first.event('onUpdate',{translationX:-55,translationY:-100});await first.event('onEnd');await first.close();first=null;
- second=await mount(storage);assert.deepEqual(n.plain(second.api.style()),{transform:[{translateX:-55},{translateY:-100}]});assert.ok(second.api.ready);
+ second=await mount(storage);assert.deepEqual(n.plain(second.api.style()),{transform:[{translateX:-55},{translateY:-100}]});assert.deepEqual(n.plain(second.api.position),{x:-55,y:-100});assert.deepEqual(n.plain(second.api.panelStyle()),{transform:[{translateY:0}]});assert.ok(second.api.ready);
  }finally{if(first)await first.close();if(second)await second.close();fs.rmSync(dir,{recursive:true,force:true});}
 });
 test('cancelled gesture rolls back and never saves; disabled modules do not consume their existing GO interactions',async()=>{

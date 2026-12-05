@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {fixture} from './helpers/calendar-fixture.mjs';
 const nodes=(n,p)=>n&&typeof n==='object'?[...(p(n)?[n]:[]),...(n.children??[]).flatMap(c=>nodes(c,p))]:[];
 const date='2030-10-26',entry={id:'new-reservation-exact-id',type:'GO_BOOKING',customerBooking:true,reservationId:'one',businessId:'salon',slotKey:'slot',estado:'aceptado',bookingStatus:'confirmada',contactName:'Registered salon',time:'12:37',duration:'73min',dateISO:date,date:'26 octubre'};
-function mount({viewMode='dia',showHours=true,ready=true}={}){
- const f=fixture(),{AgendaBoard,centeredBookingOffset}=f.load('components/AgendaOperativa.tsx'),scrolls=[];
+function mount({viewMode='dia',showHours=true,ready=true,onAnimation=()=>{}}={}){
+ const f=fixture({onAnimation}),{AgendaBoard,centeredBookingOffset}=f.load('components/AgendaOperativa.tsx'),scrolls=[];
  const props={goLog:ready?[entry,{...entry,id:'same-time-other-reservation',reservationId:'two'}]:[],viewMode,showHours,selectedDateISO:date,calViewMonth:'2030-10',scrollToDateToken:{dateISO:date,timeHHMM:entry.time,entryId:entry.id,token:1},highlightEntryId:entry.id};
  let tree=f.render(AgendaBoard,props),cardY=1260,cardHeight=100;
  const render=()=>tree=f.render(AgendaBoard,props);
@@ -46,4 +46,15 @@ test('centering uses measured dimensions, clamps first/last records and keeps ro
   assert.ok(contentY-y>=8);assert.ok(contentY+card-y<=viewport-safeBottom+0.001);
  }
  assert.equal(offset(0,100,400,2000),0);assert.ok(offset(2900,100,400,3200)<=2800);
+});
+
+
+test('the historical calendar glow and border pulse run only after the actual saved card is measurable, once',()=>{
+ const calls=[],m=mount({ready:false,onAnimation:(type,options)=>calls.push([type,options])});calls.length=0;
+ m.layout();m.f.runTimers();assert.equal(calls.filter(([kind,x])=>kind==='timing'&&x.duration===350).length,0);
+ m.props.goLog=[entry];m.render();m.layout();m.f.runTimers();
+ const timings=calls.filter(([kind])=>kind==='timing').map(([,x])=>[x.toValue,x.duration,x.useNativeDriver]);
+ assert.deepEqual(timings,[[1,350,true],[0,700,true],[1,200,true],[0,200,true]]);
+ assert.deepEqual(calls.filter(([kind])=>kind==='delay').map(([,x])=>x.duration),[800,200]);
+ const count=calls.length;m.render();m.layout();m.f.runTimers();assert.equal(calls.length,count);
 });

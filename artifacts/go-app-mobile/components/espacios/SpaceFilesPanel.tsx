@@ -1,3 +1,5 @@
+import { SpaceIncidentImage } from './SpaceIncidentImage';
+import type { ImageIncident } from './incidentImageProjection';
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ActivityIndicator, Image, ScrollView, Text, View } from 'react-native';
@@ -11,7 +13,8 @@ import type { SpaceReference } from './spaceReferenceStoreCore';
 import { createSpaceReferenceStore } from './spaceReferenceStoreCore';
 
 /** Existing private reference API, scoped to the real selected space, never to the sample house. */
-export function SpaceFilesPanel({ userId, spaceId, usage, onOpen, onLayer, onDemo }: {
+export function SpaceFilesPanel({ userId, spaceId, usage, onOpen, onLayer, onDemo, incidents = [], onIncident = () => {} }: {
+  incidents?: readonly ImageIncident[]; onIncident?: (id: string) => void;
   userId: string; spaceId: string; usage: SpaceReference['usage'];
   onOpen: (item: SpaceReference) => Promise<void>;
   onLayer: (back: (() => void) | null) => void;
@@ -20,7 +23,7 @@ export function SpaceFilesPanel({ userId, spaceId, usage, onOpen, onLayer, onDem
   const hand = useContext(GoNavigationHand);
   const [rows, setRows] = useState<SpaceReference[]>([]);
   const [loading, setLoading] = useState(true), [error, setError] = useState('');
-  const [preview, setPreview] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{uri:string;assetId:string} | null>(null);
   const pending = useRef<SpaceReference | null>(null);
   const drafts = useRef<SpaceReference[]>([]);
   const draftStore = useMemo(() => createSpaceReferenceStore({
@@ -78,7 +81,7 @@ export function SpaceFilesPanel({ userId, spaceId, usage, onOpen, onLayer, onDem
     try {
       if (item.attachment.kind === 'photo') {
         const uri = await cacheHostedMedia(userId, spaceId, item.attachment);
-        if (token === generation.current) setPreview(uri);
+        if (token === generation.current) setPreview({uri,assetId:item.attachment.id});
       } else await onOpen(item);
     } catch { if (token === generation.current) setError('No se pudo abrir el archivo. Se conserva en tu espacio.'); }
   };
@@ -87,7 +90,7 @@ export function SpaceFilesPanel({ userId, spaceId, usage, onOpen, onLayer, onDem
       {usage === 'plan' ? 'Planos' : usage === 'photo' ? 'Fotografías' : 'Documentos'}</Text>
     {loading && <ActivityIndicator color="#087deb" />}
     {!!error && <Text accessibilityRole="alert" style={{ color: '#a32932' }}>{error}</Text>}
-    {preview && <Image source={{ uri: preview }} resizeMode="contain" style={{ width: '100%', height: 420 }} />}
+    {preview && <SpaceIncidentImage uri={preview.uri} assetId={preview.assetId} spaceId={spaceId} mode={usage === 'plan' ? 'plan2d' : 'photograph'} incidents={incidents} onIncident={onIncident}/>}
     <View style={{ marginTop: 'auto', gap: 12, paddingBottom: 8 }}>
     {!preview && rows.filter(row => row.usage === usage).map(row => <GoPressable key={row.attachment.id} onPress={() => open(row)}
         style={{ minHeight: 58, borderRadius: 16, borderWidth: 1, borderColor: '#dce7f2', padding: 14, backgroundColor: '#fff' }}>

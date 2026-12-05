@@ -1,5 +1,6 @@
+import {GoPressable} from "@/components/ui/GoPressable";
 import React from "react";
-import { Text, TouchableOpacity, View } from "react-native";
+import { Text, View } from "react-native";
 import type { HumanityRect } from "./humanityPlacement";
 import { landingCommandSlots, LANDING_COMMAND_ORDER } from "./landingPanels";
 
@@ -26,13 +27,13 @@ export function LandingPanelCommands({ frame, commands, actionsSlot }: { frame: 
     style={{ position: "absolute", left: container.x, top: container.y, width: container.width, height: container.height,
       zIndex: 7 }}>
     {ordered.map((command, index) => {
-      const slot = command.key === "actions" ? actionsSlot ? {...actionsSlot,x:actionsSlot.x-frame.x,y:actionsSlot.y-frame.y} : {...slots[0], y:ordered.length>1?54:0} : slots[index];
+      const slot = command.key === "actions" ? actionsSlot ? {...actionsSlot,x:actionsSlot.x-frame.x,y:actionsSlot.y-frame.y} : {...slots[0], y:ordered.length>1?0:Math.max(0,frame.height-46)} : slots[index];
       return <View key={command.key} style={{ position: "absolute",
       left: frame.x-container.x+slot.x, top: frame.y-container.y+slot.y, width: slot.width, height: slot.height }}>
-      <TouchableOpacity testID={"landing-command-" + command.key} accessibilityRole="button"
+      <GoPressable testID={"landing-command-" + command.key} accessibilityRole="button"
         accessibilityLabel={[command.heading, command.title].filter(Boolean).join(" ")}
         accessibilityState={{ disabled: command.key !== "actions" && command.count === 0, expanded: command.expanded }}
-        disabled={command.key !== "actions" && command.count === 0} activeOpacity={0.75} onPress={command.onPress}
+        disabled={command.key !== "actions" && command.count === 0} onPress={command.onPress}
         onLongPress={command.onLongPress} delayLongPress={500}
         style={{ height: slot.height, backgroundColor: "rgba(10,10,14,0.88)", borderWidth: 1.5,
           borderColor: command.color + "55", borderRadius: 12, alignItems: "center", justifyContent: "center",
@@ -42,7 +43,7 @@ export function LandingPanelCommands({ frame, commands, actionsSlot }: { frame: 
           style={{ color: command.color, fontSize: 9, fontFamily: "Inter_900Black", fontWeight: "900", letterSpacing: 1.2 }}>{command.heading}</Text>}
         <Text numberOfLines={frame.width < 260 ? 2 : 1} adjustsFontSizeToFit minimumFontScale={0.8}
           style={{ color: "#ffffff", fontSize: command.key === "actions" && actionsSlot ? 11 : 13, fontFamily: "Inter_900Black", fontWeight: "900", letterSpacing: 0.3, textAlign: "center" }}>{command.title}</Text>
-      </TouchableOpacity>
+      </GoPressable>
       {(command.count > 1 || command.key === "actions" && command.count > 0) && <View pointerEvents="none" style={{ position: "absolute", top: -7, right: -4, width: 17, height: 17,
         borderRadius: 9, backgroundColor: command.color, alignItems: "center", justifyContent: "center", borderWidth: 1.5, borderColor: "rgba(0,0,0,0.55)" }}>
         <Text style={{ color: "#000000", fontSize: 9, fontFamily: "Inter_900Black", fontWeight: "900", lineHeight: 11 }}>{command.count}</Text>
