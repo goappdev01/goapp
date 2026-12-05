@@ -3,7 +3,7 @@ import type { DemoResponsibleId, IncidentCategory, IncidentHistoryEntry, Inciden
   IncidentStatus, RoomId, SpaceAttachment, SpaceComment, SpaceIncident, SurfaceAnchor } from "./spatialTypes";
 
 export const DEMO_RESPONSIBLES: { id: Exclude<DemoResponsibleId, null>; name: string }[] = [
-  { id: "ana", name: "Ana" }, { id: "leo", name: "Leo" }, { id: "maria", name: "María" },
+  { id: "ana", name: "Responsable 1" }, { id: "leo", name: "Responsable 2" }, { id: "maria", name: "Responsable 3" },
 ];
 export const STATUS_LABELS: Record<IncidentStatus, string> = {
   pendiente: "Pendiente", asignada: "Asignada", en_proceso: "En proceso",
@@ -54,15 +54,14 @@ export type IncidentDraft = {
 };
 
 export function createIncident(anchor: SurfaceAnchor, number: number, draft: IncidentDraft, at: string): SpaceIncident {
-  const assigned = draft.responsibleId !== null;
-  const mayAssign = !draft.templateDefinition || draft.templateDefinition.allowedStatuses.includes("asignada");
-  const status = draft.status === "resuelta" ? "resuelta" : assigned && mayAssign && draft.status === "pendiente" ? "asignada" : draft.status;
+
+  const status: IncidentStatus = "pendiente";
   return {
     id: id(), number, createdAt: at, updatedAt: at, detectedOn: draft.detectedOn ?? localDay(at),
     title: draft.title.trim().slice(0, 100),
     description: draft.description.trim().slice(0, 600), category: draft.category, priority: draft.priority,
     status, responsibleId: draft.responsibleId, plannedFor: draft.plannedFor, dueOn: draft.dueOn,
-    resolvedAt: status === "resuelta" ? at : null, anchor,
+    resolvedAt: null, anchor,
     templateRef: draft.templateRef, templateDefinition: draft.templateDefinition,
     customValues: draft.customValues,
     checklistDone: draft.checklistDone,
@@ -82,8 +81,7 @@ export function updateIncident(current: SpaceIncident, draft: IncidentDraft, at:
     changes.push(entry(at, "plazos", `Actuación: ${draft.plannedFor ?? "sin fecha"} · Límite: ${draft.dueOn ?? "sin fecha"}`));
   if (draft.detectedOn && draft.detectedOn !== (current.detectedOn ?? localDay(current.createdAt)))
     changes.push(entry(at, "editada", `Detección: ${draft.detectedOn}`));
-  const mayAssign = !draft.templateDefinition || draft.templateDefinition.allowedStatuses.includes("asignada");
-  const status = draft.responsibleId && mayAssign && draft.status === "pendiente" ? "asignada" : draft.status;
+  const status = draft.status;
   if (status !== current.status) changes.push(entry(at, "estado", `Estado: ${STATUS_LABELS[status]}`));
   if (draft.title.trim() !== current.title || draft.description.trim() !== current.description
     || draft.category !== current.category || draft.priority !== current.priority
@@ -99,7 +97,7 @@ export function updateIncident(current: SpaceIncident, draft: IncidentDraft, at:
     title: draft.title.trim().slice(0, 100),
     description: draft.description.trim().slice(0, 600), status, updatedAt: at,
     resolvedAt: status === "resuelta" ? current.resolvedAt ?? at : null,
-    history: [...current.history, ...changes] };
+    history: [...(current.history ?? []), ...changes] };
 }
 
 export function changeIncidentStatus(current: SpaceIncident, status: IncidentStatus, at: string): SpaceIncident {
@@ -146,7 +144,7 @@ export function deriveSpaceNotices(incidents: readonly SpaceIncident[], today: s
   const soonDate = until.toISOString().slice(0, 10);
   const notices: SpaceNotice[] = [];
   for (const item of incidents) {
-    for (const history of item.history) {
+    for (const history of item.history ?? []) {
       if (!["creada", "asignada", "estado"].includes(history.action)) continue;
       const kind = history.action === "creada" ? "nueva" : history.action === "asignada" ? "asignacion" : "estado";
       notices.push({ id: `${item.id}:${history.id}`, incidentId: item.id, at: history.at, kind,

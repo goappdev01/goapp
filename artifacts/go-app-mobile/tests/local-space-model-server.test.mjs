@@ -12,7 +12,7 @@ const { withBuildInfo } = require('../../../tools/metro-sync/build-info.cjs');
 
 test('official version middleware preserves the private reconstruction guard and ordinary Metro routes', async () => {
   const root = await mkdtemp(join(tmpdir(), 'go-private-model-composition-'));
-  const privateModels = createLocalSpaceModelMiddleware({ root: join(root, 'models') });
+  const privateModels = createLocalSpaceModelMiddleware({ apiBase: 'https://dev-api.example/api', root: join(root, 'models') });
   const config = withBuildInfo({ server: { enhanceMiddleware: next =>
     (req, res, finish) => privateModels(req, res, () => next(req, res, finish)) } }, join(root, 'artifacts', 'go-app-mobile'));
   const handler = config.server.enhanceMiddleware((_req, res) => { res.writeHead(404); res.end(); });
@@ -44,8 +44,8 @@ for (const provider of ['colmap-openmvs', 'go-hybrid']) test(`private ${provider
     sha256: createHash('sha256').update(bytes).digest('hex') };
   await writeFile(join(root, id, 'manifest.json'), JSON.stringify(manifest));
   let time = 0, calls = 0;
-  const middleware = createLocalSpaceModelMiddleware({ root, now: () => time, fetch: async (url, options) => {
-    calls++; assert.equal(url, 'https://goapp-api-production.up.railway.app/api/supabase/admin/spaces/private-captures');
+  const middleware = createLocalSpaceModelMiddleware({ apiBase: 'https://dev-api.example/api', root, now: () => time, fetch: async (url, options) => {
+    calls++; assert.equal(url, 'https://dev-api.example/api/supabase/admin/spaces/private-captures');
     return new Response(JSON.stringify({ spaces: options.headers.Authorization === 'Bearer owner'
       ? [{ id: spaceId, import_key: 'go-capture-' + spaceId }] : [] }), { status: 200 });
   } });
