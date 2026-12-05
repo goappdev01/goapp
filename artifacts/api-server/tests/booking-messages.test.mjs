@@ -8,18 +8,26 @@ const require=createRequire(path.join(process.cwd(),'package.json')),ts=require(
 const source=ts.transpileModule(readFileSync('src/routes/bookingNegotiation.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 const id='11111111-1111-4111-8111-111111111111',messageId='22222222-2222-4222-8222-222222222222';
 function fixture(){
- const handlers=new Map(),calls=[],authCalls=[];let upstream=Response.json([]),authStatus=200,businessRows=[{id}],bookingRows=[{id}];
- const router={get:(p,h)=>handlers.set('GET '+p,h),post:(p,h)=>handlers.set('POST '+p,h)};
+ const handlers=new Map(),calls=[],authCalls=[];let upstream=Response.json([]),authStatus=200,memberships=[],businessRows=[{id}],bookingRows=[{id}];
+ const router={get:(p,...h)=>handlers.set('GET '+p,h),post:(p,...h)=>handlers.set('POST '+p,h)};
  const supabase={bearerHeader:v=>v?.startsWith('Bearer ')?{Authorization:v}:{},supabaseRequest:async(...args)=>{
   if(args[0]==='/auth/v1/user'){authCalls.push(args);return Response.json({id},{status:authStatus});}
+  if(args[0].startsWith('/rest/v1/admin_memberships?'))return Response.json(memberships);
   calls.push(args);if(args[0].startsWith('/rest/v1/businesses?'))return Response.json(businessRows);
   if(args[0].startsWith('/rest/v1/bookings?'))return Response.json(bookingRows);
   if(upstream instanceof Error)throw upstream;return upstream;}};
  const policy={};vm.runInNewContext(ts.transpileModule(readFileSync('src/lib/bookingGapPolicy.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:policy,require:name=>name==='./supabase'?supabase:require(name)});
- vm.runInNewContext(source,{exports:{},require(name){if(name==='express')return{Router:()=>router};if(name==='../lib/supabase')return supabase;if(name==='../lib/bookingGapPolicy')return policy;return require(name);}});
- return{calls,authCalls,authStatus:n=>{authStatus=n;},businessRows:rows=>{businessRows=rows;},bookingRows:rows=>{bookingRows=rows;},reply:r=>{upstream=r;},async request(method,{auth='Bearer fictional',body,query={},bookingId=id}={}){
-  const result={status:200};const res={setHeader(){},status:n=>{result.status=n;return res;},type:()=>res,send:v=>{result.body=JSON.parse(v);return res;},json:v=>{result.body=JSON.parse(JSON.stringify(v));return res;}};
-  await handlers.get(method==='GET'?'GET /booking-conversations':'POST /bookings/:bookingId/messages')({header:()=>auth,query,params:{bookingId},body},res);return result;
+ const admin={};
+ const compile=file=>ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const permissions={};
+ vm.runInNewContext(compile('src/lib/adminPermissions.ts'),{exports:permissions});
+ vm.runInNewContext(compile('src/middleware/requireAdmin.ts'),{exports:admin,URLSearchParams,require:name=>name==='../lib/supabase'?supabase:permissions});
+ vm.runInNewContext(source,{exports:{},URLSearchParams,require(name){if(name==='express')return{Router:()=>router};if(name==='../lib/supabase')return supabase;if(name==='../lib/bookingGapPolicy')return policy;if(name==='../middleware/requireAdmin')return admin;return require(name);}});
+ return{calls,authCalls,admin:()=>{memberships=[{user_id:id,active:true,level:'owner',permissions:[]}];},authStatus:n=>{authStatus=n;},businessRows:rows=>{businessRows=rows;},bookingRows:rows=>{bookingRows=rows;},reply:r=>{upstream=r;},async request(method,{auth='Bearer fictional',body,query={},bookingId=id,goAi,path}={}){
+  const result={status:200};const res={locals:{},setHeader(){},status:n=>{result.status=n;return res;},type:()=>res,send:v=>{result.body=JSON.parse(v);return res;},json:v=>{result.body=JSON.parse(JSON.stringify(v));return res;}};
+  const phases=handlers.get(path?method+' '+path:method==='GET'?'GET /booking-conversations':'POST /bookings/:bookingId/messages');
+  const req={header:key=>key==='x-go-ai-communication'?goAi:auth,query,params:{bookingId},body};
+  let work;await phases[0](req,res,()=>{work=phases[1](req,res);});await work;return result;
  }};
 }
 test('message routes require authentication and forward only caller JWT and canonical booking context',async()=>{
@@ -51,4 +59,27 @@ test('message endpoints reject expired sessions before RPC and isolate selected 
  for(const query of [{scope:'business'},{business_id:id},{scope:'personal',business_id:id},{scope:['personal']}]){
   const invalid=fixture();assert.equal((await invalid.request('GET',{query})).status,400);assert.equal(invalid.calls.length,0);
  }
+});
+
+test('the GO IA request checks active ADMIN and still requires the personal customer inbox',async()=>{
+ const f=fixture();
+ const body={messageId,text:'Synthetic draft'};
+ assert.equal((await f.request('GET',{goAi:'1',query:{scope:'personal'}})).status,403);
+ assert.equal((await f.request('POST',{goAi:'1',body})).status,403);
+ assert.equal(f.calls.length,0);
+ f.admin();
+ assert.equal((await f.request('GET',{goAi:'1',query:{scope:'business',business_id:id}})).status,403);
+ f.bookingRows([]);
+ assert.equal((await f.request('POST',{goAi:'1',body})).status,403);
+ assert.equal(f.calls.some(args=>args[0].includes('go_send_booking_message')),false);
+ f.bookingRows([{id}]);f.reply(Response.json({id:'booking:'+id}));
+ assert.equal((await f.request('POST',{goAi:'1',body})).status,200);
+ assert.equal(f.calls.at(-1)[0],'/rest/v1/rpc/go_send_booking_message');
+ f.reply(Response.json([{id,customer_id:id},{id:messageId,customer_id:messageId}]));
+ const receipts=await f.request('GET',{goAi:'1',path:'/bookings',query:{negotiation:'1'}});
+ assert.deepEqual(receipts.body,[{id,customer_id:id}]);
+ const approval=await f.request('POST',{goAi:'1',path:'/bookings/:bookingId/change',
+  body:{operation:'accept',proposalId:messageId,expectedRevision:2,acceptFinancialTerms:true}});
+ assert.equal(approval.status,400);
+ assert.equal(f.calls.some(args=>args[0].includes('go_negotiate_booking_selection')),false);
 });
