@@ -8,6 +8,7 @@ const components=evaluate('components/GoEntryDetails.tsx',{
  '@expo/vector-icons':{Feather:native('Feather')},
  '../constants/colors':evaluate('constants/colors.ts'),
  'react-native':{...rn,TouchableOpacity:native('TouchableOpacity')},
+ '../constants/colors':evaluate('constants/colors.ts'),
  '@/data/goEntryPresentation':presentation,
  '@/data/reservationCardPolicy':evaluate('data/reservationCardPolicy.ts'),
  '@/contexts/LanguageContext':{useLanguage:()=>({lang:'es',t:k=>k})},
