@@ -40,7 +40,7 @@ import { useActionCompletion } from "@/hooks/useActionCompletion";
 import { LandingActionCompletion, type CompletionFrame } from "@/components/landing/LandingActionCompletion";
 import { LocalTransportPanel } from "@/components/LocalTransportPanel";
 import type { LocalTransportKind } from "@/data/localTransport";
-import { readDeviceLocation, offerLocationSettings } from "@/lib/deviceLocation";
+import { checkCurrentMessagePermission, readCurrentMessagePlace, readDeviceLocation, offerLocationSettings } from "@/lib/deviceLocation";
 import { completionKey, ownedCompletionEntry, completionEligible, completionHideEligible, completionSchedule, mergeCompletionEntries, type CompletionEntry } from "@/lib/goActionCompletion";
 import { bindAttachedNoteReminder, effectiveNoteReminderEntry, goNoteReminderMinutes, hasAttachedNoteReminder, isGoNoteReminderTarget, noteReminderLabel, type NoteReminderDraft } from "@/lib/goNoteTools";
 import { saveGoNoteReminder, changeGoNoteReminder, confirmAttachedGoNoteReminder } from "@/lib/goNoteReminder";
@@ -163,6 +163,7 @@ import {
   formatCountdownLabel,
 } from "@/hooks/useReceptionCountdown";
 import { MessagesScreen, type ChatAssistantContext } from "@/components/MessagesScreen";
+import type { NextVisit } from "@/lib/centralVisitActions";
 import { createCentralCommunicationActions } from "@/lib/centralCommunicationActions";
 import { CentralPersonalActions } from "@/components/booking-assistant/CentralPersonalActions";
 import { createCentralDeviceActions } from "@/lib/centralDeviceActions";
@@ -182,7 +183,7 @@ import { LandingVisitOutline, LandingEntryOutline, LANDING_VISIT_FRAME, LANDING_
 import { reservationCardPolicy, GO_ENTRY_COLORS as ENTRY_COLORS } from "@/data/reservationCardPolicy";
 import { ListEntryHeader, ListadosTools } from "@/components/listados/ListadosControls";
 import { GoEntryDetailsSheet, GoEntryQuickActions, GoEntryMicroActions, GoListActionRow } from "@/components/GoEntryDetails";
-import { entryHeading, entryIdentity, entryIsReservation, entryMapsUrl, entryMessageContext, entryIsInternal, entryPhone, internalEntryCommand, openEntryMaps } from "@/data/goEntryPresentation";
+import { entryHeading, entryIdentity, entryIsReservation, entryMapsUrl, lateArrivalNotice, entryMessageContext, entryIsInternal, entryPhone, internalEntryCommand, openEntryMaps } from "@/data/goEntryPresentation";
 import { changeTask } from "@/lib/goTaskManagement";
 import { LandingPanelCommands } from "@/components/landing/LandingPanelCommands";
 import { compactLandingOrbit, landingOrbitSafeBounds, redistributeLandingLowerArc } from "@/components/landing/landingLowerArc";
@@ -4210,6 +4211,8 @@ function HomeScreenContent() {
   const centralDeviceVisible = useRef(goChatOpen); centralDeviceVisible.current = goChatOpen;
   const chatAssistantContext = useRef<{ owner: string; value: ChatAssistantContext } | undefined>(undefined);
   const centralChatVisible = useRef(messagesOpen); centralChatVisible.current = messagesOpen;
+  const centralNativePermission = useRef(false);
+  const centralLocalVisits = useRef<NextVisit[]>([]);
   useEffect(() => {
     if (!goChatOpen || !messagesOpen) chatAssistantContext.current = undefined;
   }, [goChatOpen, messagesOpen]);
@@ -4218,7 +4221,8 @@ function HomeScreenContent() {
     if (!scope) return undefined;
     const active = () => {
       const current = noteIdentityRef.current;
-      return centralDeviceVisible.current && AppState.currentState === "active" && current.ready
+      return centralDeviceVisible.current && (AppState.currentState === "active"
+        || centralNativePermission.current && AppState.currentState === "inactive") && current.ready
         && current.scope?.userId === scope.userId && current.scope.context === scope.context;
     };
     const communication = createCentralCommunicationActions(scope, active, {
@@ -4226,12 +4230,27 @@ function HomeScreenContent() {
         const origin = chatAssistantContext.current;
         return centralChatVisible.current && origin?.owner === scope.userId ? origin.value : undefined;
       },
+      localVisits: () => centralLocalVisits.current,
+      async captureLocation(isActive) {
+        centralNativePermission.current = true;
+        try { return await readCurrentMessagePlace(Location, { isActive: () => active() && isActive() }); }
+        finally { centralNativePermission.current = false; }
+      },
+      async checkLocation(place, isActive) {
+        const permission = await checkCurrentMessagePermission(Location, { isActive: () => active() && isActive() });
+        if (!place.approximate && (permission.ios?.accuracy === "reduced" || permission.android?.accuracy === "coarse"))
+          throw Error("Cambió la precisión autorizada. Vuelve a pedir tu ubicación.");
+      },
       async findDeviceContacts(name, requestPermission) {
         if (Platform.OS !== "ios" && Platform.OS !== "android") return [];
         const current = await Contacts.getPermissionsAsync();
         if (!active()) return [];
-        const access = current.granted || !requestPermission || !current.canAskAgain
-          ? current : await Contacts.requestPermissionsAsync();
+        let access = current;
+        if (!current.granted && requestPermission && current.canAskAgain) {
+          centralNativePermission.current = true;
+          try { access = await Contacts.requestPermissionsAsync(); }
+          finally { centralNativePermission.current = false; }
+        }
         if (!active()) return [];
         if (!access.granted) {
           if (requestPermission) throw Error("Permite el acceso a Contactos en Ajustes o elige un destinatario de tus chats o reservas GO.");
@@ -10064,6 +10083,16 @@ function HomeScreenContent() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [goLog, isUserMode, isBusinessMode, actionCompletion.status]);
 
+  const visitScope = noteIdentity.scope;
+  centralLocalVisits.current = noteIdentity.ready && visitScope?.context === "live:ADMIN"
+    ? nextAppointments.filter(({ g }) => ownedCompletionEntry(g, visitScope) && g.kind === "sent" && g.estado === "aceptado"
+      && !!g.time && !entryIsReservation(g) && !entryIsInternal(g) && !g.recipients?.length
+      && !(g as CompletionEntry).demoLocal && !(g as GoEntry & { boardId?: string }).boardId && !!entryIdentity(g.contactName))
+      .map(({ g, dt }) => ({
+        source: "go", id: g.id, name: entryIdentity(g.contactName), starts: dt.getTime(), address: g.place?.trim() || undefined,
+        phone: g.receiverPhone || g.phone || "", whatsapp: entryPhone(g.whatsapp || g.receiverPhone || g.phone) ?? undefined,
+      })) : [];
+
   // Primera cita (compat con toda la lógica existente que solo necesita saber
   // si hay alguna — condiciones de render, transport strip, compact button, etc.)
   // Shared source and renderer, separate commands and lists. Switching kind only
@@ -13326,9 +13355,7 @@ function HomeScreenContent() {
       Haptics.selectionAsync().catch(() => {});
       snoozeGoReminder(g.id, mins);
       const dest = normalizePhoneForWhatsApp(g.phone);
-      const txt =
-        `⏰ Voy a llegar tarde ~${mins} min · ${(g.intentLabel ?? "GO").toUpperCase()}` +
-        (g.time ? ` (era a las ${g.time})` : "");
+      const txt = lateArrivalNotice(mins, { ...g, intentLabel: g.intentLabel ?? "GO" });
       setLateSheetGo(null);
       try {
         const url = dest
@@ -16150,9 +16177,7 @@ function HomeScreenContent() {
                     const g = lateSheetGo;
                     snoozeGoReminder(g.id, mins);
                     const dest = normalizePhoneForWhatsApp(g.phone);
-                    const txt =
-                      `⏰ Voy a llegar tarde ~${mins} min · ${(g.intentLabel ?? "GO").toUpperCase()}` +
-                      (g.time ? ` (era a las ${g.time})` : "");
+                    const txt = lateArrivalNotice(mins, { ...g, intentLabel: g.intentLabel ?? "GO" });
                     setLateSheetGo(null);
                     try {
                       const url = dest

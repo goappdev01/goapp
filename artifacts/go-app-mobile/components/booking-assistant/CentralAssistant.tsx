@@ -84,7 +84,7 @@ export function CentralAssistant({userId,spaceIncidentId,spaceWorkspace,boardId,
     }).catch(error=>{if(current)setCloudError("No se pudo comprobar la disponibilidad de GO IA. Inténtalo de nuevo.");});
     return()=>{current=false;if(active.current.model===model)active.current.visible=false;model.interrupt();localRecognition.abort();};
   },[model,props.visible,userId,personal?.key]);
-  useEffect(()=>{const stop=()=>{deviceFlight.current?.abort();deviceActions?.reset?.();setDeviceTurn(null);deviceEpoch.current++;demoFlight.current?.abort();model.interrupt();};const off=onSessionChanged(()=>{if(active.current.model===model)active.current.visible=false;setDemoTurn(null);stop();}),app=AppState.addEventListener("change",state=>{if(state!=="active")stop();});return()=>{off();app.remove();stop();};},[model,deviceActions]);
+  useEffect(()=>{const stop=()=>{deviceFlight.current?.abort();deviceActions?.reset?.();setDeviceTurn(null);deviceEpoch.current++;demoFlight.current?.abort();model.interrupt();};const off=onSessionChanged(()=>{if(active.current.model===model)active.current.visible=false;setDemoTurn(null);stop();}),app=AppState.addEventListener("change",state=>{if(state==="background"||state==="inactive"&&!deviceFlight.current)stop();});return()=>{off();app.remove();stop();};},[model,deviceActions]);
   const interruptConsultation = () => { deviceFlight.current?.abort();deviceEpoch.current++;setDevicePending(false);demoFlight.current?.abort(); model.interrupt(); };
   const interrupt = () => { interruptConsultation(); setCancelRequest(n => n + 1); };
   function showDemoReply(reply: NonNullable<typeof demoTurn>) {
