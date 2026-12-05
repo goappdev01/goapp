@@ -139,7 +139,7 @@ function AdminModuleCard({ module, assessment, official, en, canOpen, onOpen, on
 }) {
   const [size, setSize] = useState({ width: 0, height: 0 }), state = STATES[assessment.state], review = ADMIN_MODULE_REVIEW[module.key];
   const label = en ? (module.label_en ?? module.label) : module.label, percent = official ? assessment.percent : null;
-  const qualifier = percent === null ? en ? "To assess" : "Por evaluar" : assessment.basis === "estimated" ? en ? "Estimated" : "Estimado" : "";
+  const qualifier = progressLabel(assessment, official, en);
   return <View testID={"admin-module-card-" + module.key}
     onLayout={event => { const { width, height } = event.nativeEvent.layout; setSize(old => old.width === width && old.height === height ? old : { width, height }); }}
     style={{ position: "relative", backgroundColor: "#1A1B1F", borderRadius: 16, padding: 12, gap: 8 }}>
@@ -150,7 +150,12 @@ function AdminModuleCard({ module, assessment, official, en, canOpen, onOpen, on
         <Text accessibilityRole="header" style={{ color: "#FFFFFF", fontSize: 16, lineHeight: 21, fontWeight: "700" }}>{label}</Text>
         <Text numberOfLines={2} style={{ ...bodyText, fontSize: 13, lineHeight: 18 }}>{en ? module.desc_en : module.desc}</Text>
       </View>
-      <AdminProgressBadge size={52} percent={percent} color={state.color} label={progressLabel(assessment, official, en)} />
+      <GoPressable testID={"admin-module-arrow-" + module.key} accessibilityRole="button"
+        accessibilityLabel={(canOpen ? en ? "Open module " : "Abrir módulo " : en ? "Details of " : "Detalles de ") + label}
+        onPress={canOpen ? onOpen : onDetails}
+        style={{ width: 44, minHeight: 44, alignSelf: "center", alignItems: "center", justifyContent: "center" }}>
+        <Feather name="chevron-right" size={19} color="#8fb7e7" />
+      </GoPressable>
     </View>
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
       <Text style={{ color: state.color, fontSize: 13, lineHeight: 18, fontWeight: "700" }}>{assessment.state === "critical" ? "⚠ " : ""}{en ? state.en : state.label}</Text>

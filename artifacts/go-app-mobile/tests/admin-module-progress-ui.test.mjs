@@ -10,7 +10,7 @@ async function fixture({allowed=true,owner=true,request,lang='es',canOpen=k=>k==
  const native=name=>({children,...props})=>React.createElement('div',{ref:node=>{if(node)node.nativeProps={...props,name,style:typeof props.style==='function'?Object.assign({},...props.style({pressed:false}).filter(Boolean)):props.style};}},typeof children==='function'?children({pressed:false}):children);
  const rn=Object.fromEntries(['View','Text','ScrollView','TouchableOpacity','TextInput','ActivityIndicator','Pressable'].map(name=>[name,native(name)]));rn.Keyboard={dismiss:()=>dismissed++};rn.StyleSheet={create:x=>x};rn.Alert={alert(){}};
  const requestMock=async(...args)=>{calls.push(args);return request?request(...args):args[3]?{history:[]}:{records:[row('reservas',7),row('the_go',50),row('alarmas',100)]};};
- const imports={'react-native':rn,'@workspace/api-zod':contract,'@/data/adminModuleProgress':{adminModuleProgressRequest:requestMock},'@/contexts/GoAdminAccessContext':{useAdminAccess:()=>identity},'@/contexts/GoViewContext':{useGoView:()=>({isAdminView:true})},'@/contexts/LanguageContext':{useLanguage:()=>({lang})},'react-native-safe-area-context':{useSafeAreaInsets:()=>({bottom:34})},'@expo/vector-icons':{Feather:()=>null}};
+ const imports={'react-native':rn,'@workspace/api-zod':contract,'@/data/adminModuleProgress':{adminModuleProgressRequest:requestMock},'@/contexts/GoAdminAccessContext':{useAdminAccess:()=>identity},'@/contexts/GoViewContext':{useGoView:()=>({isAdminView:true})},'@/contexts/LanguageContext':{useLanguage:()=>({lang})},'react-native-safe-area-context':{useSafeAreaInsets:()=>({bottom:34})},'@expo/vector-icons':{Feather:({name,...props})=>React.createElement(rn.View,{...props,iconName:name})}};
  imports['./AdminModulesFrame']={AdminModuleScrollEndPaddingContext:React.createContext(178)};
  imports['./AdminModuleProgressEditor']=evaluate('components/empresa/AdminModuleProgressEditor.tsx',imports);
  imports['./adminProgressGeometry']=evaluate('components/empresa/adminProgressGeometry.ts',imports);
@@ -79,7 +79,7 @@ test('all compact cards preserve full descriptions, notes, sources and submodule
   assert.equal(f.hasBack(),false);const initialCalls=f.calls.length;
   for(const module of contract.ADMIN_BUSINESS_MODULES){
    const card=f.byId('admin-module-card-'+module.key);assert.ok(card);
-   assert.equal(walk(card).filter(n=>['TouchableOpacity','Pressable'].includes(n.nativeProps?.name)).length,module.key==='the_go'?2:1);
+   assert.equal(walk(card).filter(n=>['TouchableOpacity','Pressable'].includes(n.nativeProps?.name)).length,module.key==='the_go'?3:2);
    assert.ok(walk(card).some(n=>n.nativeProps?.numberOfLines===2));
    assert.ok(walk(card).filter(n=>['TouchableOpacity','Pressable'].includes(n.nativeProps?.name)).every(n=>n.nativeProps.style.minHeight>=44));
    assert.doesNotMatch(card.textContent,/Etiqueta anterior|Previous label|Fuente localizada/);
@@ -108,12 +108,18 @@ test('GO back follows evaluation → details → showcase, preserves scroll and 
  }finally{await f.close();}
 });
 
-test('compact percentage badge keeps long decimal values on one line within the circle',async()=>{
+test('all module cards use the Spaces chevron without a circular badge and retain real progress and destinations',async()=>{
  const f=await fixture({request:async()=>({records:[row('reservas',99.9)]})});try{
-  const card=f.byId('admin-module-card-reservas');
-  const value=walk(card).find(n=>n.nativeProps?.name==='Text'&&n.textContent==='99.9%');assert.ok(value);
-  assert.equal(value.nativeProps.numberOfLines,1);assert.equal(value.nativeProps.adjustsFontSizeToFit,true);assert.equal(value.nativeProps.style.maxWidth,38);
-  assert.ok(value.nativeProps.maxFontSizeMultiplier>=1.4);
+  for(const module of contract.ADMIN_BUSINESS_MODULES){
+   const card=f.byId('admin-module-card-'+module.key),arrow=f.byId('admin-module-arrow-'+module.key);assert.ok(arrow);
+   assert.equal(walk(card).some(n=>n.nativeProps?.name==='Circle'),false);
+   const icon=walk(arrow).find(n=>n.nativeProps?.iconName==='chevron-right');assert.ok(icon);assert.equal(icon.nativeProps.size,19);assert.equal(icon.nativeProps.color,'#8fb7e7');
+   assert.ok(arrow.nativeProps.style.minHeight>=44);
+  }
+  assert.match(f.byId('admin-module-card-reservas').textContent,/99.9% · Estimado/);
+  await f.press(f.byId('admin-module-arrow-the_go'));assert.deepEqual(f.opened,['the_go']);
+  await f.press(f.byId('admin-module-arrow-pack_fast'));assert.ok(f.byId('admin-module-details'));assert.equal(f.opened.length,1);
+  assert.ok(f.calls.every(args=>!args[2]));
  }finally{await f.close();}
 });
 
