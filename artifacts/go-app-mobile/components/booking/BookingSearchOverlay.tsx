@@ -1,3 +1,5 @@
+import { BookingScreenBoundary } from "./BookingScreenBoundary";
+import { GoScreenModal as Modal } from "@/components/ui/GoScreenModal";
 import {GoPressable} from "@/components/ui/GoPressable";
 import {GoNavigationFloating} from "@/components/ui/GoNavigationFloating";
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
@@ -11,7 +13,6 @@ import {
   Animated,
   Dimensions,
   Keyboard,
-  Modal,
   PanResponder,
   Platform,
   ScrollView,
@@ -1350,6 +1351,7 @@ export function BookingSearchOverlay({
 
   return (
     <Modal visible={visible} transparent={false} presentationStyle="fullScreen" animationType="none" onRequestClose={handleClose}>
+      <BookingScreenBoundary resetKey={visible} onBack={handleClose}>
       <View testID="booking-overlay-frame" style={[s.overlay, {
         paddingTop: insets.top,
         paddingBottom: keyboardVisible ? keyboardHeight : insets.bottom,
@@ -2189,6 +2191,7 @@ export function BookingSearchOverlay({
         {step !== "confirmed" && !servicesFooterVisible && navigationControls}
 
       </View>
+      </BookingScreenBoundary>
     </Modal>
   );
 }
