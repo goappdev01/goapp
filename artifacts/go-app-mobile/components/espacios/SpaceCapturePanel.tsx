@@ -54,13 +54,13 @@ const errorText = (value: unknown) => value instanceof Error ? value.message : "
 const localDay = () => { const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`; };
 
-type Props = { visible: boolean; userId: string; purpose?: "manage" | "visit";
+type Props = { visible: boolean; userId: string; allowNewReconstruction?: boolean; purpose?: "manage" | "visit";
   initialLocation?: { spaceId: string; incidentId: string } | null;
   onClose: () => void; onExit: () => void; onGoAi: () => void;
   onExternal?: (action: 'calendar' | 'commercial' | 'templates' | 'illustration' | 'illustration2d' | 'illustration3d', spaceId?: string) => void };
 
 /** Private capture library and consent-gated reconstruction. Publication requires a separate review. */
-export function SpaceCapturePanel({ visible, userId, purpose = "manage", initialLocation, onClose, onExit, onGoAi, onExternal }: Props) {
+export function SpaceCapturePanel({ visible, userId, allowNewReconstruction = true, purpose = "manage", initialLocation, onClose, onExit, onGoAi, onExternal }: Props) {
   const insets = useSafeAreaInsets();
   const hand = useContext(GoNavigationHand);
   const actionDock = hand === 'left' ? { paddingLeft: 80 } : { paddingRight: 80 };
@@ -554,6 +554,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
   };
 
   const reconstruct = async (item: SpaceAttachment, retryOf?: SpaceReconstructionJob) => {
+    if (!allowNewReconstruction) { setError("Esta prueba utiliza modelos conservados. No se enviará el vídeo ni se consumirá otro crédito."); return; }
     const prior = jobs.find(row => row.source_media_id === item.id);
     if (!selected || busy || (retryOf ? !retryAvailable || prior?.id !== retryOf.id
       || !["failed", "expired"].includes(retryOf.state) || !!retryOf.result_media_id : !!prior)) return;
@@ -610,7 +611,7 @@ export function SpaceCapturePanel({ visible, userId, purpose = "manage", initial
               onPress: () => finish(true) },
           ], { cancelable: true, onDismiss: () => finish(false) });
       });
-      if (!authorized || !isActive(userId, spaceId)) return;
+      if (!authorized || !allowNewReconstruction || !isActive(userId, spaceId)) return;
       setCheckingVideoId(null); setProcessingVideoId(item.id); setError("");
       const requestId = newId();
       try {
