@@ -1,3 +1,4 @@
+import { GoAiLimitNotice } from "./booking-assistant/GoAiLimitNotice";
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
 import React, { useState, useRef } from "react";
 import {
@@ -43,11 +44,12 @@ const INITIAL_MESSAGES: Message[] = [
 interface Props {
   visible: boolean;
   onClose: () => void;
+  handedness?: "left" | "right";
   /** Si se pasa, aparece un segundo FAB de una sola flecha para retroceder un paso */
   onBack?: () => void;
 }
 
-export function GOChatLegacyScreen({ visible, onClose, onBack }: Props) {
+export function GOChatLegacyScreen({ visible, onClose, onBack, handedness = "right" }: Props) {
   const insets = useSafeAreaInsets();
   const fabBottom = insets.bottom + 24;
 
@@ -144,12 +146,18 @@ export function GOChatLegacyScreen({ visible, onClose, onBack }: Props) {
       statusBarTranslucent
     >
       <SafeAreaView style={styles.root}>
-        {/* ── Messages ── */}
+        <GoAiLimitNotice visible={visible} appearance="light">
+          {({ indicator, notice }) => <>
+            <View style={[styles.header, { flexDirection: handedness === "left" ? "row-reverse" : "row" }]}>
+              <Text accessibilityRole="header" style={[styles.headerTitle, { flex: 1 }]}>GO IA</Text>
+              {indicator}
+            </View>
         <KeyboardAvoidingView
           style={styles.flex}
           behavior={Platform.OS === "ios" ? "padding" : "height"}
           keyboardVerticalOffset={0}
         >
+          {notice}
           <FlatList
             ref={flatRef}
             data={messages}
@@ -225,6 +233,8 @@ export function GOChatLegacyScreen({ visible, onClose, onBack }: Props) {
             </View>
           </View>
         </KeyboardAvoidingView>
+          </>}
+        </GoAiLimitNotice>
 
         {/* ── FABs flotantes — misma lógica que el resto del sistema GO ── */}
 

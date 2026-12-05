@@ -1,3 +1,4 @@
+import { GoAiLimitNotice } from "@/components/booking-assistant/GoAiLimitNotice";
 import { GoAiIdentity } from "@/components/ai/GoAiIdentity";
 import React, { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
@@ -118,7 +119,10 @@ export function CatalogUniversalEditorScreen({scope,account,onCancel,onSaved,rep
     <GestureHandlerRootView style={{flex:1,backgroundColor:"#F3F6FA"}}><View ref={drag.root} style={{flex:1,paddingTop:insets.top,paddingLeft:insets.left,paddingRight:insets.right}}
       onLayout={()=>{drag.end(false);drag.measure();}} {...(Platform.OS==="web"?{onPointerCancel:()=>drag.end(false),onPointerUp:()=>drag.end(true)}:{})}>
       <KeyboardAvoidingView style={{flex:1}} behavior={Platform.OS==="ios"?"padding":undefined}>
+        <GoAiLimitNotice visible={aiConsent||!!proposal} appearance="light">
+          {({ indicator, notice }) => <>
         <View style={{minHeight:52,flexDirection:"row",alignItems:"center",justifyContent:"space-between",paddingHorizontal:12}}><Text accessibilityRole="header" style={[text,{fontSize:21,fontWeight:"800",flex:1}]}>{heading}</Text>
+          {indicator}
           {!container&&!picker&&!proposal&&button("+ "+label("Grupo","Group"),()=>setContainer({kind:"group",name:""}),locked)}</View>
         {!!(error||state.error)&&<Text accessibilityRole="alert" style={{color:"#A32323",paddingHorizontal:12,paddingBottom:6}}>{error||state.error}</Text>}
         {saved&&<Text accessibilityLiveRegion="polite" style={{color:"#22613A",paddingHorizontal:12}}>{label("Catálogo guardado","Catalogue saved")}</Text>}
@@ -136,8 +140,11 @@ export function CatalogUniversalEditorScreen({scope,account,onCancel,onSaved,rep
                 commit(()=>controller.graph(g=>linkCatalogItem(g,item.id,picker.subgroupId,nextId())));setPicker(null);
               }))}
             </View>:proposal?<View style={{gap:8}}><Text style={text}>{label("Revisa antes de aplicar al borrador. No se ha guardado nada.","Review before applying to the draft. Nothing has been saved.")}</Text>
+              <View style={{gap:8}}>
+              {notice}
               {proposal.map(row=><View key={row.id} style={{borderWidth:1,borderColor:accent,padding:10,borderRadius:12}}><Text style={[text,{fontWeight:"700"}]}>{row.group} · {row.subgroup}</Text><Text style={text}>{draft?.items.find(i=>i.id===row.id)?.name}</Text></View>)}
               {button(label("Aplicar al borrador","Apply to draft"),()=>{commit(()=>controller.graph(g=>applyCatalogHierarchyProposal(g,proposal,nextId)));setProposal(null);})}
+              </View>
             </View>:draft?<>
               {aiConsent?<View style={{padding:12,borderWidth:1,borderColor:accent,borderRadius:12,gap:8}}>
                 <Text style={text}>{label("Al pulsar Proponer con GO IA autorizas el procesamiento de los nombres y descripciones seleccionados.","By pressing Propose with GO IA you authorise processing of the selected names and descriptions.")}</Text>
@@ -145,12 +152,15 @@ export function CatalogUniversalEditorScreen({scope,account,onCancel,onSaved,rep
                 {privacy&&<Text style={text}>{label("GO envía solo estos datos mediante su servidor al proveedor actual, OpenAI, para preparar una propuesta editable. Evita información personal innecesaria. Se utiliza store:false, que no garantiza retención cero. GO IA puede cometer errores. No se guardan fichas ni se realizan reservas al proponer.","GO sends only these data through its server to the current processor, OpenAI, to prepare an editable proposal. Avoid unnecessary personal data. store:false does not guarantee zero retention. GO IA may make mistakes. Proposing neither saves items nor makes bookings.")}</Text>}
                 {button(label("Proponer con GO IA","Propose with GO IA"),organize,locked,"#FFD43B")}
               </View>:null}
+              <View>
+              {notice}
               <CatalogStructureGrid graph={draft.graph} items={items} width={Math.max(180,width-insets.left-insets.right-24)} disabled={locked} collapsed={collapsed}
                 onToggle={id=>{if(!drag.canPress())return;setCollapsed(prev=>{const next=new Set(prev);if(next.has(id))next.delete(id);else next.add(id);return next;});}}
                 onRename={(kind,id)=>{if(!drag.canPress())return;const row=(kind==="group"?draft.graph.groups:draft.graph.subgroups).find(v=>v.id===id);if(row)setContainer({kind,id,name:row.name});}}
                 onAddSubgroup={parentId=>setContainer({kind:"subgroup",parentId,name:""})} onAddItem={subgroupId=>{setQuery("");setPicker({subgroupId});}}
                 onEditItem={(id,membershipId)=>{if(!drag.canPress())return;const item=draft.items.find(v=>v.id===id);if(item)setItemEdit({item:{...item,photos:[...item.photos]},membershipId});}}
                 drag={drag.bindings}/>
+              </View>
               {button(label("Archivados / sin asignar","Archived / unassigned"),()=>setArchives(v=>!v),locked)}
               {archives&&<View style={{gap:6}}>{[...draft.graph.groups.map(r=>({...r,kind:"group" as const})),...draft.graph.subgroups.map(r=>({...r,kind:"subgroup" as const}))].filter(r=>r.archived)
                 .map(row=>button(label("Recuperar ","Restore ")+row.name,()=>commit(()=>controller.graph(g=>archiveCatalogNode(g,row.kind,row.id,false))),locked))}
@@ -163,6 +173,8 @@ export function CatalogUniversalEditorScreen({scope,account,onCancel,onSaved,rep
           <GoPressable accessibilityRole="button" accessibilityLabel={label("Organizar con GO IA","Organize with GO IA")} busy={organizing} disabled={locked||!draft} onPress={()=>setAiConsent(v=>!v)} style={{width:54,height:54,borderRadius:27,alignItems:"center",justifyContent:"center"}}><GoAiIdentity size={54} activity={organizing?"processing":"available"}/></GoPressable>
           <GoPressable accessibilityRole="button" accessibilityLabel={label("Guardar","Save")} busy={state.busy} disabled={locked||!draft||!!drag.drag} onPress={save} style={[action,{backgroundColor:accent}]}><Text style={{color:"#FFFFFF",fontWeight:"800"}}>{label("Guardar","Save")}</Text></GoPressable>
         </>}</>)}
+          </>}
+        </GoAiLimitNotice>
       </KeyboardAvoidingView>
       {drag.drag&&<View pointerEvents="none" style={{position:"absolute",left:drag.drag.x-drag.origin.current.x-drag.drag.grabX,top:drag.drag.y-drag.origin.current.y-drag.drag.grabY,
         width:Math.min(drag.drag.rect.width,260),minHeight:65,padding:12,borderWidth:2,borderColor:accent,borderRadius:14,backgroundColor:"#FFFFFF",transform:[{scale:1.04},{rotate:"-2deg"}],

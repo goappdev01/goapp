@@ -393,11 +393,14 @@ export function BookingAssistantScreen({
           { paddingTop: insets.top, paddingBottom: keyboardVisible ? 0 : insets.bottom },
         ]}
       >
+        <GoAiLimitNotice presentationKey={consultation?.scopeKey} visible={visible} uiScale={uiScale} appearance={consultation ? "light" : undefined}>
+          {({ indicator, notice }) => <>
         <View testID={consultation?.compactConversation?"central-ai-minimal-header":undefined} style={[s.header,consultation?.compactConversation&&{paddingVertical:4,minHeight:56,justifyContent:handedness==="left"?"flex-start":"flex-end"}]} onLayout={event => setHeaderHeight(event.nativeEvent.layout.height)}>
           {!consultation?.compactConversation&&<View style={{ flex: 1 }}>
             <Text style={s.eyebrow}>GO · ASISTENTE</Text>
             <Text style={s.title}>{consultation?.title??"¿Qué necesitas hacer?"}</Text>
           </View>}
+          {indicator}
           {!consultation?.compactConversation&&!a.panel && (a.phase === "review" || onBack) && (
             <GoCloseButton
               level="panel"
@@ -418,6 +421,7 @@ export function BookingAssistantScreen({
           behavior={Platform.OS === "ios" ? "padding" : "height"}
         >
           <View style={{ flex: 1 }} onLayout={event => setViewport(event.nativeEvent.layout)}>
+          {notice}
           <View testID="assistant-conversation-viewport" style={{ flex: 1 }} onLayout={event => {
             const { width, height } = event.nativeEvent.layout;
             setConversationLayout(previous => previous.width === width && previous.height === height ? previous : { width, height });
@@ -850,7 +854,6 @@ export function BookingAssistantScreen({
               disabled={!input.trim() || !!a.busy}
             />}
           </View>
-          <GoAiLimitNotice uiScale={uiScale} visible={visible&&(consultation?.noticeVisible??true)&&(!consultation?.compactConversation||window.width<=window.height)} dismissible={!!consultation?.compactConversation} autoDismissMs={consultation?.noticeVisible===undefined?undefined:7000} appearance={consultation?.compactConversation?"light":undefined} compact={!!consultation?.compactConversation} onOpenDetails={consultation?.settings?()=>{Keyboard.dismiss();voice.abort();dialogue?.stop();setToolsOpen(true);}:undefined}/>
           {!consultation && dock}
           </View>
           {consultation&&<GoNavigationFloating screenKey={consultation.navigationKey??"support-assistant"} pointerEvents={toolsOpen&&!!consultation.settings?"none":"box-none"} safeArea={false} handedness={handedness} keyboardVisible={keyboardVisible} keyboardResponsive protectedBottom={footerHeight+(keyboardVisible?10:0)} width={consultation.compactConversation&&!inlineCentralDock?Math.max(64,goSize):goSize+72} height={consultation.compactConversation?centralDockHeight:consultation.voiceEnabled===false?72:Math.max(64,goSize)}><View testID="support-assistant-thumb-controls" style={{flexDirection:consultation.compactConversation&&!inlineCentralDock?"column":handedness==="left"?"row-reverse":"row",alignItems:consultation.compactConversation?"center":"flex-end",gap:8}}>
@@ -858,6 +861,8 @@ export function BookingAssistantScreen({
           </View></GoNavigationFloating>}
           </View>
         </KeyboardAvoidingView>
+          </>}
+        </GoAiLimitNotice>
         {!consultation&&navigationHeight>0 && <AssistantCloseControls disabled={saving} onClose={() => close()} onGoToLanding={onGoToLanding ? () => close(true) : undefined}
           viewport={{ width: viewport.width, height: viewport.height + headerHeight }}
           protectedBottom={footerHeight} topInset={insets.top} />}

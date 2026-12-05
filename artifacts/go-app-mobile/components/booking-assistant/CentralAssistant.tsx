@@ -11,7 +11,6 @@ import {useLanguage} from "@/contexts/LanguageContext";
 import {createDeviceSpeechRecognition,getDeviceSpeechRecognitionSupport} from "@/lib/deviceSpeechRecognition";
 import {createCentralVoiceDialogue,type VoiceDialogueState} from "@/lib/centralVoiceDialogue";
 import {BookingAssistantScreen,type BookingAssistantProps} from "./BookingAssistantScreen";
-import {useCentralNotice} from "@/hooks/useCentralNotice";
 import {Feather} from "@expo/vector-icons";
 import {Platform} from "react-native";
 import {GoAudioPlayer} from "@/components/ui/GoAudioPlayer";
@@ -56,7 +55,6 @@ export function CentralAssistant({userId,spaceIncidentId,spaceWorkspace,boardId,
     if(props.visible&&boardId&&model.consent){const revision=model.revision;void centralAssistantApi(userId,"/boards/proposal/current",{contextId:boardId,consent:true}).then(p=>model.restoreBoardProposal(p,revision)).catch(()=>setCloudError("No se pudo recuperar la propuesta de Tableros."));}
     return()=>{setCentralSpaceIncidentContext(userId,null);if(boardId)setCentralBoardContext(userId,null);};
   },[userId,spaceIncidentId,spaceWorkspace,boardId,props.visible,model,model.consent,model.ready,personal?.key]);
-  const noticeVisible=useCentralNotice(userId,props.visible);
   const personalReply=useRef("");
   const contextKey = JSON.stringify([boardId, spaceIncidentId, spaceWorkspace, personal?.key]);
   const active=useRef({model,visible:props.visible,contextKey});active.current={model,visible:props.visible,contextKey};

@@ -1,3 +1,4 @@
+import { GoAiLimitNotice } from "@/components/booking-assistant/GoAiLimitNotice";
 import { GoAiIdentity } from "@/components/ai/GoAiIdentity";
 import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View,
@@ -283,12 +284,20 @@ export function CatalogCategoryOrganizer({ rows, busy, onCancel, onSave, onOrgan
         {drag && <View pointerEvents="none" testID="catalog-drag-ghost" style={[s.ghost, { width: drag.rect.width, left: drag.point.x - drag.grab.x - rootOrigin.current.x, top: drag.point.y - drag.grab.y - rootOrigin.current.y }]}><Text style={s.productName}>{drag.label}</Text></View>}
         {(aiPrompt || moveChoice) && <View style={[s.shade, { justifyContent: "flex-end" }]}>
           <View style={[s.prompt, { paddingBottom: Math.max(insets.bottom, 14) }]}>
-            {aiPrompt ? <>
-              <Text style={s.promptTitle}>{label("Organizar con GO IA", "Organize with GO IA")}</Text>
+            {aiPrompt ? <GoAiLimitNotice visible={aiPrompt} appearance="light">
+              {({ indicator, notice }) => <>
+              <View style={{flexDirection:hand==="left"?"row-reverse":"row",alignItems:"center"}}>
+                <Text accessibilityRole="header" style={[s.promptTitle,{flex:1}]}>{label("Organizar con GO IA", "Organize with GO IA")}</Text>
+                {indicator}
+              </View>
               <Text style={s.promptText}>{label("Autorizas el procesamiento de nombres y descripciones. Revisarás la propuesta antes de guardar.", "You authorize processing names and descriptions. Review the proposal before saving.")}</Text>
+              <View style={{gap:8}}>
+              {notice}
               <GoPressable accessibilityRole="button" testID="catalog-ai-all" onPress={() => organize(true)} style={s.promptAction}><Text style={s.controlText}>{label("Todo el catálogo", "Entire catalogue")} · {count}</Text></GoPressable>
               {groups.some(group => group.rows.some(row => !row.confirmed)) && <GoPressable accessibilityRole="button" testID="catalog-ai-pending" onPress={() => organize(false)} style={s.promptAction}><Text style={s.controlText}>{label("Solo productos pendientes", "Only unclassified products")}</Text></GoPressable>}
-            </> : <>
+              </View>
+              </>}
+            </GoAiLimitNotice> : <>
               <Text style={s.promptTitle}>{label("Mover producto", "Move product")}</Text>
               <ScrollView style={{ maxHeight: 280 }} keyboardShouldPersistTaps="handled">{groups.map(group => <GoPressable accessibilityRole="button" key={group.id} testID={`catalog-move-to-${group.id}`}
                 onPress={() => { commit(moveCatalogDraftProduct(groups, moveChoice!, { categoryId: group.id, beforeId: null })); setMoveChoice(null); }} style={s.promptAction}>
