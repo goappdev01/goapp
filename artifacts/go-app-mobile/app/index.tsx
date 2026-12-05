@@ -13,7 +13,7 @@ import {GoReminderFields} from "@/components/landing/GoReminderFields";
 import {LandingQuickTool} from "@/components/landing/LandingQuickTool";
 import {createGoTorchController,deviceTorchPort,openNativeGoCalculator} from "@/lib/goDeviceTools";
 import {SwipeableRow} from "@/components/ui/SwipeableRow";
-import { useGoDockPreference } from "@/hooks/useGoDockPreference";
+import { useGoDockPreference, writeGoDockPreference } from "@/hooks/useGoDockPreference";
 import {GoNavigationFloating} from "@/components/ui/GoNavigationFloating";
 import {GoNavigationHand,GoFloatingPreferenceScope} from "@/components/ui/GoNavigationHand";
 import { GO_ASSISTANT_GOLD, GO_ASSISTANT_LABEL } from "@/theme/goAssistantColors";
@@ -95,7 +95,7 @@ import {centralSpeechRates} from "@/lib/centralVoicePreferences";
 import { GoAiIdentity } from "@/components/ai/GoAiIdentity";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Linking from "expo-linking";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { claimCommercialAcquisition, resolveCommercialCode } from "@/data/commercialQr";
 import * as Location from "expo-location";
 import { StatusBar } from "expo-status-bar";
@@ -173,6 +173,9 @@ import { createCentralCommunicationActions } from "@/lib/centralCommunicationAct
 import { GoAiLimitNotice } from "@/components/booking-assistant/GoAiLimitNotice";
 import { CentralPersonalActions } from "@/components/booking-assistant/CentralPersonalActions";
 import { createCentralCardActions } from "@/lib/centralCardActions";
+import { createToolsConversation, persistToolPreferences, toolPreferenceEntries, type ToolsPreferences } from "@/lib/toolsConversation";
+import { getAdminAccess } from "@/data/adminAccess";
+import { useKaiListening } from "@/hooks/useKaiListening";
 import type { NoteActionsPresenter } from "@/components/notes/GoNoteEditor";
 import type { ShoppingActionsPresenter } from "@/components/notes/GoShoppingNote";
 import { GOChatScreen } from "@/components/GOChatScreen";
@@ -4219,6 +4222,7 @@ function HomeScreenContent() {
   const noteIdentity = completionIdentity;
   const noteIdentityRef = useRef(noteIdentity); noteIdentityRef.current = noteIdentity;
   const centralDeviceVisible = useRef(goChatOpen); centralDeviceVisible.current = goChatOpen;
+  const toolsCommand = useRef<ReturnType<typeof createToolsConversation>["run"] | undefined>(undefined);
   const chatAssistantContext = useRef<{ owner: string; value: ChatAssistantContext } | undefined>(undefined);
   const centralChatVisible = useRef(messagesOpen); centralChatVisible.current = messagesOpen;
   const centralNativePermission = useRef(false);
@@ -4273,12 +4277,12 @@ function HomeScreenContent() {
           .map(phone => ({ id: contact.id, name: contact.name, phone })));
       },
     });
-    const device = createCentralDeviceActions(scope, active);
+    const cards = createCentralCardActions(scope, active);
     return {
       key: scope.userId + ":" + scope.context,
-      reset: communication.reset,
+      reset: () => { communication.reset(); cards.reset(); },
       run: async (text: string, signal?: AbortSignal) =>
-        await communication.run(text, signal) ?? await device(text, signal),
+        await toolsCommand.current?.(text, signal) ?? await communication.run(text, signal) ?? await cards.run(text, signal),
     };
   }, [noteIdentity.scope?.userId, noteIdentity.scope?.context]);
   const centralOrganizerActions = useMemo(() => {
@@ -14618,6 +14622,83 @@ function HomeScreenContent() {
     if (entry.destination === "reservas-demo") void handleSelectOwnerView("ADMIN");
     else if (goView.isAdminView && adminAccess.allowed) setAdminDashOpen(true);
   }, [notesOpen, messagesOpen, goChatOpen, sportsEventsOpen, humanityOpen, rutasMode, supportAdminOpen, empresaOpen, adminAccess.userId, adminAccess.allowed, adminAccess.checking, goView.view, goView.loaded]);
+
+  const toolsAdmin = goView.isAdminView && adminAccess.allowed && !adminAccess.checking
+    ? adminAccess.userId : null;
+  const toolsAdminRef = useRef(toolsAdmin);
+  toolsAdminRef.current = toolsAdmin;
+  const toolsHandBase = useRef(handedness);
+  toolsHandBase.current = handedness;
+  const toolsValues = useRef<ToolsPreferences>({ size: uiScale, hand: landingAlignment, guidance: guidanceLevel,
+    view: calBgViewMode, appearance: calBgDayNightMode, density: calBgDensity, hours: calBgShowHours });
+  toolsValues.current = { size: uiScale, hand: landingAlignment, guidance: guidanceLevel, view: calBgViewMode,
+    appearance: calBgDayNightMode, density: calBgDensity, hours: calBgShowHours };
+  const authorizeTools = useCallback(async (userId: string) => {
+    if (toolsAdminRef.current !== userId || AppState.currentState !== "active") return false;
+    const identity = await captureAuthIdentity();
+    if (identity?.userId !== userId) return false;
+    const access = await getAdminAccess();
+    return access.allowed && access.userId === userId && await isAuthIdentityCurrent(identity)
+      && toolsAdminRef.current === userId && AppState.currentState === "active";
+  }, []);
+  const toolsConversation = useMemo(() => {
+    if (!toolsAdmin) return undefined;
+    return createToolsConversation({
+      authorize: () => authorizeTools(toolsAdmin),
+      read: () => toolsValues.current,
+      async save(previous, changes, active) {
+        const keys = Object.keys(changes) as (keyof ToolsPreferences)[];
+        const authorized = () => active() && toolsAdminRef.current === toolsAdmin
+          && AppState.currentState === "active" && centralDeviceVisible.current
+          && keys.every(key => toolsValues.current[key] === previous[key]);
+        const entries = toolPreferenceEntries(changes);
+        const position = changes.hand;
+        const base = toolsHandBase.current;
+        const saved = position === undefined ? await persistToolPreferences(AsyncStorage, entries, authorized)
+          : await writeGoDockPreference(position, position === "center" ? base : position,
+            entry => persistToolPreferences(AsyncStorage, [...entries, entry], () => authorized() && toolsHandBase.current === base));
+        if (!saved) return false;
+        toolsValues.current = { ...toolsValues.current, ...changes };
+        if (changes.size !== undefined) setUiScale(changes.size);
+        if (position !== undefined && position !== "center") setHandedness(position);
+        if (changes.guidance !== undefined) setGuidanceLevel(changes.guidance);
+        if (changes.view !== undefined) setCalBgViewMode(changes.view);
+        if (changes.appearance !== undefined) setCalBgDayNightMode(changes.appearance);
+        if (changes.density !== undefined) setCalBgDensity(changes.density);
+        if (changes.hours !== undefined) setCalBgShowHours(changes.hours);
+        return true;
+      },
+    });
+  }, [toolsAdmin, authorizeTools]);
+  toolsCommand.current = goChatOpen ? toolsConversation?.run : undefined;
+
+  const kaiWakeOwner = useRef<string | null>(null);
+  const presentKai = () => {
+    const owner = kaiWakeOwner.current;
+    kaiWakeOwner.current = null;
+    if (owner && owner === toolsAdminRef.current && AppState.currentState === "active") openAi();
+  };
+  const [toolsFocused, setToolsFocused] = useState(false);
+  useFocusEffect(useCallback(() => {
+    setToolsFocused(true);
+    return () => { setToolsFocused(false); kaiWakeOwner.current = null; };
+  }, []));
+  const kaiListening = useKaiListening({
+    userId: toolsAdmin, visible: toolsFocused && optionsOpen && !listOpen && !goChatOpen,
+    locale: lang === "en" ? "en-US" : "es-ES", authorize: authorizeTools,
+    onWake: owner => { kaiWakeOwner.current = owner; setOptionsOpen(false); },
+  });
+  useEffect(() => {
+    if (!optionsOpen && Platform.OS !== "ios") presentKai();
+  }, [optionsOpen]);
+  useEffect(() => {
+    const reset = () => { toolsConversation?.reset(); kaiWakeOwner.current = null; };
+    const off = onSessionChanged(reset);
+    const subscription = AppState.addEventListener("change", state => { if (state !== "active") reset(); });
+    return () => { off(); subscription.remove(); reset(); };
+  }, [toolsConversation]);
+  useEffect(() => { if (!goChatOpen || !toolsFocused) toolsConversation?.reset(); }, [goChatOpen, toolsFocused, toolsConversation]);
+
   if (!authBootstrapComplete || !modeLoaded) {
     return (
       <View style={{ flex: 1, backgroundColor: "#F7F6F2", alignItems: "center", justifyContent: "center" }}>
@@ -14711,7 +14792,9 @@ function HomeScreenContent() {
           canPreviewLanding={userLandingVisualEnabled || goView.isOwner}
           onPreviewLanding={openUserLandingPreviewFromTools} /> : undefined}
         visible={optionsOpen}
-        onClose={() => setOptionsOpen(false)}
+        onClose={() => { kaiListening.stop(); setOptionsOpen(false); }}
+        onDismiss={presentKai}
+        kaiListening={toolsAdmin && !embedded ? kaiListening : undefined}
         handedness={handedness}
         toggleHandedness={toggleHandedness}
         uiScale={uiScale}
