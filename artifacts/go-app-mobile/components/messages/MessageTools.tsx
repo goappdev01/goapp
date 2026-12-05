@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Image, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { Image, ScrollView, Share, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import * as DocumentPicker from "expo-document-picker";
 import * as Clipboard from "expo-clipboard";
@@ -75,6 +75,7 @@ export function MessageAttachmentMenu({ lang, handedness, busy, onPick, onShare,
   onPick: (kind: "photo" | "document") => Promise<void>; onShare: () => void; onLocation: () => void;
 }) {
   const english = lang === "en";
+  const { fontScale } = useWindowDimensions();
   const actions = [
     { id: "photo", label: english ? "Photo" : "Foto", icon: "image", onPress: () => onPick("photo") },
     { id: "file", label: english ? "File" : "Archivo", icon: "file-text", onPress: () => onPick("document") },
@@ -85,7 +86,7 @@ export function MessageAttachmentMenu({ lang, handedness, busy, onPick, onShare,
     contentContainerStyle={[s.menu, handedness === "left" ? { paddingLeft: 46 } : { paddingRight: 46 }]}>
     {actions.map(action => <GoPressable key={action.id} testID={"message-tool-" + action.id}
       accessibilityRole="button" accessibilityLabel={action.label} onPress={action.onPress} disabled={busy}
-      style={s.menuAction}>
+      style={[s.menuAction, fontScale >= 1.6 && { flexBasis: "100%" }]}>
       <Feather name={action.icon} size={19} color="#273e4b" />
       <Text style={s.menuLabel}>{action.label}</Text>
     </GoPressable>)}

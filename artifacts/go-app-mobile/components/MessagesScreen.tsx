@@ -526,15 +526,37 @@ export function MessagesScreen({
       setMessageError(lang === "en" ? "Remove the attachments or share them from your device first." : "Retira los adjuntos o compártelos desde el dispositivo.");
       return;
     }
-    if (!confirmedThread) {
-      if (activeConv.bookingId && messageError) return;
-      const signedIn = !!ownerRef.current;
+    const owner = ownerRef.current;
+    const thread = activeConv;
+    if (!owner || !thread.bookingId) {
       setMessageError(lang === "en"
-        ? signedIn ? "This contact has no active GO conversation. Your draft is saved on this device." : "Sign in to send a message."
-        : signedIn ? "Este contacto no tiene un chat GO activo. Tu borrador sigue en el dispositivo." : "Inicia sesión para enviar el mensaje.");
+        ? owner ? "This contact has no active GO conversation. Your draft is saved on this device." : "Sign in to send a message."
+        : owner ? "Este contacto no tiene un chat GO activo. Tu borrador sigue en el dispositivo." : "Inicia sesión para enviar el mensaje.");
       return;
     }
-    await sendBookingContent(activeConv, input.trim(), input).catch(() => {});
+    const draft = input;
+    if (confirmedThread) {
+      await sendBookingContent(thread, draft.trim(), draft).catch(() => {});
+      return;
+    }
+    if (sendLock.current) return;
+    const token = generation.current;
+    sendLock.current = true;
+    setSending(true);
+    let verified;
+    try {
+      const rows = await readBookingConversations(owner, thread.bookingId);
+      verified = rows.find(row => row.bookingId === thread.bookingId && row.counterpartId);
+      if (!verified) throw Error(lang === "en" ? "This reservation has no active GO conversation." : "Esta reserva no tiene un chat GO activo.");
+    } catch (error) {
+      if (generation.current === token) setMessageError(errorText(error));
+    } finally {
+      sendLock.current = false;
+      if (generation.current === token) setSending(false);
+    }
+    if (verified && generation.current === token && ownerRef.current === owner && screenState.current.activeConv?.id === thread.id) {
+      await sendBookingContent({ ...thread, counterpartId: verified.counterpartId }, draft.trim(), draft).catch(() => {});
+    }
   };
 
   // ── Delete ────────────────────────────────────────────────────────────────
@@ -615,6 +637,8 @@ export function MessagesScreen({
         {view === "list" && (
           <KeyboardAvoidingView
             style={s.flex}
+            accessibilityElementsHidden={!!assistant}
+            importantForAccessibility={assistant ? "no-hide-descendants" : "auto"}
             behavior={Platform.OS === "ios" ? "padding" : "height"}
           >
             {/* Title — no back button here */}
@@ -715,7 +739,8 @@ export function MessagesScreen({
         {/* ═══ THREAD VIEW ═════════════════════════════════════════════════ */}
         {view === "thread" && activeConv && (
           <GestureDetector gesture={backGesture}>
-            <Reanimated.View style={[s.flex, swipeStyle]}>
+            <Reanimated.View style={[s.flex, swipeStyle]} accessibilityElementsHidden={!!assistant}
+              importantForAccessibility={assistant ? "no-hide-descendants" : "auto"}>
               <Animated.View style={[s.flex, { transform: [{ translateX: slideAnim }] }]}>
                 {/* Thread title — contact info only, no top buttons */}
                 <View testID="go-message-header" style={[s.threadTitleRow, !floatingNavigation && handedness === "left" && s.reverseRow]}>

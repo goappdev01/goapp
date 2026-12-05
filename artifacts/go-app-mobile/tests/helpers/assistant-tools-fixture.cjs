@@ -35,6 +35,11 @@ async function assistantToolsFixture({handedness='right',width=390,height=300}={
    }},
    '@/lib/bookingAssistant':{assistantApi:async()=>({interpretation:false}),localToday:()=> '2030-01-01'},
    'expo-image-picker':{launchImageLibraryAsync:async()=>({canceled:true})},'expo-document-picker':{getDocumentAsync:async()=>({canceled:true})},
+   '@/components/ai/GoAiIdentity':{GoAiIdentity:()=>null},
+   '@/lib/goAiVisualState':{assistantActivity:()=>"available"},
+   './GoChatMarkdown':{GoChatMarkdown:({text})=>React.createElement('span',null,text)},
+   './GoAiLimitNotice':{GoAiLimitNotice:()=>null},
+   '@/components/ui/GoPressable':{GoPressable:runtime.TouchableOpacity},
    './ListeningIndicator':{ListeningIndicator:()=>null,listeningPlacement:()=>null},'./BookingAssistantPanels':panels,'./BookingAssistantUI':ui,
  });
  const container=document.createElement('div'),root=createRoot(container);
