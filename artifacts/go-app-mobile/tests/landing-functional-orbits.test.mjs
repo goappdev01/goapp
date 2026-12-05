@@ -48,9 +48,47 @@ test('unfinished business setup keeps internal orbit labels white; contextual di
  for(const label of labels){const style=attr(label.openingElement,'style').expression;assert.equal(val(style,'color').whenFalse.text,'#ffffff');}
  assert.match(map.getText(ast),/opacity: finalOpacity/);
 });
-test('Calendar stays in the exact former booking slot, opens personal calendar only and cannot start contact-based creation',()=>{
+test('Calendar satellite reuses the original contextual GO date/time flow when a contact is selected',()=>{
  assert.equal(val(definition,'deg').getText(ast),'22.5');assert.equal(val(definition,'label').getText(ast),"t('orbit_calendar')");
- const calls=[];const cb=vm.runInNewContext(transpile('result='+val(definition,'onPress').getText(ast)),{result:null,Haptics:{selectionAsync(){}},setOtrosOpen:v=>calls.push(['other',v]),setCalOpen:v=>calls.push(['calendar',v]),openCal:()=>{throw Error('Contact-based creation is not the personal Calendar entry');}});cb();assert.deepEqual(calls,[['other',false],['calendar',true]]);
+ const calls=[];let flowOptions=null;let calendarVisible=false;let contactName='Contacto de prueba';let phone='+34600000000';
+ const draft={type:'Comida',contactName,phone,date:'HOY',dateISO:'2026-12-05',time:'',duration:''};
+ const handleCalFlowSave=vm.runInNewContext(transpile('result='+decl('_handleCalFlowSave').initializer.getText(ast)),{
+  result:null,qdFlowActiveRef:{current:false},fieldSelectorKind:'GO_INTERNO',
+  setDate:value=>{draft.date=value;},setDateISO:value=>{draft.dateISO=value;},setTime:value=>{draft.time=value;},setDuration:value=>{draft.duration=value;},
+  setCalQuickCreateOpen(){},calendarTaskContextRef:{current:null},setCalOpen:value=>{calendarVisible=value;calls.push(['calendar',value]);},
+ });
+ const openCal=vm.runInNewContext(transpile('result='+decl('openCal').initializer.getText(ast)),{
+  result:null,Haptics:{selectionAsync(){calls.push(['haptic']);}},setCalOpen:value=>{calendarVisible=value;calls.push(['calendar',value]);},
+  contactName,phone,date:'MIÉRCOLES 9',dateISO:'2026-12-09',time:'18:30',duration:'60',
+  calFlow:{open:options=>{flowOptions=options;calls.push(['flow',options.startAt]);}},
+  formatISODate:()=> '2026-12-05',getToday:()=>new Date('2026-12-05T12:00:00'),
+  isGoDateTimePast:()=>false,t:key=>key,_handleCalFlowSave:handleCalFlowSave,
+ });
+ const cb=vm.runInNewContext(transpile('result='+val(definition,'onPress').getText(ast)),{
+  result:null,Haptics:{selectionAsync(){calls.push(['haptic']);}},setOtrosOpen:value=>calls.push(['other',value]),openCal,
+ });
+ cb();
+ assert.deepEqual(calls.map(call=>call[0]),['haptic','other','haptic','calendar','flow']);
+ assert.equal(calendarVisible,true);assert.ok(flowOptions,'GO with a selected contact opens the original date/time flow');
+ assert.equal(flowOptions.startAt,'date');assert.equal(flowOptions.initialDateISO,'2026-12-09');assert.equal(flowOptions.initialDateDraft,'MIÉRCOLES 9');
+ assert.equal(flowOptions.initialTime,'18:30');assert.equal(flowOptions.initialDuration,'60');
+ assert.equal(typeof flowOptions.validate,'function');assert.equal(typeof flowOptions.onSave,'function');assert.equal(typeof flowOptions.onCancel,'function');
+ flowOptions.onCancel();assert.equal(calendarVisible,false,'cancel closes the selector without changing the GO draft');
+ assert.deepEqual(draft,{type:'Comida',contactName:'Contacto de prueba',phone:'+34600000000',date:'HOY',dateISO:'2026-12-05',time:'',duration:''});
+ openCal();flowOptions.onSave({dateDraft:'MIÉRCOLES 9',dateISO:'2026-12-09',time:'19:00',duration:'60'});
+ assert.deepEqual(draft,{type:'Comida',contactName:'Contacto de prueba',phone:'+34600000000',date:'MIÉRCOLES 9',dateISO:'2026-12-09',time:'19:00',duration:'60'});
+ assert.equal(calendarVisible,false);assert.equal(flowOptions.onSave,handleCalFlowSave,'confirmation returns to the existing GO draft handler instead of persisting a separate item');
+
+ // Outside a composed GO, the same handler retains normal navigation to the general calendar.
+ flowOptions=null;calendarVisible=false;calls.length=0;contactName='';phone='';
+ const generalOpenCal=vm.runInNewContext(transpile('result='+decl('openCal').initializer.getText(ast)),{
+  result:null,Haptics:{selectionAsync(){}},setCalOpen:value=>{calendarVisible=value;},contactName,phone,
+  calFlow:{open(){throw Error('No contextual schedule flow without a selected contact');}},
+ });
+ const generalCb=vm.runInNewContext(transpile('result='+val(definition,'onPress').getText(ast)),{
+  result:null,Haptics:{selectionAsync(){}},setOtrosOpen(){},openCal:generalOpenCal,
+ });
+ generalCb();assert.equal(calendarVisible,true);assert.equal(flowOptions,null);
  const t=load('i18n/translations.ts').translations;assert.equal(t.es.orbit_calendar,'CALENDARIO');assert.equal(t.en.orbit_calendar,'CALENDAR');assert.equal(t.es.orbit_date,'RESERVAS');
 });
 test('white Reservations invokes the existing booking engine directly, without opening Calendar or writing data',()=>{
