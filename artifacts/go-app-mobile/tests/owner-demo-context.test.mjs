@@ -35,6 +35,7 @@ function fixture(dev=true,{realCatalog=false,memory=new Map()}={}) {
   const storeModule=realCatalog?load("data/businessDemoStore.ts",{}):undefined;
   const catalogModule=realCatalog?load("data/businessDemoCatalog.ts",{"./businessDemoStore":storeModule,"./goSectorData":{}}):undefined;
   const provider=load("contexts/OwnerBusinessDemoContext.tsx",{
+    "@/lib/sessionEvents":{onSessionChanged:()=>()=>{}},
     react:{default:React,...React},"react-native":{AppState,Alert:{alert:(...args)=>alerts.push(args)}},
     "@react-native-async-storage/async-storage":{default:storage},
     "./GoAdminAccessContext":{useAdminAccess:()=>admin},

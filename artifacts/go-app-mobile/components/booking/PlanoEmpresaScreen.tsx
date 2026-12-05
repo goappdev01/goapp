@@ -605,11 +605,13 @@ interface FloorElementViewProps {
   onDragEnd: (id: string, x: number, y: number) => void;
   onResizeEnd: (id: string, w: number, h: number) => void;
   businessIcon?: string;
+  immediateSelection?: boolean;
+  statusColorOverride?: string;
 }
 
 function FloorElementView({
   el, selected, isEditorMode, canvasScale, canvasMaxW, canvasMaxH,
-  onSelect, onDoubleTap, onDragEnd, onResizeEnd, businessIcon,
+  onSelect, onDoubleTap, onDragEnd, onResizeEnd, businessIcon, immediateSelection = false, statusColorOverride,
 }: FloorElementViewProps) {
   const {color:activityColor,foreground:activityForeground} = useBusinessActivityPresentation(activityStyleBase);
 
@@ -647,6 +649,7 @@ function FloorElementView({
   const stableResizeEnd  = useCallback((id: string, w: number, h: number) => onResizeEnd(id, w, h), [onResizeEnd]);
 
   const handleTap = useCallback(() => {
+    if (immediateSelection) { stableSelect(el.id); return; }
     if (tapTimer.current) {
       clearTimeout(tapTimer.current);
       tapTimer.current = null;
@@ -657,7 +660,7 @@ function FloorElementView({
         stableSelect(el.id);
       }, 280);
     }
-  }, [isEditorMode, el.id, stableSelect, stableDoubleTap]);
+  }, [isEditorMode, el.id, stableSelect, stableDoubleTap, immediateSelection]);
 
   // Drag gesture (long press to start in editor, immediate in client)
   const panGesture = useMemo(() =>
@@ -749,7 +752,7 @@ function FloorElementView({
     height: elH.value,
   }));
 
-  const statusColor = STATUS_COLORS[el.status];
+  const statusColor = statusColorOverride ?? STATUS_COLORS[el.status];
   const circle  = isCircle(el.type);
   const pill    = isPill(el.type) && (el.demoKind === "professional" || !el.demoKind && el.height === 52);
   const dashed  = isDashed(el.type);
@@ -1608,6 +1611,12 @@ export interface PlanoEmpresaPanelProps {
   embeddedInBookingPanel?: boolean;
   /** Lets the owner keep floating navigation clear of the actual footer bounds. */
   onFooterHeightChange?: (height: number) => void;
+  /** Read-only representation of the same reservable IDs; never books or edits. */
+  resourceSelection?: {
+    selectedId?: string | null;
+    onSelect: (id: string) => void;
+    availability?: Record<string, "available" | "occupied" | "unavailable" | "unknown">;
+  };
 }
 
 // ── Inline reservations panel for split mode ────────────────────────────────
@@ -1656,7 +1665,7 @@ function SplitReservationsPanel({
   );
 }
 
-export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessName, templateId, onClose: closeDestination, onBack: backDestination, navigationScreenKey = "plano", navigationButtonKey = "close", navigationHandedness, onNext, hideFAB = false, showBackButton = false, embeddedInBookingPanel = false, onFooterHeightChange }: PlanoEmpresaPanelProps) {
+export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessName, templateId, onClose: closeDestination, onBack: backDestination, navigationScreenKey = "plano", navigationButtonKey = "close", navigationHandedness, onNext, hideFAB = false, showBackButton = false, embeddedInBookingPanel = false, onFooterHeightChange, resourceSelection }: PlanoEmpresaPanelProps) {
   const {styles:s,color:activityColor,foreground:activityForeground} = useBusinessActivityPresentation(base_s);
 
   const insets = useSafeAreaInsets();
@@ -1714,7 +1723,8 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
     return () => subscription.remove();
   }, []);
 
-  const [mode, setMode]                 = useState<"editor" | "cliente" | "split">("editor");
+  const [normalMode, setMode]           = useState<"editor" | "cliente" | "split">("editor");
+  const mode = resourceSelection ? "cliente" : normalMode;
   const [splitRatio, setSplitRatio]     = useState(0.5);
   useEffect(() => {
     if (isCompactPhone && mode === "split") setMode("editor");
@@ -1727,6 +1737,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
   const saveFlight = useRef<Promise<boolean> | null>(null), exitFlight = useRef(false);
   const [reservations, setReservations] = useState<FloorReservation[]>([]);
   const [selectedId, setSelectedId]     = useState<string | null>(null);
+  const selectionCommitted = useRef(false);
   const [showTypeSelector, setShowTypeSelector] = useState(false);
   const [showEditor, setShowEditor]     = useState(false);
   const [clientBookEl, setClientBookEl] = useState<FloorElement | null>(null);
@@ -1787,7 +1798,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
   // Timers may finish after a form change or confirmation. Fit the rendered plan,
   // never the geometry captured before that change.
   const fitCurrentPlan = useRef<() => void>(() => {});
-  fitCurrentPlan.current = () => fitToElements(mode === "cliente"
+  fitCurrentPlan.current = () => fitToElements(resourceSelection ? plan.elements.filter(e => !e.demoArchived) : mode === "cliente"
     ? plan.elements.filter(e => e.reservable && (e.status === "disponible" || Boolean(demo) && e.status === "reservado"))
     : plan.elements);
 
@@ -1913,6 +1924,13 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
     let active = true;
     floorRepository.loadFloorPlan(businessId).then(async saved => {
       if (!active) return;
+      if (resourceSelection) {
+        // Selection is not a configuration visit: no reconciliation, fallback
+        // geometry, migration, persistence revision, or writes on exit.
+        if (saved && saved.businessId === businessId) acceptLoadedPlan({ ...saved, elements: saved.elements.filter(e => !e.demoArchived) });
+        setTimeout(() => { if (active) fitCurrentPlan.current(); }, 0);
+        return;
+      }
       if (demo) { // Both professionals and configured physical spaces use the same persisted DEMO plan.
         const synced = await demo.reconcileProfessionalPlan();
         if (!active) return;
@@ -2010,13 +2028,14 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
     }).catch(error => { if (active) Alert.alert(t("view_mode_plano"), error instanceof Error ? error.message : String(error)); });
     return () => { active = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [businessId, demoPlanSignature]);
+  }, [businessId, demoPlanSignature, Boolean(resourceSelection)]);
 
   useEffect(() => {
+    if (resourceSelection) return;
     let active = true;
     floorRepository.loadReservations(plan.id).then(next => { if (active) setReservations(next); }).catch(error => { if (active) Alert.alert("Reservas", String(error)); });
     return () => { active = false; };
-  }, [plan.id, demoReservationsSignature]);
+  }, [plan.id, demoReservationsSignature, Boolean(resourceSelection)]);
 
   const selectedEl = plan.elements.find(e => e.id === selectedId) ?? null;
   const legacyCandidates = demo?.getSnapshot().plan?.elements.filter(businessDemoElementRequiresReview) ?? [];
@@ -2035,13 +2054,14 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
   };
 
   const updatePlan = useCallback((updater: (p: FloorPlan) => FloorPlan) => {
+    if (resourceSelection) return;
     setPlan(p => {
       const next = updater({ ...p, updatedAt: Date.now() });
       dirtyPlan.current=true;editSequence.current++;setHasChanges(true);
       const arranged=next.layout?.mode === "automatic" ? arrangeAutomaticFloorPlan(next, next.layout.aspect) : next;
       currentPlan.current=arranged;return arranged;
     });
-  }, [demo]);
+  }, [demo, Boolean(resourceSelection)]);
 
   const geometrySignature = JSON.stringify(plan.elements.map(e => [e.id,e.x,e.y,e.width,e.height]));
   useEffect(() => { if (plan.layout?.mode === "automatic") fitToElements(plan.elements); }, [geometrySignature, plan.layout?.mode, fitToElements]);
@@ -2082,6 +2102,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
   };
 
   const handleSave = (): Promise<boolean> => {
+    if (resourceSelection) return Promise.resolve(true);
     if(saveFlight.current)return saveFlight.current;
     const targetBusiness=businessId;
     const work=Promise.resolve().then(async()=>{
@@ -2124,6 +2145,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
     saveFlight.current=work;return work;
   };
   const leaveAfterSave=async(destination:()=>void)=>{
+    if (resourceSelection) { destination(); return; }
     if(exitFlight.current)return;exitFlight.current=true;
     try{if(await handleSave())destination();}finally{exitFlight.current=false;}
   };
@@ -2197,11 +2219,19 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
 
   // Single tap → select
   const handleSelect = useCallback((id: string) => {
+    if (resourceSelection) {
+      if (selectionCommitted.current || !plan.elements.some(element => element.id === id && !element.demoArchived)) return;
+      selectionCommitted.current = true;
+      setSelectedId(id);
+      try { resourceSelection.onSelect(id); closeDestination(); }
+      catch (error) { selectionCommitted.current = false; Alert.alert(t("view_mode_plano"), error instanceof Error ? error.message : String(error)); }
+      return;
+    }
     setSelectedId(prev => {
       if (prev === id) return null;
       return id;
     });
-  }, []);
+  }, [resourceSelection, closeDestination, plan.elements, t]);
 
   // Double tap → open editor (editor mode only)
   const handleDoubleTap = useCallback((id: string) => {
@@ -2345,6 +2375,10 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
   const visibleStatusLegend: FloorElementStatus[] = mode === "cliente"
     ? ["disponible"] : ["disponible", "reservado", "ocupado", "bloqueado"];
   const inlineLegend = isCompactPhone && embeddedInBookingPanel;
+  const visibleElements = resourceSelection ? plan.elements.filter(element => !element.demoArchived)
+    : mode === "cliente" ? plan.elements.filter(element => (element.status === "disponible" || (Boolean(demo) && element.status === "reservado")) && element.reservable)
+    : plan.elements.filter(element => element.reservable !== false);
+  const resourceAvailabilityColors = { available: "#22C55E", occupied: "#EF4444", unavailable: "#6B7280", unknown: "#F59E0B" };
 
   // ── Render ────────────────────────────────────────────────────────────────────
 
@@ -2380,7 +2414,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
           style={{ minWidth: 112, minHeight: 44, borderWidth: 1, borderColor: BORDER, borderRadius: 8, paddingHorizontal: 10, color: TEXT }} />
       </View>}
 
-      {legacyCandidates.length > 0 && <TouchableOpacity onPress={reviewLegacy} accessibilityRole="button"
+      {!resourceSelection && legacyCandidates.length > 0 && <TouchableOpacity onPress={reviewLegacy} accessibilityRole="button"
         style={{ paddingHorizontal: 14, paddingVertical: 8 }}>
         <Text style={{ color: activityColor(ACCENT), fontSize: 13 }}>{lang === "en" ? "Review old elements" : "Revisar elementos antiguos"}: {legacyCandidates.length}</Text>
       </TouchableOpacity>}
@@ -2393,7 +2427,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
             { overflow: "hidden", backgroundColor: BG },
             mode === "split" ? { flex: Math.round(splitRatio * 10) } : { flex: 1 },
           ]}
-          onLayout={(e) => { const { width, height } = e.nativeEvent.layout; const changed = Math.abs(canvasAreaWidth.value - width) > 1 || Math.abs(canvasAreaHeight.value - height) > 1; canvasAreaWidth.value = width; canvasAreaHeight.value = height; if (changed && width > 0 && height > 0) { const aspect=floorLayoutAspect(width,height); if(plan.layout?.mode === "automatic" && plan.layout.aspect !== aspect) updatePlan(p=>({...p,layout:{...p.layout!,aspect}})); fitToElements(mode === "cliente" ? plan.elements.filter(element => element.reservable && ["disponible", "reservado"].includes(element.status)) : plan.elements); } }}
+          onLayout={(e) => { const { width, height } = e.nativeEvent.layout; const changed = Math.abs(canvasAreaWidth.value - width) > 1 || Math.abs(canvasAreaHeight.value - height) > 1; canvasAreaWidth.value = width; canvasAreaHeight.value = height; if (changed && width > 0 && height > 0) { const aspect=floorLayoutAspect(width,height); if(!resourceSelection && plan.layout?.mode === "automatic" && plan.layout.aspect !== aspect) updatePlan(p=>({...p,layout:{...p.layout!,aspect}})); fitToElements(resourceSelection ? visibleElements : mode === "cliente" ? plan.elements.filter(element => element.reservable && ["disponible", "reservado"].includes(element.status)) : plan.elements); } }}
         >
           {/* Canvas surface — sized to the element bounding-box + padding */}
           <Animated.View
@@ -2428,15 +2462,14 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
             </GestureDetector>
 
             {/* Elements */}
-            {(mode === "cliente"
-              ? plan.elements.filter(e => (e.status === "disponible" || (Boolean(demo) && e.status === "reservado")) && e.reservable)
-              : plan.elements.filter(e => e.reservable !== false)
-            ).map(el => (
+            {visibleElements.map(el => (
               <FloorElementView
                 key={el.id}
                 el={el}
-                selected={selectedId === el.id}
+                selected={(resourceSelection ? resourceSelection.selectedId : selectedId) === el.id}
                 isEditorMode={mode === "editor"}
+                immediateSelection={Boolean(resourceSelection)}
+                statusColorOverride={resourceSelection ? resourceAvailabilityColors[resourceSelection.availability?.[el.id] ?? "unknown"] : undefined}
                 canvasScale={canvasScale}
                 canvasMaxW={sharedCW}
                 canvasMaxH={sharedCH}
@@ -2449,10 +2482,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
             ))}
 
             {/* Empty state */}
-            {(mode === "cliente"
-              ? !plan.elements.some(e => (e.status === "disponible" || (Boolean(demo) && e.status === "reservado")) && e.reservable)
-              : !plan.elements.some(e => e.reservable !== false)
-            ) && (
+            {visibleElements.length === 0 && (
               <View style={s.emptyCanvas}>
                 <Feather name={mode === "cliente" ? "check-circle" : "map"} size={36} color={DIM} />
                 <Text style={s.emptyTxt}>
@@ -2483,6 +2513,12 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
         setNavigationFooterHeight(current => current === height ? current : height);
         onFooterHeightChange?.(height);
       }}>
+      {resourceSelection ? <View testID="floor-resource-selection-legend" style={[s.legend, { flexWrap: "wrap" }]}>
+        {(["available", "occupied", "unavailable", "unknown"] as const).map(state => <View key={state} style={s.legendItem}>
+          <View style={[s.legendDot, { backgroundColor: resourceAvailabilityColors[state] }]} />
+          <Text style={s.legendTxt}>{({ available: "Disponible", occupied: "Ocupado", unavailable: "No reservable", unknown: "Sin comprobar" })[state]}</Text>
+        </View>)}
+      </View> : <>
       {/* ── Status legend ── */}
       {!inlineLegend && <ScrollView horizontal={isCompactPhone} showsHorizontalScrollIndicator={false} style={s.toolbarViewport}
         contentContainerStyle={[s.legend, isCompactPhone && s.legendCompact]}>
@@ -2680,6 +2716,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
           </GoPressable>
         )}
       </View>
+      </>}
       </View>
 
       {/* Same drag preferences as the presenter; footer safety never writes a new position. */}
@@ -2695,6 +2732,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
       )}
 
       {/* ── Overlays ── */}
+      {!resourceSelection && <>
       <ElementTypeSelector
         visible={showTypeSelector}
         onSelect={addElement}
@@ -2743,6 +2781,7 @@ export function PlanoEmpresaScreen({ businessId: requestedBusinessId, businessNa
         onApply={handleApplyTemplate}
         onClose={() => setShowTemplates(false)}
       />
+      </>}
     </View>
   );
 }
