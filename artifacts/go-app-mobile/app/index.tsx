@@ -14509,7 +14509,7 @@ function HomeScreenContent() {
       controls:[...closeHeaderObstacles,...landingInformationControls,landingNavigationCloseRect]});
   })();
   // Read only: upper information may grow beside these controls; no orbital input changes.
-  const landingUpperPanelControls = [...closeHeaderObstacles, landingHumanityFixedRect, landingNavigationCloseRect,
+  const landingUpperPanelControls = [landingHumanityFixedRect, landingNavigationCloseRect,
     // Keep the established upper accessory footprint clear; never move the blue settings control.
     { x: screen.width - insets.right - 8 - closeHeaderHeight, y: landingInformationInsets.top,
       width: closeHeaderHeight, height: closeHeaderHeight }];

@@ -25,7 +25,7 @@ test('safe capacity is not capped by the previous panel or virtual frame ceiling
 });
 
 test('translated bell floor and all three command positions remain unchanged while cards use the upper safe boundary',()=>{
- const devices=[...h.devices.slice(0,4),{width:768,height:1024,insets:{top:24,bottom:20,left:0,right:0}},{width:1024,height:1366,insets:{top:24,bottom:20,left:0,right:0}}];
+ const devices=[...h.devices,{width:360,height:800,insets:{top:24,bottom:24,left:0,right:0}},{width:768,height:1024,insets:{top:24,bottom:20,left:0,right:0}},{width:1024,height:1366,insets:{top:24,bottom:20,left:0,right:0}}];
  for(const d of devices)for(const hand of ['left','right'])for(const dy of [-40,0,60]){
   const f=h.fixture(d,'estandar','ADMIN',hand,{landingOrbitDrag:{position:{x:0,y:dy}}});
   const before=JSON.stringify({commands:f.landingDisplayPanels.commands,orbit:f.compactLandingGeometry});
@@ -73,6 +73,7 @@ test('all four panels share capacity; actions have no nested 80pt details limit'
  const source=fs.readFileSync('app/index.tsx','utf8');
  for(const kind of ['next','changes'])assert.match(source,new RegExp('panel: landingDisplayPanels.'+kind+'[\\s\\S]{0,180}controls: landingUpperPanelControls'));
  assert.match(source,/const height=space.bodyAvailableHeight/);
+ assert.ok(!source.slice(source.indexOf('const landingUpperPanelControls'),source.indexOf('// Keep the approved header reservation')).includes('closeHeaderObstacles'),'historical QR/header proxies must not consume actual safe height');
  const actions=fs.readFileSync('components/landing/LandingActionCompletion.tsx','utf8');
  assert.ok(!actions.includes('maxHeight:Math.round(80*fontScale)'));
  assert.match(actions,/scrollEnabled=\{inlineContentHeight>frame.height\+0.5\}/);
