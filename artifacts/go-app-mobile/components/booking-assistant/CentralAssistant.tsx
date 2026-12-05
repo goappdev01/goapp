@@ -3,6 +3,7 @@ import {AppState,Text,View} from "react-native";
 import {centralConversationFor,setCentralSpaceIncidentContext,setCentralBoardContext} from "@/lib/centralConversationRuntime";
 import {requestCentralConsent} from "@/lib/centralConsent";
 import {CentralVoiceSettings} from "./CentralVoiceSettings";
+import type { LocalCommunicationReply } from "@/lib/centralCommunicationActions";
 import {centralAssistantApi} from "@/lib/centralAssistant";
 import {onSessionChanged} from "@/lib/sessionEvents";
 import {takeCentralConsultationDraft,type CentralConsultationPrefill} from "@/lib/centralConsultationDraft";
@@ -28,7 +29,7 @@ export type CentralDemoBookingContext = {
   open: (suggestion: DemoBookingSuggestion) => void;
 };
 
-export type CentralDeviceActions = { key: string; run: (text: string, signal?:AbortSignal) => Promise<string | null>; reset?: () => void };
+export type CentralDeviceActions = { key: string; run: (text: string, signal?:AbortSignal) => Promise<string | LocalCommunicationReply | null>; reset?: () => void };
 
 export type PersonalGoActions = { key: string; title: string; introduction: string; run: (text: string) => Promise<string> };
 
@@ -74,7 +75,7 @@ export function CentralAssistant({userId,spaceIncidentId,spaceWorkspace,boardId,
   const generalConversation = !personal && !boardId && !spaceIncidentId && !spaceWorkspace;
   const dialogueEnabled = generalConversation && Platform.OS === "ios" && voiceEnabled
     && process.env.EXPO_PUBLIC_GO_VOICE_DIALOGUE_ENABLED === "true";
-  const [deviceTurn,setDeviceTurn]=useState<{key:string;question:string;answer:string}|null>(null);
+  const [deviceTurn,setDeviceTurn]=useState<{key:string;question:string;answer:string;speech?:string;plain?:boolean}|null>(null);
   const localDeviceTurn=!personal&&!boardId&&!spaceIncidentId&&!spaceWorkspace&&deviceTurn?.key===deviceActions?.key?deviceTurn:null;
   const localOnlyTurn=localDeviceTurn||localTurn;
   const deviceEpoch=useRef(0);
@@ -125,10 +126,10 @@ export function CentralAssistant({userId,spaceIncidentId,spaceWorkspace,boardId,
     return()=>{current=false;if(active.current.model===model)active.current.visible=false;model.interrupt();localRecognition.abort();};
   },[model,props.visible,userId,personal?.key]);
   useEffect(() => {
-    const stop = () => { dialogue.stop(); deviceFlight.current?.abort(); deviceActions?.reset?.(); deviceEpoch.current++; demoFlight.current?.abort(); model.interrupt(); };
+    const stop = () => { dialogue.stop(); deviceFlight.current?.abort(); deviceActions?.reset?.(); setDeviceTurn(null); deviceEpoch.current++; demoFlight.current?.abort(); model.interrupt(); };
     const off = onSessionChanged(() => { if (active.current.model === model) active.current.visible = false; setDemoTurn(null); composerScope.current=null; setComposerPrefill(undefined); stop(); });
     const app = AppState.addEventListener("change", state => {
-      if (state === "background" || (state === "inactive" && !dialogue.isPreparing())) stop();
+      if (state === "background" || (state === "inactive" && !dialogue.isPreparing() && !deviceFlight.current)) stop();
     });
     return () => { off(); app.remove(); stop(); };
   }, [dialogue, model, deviceActions]);
@@ -150,9 +151,14 @@ export function CentralAssistant({userId,spaceIncidentId,spaceWorkspace,boardId,
     if(deviceActions&&!boardId&&!spaceIncidentId&&!spaceWorkspace){
       deviceFlight.current?.abort();const controller=new AbortController();deviceFlight.current=controller;
       const key=deviceActions.key,epoch=++deviceEpoch.current;model.interrupt();setDevicePending(true);
-      let answer:string|null;try{answer=await deviceActions.run(text,controller.signal);}finally{if(deviceFlight.current===controller){deviceFlight.current=null;setDevicePending(false);}}
+      let result:Awaited<ReturnType<CentralDeviceActions["run"]>>;try{result=await deviceActions.run(text,controller.signal);}finally{if(deviceFlight.current===controller){deviceFlight.current=null;setDevicePending(false);}}
       if(controller.signal.aborted||!active.current.visible||deviceScope.current!==key||deviceEpoch.current!==epoch)throw Error("Consulta interrumpida.");
-      if(answer!==null){setDemoTurn(null);setDeviceTurn({key,question:text,answer});if(model.voice)model.playLocalResponse(answer);return {answer};}
+      if(result!==null){
+        const reply=typeof result==="string"?{answer:result,speech:undefined,plain:false}:result;
+        setDemoTurn(null);setDeviceTurn({key,question:text,...reply});
+        if(model.voice)model.playLocalResponse(reply.speech??reply.answer,reply.plain);
+        return {answer:reply.answer};
+      }
     }
     setDeviceTurn(null);
     if (spaceWorkspace) {
@@ -201,7 +207,7 @@ export function CentralAssistant({userId,spaceIncidentId,spaceWorkspace,boardId,
   const settings=<CentralVoiceSettings model={model} recognitionMessage={voiceEnabled?undefined:recognitionSupport.message}/>;
   const rates:readonly number[]=centralSpeechRates;
   const replayDemo = () => { if (localTurn) model.playLocalResponse(demoBookingSpeech(localTurn.answer, localTurn.suggestions)); };
-  const replayDevice = () => { if(localDeviceTurn) model.playLocalResponse(localDeviceTurn.answer); };
+  const replayDevice = () => { if(localDeviceTurn) model.playLocalResponse(localDeviceTurn.speech??localDeviceTurn.answer,localDeviceTurn.plain); };
   const nextRate=async()=>{const next=rates[(rates.indexOf(model.speech.rate)+1)%rates.length];const index=model.speechMessageIndex;await model.changeSpeechRate(next);if(model.speechTimelineSupported)return;if(index==="demo-result"&&personal)model.playLocalResponse(personalReply.current);else if(index==="demo-result"&&localDeviceTurn)replayDevice();else if(index==="demo-result")replayDemo();else if(index!==null)model.playResponse(index);};
   const reading = model.speechReading;
   const firstPhrase = reading ? Math.max(0, reading.active - 1) : 0;
@@ -264,7 +270,7 @@ export function CentralAssistant({userId,spaceIncidentId,spaceWorkspace,boardId,
     </View>}
   </View>;
   return <BookingAssistantScreen key={JSON.stringify([userId,personal?.key??null,boardId??null,spaceIncidentId??null,!!spaceWorkspace])} {...props} consultation={{scopeKey:"central:"+userId+(personal?":"+personal.key:""),cancelRequest,title:personal?.title??"Conversa con GO",introduction:personal?.introduction??"Conversa sobre cualquier tema. Las reservas requieren revisar y confirmar su propuesta.",navigationKey:"central-assistant",sourceText:"",composerPrefill,inputMaxLength:composerPrefill?4000:undefined,controls:personal?undefined:controls,conversationActions,settings,compactConversation:true,speaking:model.speaking,completed:model.completed,noticeVisible,
-    messages:personal?undefined:localDeviceTurn ? [{id:"device-query",role:"user",text:localDeviceTurn.question},{id:"device-result",role:"assistant",text:localDeviceTurn.answer}] : localTurn ? [{id:"demo-query",role:"user",text:localTurn.question},{id:"demo-result",role:"assistant",text:localTurn.answer}] : model.messages.map((m,i)=>({...m,id:i})),
+    messages:personal?undefined:localDeviceTurn ? [{id:"device-query",role:"user",text:localDeviceTurn.question,plain:localDeviceTurn.plain},{id:"device-result",role:"assistant",text:localDeviceTurn.answer,plain:localDeviceTurn.plain}] : localTurn ? [{id:"demo-query",role:"user",text:localTurn.question},{id:"demo-result",role:"assistant",text:localTurn.answer}] : model.messages.map((m,i)=>({...m,id:i})),
     messageAction:personal||dialogueActive?undefined:message=>message.id==="device-result" ? <GoPressable testID="central-ai-replay-device" accessibilityRole="button" accessibilityLabel="Escuchar de nuevo esta respuesta" onPress={replayDevice} style={{minWidth:48,minHeight:48,alignSelf:"flex-start",justifyContent:"center"}}><Feather name="volume-2" size={22} color="#174D3C"/></GoPressable> : message.id==="demo-result" ? <View style={{gap:8}}>{localTurn?.suggestions.map(suggestion=><GoPressable key={suggestion.businessId}
       testID={`central-ai-demo-booking-${suggestion.businessId}`} accessibilityRole="button" disabled={demoPending} onPress={()=>demo?.open(suggestion)} style={{padding:12,borderWidth:1,borderColor:"#a9ceb5",borderRadius:10}}>
       <Text style={{fontWeight:"700"}}>{suggestion.business}</Text>

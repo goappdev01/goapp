@@ -39,7 +39,7 @@ export function centralConversationFor(userId:string,locale="es-ES"){
     confirmBoard:id=>centralAssistantApi(userId,"/boards/proposal/confirm",{id,confirmed:true,consent:true}),
     cancelBoard:()=>centralAssistantApi(userId,"/boards/proposal/cancel",{consent:true}),
     cloud:{read:()=>centralAssistantApi(userId,"/history"),write:(revision,messages)=>centralAssistantApi(userId,"/history",{consent:true,revision,messages},undefined,"PUT")},
-    speak:(text,onStart,onDone,onError,onPlayback,onReading,startAt=0)=>{const prefs={...state.model.speech},epoch=++state.speechEpoch;
+    speak:(text,onStart,onDone,onError,onPlayback,onReading,startAt=0,literal=false)=>{const prefs={...state.model.speech},epoch=++state.speechEpoch;
       if (speechOwner && speechOwner !== userId) conversations.get(speechOwner)?.model.stopSpeech();
       speechOwner = userId;
       const current = () => speechOwner === userId && epoch === state.speechEpoch;
@@ -51,7 +51,7 @@ export function centralConversationFor(userId:string,locale="es-ES"){
       void Speech.getAvailableVoicesAsync().then(voices=>centralSpeechOptions(deviceVoices(voices),prefs,state.locale))
         .catch(()=>({language:prefs.locale??state.locale,rate:prefs.rate})).then(options=>runSpeechOperation(async()=>{
           if(!current())return;
-          const spoken=text.replace(/```[^\n]*\n?/g,"").replace(/\[([^\]]+)\]\([^)]+\)/g,"$1")
+          const spoken=literal?text:text.replace(/```[^\n]*\n?/g,"").replace(/\[([^\]]+)\]\([^)]+\)/g,"$1")
             .replace(/(?:\*\*|__|\*|_|`)/g,"").replace(/^\s{0,3}#{1,6}\s+/gm,"").replace(/^\s*[-+]\s+/gm,"").trim();
           if (!spoken) { finish(onDone); return; }
           await Speech.stop();

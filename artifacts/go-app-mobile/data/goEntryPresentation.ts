@@ -16,10 +16,16 @@ export function entryPhone(value?: string | null): string | null {
   return /^[1-9]\d{7,14}$/.test(digits) && !/^(\d)\1+$/.test(digits) ? digits : null;
 }
 
-export function entryCommunication(entry: GoEntry) {
+export function entryCommunication(entry: Pick<GoEntry, "phone" | "whatsapp">) {
   const phone = entryPhone(entry.phone);
   const whatsapp = entryPhone(entry.whatsapp || entry.phone);
   return { call: phone ? `tel:+${phone}` : null, whatsapp: whatsapp ? `https://wa.me/${whatsapp}` : null };
+}
+
+export function lateArrivalNotice(minutes: number, entry: Partial<Pick<GoEntry, "time" | "intentLabel">> = {}) {
+  const subject = entry.intentLabel ? ` · ${entry.intentLabel.toUpperCase()}` : "";
+  const time = entry.time ? ` (era a las ${entry.time})` : "";
+  return `⏰ Voy a llegar tarde ~${minutes} min${subject}${time}`;
 }
 
 /** Landing and details pass the current entry, never the pending proposal's place. */
