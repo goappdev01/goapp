@@ -8,6 +8,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { SpatialAnchorV2 } from './spaceAssetContract';
 import { interiorLookAfterDrag, savedCameraDirection, worldSurfaceNormal } from './spaceModelCoordinates';
 import { incidentPinColor } from './modelIncidentHelpers';
+import { INCIDENT_MARKER_SCALE } from './incidentPresentation';
 import { modelSurfaceIdentity } from './modelSurfaceIdentity';
 import type { CameraPose } from './spatialTypes';
 
@@ -53,7 +54,7 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
       if (anchor.spaceId !== spaceId || anchor.versionId !== versionId
         || anchor.location.mode !== 'mesh3d') continue;
       const point = anchor.location.point;
-      const pin = new THREE.Mesh(new THREE.SphereGeometry(0.008, 10, 10),
+      const pin = new THREE.Mesh(new THREE.SphereGeometry(0.008 * INCIDENT_MARKER_SCALE, 10, 10),
         new THREE.MeshBasicMaterial({ color: incidentPinColor(status), depthTest: false }));
       pin.userData.incidentId = id;
       pin.scale.setScalar(Math.max((Number(group.userData.radius) || 1) * 0.8, 0.1));
@@ -119,7 +120,7 @@ export default function SpaceModelReview({ sourceUrl, spaceId, versionId,
     for (const { id, status, anchor } of savedAnchorsRef.current) {
       if (anchor.spaceId !== spaceId || anchor.versionId !== versionId
         || anchor.location.mode !== 'mesh3d') continue;
-      const pin = new THREE.Mesh(new THREE.SphereGeometry(0.008, 10, 10),
+      const pin = new THREE.Mesh(new THREE.SphereGeometry(0.008 * INCIDENT_MARKER_SCALE, 10, 10),
         new THREE.MeshBasicMaterial({ color: incidentPinColor(status), depthTest: false }));
       pin.userData.incidentId = id;
       pin.position.set(anchor.location.point.x, anchor.location.point.y, anchor.location.point.z);

@@ -1,3 +1,4 @@
+import { configureGoModuleSession, invalidateGoModuleSession, peekGoModuleRequest, consumeGoModuleRequest, goModuleComposerDraft, goModuleEntrySource, type GoModuleRequest } from '@/lib/goModuleHandoff';
 import {LandingHumanityShortcut} from "@/components/landing/LandingHumanityShortcut";
 import {landingHumanityCorner} from "@/components/landing/landingHumanityCorner";
 import {landingApprovedCornerControls} from "@/components/landing/landingApprovedCornerControls";
@@ -186,7 +187,7 @@ import { entryHeading, entryIdentity, entryIsReservation, entryMapsUrl, entryMes
 import { changeTask } from "@/lib/goTaskManagement";
 import { LandingPanelCommands } from "@/components/landing/LandingPanelCommands";
 import { compactLandingOrbit, landingOrbitSafeBounds, redistributeLandingLowerArc } from "@/components/landing/landingLowerArc";
-import { splitLandingAppointments, landingPanelFrames, landingActionPanelFrames, landingActionsBesideNote, landingScrollPanelSpace, placeLandingClose, landingCurrentEntry } from "@/components/landing/landingPanels";
+import { splitLandingAppointments, landingPaintedBell, landingBellPanelFrames, landingPanelFrames, landingActionPanelFrames, landingActionsBesideNote, landingScrollPanelSpace, placeLandingClose, landingCurrentEntry } from "@/components/landing/landingPanels";
 import { fitLandingScale, landingPresetScale, landingDockBounds, landingContentFrame,
   landingContentWidth, landingActionGrid, landingContentBottom, clampLandingControlBottom, LANDING_SATELLITE_DEGREES, landingShoppingShortcut, landingFourthLevelSize, landingShoppingPreferred, fitLandingShoppingShortcut } from "@/components/landing/landingResponsiveLayout";
 import { LandingShoppingCart } from "@/components/landing/LandingShoppingCart";
@@ -2516,9 +2517,12 @@ export default function HomeScreen() {
 
 function HomeScreenContent() {
   const insets = useSafeAreaInsets();
-  const { commercialCode, commercialRef, spaceIncident, spaceContextToken, openGoCalendar, calendarToken, spaceCalendarId, openSpaceAi, spaceAiToken } = useLocalSearchParams<{
-    commercialCode?: string; commercialRef?: string; spaceIncident?: string; spaceContextToken?: string;
+  const { commercialCode, commercialRef, spaceIncident, spaceContextToken, goModuleRequest, openGoCalendar, calendarToken, spaceCalendarId, openSpaceAi, spaceAiToken } = useLocalSearchParams<{
+    commercialCode?: string; commercialRef?: string; spaceIncident?: string; spaceContextToken?: string; goModuleRequest?:string;
     openGoCalendar?: string; calendarToken?: string; spaceCalendarId?: string; openSpaceAi?: string; spaceAiToken?: string }>();
+  const goModuleRequestRef=useRef<GoModuleRequest|null>(null), goModuleSendLock=useRef(false);
+  const goModuleAttempt=useRef<{requestId:string;entryId:string}|null>(null);
+  useEffect(()=>onSessionChanged(()=>{invalidateGoModuleSession();goModuleRequestRef.current=null;goModuleAttempt.current=null;}),[]);
   const { t, lang, locale, setLang } = useLanguage();
 
   const localizeLabel = (label: string): string => {
@@ -7219,6 +7223,7 @@ function HomeScreenContent() {
   // éxito para que el siguiente GO empiece en blanco. No toca el
   // contacto / lugar / fecha del GO en sí, solo los extras.
   const resetAdvancedDrafts = () => {
+    goModuleRequestRef.current=null;goModuleAttempt.current=null;
     updateGoNoteContext(null);
     setGoActionType("GO");
     setAssignedToDraft("");
@@ -7282,6 +7287,19 @@ function HomeScreenContent() {
   };
 
   const handleGoLongPress = async () => {
+    const moduleAtStart=goModuleRequestRef.current;
+    if(moduleAtStart && (!noteIdentityRef.current.ready||noteIdentityRef.current.scope?.userId!==moduleAtStart.userId)){
+      showToast('Espera a que GO compruebe la sesión.','warning');return;
+    }
+    const goActionToast=(message:string,level?:'success'|'error'|'warning'|'info')=>{
+      if(!moduleAtStart||level==='error'||level==='warning'){showToast(message,level);return;}
+      showToast('Comprobando acción en GO…','info');
+      void flushGoLog().then(()=>{
+        const saved=getGoLogSnapshot().find(row=>row.ownerUserId===moduleAtStart.userId&&row.moduleOrigin?.requestId===moduleAtStart.token);
+        if(!saved){showToast('No se confirmó el registro. Revisa el seguimiento antes de reintentar.','error');return;}
+        showToast(saved.moduleOrigin?.evidence==='channel_opened'?'Canal abierto · confirma el envío en la aplicación':saved.moduleOrigin?.evidence==='scheduled'?'Actuación programada en GO':'Actuación guardada en GO','info');
+      }).catch(()=>showToast('No se confirmó el guardado. Revisa el seguimiento.','error'));
+    };
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
 
     // ── VALIDACIÓN FECHA/HORA ─────────────────────────────────────────
@@ -7325,11 +7343,11 @@ function HomeScreenContent() {
     if (scheduleEnabled) {
       scheduledAt = parseScheduleToTimestamp(scheduleDateDraft, scheduleTimeDraft);
       if (!scheduledAt) {
-        showToast(t('toast_invalid_schedule_datetime'), 'error');
+        goActionToast(t('toast_invalid_schedule_datetime'), 'error');
         return;
       }
       if (scheduledAt <= Date.now() + 5_000) {
-        showToast(t('toast_schedule_must_be_future'), 'error');
+        goActionToast(t('toast_schedule_must_be_future'), 'error');
         return;
       }
     }
@@ -7380,7 +7398,7 @@ function HomeScreenContent() {
       const when = new Date(scheduledAt);
       const hh = String(when.getHours()).padStart(2, "0");
       const mm = String(when.getMinutes()).padStart(2, "0");
-      showToast(t('toast_scheduled_for').replace('__DATE__', when.toLocaleDateString(lang === 'en' ? 'en-GB' : 'es-ES')).replace('__TIME__', `${hh}:${mm}`), 'success');
+      goActionToast(t('toast_scheduled_for').replace('__DATE__', when.toLocaleDateString(lang === 'en' ? 'en-GB' : 'es-ES')).replace('__TIME__', `${hh}:${mm}`), 'success');
       if (multiMode) {
         setMultiRecipients([]);
         setMultiMaxAcceptedDraft("");
@@ -7408,7 +7426,7 @@ function HomeScreenContent() {
         sugerencia: selectedSugerencia || undefined,
       });
       scheduleGoNotifications(_tareaId);
-      showToast(advancedAssigned ? t('toast_task_created_for').replace('__NAME__', advancedAssigned) : t('toast_task_saved'), 'success');
+      goActionToast(advancedAssigned ? t('toast_task_created_for').replace('__NAME__', advancedAssigned) : t('toast_task_saved'), 'success');
       resetAdvancedDrafts();
       setGoPhase("creating");
       restoreGoNavOrigin();
@@ -7426,7 +7444,7 @@ function HomeScreenContent() {
         // toque encubierto. Ahora marcamos `pendingAutoSendRef` y
         // dejamos que el `useEffect` que vigila `phone`/`contactName`
         // dispare `sendGo()` en cuanto el picker rellene los campos.
-        showToast(t('toast_select_contact'), "error");
+        goActionToast(t('toast_select_contact'), "error");
         pendingAutoSendRef.current = true;
         await pickFromDeviceContacts();
         return;
@@ -7446,12 +7464,12 @@ function HomeScreenContent() {
           isGeneric: genericMode,
           sugerencia: selectedSugerencia || undefined,
         });
-        showToast(t('toast_calling').replace('__NAME__', contactName || cleanPhone), 'info');
+        goActionToast(t('toast_calling').replace('__NAME__', contactName || cleanPhone), 'info');
         resetAdvancedDrafts();
         setGoPhase("creating");
         restoreGoNavOrigin();
       } catch {
-        showToast(t('toast_call_failed'), 'error');
+        goActionToast(t('toast_call_failed'), 'error');
       }
       return;
     }
@@ -7469,7 +7487,7 @@ function HomeScreenContent() {
         }))
         .filter((r) => !!r.clean);
       if (valid.length === 0) {
-        showToast(t('toast_no_valid_wa_number'), 'error');
+        goActionToast(t('toast_no_valid_wa_number'), 'error');
         return;
       }
       const parsedMax = parseInt(multiMaxAcceptedDraft, 10);
@@ -7501,7 +7519,7 @@ function HomeScreenContent() {
                 }
               }
               if (opened === 0) {
-                showToast(t('toast_wa_open_failed'), 'error');
+                goActionToast(t('toast_wa_open_failed'), 'error');
                 return;
               }
               const _multiId = addLogEntry("sent", {
@@ -7524,7 +7542,7 @@ function HomeScreenContent() {
               scheduleGoNotifications(_multiId);
               incrementLearningCount();
               triggerSendFx();
-              showToast(
+              goActionToast(
                 maxAccepted
                   ? `GO enviado a ${valid.length} · cupo ${maxAccepted}`
                   : `GO enviado a ${valid.length} personas`,
@@ -7561,7 +7579,7 @@ function HomeScreenContent() {
         sugerencia: selectedSugerencia || undefined,
       });
       scheduleGoNotifications(_genId);
-      showToast(notesDraft.trim() ? t('toast_task_saved') : t('toast_go_generic_saved'));
+      goActionToast(notesDraft.trim() ? t('toast_task_saved') : t('toast_go_generic_saved'));
       resetAdvancedDrafts();
       resetContactFields();
       setGoPhase("creating");
@@ -7574,14 +7592,14 @@ function HomeScreenContent() {
       // No se abre el picker ni se programa auto-envío: el usuario
       // debe seleccionar un contacto explícitamente antes de guardar.
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
-      showToast(t('toast_contact_required_external'), 'warning');
+      goActionToast(t('toast_contact_required_external'), 'warning');
       setContactRequiredError(true);
       return;
     }
 
     const cleanPhone = normalizePhoneForWhatsApp(phone);
     if (!cleanPhone) {
-      showToast(t('toast_invalid_phone_wa'), 'error');
+      goActionToast(t('toast_invalid_phone_wa'), 'error');
       return;
     }
 
@@ -7606,7 +7624,7 @@ function HomeScreenContent() {
       scheduleGoNotifications(_selfId);
       incrementLearningCount();
       triggerSendFx();
-      showToast(t('toast_go_saved_internally'), 'success');
+      goActionToast(t('toast_go_saved_internally'), 'success');
       resetAdvancedDrafts();
       resetContactFields();
       setGoPhase("creating");
@@ -7632,13 +7650,13 @@ function HomeScreenContent() {
       scheduleGoNotifications(_waId);
       incrementLearningCount();
       triggerSendFx();
-      showToast(`GO sent · ${genericMode ? 'GENERIC' : activeLabel}`, 'success');
+      goActionToast(`GO sent · ${genericMode ? 'GENERIC' : activeLabel}`, 'success');
       resetAdvancedDrafts();
       resetContactFields();
       setGoPhase("creating");
       restoreGoNavOrigin();
     } catch {
-      showToast(t('toast_wa_open_failed'), 'error');
+      goActionToast(t('toast_wa_open_failed'), 'error');
     }
   };
 
@@ -7653,7 +7671,11 @@ function HomeScreenContent() {
       showToast(t('toast_external_task_sent'), 'success');
       setPendingEnvioNota(null);
     }
-    handleGoLongPress();
+    if(goModuleRequestRef.current){
+      if(goModuleSendLock.current)return;goModuleSendLock.current=true;
+      return handleGoLongPress().finally(()=>{goModuleSendLock.current=false;});
+    }
+    return handleGoLongPress();
   };
 
   // Auto-envío tras `confirmAiSummary`: cuando React aplica los setX
@@ -9240,6 +9262,9 @@ function HomeScreenContent() {
       notificationsEnabled?: boolean;
     },
   ) => {
+    const moduleRequest=goModuleRequestRef.current;
+    if(moduleRequest && moduleRequest.userId!==accountIdentity.userId)throw Error('La sesión ha cambiado.');
+    if(moduleRequest && goModuleAttempt.current?.requestId===moduleRequest.token)return goModuleAttempt.current.entryId;
     // Cuando el GO es genérico, sustituimos la etiqueta y color visibles
     // por algo neutro. La intentKey se conserva como "generico" para
     // distinguirlo en los filtros pero NO existe en INTENTS, por lo que
@@ -9281,6 +9306,12 @@ function HomeScreenContent() {
         return (kind === "sent" ? "outgoing" : "incoming") as "outgoing" | "incoming";
       })(),
     };
+    if(moduleRequest && kind==='sent') {
+      entry.moduleOrigin=goModuleEntrySource(moduleRequest,extra?.scheduled?'scheduled':['TAREA','GO_INTERNO'].includes(extra?.type??'')?'recorded_internal':'channel_opened');
+      entry.actionContext=noteIdentityRef.current.scope?.context;
+      if(['TAREA','GO_INTERNO'].includes(extra?.type??''))entry.taskContext=entry.actionContext;
+      entry.visibility='privado';goModuleAttempt.current={requestId:moduleRequest.token,entryId:entry.id};
+    }
     if (extra?.recipients && extra.recipients.length > 0) {
       entry.recipients = extra.recipients;
     }
@@ -9306,7 +9337,7 @@ function HomeScreenContent() {
     if (extra?.sugerencia?.trim()) entry.sugerencia = extra.sugerencia.trim();
     if (extra?.isGeneric === true) entry.isGeneric = true;
     // Visibilidad — siempre se guarda para filtrado posterior.
-    entry.visibility = goVisibility || 'publico';
+    entry.visibility = moduleRequest ? 'privado' : goVisibility || 'publico';
     // Recordatorios — se persisten siempre que vengan; el saneador
     // garantiza que sean números positivos únicos y como mucho 3.
     if (extra?.reminders) {
@@ -9324,6 +9355,7 @@ function HomeScreenContent() {
         Object.assign(entry, bindAttachedNoteReminder(entry, extra.attachedNoteReminder));
       }
     }
+    if(!moduleRequest){
     console.log("━━━━━━ [addLogEntry - Creación] ━━━━━━");
     console.log("  kind         :", kind);
     console.log("  senderPhone  :", entry.senderPhone  || "(sin teléfono confirmado)");
@@ -9335,6 +9367,7 @@ function HomeScreenContent() {
       receiverPhone: entry.receiverPhone, direction: entry.direction,
     }, null, 2));
     console.log("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+    }
     setGoLog((prev) => {
       // Defensivo: si por cualquier motivo el id colisiona (no debería),
       // descartamos el entry nuevo en lugar de duplicar y rompemos la
@@ -9623,6 +9656,7 @@ function HomeScreenContent() {
   //   · "Editar"    → carga sin cambios para retocar lo que sea
   // Cierra el listado para que el usuario vea el formulario.
   const loadGoIntoForm = (g: typeof goLog[number]) => {
+    goModuleRequestRef.current=null;goModuleAttempt.current=null;
     const idx = INTENTS.findIndex((i) => i.key === g.intentKey);
     if (idx >= 0) setIntentIndex(idx);
     setCategorySelected(idx >= 0 && g.intentKey !== "otro");
@@ -9674,6 +9708,23 @@ function HomeScreenContent() {
     setListOpen(false);
     setLlamadasListOpen(false);
   };
+
+  useEffect(()=>{
+    const owner=accountIdentity.userId;
+    if(!goModuleRequest||!owner||!authBootstrapComplete||adminAccess.checking||!adminAccess.allowed||!goView.isAdminView)return;
+    try{
+      configureGoModuleSession(owner);const request=peekGoModuleRequest(owner,goModuleRequest);
+      if((notesDraft.trim()||phone.trim()||contactName.trim()||place.trim()||duration.trim()||coords||multiRecipients.length)&&!goModuleRequestRef.current){showToast('Hay un GO en preparación. Consérvalo o termínalo antes de abrir otro.','warning');return;}
+      const draft=goModuleComposerDraft(request);
+      consumeGoModuleRequest(owner,goModuleRequest);
+      resetAdvancedDrafts();setCoords(null);setShareRoute(false);proposalModeRef.current=false;
+      loadGoIntoForm({...draft,moduleOrigin:undefined,id:'prepared-'+request.token,kind:'sent',color:'#17365f',estado:'pendiente'});
+      setDateISO(draft.dateISO);setRemindersDraft(draft.reminders);setGenericMode(true);setCategorySelected(true);setGoVisibility('privado');setGoPhase('creating');
+      setPendingEnvioNota(null);pendingAutoSendRef.current=false;
+      goModuleRequestRef.current=request;router.setParams({goModuleRequest:''});
+      if(draft.requiresAttachmentSupport)showToast('Fotografías conservadas. Revisa los adjuntos en el canal antes de enviar.','info');
+    }catch{router.setParams({goModuleRequest:''});showToast('No se pudo abrir esta acción. Vuelve a la incidencia; los datos se conservan.','error');}
+  },[goModuleRequest,accountIdentity.userId,authBootstrapComplete,adminAccess.allowed,adminAccess.checking,goView.isAdminView]);
 
   const startRelatedGoAction = (g: typeof goLog[number]) => {
     setCambiosOpen(false);
@@ -14325,12 +14376,15 @@ function HomeScreenContent() {
   })();
   // Actual exterior shortcuts may extend above the main ring on narrow devices.
   // Raise only the existing information rows enough to clear those painted controls.
-  const landingDisplayPanels = landingActionPanelFrames(landingPanels,
-    compactLandingActive && !landingBaseFrame.virtual
-      ? Math.min(landingSelectorFloor ?? Infinity,...[landingSocialSlotRect,landingEspaciosRect,landingShoppingRect]
-        .filter((rect):rect is NonNullable<typeof rect>=>!!rect).map(rect=>rect.y-landingOffsetY-8))
-      : landingSelectorFloor,
-    !landingActionsSlot && landingHasActionSelector && (landingHasNext || landingHasChanges));
+  const landingFixedLayoutPanels = (() => {
+    const panels=landingActionPanelFrames(landingPanels,landingSelectorFloor,
+      !landingActionsSlot && landingHasActionSelector && (landingHasNext || landingHasChanges));
+    const bell=compactLandingActive ? (compactLandingGeometry.obstacles.find(rect=>rect.key==='reminder') ?? compactLandingGeometry.obstacles.find(rect=>rect.key==='bell')) : null;
+    if(!bell)return panels;
+    return landingBellPanelFrames(panels,{bell,frame:landingFrame,screenHeight:screen.height,
+      keyboardHeight:kbHeight,safeTop:landingInformationInsets.top,offsetY:landingOffsetY,
+      controls:[...closeHeaderObstacles,...landingInformationControls,landingNavigationCloseRect]});
+  })();
   const qrBase = {
     company: { x: landingCenter.x + Math.cos(LANDING_SATELLITE_DEGREES.mas * Math.PI / 180) * microR - Math.max(44, microSz) / 2,
       y: landingCenter.y + landingOffsetY + Math.sin(LANDING_SATELLITE_DEGREES.mas * Math.PI / 180) * microR - Math.max(44, microSz) / 2,
@@ -14396,7 +14450,7 @@ function HomeScreenContent() {
       ...(compactLandingGeometry.anchored.reservations?[{...compactLandingGeometry.anchored.reservations,circular:true}]:[]),
       ...(landingSocialSlotRect?[{...landingSocialSlotRect,circular:true}]:[]),...(landingEspaciosRect?[{...landingEspaciosRect,circular:true}]:[]),...(landingShoppingRect?[{...landingShoppingRect,circular:true}]:[]),
       landingNavigationCloseRect,{x:landingQrPosition.x-closeQrHit,y:landingQrPosition.y-closeQrHit,width:closeQrSize+2*closeQrHit,height:closeQrSize+2*closeQrHit},
-      ...[landingDisplayPanels.commands,landingDisplayPanels.region].map(rect=>{const box=toLandingRootRect(rect);return {...box,y:box.y+landingOffsetY};}),
+      ...[landingFixedLayoutPanels.commands,landingFixedLayoutPanels.region].map(rect=>{const box=toLandingRootRect(rect);return {...box,y:box.y+landingOffsetY};}),
       ...(landingActionsRootRect?[landingActionsRootRect]:[])],
   }):null;
   const landingAccessSlots={orbital:landingSocialSlotRect,lowerLeft:landingCornerAdminSlot};
@@ -14445,6 +14499,21 @@ function HomeScreenContent() {
     onError:message=>showToast(message,"error"),
   });
 
+  const landingDisplayPanels = (() => {
+    const panels=landingActionPanelFrames(landingPanels,landingSelectorFloor,
+      !landingActionsSlot && landingHasActionSelector && (landingHasNext || landingHasChanges));
+    const bell=compactLandingActive ? landingPaintedBell(compactLandingGeometry.directTools,fourthLevel.visualSize,landingOrbitDrag.position) : null;
+    if(!bell)return panels;
+    return landingBellPanelFrames(panels,{bell,frame:landingFrame,screenHeight:screen.height,
+      keyboardHeight:kbHeight,safeTop:landingInformationInsets.top,offsetY:landingOffsetY,
+      controls:[...closeHeaderObstacles,...landingInformationControls,landingNavigationCloseRect]});
+  })();
+  // Use exactly the controls that are painted, not historical or hypothetical header slots.
+  const landingHumanityVisible = fullLandingArchitecture && !anyOverlayOpen && !rutasMode
+    && kbHeight === 0 && orbitSecondLevel === null && posReady;
+  const landingUpperPanelControls = [
+    ...(landingHumanityVisible ? [landingHumanityFixedRect] : []), landingNavigationCloseRect,
+  ];
   // Keep the approved header reservation: relocating QR must not shift panels or confirmations.
   const landingHeaderControls = [
     { x: closeQrX, y: closeQrY - landingOffsetY, width: closeQrSize, height: closeQrSize },
@@ -15285,12 +15354,12 @@ function HomeScreenContent() {
         )}
       </View>
 
-      <LandingContentViewport frame={landingFrame} offsetY={landingOffsetY} closingGesture={universalSwipeGesture}>
+      <LandingContentViewport frame={landingFrame.virtual?{...landingFrame,height:Math.max(landingFrame.height,landingDisplayPanels.commands.y+landingDisplayPanels.commands.height)}:landingFrame} offsetY={landingOffsetY} animatedStyle={compactLandingActive?landingOrbitDrag.panelStyle:undefined} closingGesture={universalSwipeGesture}>
       {landingActionsOpen && (() => {
         const space = landingScrollPanelSpace({panel:landingDisplayPanels.region,frame:landingFrame,insets:landingInformationInsets,
-          titleBottom:0,controls:landingInformationControls,offsetY:landingOffsetY});
+          titleBottom:0,controls:landingUpperPanelControls,offsetY:landingOffsetY});
         const floor=landingDisplayPanels.region.y+landingDisplayPanels.region.height;
-        const height=space.availableHeight;
+        const height=space.bodyAvailableHeight;
         return renderLandingActionCompletion({x:landingDisplayPanels.region.x,y:floor-height,
           width:landingDisplayPanels.region.width,height});
       })()}
@@ -15385,7 +15454,7 @@ function HomeScreenContent() {
           ? landingFrame.baseline + landingFrame.height - landingDisplayPanels.changes.y - landingDisplayPanels.changes.height
           : screen.height - landingDisplayPanels.changes.y - landingDisplayPanels.changes.height;
         const changesCardSpace = landingScrollPanelSpace({ panel: landingDisplayPanels.changes, frame: landingFrame,
-          insets: landingInformationInsets, titleBottom: 0, controls: landingInformationControls, offsetY: landingOffsetY });
+          insets: landingInformationInsets, titleBottom: 0, controls: landingUpperPanelControls, offsetY: landingOffsetY });
 
         // Resolver datos de visualización según tipo
         let cardAccent   = ACCENT;
@@ -15650,7 +15719,7 @@ function HomeScreenContent() {
         const PANEL_W = landingDisplayPanels.next.width;
         const INFO_W = PANEL_W;
         const nextCardSpace = landingScrollPanelSpace({ panel: landingDisplayPanels.next, frame: landingFrame,
-          insets: landingInformationInsets, titleBottom: 0, controls: landingInformationControls, offsetY: landingOffsetY, });
+          insets: landingInformationInsets, titleBottom: 0, controls: landingUpperPanelControls, offsetY: landingOffsetY, });
         const nextCardAvailableHeight = nextCardSpace.availableHeight;
         const headerObstacles = nextCardSpace.headerObstacles;
         const PANEL_ACTION_GAP = Math.round(12 * uiScaleFactor);
@@ -20835,7 +20904,7 @@ function HomeScreenContent() {
             {/* AgendaBoard shares the existing view/settings header with month navigation. */}
             <View testID="calendar-agenda-viewport" style={{ flex: 1 }}>
             {demoCustomerCalendarSelected ? (demoBookingRepository
-              ? <View style={{ flex: 1 }}><DemoCustomerCalendar toolsControl={renderCalendarToolsToggle()} viewMode={calBgViewMode} onViewModeChange={changeCalendarView} showHours={calBgShowHours} density={calBgDensity} calSizeKey={calSize} calDayNightMode={calBgDayNightMode} dragEnabled={calOpen && !monthGridOpen && !calReservasOpen && !showBookingFromCal} dragOverlayRef={calendarDragOverlay} onGoToLanding={goDirectlyToLanding} renderMessageScreen={renderEntryMessageScreen} scrollToTodayToken={calScrollToTodayToken} onOpenMessage={(entry, back) => openEntryMessage(entry, back, true)} onResolveEntry={resolveEntry} canResolveEntry={canResolveEntry} handedness={handedness} repository={demoBookingRepository} onProposeChange={entry=>openBookingProposal(entry)} onDropBooking={(entry,destination)=>dropBookingProposal(entry,destination,"customer")} onAcceptProposal={acceptProposal} onRejectProposal={rejectProposal} focus={demoCalendarFocus} onPersonal={() => setDemoCustomerCalendarSelected(false)} /></View>
+              ? <View style={{ flex: 1 }}><DemoCustomerCalendar toolsControl={renderCalendarToolsToggle()} viewMode={calBgViewMode} onViewModeChange={changeCalendarView} showHours={calBgShowHours} density={calBgDensity} calSizeKey={calSize} calDayNightMode={calBgDayNightMode} dragEnabled={calOpen && !monthGridOpen && !calReservasOpen && !showBookingFromCal} dragOverlayRef={calendarDragOverlay} onGoToLanding={goDirectlyToLanding} renderMessageScreen={renderEntryMessageScreen} scrollToTodayToken={calScrollToTodayToken} onOpenMessage={(entry, back) => openEntryMessage(entry, back, true)} onResolveEntry={resolveEntry} canResolveEntry={canResolveEntry} handedness={handedness} repository={demoBookingRepository} entries={customerBookings.entries} refreshError={!!customerBookings.error} onProposeChange={entry=>openBookingProposal(entry)} onDropBooking={(entry,destination)=>dropBookingProposal(entry,destination,"customer")} onAcceptProposal={acceptProposal} onRejectProposal={rejectProposal} focus={demoCalendarFocus} onPersonal={() => setDemoCustomerCalendarSelected(false)} /></View>
               : <Text style={{color:"#ffffff",padding:16}}>Verificando autorización del propietario…</Text>) : (<AgendaBoard
                 searchable={!(spaceCalendarOriginRef.current && spaceCalendarScope === 'spaces')}
                 dragEnabled={calOpen && !monthGridOpen && !calReservasOpen && !showBookingFromCal}
@@ -24870,7 +24939,7 @@ function HomeScreenContent() {
           onPress={()=>{Haptics.selectionAsync().catch(()=>{});return handleOpenAdmin();}}/>
       </View>}
       {/* HUMANITY retains its original slot whenever it fits. */}
-      {fullLandingArchitecture && !anyOverlayOpen && !rutasMode && kbHeight === 0 && orbitSecondLevel === null && posReady && (
+      {landingHumanityVisible && (
         renderLandingHumanity(landingHumanityFixedRect)
       )}
       {/* ── HUMANITY GO — módulos globales del sistema ──────────────── */}

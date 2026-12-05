@@ -1,0 +1,636 @@
+{
+  "commit": "d0155b22",
+  "source": "components/espacios/spaceOrbit.ts",
+  "cases": [
+    {
+      "width": 320,
+      "height": 420,
+      "layout": {
+        "diameter": 82.01243194470136,
+        "radius": 114.99378402764933,
+        "goDiameter": 143.9751361105973,
+        "centerX": 160,
+        "centerY": 248,
+        "minHeight": 344
+      },
+      "positions": [
+        {
+          "id": "visit",
+          "label": "Visitar espacio",
+          "icon": "aperture",
+          "x": 160,
+          "y": 133.00621597235067
+        },
+        {
+          "id": "capture",
+          "label": "Capturar espacio",
+          "icon": "video",
+          "x": 241.31288448025214,
+          "y": 166.68711551974786
+        },
+        {
+          "id": "videos",
+          "label": "Vídeos",
+          "icon": "film",
+          "x": 274.9937840276493,
+          "y": 248
+        },
+        {
+          "id": "plan",
+          "label": "Planos",
+          "icon": "map",
+          "x": 241.31288448025214,
+          "y": 329.31288448025214
+        },
+        {
+          "id": "incidents",
+          "label": "Incidencias / Soluciones",
+          "icon": "alert-circle",
+          "x": 160,
+          "y": 362.9937840276493
+        },
+        {
+          "id": "photos",
+          "label": "Fotografías",
+          "icon": "image",
+          "x": 78.68711551974788,
+          "y": 329.31288448025214
+        },
+        {
+          "id": "documents",
+          "label": "Documentos",
+          "icon": "file-text",
+          "x": 45.006215972350674,
+          "y": 248
+        },
+        {
+          "id": "calendar",
+          "label": "Calendario",
+          "icon": "calendar",
+          "x": 78.68711551974785,
+          "y": 166.68711551974786
+        }
+      ]
+    },
+    {
+      "width": 320,
+      "height": 600,
+      "layout": {
+        "diameter": 82.01243194470136,
+        "radius": 114.99378402764933,
+        "goDiameter": 143.9751361105973,
+        "centerX": 160,
+        "centerY": 428,
+        "minHeight": 344
+      },
+      "positions": [
+        {
+          "id": "visit",
+          "label": "Visitar espacio",
+          "icon": "aperture",
+          "x": 160,
+          "y": 313.0062159723507
+        },
+        {
+          "id": "capture",
+          "label": "Capturar espacio",
+          "icon": "video",
+          "x": 241.31288448025214,
+          "y": 346.68711551974786
+        },
+        {
+          "id": "videos",
+          "label": "Vídeos",
+          "icon": "film",
+          "x": 274.9937840276493,
+          "y": 428
+        },
+        {
+          "id": "plan",
+          "label": "Planos",
+          "icon": "map",
+          "x": 241.31288448025214,
+          "y": 509.31288448025214
+        },
+        {
+          "id": "incidents",
+          "label": "Incidencias / Soluciones",
+          "icon": "alert-circle",
+          "x": 160,
+          "y": 542.9937840276493
+        },
+        {
+          "id": "photos",
+          "label": "Fotografías",
+          "icon": "image",
+          "x": 78.68711551974788,
+          "y": 509.31288448025214
+        },
+        {
+          "id": "documents",
+          "label": "Documentos",
+          "icon": "file-text",
+          "x": 45.006215972350674,
+          "y": 428
+        },
+        {
+          "id": "calendar",
+          "label": "Calendario",
+          "icon": "calendar",
+          "x": 78.68711551974785,
+          "y": 346.68711551974786
+        }
+      ]
+    },
+    {
+      "width": 320,
+      "height": 900,
+      "layout": {
+        "diameter": 82.01243194470136,
+        "radius": 114.99378402764933,
+        "goDiameter": 143.9751361105973,
+        "centerX": 160,
+        "centerY": 728,
+        "minHeight": 344
+      },
+      "positions": [
+        {
+          "id": "visit",
+          "label": "Visitar espacio",
+          "icon": "aperture",
+          "x": 160,
+          "y": 613.0062159723507
+        },
+        {
+          "id": "capture",
+          "label": "Capturar espacio",
+          "icon": "video",
+          "x": 241.31288448025214,
+          "y": 646.6871155197479
+        },
+        {
+          "id": "videos",
+          "label": "Vídeos",
+          "icon": "film",
+          "x": 274.9937840276493,
+          "y": 728
+        },
+        {
+          "id": "plan",
+          "label": "Planos",
+          "icon": "map",
+          "x": 241.31288448025214,
+          "y": 809.3128844802521
+        },
+        {
+          "id": "incidents",
+          "label": "Incidencias / Soluciones",
+          "icon": "alert-circle",
+          "x": 160,
+          "y": 842.9937840276493
+        },
+        {
+          "id": "photos",
+          "label": "Fotografías",
+          "icon": "image",
+          "x": 78.68711551974788,
+          "y": 809.3128844802521
+        },
+        {
+          "id": "documents",
+          "label": "Documentos",
+          "icon": "file-text",
+          "x": 45.006215972350674,
+          "y": 728
+        },
+        {
+          "id": "calendar",
+          "label": "Calendario",
+          "icon": "calendar",
+          "x": 78.68711551974785,
+          "y": 646.6871155197479
+        }
+      ]
+    },
+    {
+      "width": 390,
+      "height": 420,
+      "layout": {
+        "diameter": 101.38623771869223,
+        "radius": 140.3068811406539,
+        "goDiameter": 175.22752456261557,
+        "centerX": 195,
+        "centerY": 213,
+        "minHeight": 414
+      },
+      "positions": [
+        {
+          "id": "visit",
+          "label": "Visitar espacio",
+          "icon": "aperture",
+          "x": 195,
+          "y": 72.6931188593461
+        },
+        {
+          "id": "capture",
+          "label": "Capturar espacio",
+          "icon": "video",
+          "x": 294.2119471016913,
+          "y": 113.78805289830872
+        },
+        {
+          "id": "videos",
+          "label": "Vídeos",
+          "icon": "film",
+          "x": 335.3068811406539,
+          "y": 213
+        },
+        {
+          "id": "plan",
+          "label": "Planos",
+          "icon": "map",
+          "x": 294.2119471016913,
+          "y": 312.2119471016913
+        },
+        {
+          "id": "incidents",
+          "label": "Incidencias / Soluciones",
+          "icon": "alert-circle",
+          "x": 195,
+          "y": 353.3068811406539
+        },
+        {
+          "id": "photos",
+          "label": "Fotografías",
+          "icon": "image",
+          "x": 95.78805289830872,
+          "y": 312.2119471016913
+        },
+        {
+          "id": "documents",
+          "label": "Documentos",
+          "icon": "file-text",
+          "x": 54.6931188593461,
+          "y": 213.00000000000003
+        },
+        {
+          "id": "calendar",
+          "label": "Calendario",
+          "icon": "calendar",
+          "x": 95.78805289830869,
+          "y": 113.78805289830872
+        }
+      ]
+    },
+    {
+      "width": 390,
+      "height": 600,
+      "layout": {
+        "diameter": 101.38623771869223,
+        "radius": 140.3068811406539,
+        "goDiameter": 175.22752456261557,
+        "centerX": 195,
+        "centerY": 393,
+        "minHeight": 414
+      },
+      "positions": [
+        {
+          "id": "visit",
+          "label": "Visitar espacio",
+          "icon": "aperture",
+          "x": 195,
+          "y": 252.6931188593461
+        },
+        {
+          "id": "capture",
+          "label": "Capturar espacio",
+          "icon": "video",
+          "x": 294.2119471016913,
+          "y": 293.7880528983087
+        },
+        {
+          "id": "videos",
+          "label": "Vídeos",
+          "icon": "film",
+          "x": 335.3068811406539,
+          "y": 393
+        },
+        {
+          "id": "plan",
+          "label": "Planos",
+          "icon": "map",
+          "x": 294.2119471016913,
+          "y": 492.2119471016913
+        },
+        {
+          "id": "incidents",
+          "label": "Incidencias / Soluciones",
+          "icon": "alert-circle",
+          "x": 195,
+          "y": 533.3068811406539
+        },
+        {
+          "id": "photos",
+          "label": "Fotografías",
+          "icon": "image",
+          "x": 95.78805289830872,
+          "y": 492.2119471016913
+        },
+        {
+          "id": "documents",
+          "label": "Documentos",
+          "icon": "file-text",
+          "x": 54.6931188593461,
+          "y": 393
+        },
+        {
+          "id": "calendar",
+          "label": "Calendario",
+          "icon": "calendar",
+          "x": 95.78805289830869,
+          "y": 293.7880528983087
+        }
+      ]
+    },
+    {
+      "width": 390,
+      "height": 900,
+      "layout": {
+        "diameter": 101.38623771869223,
+        "radius": 140.3068811406539,
+        "goDiameter": 175.22752456261557,
+        "centerX": 195,
+        "centerY": 693,
+        "minHeight": 414
+      },
+      "positions": [
+        {
+          "id": "visit",
+          "label": "Visitar espacio",
+          "icon": "aperture",
+          "x": 195,
+          "y": 552.6931188593461
+        },
+        {
+          "id": "capture",
+          "label": "Capturar espacio",
+          "icon": "video",
+          "x": 294.2119471016913,
+          "y": 593.7880528983087
+        },
+        {
+          "id": "videos",
+          "label": "Vídeos",
+          "icon": "film",
+          "x": 335.3068811406539,
+          "y": 693
+        },
+        {
+          "id": "plan",
+          "label": "Planos",
+          "icon": "map",
+          "x": 294.2119471016913,
+          "y": 792.2119471016913
+        },
+        {
+          "id": "incidents",
+          "label": "Incidencias / Soluciones",
+          "icon": "alert-circle",
+          "x": 195,
+          "y": 833.3068811406539
+        },
+        {
+          "id": "photos",
+          "label": "Fotografías",
+          "icon": "image",
+          "x": 95.78805289830872,
+          "y": 792.2119471016913
+        },
+        {
+          "id": "documents",
+          "label": "Documentos",
+          "icon": "file-text",
+          "x": 54.6931188593461,
+          "y": 693
+        },
+        {
+          "id": "calendar",
+          "label": "Calendario",
+          "icon": "calendar",
+          "x": 95.78805289830869,
+          "y": 593.7880528983087
+        }
+      ]
+    },
+    {
+      "width": 430,
+      "height": 420,
+      "layout": {
+        "diameter": 112,
+        "radius": 155,
+        "goDiameter": 194,
+        "centerX": 215,
+        "centerY": 227,
+        "minHeight": 454
+      },
+      "positions": [
+        {
+          "id": "visit",
+          "label": "Visitar espacio",
+          "icon": "aperture",
+          "x": 215,
+          "y": 72
+        },
+        {
+          "id": "capture",
+          "label": "Capturar espacio",
+          "icon": "video",
+          "x": 324.60155108391484,
+          "y": 117.39844891608514
+        },
+        {
+          "id": "videos",
+          "label": "Vídeos",
+          "icon": "film",
+          "x": 370,
+          "y": 227
+        },
+        {
+          "id": "plan",
+          "label": "Planos",
+          "icon": "map",
+          "x": 324.60155108391484,
+          "y": 336.60155108391484
+        },
+        {
+          "id": "incidents",
+          "label": "Incidencias / Soluciones",
+          "icon": "alert-circle",
+          "x": 215,
+          "y": 382
+        },
+        {
+          "id": "photos",
+          "label": "Fotografías",
+          "icon": "image",
+          "x": 105.39844891608514,
+          "y": 336.60155108391484
+        },
+        {
+          "id": "documents",
+          "label": "Documentos",
+          "icon": "file-text",
+          "x": 60,
+          "y": 227.00000000000003
+        },
+        {
+          "id": "calendar",
+          "label": "Calendario",
+          "icon": "calendar",
+          "x": 105.39844891608512,
+          "y": 117.39844891608514
+        }
+      ]
+    },
+    {
+      "width": 430,
+      "height": 600,
+      "layout": {
+        "diameter": 112,
+        "radius": 155,
+        "goDiameter": 194,
+        "centerX": 215,
+        "centerY": 373,
+        "minHeight": 454
+      },
+      "positions": [
+        {
+          "id": "visit",
+          "label": "Visitar espacio",
+          "icon": "aperture",
+          "x": 215,
+          "y": 218
+        },
+        {
+          "id": "capture",
+          "label": "Capturar espacio",
+          "icon": "video",
+          "x": 324.60155108391484,
+          "y": 263.39844891608516
+        },
+        {
+          "id": "videos",
+          "label": "Vídeos",
+          "icon": "film",
+          "x": 370,
+          "y": 373
+        },
+        {
+          "id": "plan",
+          "label": "Planos",
+          "icon": "map",
+          "x": 324.60155108391484,
+          "y": 482.60155108391484
+        },
+        {
+          "id": "incidents",
+          "label": "Incidencias / Soluciones",
+          "icon": "alert-circle",
+          "x": 215,
+          "y": 528
+        },
+        {
+          "id": "photos",
+          "label": "Fotografías",
+          "icon": "image",
+          "x": 105.39844891608514,
+          "y": 482.60155108391484
+        },
+        {
+          "id": "documents",
+          "label": "Documentos",
+          "icon": "file-text",
+          "x": 60,
+          "y": 373
+        },
+        {
+          "id": "calendar",
+          "label": "Calendario",
+          "icon": "calendar",
+          "x": 105.39844891608512,
+          "y": 263.39844891608516
+        }
+      ]
+    },
+    {
+      "width": 430,
+      "height": 900,
+      "layout": {
+        "diameter": 112,
+        "radius": 155,
+        "goDiameter": 194,
+        "centerX": 215,
+        "centerY": 673,
+        "minHeight": 454
+      },
+      "positions": [
+        {
+          "id": "visit",
+          "label": "Visitar espacio",
+          "icon": "aperture",
+          "x": 215,
+          "y": 518
+        },
+        {
+          "id": "capture",
+          "label": "Capturar espacio",
+          "icon": "video",
+          "x": 324.60155108391484,
+          "y": 563.3984489160852
+        },
+        {
+          "id": "videos",
+          "label": "Vídeos",
+          "icon": "film",
+          "x": 370,
+          "y": 673
+        },
+        {
+          "id": "plan",
+          "label": "Planos",
+          "icon": "map",
+          "x": 324.60155108391484,
+          "y": 782.6015510839148
+        },
+        {
+          "id": "incidents",
+          "label": "Incidencias / Soluciones",
+          "icon": "alert-circle",
+          "x": 215,
+          "y": 828
+        },
+        {
+          "id": "photos",
+          "label": "Fotografías",
+          "icon": "image",
+          "x": 105.39844891608514,
+          "y": 782.6015510839148
+        },
+        {
+          "id": "documents",
+          "label": "Documentos",
+          "icon": "file-text",
+          "x": 60,
+          "y": 673
+        },
+        {
+          "id": "calendar",
+          "label": "Calendario",
+          "icon": "calendar",
+          "x": 105.39844891608512,
+          "y": 563.3984489160852
+        }
+      ]
+    }
+  ]
+}

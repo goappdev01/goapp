@@ -1,18 +1,20 @@
+import Reanimated from "react-native-reanimated";
 import React from "react";
 import { Pressable, ScrollView, StyleSheet, View, type ScrollViewProps } from "react-native";
 import type { LegacyPanGesture as PanGesture } from "react-native-gesture-handler";
 import type { LandingFrame } from "./landingResponsiveLayout";
 
 /** Fixed layers preserve card and transport coordinates and never capture vertical scrolling. */
-export function LandingContentViewport({ frame, children, offsetY = 0 }: {
-  frame: LandingFrame; offsetY?: number; closingGesture: PanGesture; children: React.ReactNode;
+export function LandingContentViewport({ frame, children, offsetY = 0, animatedStyle }: {
+  frame: LandingFrame; offsetY?: number; animatedStyle?: React.ComponentProps<typeof Reanimated.View>["style"]; closingGesture: PanGesture; children: React.ReactNode;
 }) {
+  const content = animatedStyle ? <Reanimated.View pointerEvents="box-none" style={[frame.virtual?{height:frame.height,width:frame.width}:StyleSheet.absoluteFill,animatedStyle]}>{children}</Reanimated.View> : children;
   if (!frame.virtual) return <View testID="landing-content-static" pointerEvents="box-none"
-    style={[StyleSheet.absoluteFill, offsetY ? { transform: [{ translateY: offsetY }] } : undefined]}>{children}</View>;
+    style={[StyleSheet.absoluteFill, offsetY ? { transform: [{ translateY: offsetY }] } : undefined]}>{content}</View>;
   return <View testID="landing-content-column" pointerEvents="box-none"
     style={{ position: "absolute", left: frame.left, top: frame.top + offsetY,
       width: frame.width, height: frame.height, zIndex: 7 }}>
-    <View pointerEvents="box-none" style={{ height: frame.height, width: frame.width }}>{children}</View>
+    <View pointerEvents="box-none" style={{ height: frame.height, width: frame.width }}>{content}</View>
   </View>;
 }
 
@@ -98,29 +100,47 @@ export function LandingCardContents(props: LandingCardProps) {
   return renderFixedCard(props, renderBody());
 }
 
-/** Native scrolling cancels presses; the contact guard also rejects a tap after a drag. */
+/** One measured body/operations scroller. The fixed header may use the free upper lane. */
 function BoundedLandingCardContents(props: LandingCardProps) {
   const moved = React.useRef(false), start = React.useRef({ x: 0, y: 0 });
-  const maxHeight = Math.max(1, props.boundedHeight!);
+  const hasHeader = props.header != null && props.header !== false;
+  const [headerHeight, setHeaderHeight] = React.useState(0);
+  const [naturalHeight, setNaturalHeight] = React.useState(0);
+  const sizing = landingAdaptiveCardSizing({ availableHeight: Math.max(1, props.boundedHeight!),
+    width: props.adaptiveBody?.width, headerObstacles: props.adaptiveBody?.headerObstacles,
+    headerHeight: hasHeader ? headerHeight : 0, headerGap: hasHeader ? props.headerGap ?? 0 : 0,
+    footerHeight: 0, footerGap: 0, frameVerticalInset: 0, contentHeight: naturalHeight });
+  const needsScroll = naturalHeight > sizing.bodyMaxHeight + 0.5;
+  // maxHeight alone lets an absolute native parent shrink the viewport before scrolling.
+  // Measure the unconstrained complete group, then give Yoga the exact fitting height.
+  const viewportHeight = naturalHeight > 0 ? Math.min(naturalHeight, sizing.bodyMaxHeight) : undefined;
+  const measureNaturalHeight = (height: number) => setNaturalHeight(old => old === height ? old : height);
   const scrollRef = React.useRef<import("react-native").ScrollViewInstance>(null);
-  React.useEffect(() => { scrollRef.current?.scrollTo({y:0,animated:false}); }, [props.scrollKey]);
+  React.useEffect(() => { scrollRef.current?.scrollTo({ y: 0, animated: false }); }, [props.scrollKey]);
   const body = <View testID="landing-card-body" style={[props.contentContainerStyle, { flexShrink: 0 }]}
     onLayout={event => props.onHeight(event.nativeEvent.layout.height)}>{props.children}</View>;
+  const contents = <ScrollView ref={scrollRef} key={props.scrollKey} contentInsetAdjustmentBehavior="never" automaticallyAdjustContentInsets={false} testID="landing-panel-scroll"
+    style={{ height: viewportHeight, maxHeight: sizing.bodyMaxHeight, flexGrow: 0, flexShrink: 0, minHeight: 0 }}
+    contentContainerStyle={{ flexGrow: 0 }} bounces={false} alwaysBounceVertical={false}
+    overScrollMode="never" directionalLockEnabled nestedScrollEnabled
+    scrollEnabled={needsScroll} showsVerticalScrollIndicator={needsScroll} keyboardShouldPersistTaps="handled"
+    onContentSizeChange={(_width, height) => measureNaturalHeight(height)}
+    onTouchStartCapture={event => { start.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY }; moved.current = false; }}
+    onTouchMoveCapture={event => { if (Math.abs(event.nativeEvent.pageX - start.current.x) > 8 || Math.abs(event.nativeEvent.pageY - start.current.y) > 8) moved.current = true; }}
+    onScrollBeginDrag={() => { moved.current = true; }}
+    onMomentumScrollBegin={() => { moved.current = true; }}>
+    <Pressable testID="landing-panel-open" accessible={false}
+      onPress={event => { event?.stopPropagation(); if (!moved.current) props.onOpen?.(); }}>
+      <View testID="landing-card-natural-group" style={{ flexShrink: 0 }}
+        onLayout={event => measureNaturalHeight(event.nativeEvent.layout.height)}>
+        {renderFixedCard({ ...props, header: undefined, headerGap: 0, staticBody: false }, body)}
+      </View>
+    </Pressable>
+  </ScrollView>;
   return <CompactBodySpace.Provider value={Infinity}>
-    <ScrollView ref={scrollRef} key={props.scrollKey} contentInsetAdjustmentBehavior="never" automaticallyAdjustContentInsets={false} testID="landing-panel-scroll"
-      style={{ maxHeight, flexGrow: 0, flexShrink: 1, minHeight: 0 }}
-      contentContainerStyle={{ flexGrow: 0 }} bounces={false} alwaysBounceVertical={false}
-      overScrollMode="never" directionalLockEnabled nestedScrollEnabled
-      showsVerticalScrollIndicator keyboardShouldPersistTaps="handled"
-      onTouchStartCapture={event => { start.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY }; moved.current = false; }}
-      onTouchMoveCapture={event => { if (Math.abs(event.nativeEvent.pageX - start.current.x) > 8 || Math.abs(event.nativeEvent.pageY - start.current.y) > 8) moved.current = true; }}
-      onScrollBeginDrag={() => { moved.current = true; }}
-      onMomentumScrollBegin={() => { moved.current = true; }}>
-      <Pressable testID="landing-panel-open" accessible={false}
-        onPress={event => { event?.stopPropagation(); if (!moved.current) props.onOpen?.(); }}>
-        {renderFixedCard({ ...props, staticBody: false }, body)}
-      </Pressable>
-    </ScrollView>
+    {renderFixedCard({ ...props, footer: undefined, footerGap: 0, bodyFrame: undefined, staticBody: false }, contents,
+      height => setHeaderHeight(old => old === height ? old : height), undefined,
+      { paddingLeft: sizing.headerLeftInset, paddingRight: sizing.headerRightInset })}
   </CompactBodySpace.Provider>;
 }
 

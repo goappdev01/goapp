@@ -1,3 +1,8 @@
+// Avoid recurrent EMFILE bursts in the isolated Windows 8089 process only.
+require("../../tools/metro-sync/windows-io-budget.cjs").installWindowsMetroIoBudget({
+  onPressure: ({ limit }) => console.info("[GO Metro 8089] Concurrent file I/O limited to " + limit),
+});
+
 const { getDefaultConfig } = require("expo/metro-config");
 
 // Expo handles workspace resolution and pnpm support automatically.

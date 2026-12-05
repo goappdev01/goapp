@@ -22,9 +22,11 @@ import React, {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import {
   Animated,
+  AppState,
   Platform,
   StyleSheet,
   Switch,
@@ -39,6 +41,10 @@ import { useAssistantZoneScope } from "@/hooks/useAssistantZoneScope";
 import { DEFAULT_GO_ALERT_SETTINGS, inQuietHours, loadGoAlertSettings, saveGoAlertSettings,
   type GoAlertSettings } from "@/lib/goAlertPreferences";
 
+import { goAlertSourceKey, sameGoAlertSource, withoutGoAlertSource } from '@/lib/goAlertSource';
+import { getGoLogSnapshot, readGoLog, subscribeGoLog } from '@/lib/goLogStore';
+import { projectGoModuleFollowup } from '@/lib/goModuleFollowup';
+
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export type AlertMode = "sound" | "visual" | "silent";
@@ -52,6 +58,7 @@ export type GoAlertEventKind =
 
 export interface GoAlertEvent {
   id:        string;
+  sourceId?: string;
   kind:      GoAlertEventKind;
   title:     string;
   count:     number;
@@ -59,6 +66,7 @@ export interface GoAlertEvent {
 }
 
 interface FireEventInput {
+  sourceId?: string;
   kind:   GoAlertEventKind;
   title:  string;
   count?: number;
@@ -83,6 +91,7 @@ interface GoNotificationContextValue {
   resolveByKind:  (kind: GoAlertEventKind) => void;
   // resolveEvent — limpia estado + cancela todos los recordatorios del evento
   resolveEvent:   (kind: GoAlertEventKind) => void;
+  resolveSource:  (kind: GoAlertEventKind, sourceId: string) => void;
   resolveAll:     () => void;
   totalPending:   number;
   soundEnabled:   boolean;
@@ -134,6 +143,7 @@ const GoNotificationContext = createContext<GoNotificationContextValue>({
   pendingEvents: [],
   resolveByKind: () => {},
   resolveEvent:  () => {},
+  resolveSource: () => {},
   resolveAll:    () => {},
   totalPending:  0,
   soundEnabled:  true,
@@ -162,7 +172,7 @@ export function GoNotificationProvider({ children }: { children: React.ReactNode
   useEffect(() => { pendingEventsRef.current = pendingEvents; }, [pendingEvents]);
 
   // Timers de recordatorios por kind: kind → [timeout15, timeout60]
-  const reminderTimers  = useRef<Map<GoAlertEventKind, ReturnType<typeof setTimeout>[]>>(new Map());
+  const reminderTimers  = useRef<Map<string, ReturnType<typeof setTimeout>[]>>(new Map());
 
   const soundCooldownRef = useRef(false);
   useEffect(() => {
@@ -241,18 +251,18 @@ export function GoNotificationProvider({ children }: { children: React.ReactNode
     if (!settingsReady || !settings.categories[event.kind]) return;
     const count = event.count ?? 1;
     if (count <= 0) {
-      setPendingEvents(prev => prev.filter(e => e.kind !== event.kind));
-      reminderTimers.current.get(event.kind)?.forEach(clearTimeout);
-      reminderTimers.current.delete(event.kind);
+      setPendingEvents(prev => withoutGoAlertSource(prev,event));
+      reminderTimers.current.get(goAlertSourceKey(event))?.forEach(clearTimeout);
+      reminderTimers.current.delete(goAlertSourceKey(event));
       return;
     }
     setPendingEvents(prev => {
-      const existing = prev.find(e => e.kind === event.kind);
+      const existing = prev.find(e => sameGoAlertSource(e,event));
       if (existing) {
         const isNew = count > existing.count;
         if (isNew) triggerAlert();
         return prev.map(e =>
-          e.kind === event.kind
+          sameGoAlertSource(e,event)
             ? { ...e, title: event.title, count, createdAt: isNew ? Date.now() : e.createdAt }
             : e,
         );
@@ -260,7 +270,7 @@ export function GoNotificationProvider({ children }: { children: React.ReactNode
       triggerAlert();
       return [
         ...prev,
-        { id: `${event.kind}-${Date.now()}`, kind: event.kind, title: event.title, count, createdAt: Date.now() },
+        { id: `${goAlertSourceKey(event)}-${Date.now()}`, kind: event.kind, ...(event.sourceId?{sourceId:event.sourceId}:{}), title: event.title, count, createdAt: Date.now() },
       ];
     });
   }, [triggerAlert, settingsReady, settings]);
@@ -274,18 +284,18 @@ export function GoNotificationProvider({ children }: { children: React.ReactNode
       return;
     }
 
-    const alreadyPending = pendingEventsRef.current.some(e => e.kind === event.kind);
+    const alreadyPending = pendingEventsRef.current.some(e => sameGoAlertSource(e,event));
 
     // Siempre actualizar la burbuja (el count puede haber subido)
     notify(event);
 
-    if (!alreadyPending && !reminderTimers.current.has(event.kind)) {
+    if (!alreadyPending && !reminderTimers.current.has(goAlertSourceKey(event))) {
       // Only the configured finite follow-ups, never a permanent loop.
       const kind = event.kind;
       const scheduleReminder = (delay: number) => {
         return setTimeout(() => {
           // Solo avisar si el evento sigue pendiente
-          if (pendingEventsRef.current.some(e => e.kind === kind)) {
+          if (pendingEventsRef.current.some(e => sameGoAlertSource(e,event))) {
             triggerAlert();
           }
         }, delay);
@@ -293,15 +303,15 @@ export function GoNotificationProvider({ children }: { children: React.ReactNode
 
       const delays = Array.from({ length: settings.repeats }, (_, index) =>
         (index + 1) * settings.intervalMinutes * 60000).filter(delay => delay > 0);
-      reminderTimers.current.set(kind, delays.map(scheduleReminder));
+      reminderTimers.current.set(goAlertSourceKey(event), delays.map(scheduleReminder));
     }
   }, [notify, triggerAlert, settings, settingsReady]);
 
   const resolveByKind = useCallback((kind: GoAlertEventKind) => {
-    setPendingEvents(prev => prev.filter(e => e.kind !== kind));
-    const timers = reminderTimers.current.get(kind) ?? [];
+    setPendingEvents(prev => withoutGoAlertSource(prev,{kind}));
+    const timers = reminderTimers.current.get(goAlertSourceKey({kind})) ?? [];
     timers.forEach(clearTimeout);
-    reminderTimers.current.delete(kind);
+    reminderTimers.current.delete(goAlertSourceKey({kind}));
   }, []);
 
   // resolveEvent — limpia estado + cancela todos los recordatorios
@@ -309,11 +319,48 @@ export function GoNotificationProvider({ children }: { children: React.ReactNode
     resolveByKind(kind);
   }, [resolveByKind]);
 
+  // A module may retire only its own projection; legacy GO alerts remain independent.
+  const resolveSource = useCallback((kind:GoAlertEventKind,sourceId:string) => {
+    const source={kind,sourceId};
+    setPendingEvents(prev=>withoutGoAlertSource(prev,source));
+    reminderTimers.current.get(goAlertSourceKey(source))?.forEach(clearTimeout);
+    reminderTimers.current.delete(goAlertSourceKey(source));
+  },[]);
+
   const resolveAll = useCallback(() => {
     setPendingEvents([]);
     reminderTimers.current.forEach(timers => timers.forEach(t => clearTimeout(t)));
     reminderTimers.current.clear();
   }, []);
+
+  const followupEntries=useSyncExternalStore(subscribeGoLog,getGoLogSnapshot,getGoLogSnapshot);
+  const [followupLoaded,setFollowupLoaded]=useState(false),[followupNow,setFollowupNow]=useState(Date.now);
+  const followupScope=identity.ready?identity.scope:null;
+  useEffect(()=>{
+    let active=true;setFollowupLoaded(false);
+    if(followupScope)void readGoLog().then(()=>{if(active)setFollowupLoaded(true);}).catch(()=>{});
+    return()=>{active=false;};
+  },[identity.ready,followupScope?.userId,followupScope?.context]);
+  useEffect(()=>{
+    const tick=()=>setFollowupNow(Date.now()),timer=setInterval(tick,30000);
+    const app=AppState.addEventListener('change',state=>{if(state==='active')tick();});
+    return()=>{clearInterval(timer);app.remove();};
+  },[]);
+  useEffect(()=>{
+    if(!followupScope)return;
+    const sourceId='module-followup:'+followupScope.userId+':'+followupScope.context;
+    return()=>resolveSource('go',sourceId);
+  },[followupScope?.userId,followupScope?.context,resolveSource]);
+  useEffect(()=>{
+    if(!followupScope || !followupLoaded || !settingsReady)return;
+    const scope=followupScope,sourceId='module-followup:'+scope.userId+':'+scope.context;
+    const now=new Date(followupNow),today=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
+    const owned=followupEntries.filter(entry=>(entry.taskContext??entry.actionContext??'live:USER')===scope.context);
+    const projection=projectGoModuleFollowup(owned,scope.userId,{today,now:followupNow});
+    const count=new Set(projection.notices.map(notice=>notice.entryId)).size;
+    if(count)fireEvent({kind:'go',sourceId,count,title:'GO · '+count+(count===1?' acción necesita revisión':' acciones necesitan revisión')});
+    else resolveSource('go',sourceId);
+  },[followupEntries,followupNow,followupLoaded,followupScope?.userId,followupScope?.context,settingsReady,fireEvent,resolveSource]);
 
   const totalPending = pendingEvents.reduce((acc, e) => acc + e.count, 0);
 
@@ -340,6 +387,7 @@ export function GoNotificationProvider({ children }: { children: React.ReactNode
       pendingEvents,
       resolveByKind,
       resolveEvent,
+      resolveSource,
       resolveAll,
       totalPending,
       soundEnabled: alertMode === "sound",

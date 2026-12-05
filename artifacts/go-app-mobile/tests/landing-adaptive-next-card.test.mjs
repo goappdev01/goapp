@@ -50,7 +50,7 @@ async function fixture(profile,{bodyHeight=40,availableHeight=348,scale=1,place=
   nextCardPanRef:{panHandlers:{onMoveShouldSetResponder:()=>false}},nextCardSlideAnim:0,nextCardDeleteConfirm:null,nextCardDeleteTimerRef:{current:null},
   setNextCardDeleteConfirm(){},Haptics:{impactAsync:()=>Promise.resolve(),ImpactFeedbackStyle:{Light:'light',Medium:'medium'}},startRelatedGoAction:g=>actions.push('long:'+g.id),
   aChange:{fn:()=>actions.push('open')},setLandingDetailsId:()=>actions.push('open'),nextSwipeHintAnim:{interpolate:()=>0},nextSwipeHintStage:0,
-  INFO_W:354,uiScaleFactor:scale,handedness:'right',tint:'#f97316',ordinal:'1ª',cardLabel:'TAREA',safeIdx:0,total:1,
+  nextPanelKind:'visit',INFO_W:354,uiScaleFactor:scale,handedness:'right',tint:'#f97316',ordinal:'1ª',cardLabel:'TAREA',safeIdx:0,total:1,
   dateStr:'Vie 16/10 · 14:00',dt:new Date('2032-10-16T14:00:00'),receptionNowMs:0,displayContact:name=>name,
   goView:{view:profile,isAdminView:profile==='ADMIN'},operations:{content:React.createElement(View,{testID:'unchanged-controls'},'Taxi · Uber · Bolt · WhatsApp · Cambiar · Aquí · Llamar · Tarde · Ir')},
   PANEL_ACTION_GAP:Math.round(12*scale),PANEL_W:354,headerObstacles:[],nextCardAvailableHeight:availableHeight,LandingCompactBody:shared.LandingCompactBody,LandingCardContents:shared.LandingCardContents};
@@ -100,7 +100,7 @@ for(const profile of profiles)test(profile+': bounded Landing keeps one scroller
   const footer=byId(f.container,'landing-card-operations'),frame=byId(f.container,'landing-information-frame'),body=byId(f.container,'landing-card-body');
   assert.equal(body.attributes['data-native'],'View');assert.equal(JSON.parse(byId(f.container,'landing-card-fixed-frame').attributes['data-style']).maxHeight,undefined);assert.equal(JSON.parse(body.attributes['data-style']).maxHeight,undefined,'essential visit controls must not cross a constrained body frame');assert.ok(dom(frame).includes(body));assert.ok(!dom(body).includes(frame)&&!dom(body).includes(footer));
   assert.equal(dom(f.container).filter(n=>n.attributes?.['data-native']==='ScrollView').length,1);
-  assert.equal(byId(f.container,'landing-card-operations'),footer);assert.equal(byId(f.container,'landing-information-frame'),frame);assert.equal(JSON.parse(byId(f.container,'landing-panel-scroll').attributes['data-style']).maxHeight,f.state.availableHeight-Math.round(8*f.scale));
+  assert.equal(byId(f.container,'landing-card-operations'),footer);assert.equal(byId(f.container,'landing-information-frame'),frame);assert.equal(JSON.parse(byId(f.container,'landing-panel-scroll').attributes['data-style']).maxHeight,f.state.availableHeight-Math.round(8*f.scale)-f.headerHeight);
   await f.update({availableHeight:1000});assert.equal(byId(f.container,'landing-card-body').attributes['data-native'],'View');assert.equal(byId(f.container,'landing-card-operations'),footer);
   await f.update({bodyHeight:36,availableHeight:278});assert.equal(byId(f.container,'landing-card-body').attributes['data-native'],'View');
  }finally{await f.close()}
