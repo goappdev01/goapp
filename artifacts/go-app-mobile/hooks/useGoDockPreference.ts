@@ -21,13 +21,18 @@ export function readGoDockPreference(): Promise<void> {
   queue = next.catch(() => {});
   return next;
 }
-export function writeGoDockPreference(position: DockPosition, base: "left" | "right"): Promise<void> {
+export function writeGoDockPreference(position: DockPosition, base: "left" | "right",
+  persist?: (entry: [string, string]) => Promise<boolean>): Promise<boolean> {
   const next = queue.then(async () => {
     const value = { position, base };
-    await AsyncStorage.setItem(GO_DOCK_KEY, JSON.stringify(value));
+    const entry: [string, string] = [GO_DOCK_KEY, JSON.stringify(value)];
+    if (persist) {
+      if (!await persist(entry)) return false;
+    } else await AsyncStorage.setItem(...entry);
     loaded = true; publish(value);
+    return true;
   });
-  queue = next.catch(() => {});
+  queue = next.then(() => {}, () => {});
   return next;
 }
 export function useGoDockPreference(base: "left" | "right", visible: boolean) {
