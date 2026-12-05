@@ -30,6 +30,7 @@ type Actions = {
   checkLocation: (place: PlaceDraft, active: () => boolean) => Promise<void>;
   send: (bookingId: string, body: string, kind: "text" | "location") => Promise<unknown>;
   open: (url: string) => Promise<unknown>;
+  openWhatsApp: (phone: string, text: string) => Promise<unknown>;
 };
 
 const reply = (answer: string): LocalCommunicationReply => ({ answer, plain: true });
@@ -169,7 +170,7 @@ export function createCentralVisitActions() {
         counts[sendDraft.kind]++; reset();
         return reply(`Guardado en Comunicación GO para ${target.name}.`);
       }
-      await actions.open(`https://wa.me/${sendDraft.delivery.phone}?text=${encodeURIComponent(sendDraft.text)}`);
+      await actions.openWhatsApp(sendDraft.delivery.phone, sendDraft.text);
       counts[sendDraft.kind]++; reset();
       return reply("Enlace del borrador de WhatsApp abierto. Revisa y envía desde WhatsApp.");
     }

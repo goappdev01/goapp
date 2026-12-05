@@ -289,6 +289,7 @@ export function createCentralCommunicationActions(scope: TaskScope, active: () =
           checkLocation: chatOptions?.checkLocation ?? (() => Promise.reject(Error("No se pudo verificar el permiso de ubicación."))),
           send: (id, body, kind) => deliverBookingMessage(scope.userId, id, body, kind, options),
           open: url => Linking.openURL(url),
+          openWhatsApp: (phone, body) => Linking.openURL(whatsappUrl(phone, body)),
         });
       }
       travel.reset();
