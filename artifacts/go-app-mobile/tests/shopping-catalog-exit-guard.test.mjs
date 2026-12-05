@@ -26,7 +26,7 @@ test('catalog Back keeps both quantities, orbit Lista requires a decision, save 
     assert.ok(ui.hosts.has('shopping-seven-orbits'));await cancel(ui);
     await products(ui);assertPrepared(ui);await ui.tap('shopping-catalog-save');await ui.idle();
     assert.deepEqual(f.doc().items.map(item=>[item.name,item.quantity]),[['Pan común',3],['Baguette',2]]);
-    const alertCount=ui.alerts.length;await ui.tap('shopping-list');await ui.tap('shopping-back');assert.equal(closed(ui),1);assert.equal(ui.alerts.length,alertCount);
+    const alertCount=ui.alerts.length;await ui.tap('shopping-list');await ui.tap('shopping-back');assert.equal(closed(ui),0);assert.ok(ui.hosts.has('shopping-seven-orbits'));assert.equal(ui.alerts.length,alertCount);await ui.tap('shopping-close');assert.equal(closed(ui),1);
     await ui.render({visible:false});await ui.render({visible:true});await ui.tap('shopping-list');
     assert.deepEqual(f.doc().items.map(item=>[item.name,item.quantity]),[['Pan común',3],['Baguette',2]]);
     assert.ok(ui.hosts.has('shopping-item-'+f.doc().items[0].id));
