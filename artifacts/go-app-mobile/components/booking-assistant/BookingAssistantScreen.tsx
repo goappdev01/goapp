@@ -56,7 +56,7 @@ export interface BookingAssistantProps {
   /** Reuse the same chat inside a host modal that owns the camera lifecycle. */
   embedded?: boolean;
   /** Read-only consultation; no booking/task dispatcher or automatic draft replacement. */
-  consultation?:{scopeKey:string;title:string;sourceText:string;cancelRequest?:number;controls?:React.ReactNode;conversationActions?:React.ReactNode;settings?:React.ReactNode;compactConversation?:boolean;noticeVisible?:boolean;messages?:{id:string|number;role:string;text:string}[];messageAction?:(message:{id:string|number;role:string;text:string})=>React.ReactNode;voiceOptions?:BookingVoiceOptions;voiceEnabled?:boolean;reviewVoiceText?:boolean;errorMessage?:(error:unknown)=>string;onInterrupt?:()=>void;navigationKey?:string;introduction?:string;respond?:(question:string,source:string)=>Promise<{answer:string;draft?:string}>;onAcceptDraft?:(draft:string,baseline:string)=>void;speaking?:boolean;completed?:boolean;pending?:boolean;composerPrefill?:{key:number;text:string};inputMaxLength?:number};
+  consultation?:{scopeKey:string;title:string;sourceText:string;cancelRequest?:number;controls?:React.ReactNode;conversationActions?:React.ReactNode;settings?:React.ReactNode;compactConversation?:boolean;noticeVisible?:boolean;messages?:{id:string|number;role:string;text:string;plain?:boolean}[];messageAction?:(message:{id:string|number;role:string;text:string})=>React.ReactNode;voiceOptions?:BookingVoiceOptions;voiceEnabled?:boolean;reviewVoiceText?:boolean;errorMessage?:(error:unknown)=>string;onInterrupt?:()=>void;navigationKey?:string;introduction?:string;respond?:(question:string,source:string)=>Promise<{answer:string;draft?:string}>;onAcceptDraft?:(draft:string,baseline:string)=>void;speaking?:boolean;completed?:boolean;pending?:boolean;composerPrefill?:{key:number;text:string};inputMaxLength?:number};
   uiScale?: "compacto" | "estandar" | "grande";
   visible: boolean;
   listenRequest?: number;
@@ -412,7 +412,7 @@ export function BookingAssistantScreen({
                 {!consultation?.compactConversation&&<Text style={[s.role, message.role === "user" && s.userText]}>
                   {message.role === "user" ? "TÚ" : "GO"}
                 </Text>}
-                {consultation?.compactConversation?<GoChatMarkdown text={message.text} color={message.role==="user"?"#FFFFFF":"#174D3C"}/>:<Text
+                {consultation?.compactConversation&&!("plain" in message&&message.plain)?<GoChatMarkdown text={message.text} color={message.role==="user"?"#FFFFFF":"#174D3C"}/>:<Text
                   style={[s.body, message.role === "user" && s.userText]}
                   selectable
                 >
