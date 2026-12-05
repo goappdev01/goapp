@@ -20,7 +20,7 @@ vm.runInNewContext(ts.transpileModule(readFileSync("i18n/translations.ts", "utf8
 
 // Run the real calendar components with deterministic native adapters. Keep hook
 // state across renders so navigation and closing are tested without remounting.
-export function fixture({ now, viewport = {width:390,height:844,fontScale:1}, platform = "web", insets = {top:0,right:0,left:0,bottom:0}, storage = { getItem: async () => null, setItem: async () => {} }, openURL, linking, onLog = () => {} } = {}) {
+export function fixture({ now, viewport = {width:390,height:844,fontScale:1}, platform = "web", insets = {top:0,right:0,left:0,bottom:0}, storage = { getItem: async () => null, setItem: async () => {} }, openURL, linking, onLog = () => {}, onAnimation = () => {} } = {}) {
   const urls = [], alerts = [];
   class Clock extends Date {
     constructor(...args) { super(...(args.length ? args : [now ?? Date.now()])); }
@@ -65,7 +65,7 @@ export function fixture({ now, viewport = {width:390,height:844,fontScale:1}, pl
     Alert: { alert: (...args) => alerts.push(args) },
     Keyboard: { dismiss() {} },
     PanResponder: actualResponder,
-    Animated: { Value, View: 'Animated.View', timing: () => animation, spring: () => animation, sequence: () => animation, loop: () => animation, delay: () => animation },
+    Animated: { Value, View: 'Animated.View', timing: (_value, options) => { onAnimation('timing', options); return animation; }, spring: () => animation, sequence: () => animation, loop: () => animation, delay: duration => { onAnimation('delay', { duration }); return animation; } },
   }, { get: (target, key) => target[key] ?? key });
   const gestureChain = () => { const values={};const chain=new Proxy(values,{get:(target,key)=>key in target?target[key]:(...args)=>{target['_'+String(key)]=args[0];return chain;}});return chain; };
   const mocks = {

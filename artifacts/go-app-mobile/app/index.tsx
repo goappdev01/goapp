@@ -15,6 +15,7 @@ import { useGoDockPreference } from "@/hooks/useGoDockPreference";
 import {GoNavigationFloating} from "@/components/ui/GoNavigationFloating";
 import {GoNavigationHand,GoFloatingPreferenceScope} from "@/components/ui/GoNavigationHand";
 import { GO_ASSISTANT_GOLD, GO_ASSISTANT_LABEL } from "@/theme/goAssistantColors";
+import { BookingScreenBoundary } from "@/components/booking/BookingScreenBoundary";
 import { GoScreenHost } from "@/components/ui/GoScreenModal";
 import type { ScrollViewInstance, ViewInstance } from "react-native";
 import {useCustomerBookings} from "@/hooks/useCustomerBookings";
@@ -3354,7 +3355,7 @@ function HomeScreenContent() {
 
   const completionIdentity = useAssistantZoneScope();
   const [personalGoLog, setGoLog] = useGoLog(completionIdentity.ready ? completionIdentity.scope : null);
-  const customerBookings=useCustomerBookings(demoBookingRepository,goView.loaded && goView.view==="USER" && !adminAccess.checking && (!adminAccess.isOwner || ownerDemo.loaded));
+  const customerBookings=useCustomerBookings(demoBookingRepository,goView.loaded && !adminAccess.checking && (!adminAccess.isOwner || ownerDemo.loaded) && (goView.view==="USER" || goView.view==="ADMIN" && adminAccess.isOwner && !!demoBookingRepository && demoBookingRepository.ownerUserId===adminAccess.userId));
   const completionEntries=useMemo(()=>mergeCustomerBookingEntries(personalGoLog,customerBookings.entries,goView.view==="USER").filter(entry=>canReadBoardTask(entry)&&!isArchivedNote(entry)&&noteDocument(entry)?.destination!=="go"&&(!noteDocument(entry)||completionIdentity.ready&&!!completionIdentity.scope&&noteInScope(entry,completionIdentity.scope))),[personalGoLog,customerBookings.entries,goView.view,adminAccess.allowed,adminAccess.checking,completionIdentity.ready,completionIdentity.scope?.userId,completionIdentity.scope?.context]);
   const actionCompletion = useActionCompletion(completionEntries);
   const personalVisibilitySource=useRef({entries:completionEntries,personal:personalGoLog,candidates:actionCompletion.candidates});
@@ -14652,6 +14653,307 @@ function HomeScreenContent() {
         setUserRegion={setUserRegion}
       />);
 
+  const renderCalendarBookingSearch = () => (<BookingScreenBoundary resetKey={showBookingFromCal} onBack={()=>setShowBookingFromCal(false)}><BookingSearchOverlay
+          thumbSearch={goView.view === "USER"}
+          openCalendarOnConfirmation
+          key={!commercialInitialBusinessId && demoBookingRepository ? "demo_" + demoBookingRepository.ownerUserId : "real"}
+          visible={showBookingFromCal && !adminAccess.checking && (!demoInitialBusinessId || !!demoBookingRepository)
+            && (!centralDemoSelection || centralDemoSelection.ownerId === demoBookingRepository?.ownerUserId)}
+          initialDateISO={centralDemoSelection?.dateISO ?? bookingInitialDateISO ?? undefined}
+          initialDemoServiceId={centralDemoSelection?.serviceId}
+          initialDemoPartySize={centralDemoSelection?.partySize}
+          demoRepository={commercialInitialBusinessId ? undefined : demoBookingRepository}
+          initialBusinessId={centralDemoSelection?.businessId ?? commercialInitialBusinessId ?? demoInitialBusinessId}
+          onDemoGoToBooking={(dateISO, timeHHMM, entryId) => {
+            setCentralDemoSelection(undefined);
+            setShowBookingFromCal(false);
+            setBookingInitialDateISO(null);
+            setDemoCalendarFocus({ dateISO, timeHHMM, entryId, token: Date.now() });
+            setDemoCustomerCalendarSelected(true);
+            setCalQuickCreateOpen(false); setCalPanelOpen(false); closeMonthGrid();
+            setCalOpen(true);
+          }}
+          onClose={() => { setCentralDemoSelection(undefined); setShowBookingFromCal(false); setBookingInitialDateISO(null); setDemoInitialBusinessId(undefined); setCommercialInitialBusinessId(undefined); }}
+          onDismissAll={() => {
+            setCentralDemoSelection(undefined);
+            // Paso 1: cerrar el modal interior (BookingSearchOverlay) inmediatamente.
+            // Como usa animationType="none", se desmonta en el siguiente frame.
+            setShowBookingFromCal(false);
+            setBookingInitialDateISO(null);
+            // Paso 2: tras dejar un ciclo de runloop para que UIKit procese el
+            // cierre del modal interior, cerrar el modal exterior (calendario) y
+            // todos sus sub-estados. Hacer ambos cierres simultáneos en un Modal
+            // anidado rompe el stack de presentación de iOS y bloquea los toques.
+            setTimeout(() => {
+              setCalReservasOpen(false);
+              setCalPanelOpen(false);
+              setCalQuickCreateOpen(false);
+              setCalOpen(false);
+            }, 80);
+          }}
+          onProviderSelected={() => {}}
+          onHoldCreated={refreshHoldBookings}
+          onGoToBooking={(dateISO, timeHHMM, entryId) => {
+            setShowBookingFromCal(false);
+            setBookingInitialDateISO(null);
+            setDateISODraft(dateISO);setCalBgViewMonth(dateISO.slice(0,7));setCalOpen(true);
+            setCalScrollToDateTarget({ dateISO, timeHHMM, entryId, token: Date.now() });
+            setCalHighlightEntryId(entryId);
+          }}
+          canonicalCustomerBookings={goView.view === "USER"}
+          onBookingConfirmed={async (booking, biz, item, confirmedProfessionalName) => {
+            if (demoBookingRepository) { await customerBookings.refresh(); return; }
+            if (goView.view === "USER") {
+              // The repository is authoritative; do not persist separate client/provider GO cards.
+              if (!demoBookingRepository && !tutReservaRealizada) {
+                setTutReservaRealizada(true);
+                AsyncStorage.setItem("tutorial.reservaRealizada", "1").catch(() => {});
+              }
+              await customerBookings.refresh();
+              return;
+            }
+            console.log("[ON_BOOKING_CONFIRMED_ENTER]", {
+              timestamp: new Date().toISOString(),
+              bookingId: booking?.id,
+            });
+            if (!tutReservaRealizada) { setTutReservaRealizada(true); AsyncStorage.setItem("tutorial.reservaRealizada", "1").catch(() => {}); }
+            try {
+              const log = await readGoLog();
+              const startDate = new Date(booking.startDatetime);
+              const dateISO = startDate.toISOString().slice(0, 10);
+              const hh = String(startDate.getHours()).padStart(2, "0");
+              const mm = String(startDate.getMinutes()).padStart(2, "0");
+              const endDate = new Date(booking.endDatetime);
+              const endHH = String(endDate.getHours()).padStart(2, "0");
+              const endMM = String(endDate.getMinutes()).padStart(2, "0");
+              const dateLbl = startDate.toLocaleDateString("es-ES", { weekday: "short", day: "numeric", month: "short" });
+              const clientEntryId = `go_booking_cli_${booking.id}`;
+              const providerEntryId = `go_booking_prv_${booking.id}`;
+              // Defensive slotKey — use the one already on the booking or compute it
+              const _staffPart = booking.staffId ? booking.staffId.toLowerCase() : "any";
+              const _computedSlotKey = booking.slotKey ?? `${biz.id}|${_staffPart}|${dateISO}|${hh}:${mm}|${endHH}:${endMM}`;
+
+              // ── HARD CONFLICT GUARD (onBookingConfirmed) ─────────────────────────
+              // Secondary pre-write guard: prevents go_log_v1 / client card / provider card
+              // writes when a conflicting booking already exists in go_bookings_v1.
+              // NOTE: excludes booking.id itself — claimSlot() already wrote it here;
+              //       we only block if a DIFFERENT booking occupies the same slot.
+              {
+                const _rawBk  = await AsyncStorage.getItem("go_bookings_v1");
+                const _allBk: import("../data/booking").Booking[] = _rawBk ? JSON.parse(_rawBk) : [];
+                const _candStart = booking.startDatetime;
+                const _candEnd   = booking.endDatetime;
+                const _conflict = _allBk.find(b => {
+                  if (b.id         === booking.id)   return false; // skip the booking just created
+                  if (b.businessId !== biz.id)       return false; // 1. same business
+                  if (!["HOLD","CONFIRMED","BLOCKED","COMPLETED"].includes(b.status)) return false; // 2. active
+                  if (!b.startDatetime.startsWith(dateISO)) return false;                           // 3. same date
+                  // 4. staffId — skip only when BOTH sides are defined AND different
+                  if (
+                    booking.staffId !== undefined &&
+                    b.staffId       !== undefined &&
+                    b.staffId       !== booking.staffId
+                  ) return false;
+                  // 5. time overlap
+                  return _candStart < b.endDatetime && _candEnd > b.startDatetime;
+                });
+                if (_conflict) {
+                  console.warn("[HARD_CONFLICT_GUARD/onBookingConfirmed] BLOCKED — duplicate log entry suppressed", {
+                    candidate: {
+                      bookingId:  booking.id,
+                      businessId: biz.id,
+                      staffId:    booking.staffId ?? "(any)",
+                      date:       dateISO,
+                      startTime:  `${hh}:${mm}`,
+                      endTime:    `${endHH}:${endMM}`,
+                    },
+                    conflict: {
+                      id:        _conflict.id,
+                      businessId: _conflict.businessId,
+                      staffId:   _conflict.staffId ?? "(any)",
+                      date:      _conflict.startDatetime.slice(0, 10),
+                      startTime: _conflict.startDatetime.slice(11, 16),
+                      endTime:   _conflict.endDatetime.slice(11, 16),
+                      status:    _conflict.status,
+                    },
+                  });
+                  const { Alert } = await import("react-native");
+                  Alert.alert("Hora no disponible", "Esta hora ya está ocupada.");
+                  return;
+                }
+                console.log("[HARD_CONFLICT_GUARD/onBookingConfirmed] CLEAR — no duplicate, proceeding to write cards");
+              }
+
+              console.log("[BOOKING_BEFORE_TRANSFORM]", {
+                sourceFile:     "index.tsx",
+                functionName:   "onBookingConfirmed",
+                bookingId:      booking.id,
+                staffId:        booking.staffId   ?? undefined,
+                slotKey:        booking.slotKey   ?? undefined,
+                date:           dateISO,
+                time:           `${hh}:${mm}`,
+              });
+
+              const clientEntry: import("../components/AgendaOperativa").GoEntry = {
+                id: clientEntryId,
+                intentKey: "reserva",
+                intentLabel: t('biz_booking_intent_label'),
+                color: biz.bookingColor,
+                place: biz.location || biz.name,
+                date: dateLbl,
+                dateISO,
+                time: `${hh}:${mm}`,
+                duration: `${item.durationMinutes}min`,
+                contactName: biz.name,
+                phone: biz.phone || "",
+                whatsapp: biz.whatsapp || "",
+                estado: "aceptado",
+                notes: item.title,
+                type: "GO_BOOKING",
+                kind: "received",
+                bookingStatus: "confirmada",
+                reservationId: booking.id,
+                // Booking-critical fields — required for slot conflict detection
+                staffId:    booking.staffId,
+                slotKey:    _computedSlotKey,
+                businessId: biz.id,
+                serviceId:  item.id,
+                startTime:  `${hh}:${mm}`,
+                endTime:    `${endHH}:${endMM}`,
+                ...(confirmedProfessionalName ? { professionalName: confirmedProfessionalName } : {}),
+              };
+
+              const providerEntry: import("../components/AgendaOperativa").GoEntry = {
+                id: providerEntryId,
+                intentKey: "reserva",
+                intentLabel: t('biz_booking_intent_label'),
+                color: biz.bookingColor,
+                place: biz.location || biz.name,
+                date: dateLbl,
+                dateISO,
+                time: `${hh}:${mm}`,
+                duration: `${item.durationMinutes}min`,
+                contactName: "Cliente GO",
+                phone: "",
+                estado: "aceptado",
+                notes: item.title,
+                type: "GO_BOOKING",
+                kind: "sent",
+                bookingStatus: "confirmada",
+                reservationId: booking.id,
+                // Booking-critical fields — required for slot conflict detection
+                staffId:    booking.staffId,
+                slotKey:    _computedSlotKey,
+                businessId: biz.id,
+                serviceId:  item.id,
+                startTime:  `${hh}:${mm}`,
+                endTime:    `${endHH}:${endMM}`,
+                ...(confirmedProfessionalName ? { professionalName: confirmedProfessionalName } : {}),
+              };
+
+              console.log("[BOOKING_AFTER_TRANSFORM]", {
+                sourceFile:       "index.tsx",
+                functionName:     "onBookingConfirmed",
+                bookingId:        booking.id,
+                clientEntryId,
+                providerEntryId,
+                clientStaffId:    (clientEntry as any).staffId   ?? undefined,
+                clientSlotKey:    (clientEntry as any).slotKey   ?? undefined,
+                providerStaffId:  (providerEntry as any).staffId ?? undefined,
+                providerSlotKey:  (providerEntry as any).slotKey ?? undefined,
+                date:             dateISO,
+                time:             `${hh}:${mm}`,
+              });
+              if (!(clientEntry as any).staffId || !(clientEntry as any).slotKey) {
+                console.warn("[MISSING_STAFF_OR_SLOT]", {
+                  sourceFile:         "index.tsx",
+                  functionName:       "onBookingConfirmed → clientEntry",
+                  bookingId:          booking.id,
+                  entryId:            clientEntryId,
+                  staffId:            (clientEntry as any).staffId  ?? undefined,
+                  professionalId:     (clientEntry as any).professionalId ?? undefined,
+                  slotKey:            (clientEntry as any).slotKey  ?? undefined,
+                  bookingHadStaffId:  !!(booking as any).staffId,
+                  bookingHadSlotKey:  !!(booking as any).slotKey,
+                  date:               dateISO,
+                  time:               `${hh}:${mm}`,
+                });
+              }
+
+              // ── WRITE-LEVEL DEDUPE ─────────────────────────────────────────────
+              // Slot fingerprint: businessId|staffId|dateISO|startTime|endTime
+              // Before inserting the canonical client+provider pair, evict any existing
+              // entries for the same slot (covers both same-id updates and different-id
+              // duplicates produced by a race or a stale onBookingConfirmed call).
+              const _slotFp = `${biz.id}|${booking.staffId ?? "any"}|${dateISO}|${hh}:${mm}|${endHH}:${endMM}`;
+              const _logBeforeInsert = log.filter((e: any) => {
+                const isBkType = e.type === "GO_BOOKING" || e.type === "GO_RESERVA";
+                if (!isBkType) return true;
+                const fp = `${e.businessId ?? ""}|${e.staffId ?? "any"}|${e.dateISO ?? ""}|${e.time ?? ""}|${e.endTime ?? ""}`;
+                if (fp === _slotFp) {
+                  console.log("[WRITE_DEDUPE] evicting existing slot entry before insert", { id: e.id, fp });
+                  return false;
+                }
+                return true;
+              });
+              // Add the canonical client + provider cards (never duplicates)
+              _logBeforeInsert.push(clientEntry, providerEntry);
+              const _finalLog = _logBeforeInsert;
+              console.log("[BOOKING_CARD_BUILD]", {
+                sourceFile:     "index.tsx",
+                functionName:   "onBookingConfirmed",
+                bookingId:      booking.id,
+                clientEntryId,
+                providerEntryId,
+                slotFp:         _slotFp,
+                totalEntries:   _finalLog.length,
+              });
+              const _bk = booking as any;
+              console.log("[WRITE_GO_LOG_SOURCE]", {
+                sourceFile:     "index.tsx",
+                functionName:   "onBookingConfirmed (BookingSearchOverlay)",
+                bookingId:      booking.id,
+                businessId:     biz?.id,
+                staffId:        _bk.staffId        ?? undefined,
+                professionalId: _bk.staffId        ?? undefined,
+                serviceId:      item?.id            ?? undefined,
+                date:           dateISO,
+                startTime:      `${hh}:${mm}`,
+                endTime:        undefined,
+                slotKey:        _bk.slotKey        ?? undefined,
+                status:         booking.status,
+                clientEntryId,
+                providerEntryId,
+              });
+              if (!_bk.staffId || !_bk.slotKey) {
+                console.warn("[BOOKING_CARD_MISSING_FIELDS]", {
+                  sourceFile:     "index.tsx",
+                  functionName:   "onBookingConfirmed (BookingSearchOverlay)",
+                  bookingId:      booking.id,
+                  businessId:     biz?.id,
+                  staffId:        _bk.staffId     ?? undefined,
+                  professionalId: _bk.staffId     ?? undefined,
+                  serviceId:      item?.id         ?? undefined,
+                  date:           dateISO,
+                  startTime:      `${hh}:${mm}`,
+                  endTime:        undefined,
+                  slotKey:        _bk.slotKey     ?? undefined,
+                  status:         booking.status,
+                  missingStaffId: !_bk.staffId,
+                  missingSlotKey: !_bk.slotKey,
+                });
+              }
+              await commitGoLogSnapshot(log, _finalLog);
+              await saveBooking({ ...booking, goEntryId: clientEntryId });
+            } catch (err) {
+              console.error("[ASYNC_STORAGE_WRITE] index.tsx onBookingConfirmed CATCH:", err);
+            }
+            console.log("[ON_BOOKING_CONFIRMED_EXIT]", {
+              timestamp: new Date().toISOString(),
+              bookingId: booking?.id,
+            });
+          }}
+        /></BookingScreenBoundary>);
   return (
     <GoNavigationHand.Provider value={handedness}>
     <GoFloatingPreferenceScope.Provider value={completionIdentity.scope ? JSON.stringify(completionIdentity.scope) : null}>
@@ -18164,7 +18466,7 @@ function HomeScreenContent() {
                 onPress: () => {
                   Haptics.selectionAsync();
                   setOtrosOpen(false);
-                  setCalOpen(true);
+                  openCal();
                 },
               },
               // ─── CONTACTOS (67.5°) — entre VIAJE y FIESTA ────────────────
@@ -20533,7 +20835,7 @@ function HomeScreenContent() {
             {/* AgendaBoard shares the existing view/settings header with month navigation. */}
             <View testID="calendar-agenda-viewport" style={{ flex: 1 }}>
             {demoCustomerCalendarSelected ? (demoBookingRepository
-              ? <View style={{ flex: 1 }}><DemoCustomerCalendar toolsControl={renderCalendarToolsToggle()} viewMode={calBgViewMode} onViewModeChange={changeCalendarView} showHours={calBgShowHours} density={calBgDensity} calSizeKey={calSize} calDayNightMode={calBgDayNightMode} dragEnabled={calOpen && !monthGridOpen && !calReservasOpen && !showBookingFromCal} dragOverlayRef={calendarDragOverlay} onGoToLanding={goDirectlyToLanding} renderMessageScreen={renderEntryMessageScreen} scrollToTodayToken={calScrollToTodayToken} onOpenMessage={(entry, back) => openEntryMessage(entry, back, true)} onResolveEntry={resolveEntry} canResolveEntry={canResolveEntry} handedness={handedness} repository={demoBookingRepository} entries={customerBookings.entries} onProposeChange={entry=>openBookingProposal(entry)} onDropBooking={(entry,destination)=>dropBookingProposal(entry,destination,"customer")} onAcceptProposal={acceptProposal} onRejectProposal={rejectProposal} focus={demoCalendarFocus} onPersonal={() => setDemoCustomerCalendarSelected(false)} /></View>
+              ? <View style={{ flex: 1 }}><DemoCustomerCalendar toolsControl={renderCalendarToolsToggle()} viewMode={calBgViewMode} onViewModeChange={changeCalendarView} showHours={calBgShowHours} density={calBgDensity} calSizeKey={calSize} calDayNightMode={calBgDayNightMode} dragEnabled={calOpen && !monthGridOpen && !calReservasOpen && !showBookingFromCal} dragOverlayRef={calendarDragOverlay} onGoToLanding={goDirectlyToLanding} renderMessageScreen={renderEntryMessageScreen} scrollToTodayToken={calScrollToTodayToken} onOpenMessage={(entry, back) => openEntryMessage(entry, back, true)} onResolveEntry={resolveEntry} canResolveEntry={canResolveEntry} handedness={handedness} repository={demoBookingRepository} onProposeChange={entry=>openBookingProposal(entry)} onDropBooking={(entry,destination)=>dropBookingProposal(entry,destination,"customer")} onAcceptProposal={acceptProposal} onRejectProposal={rejectProposal} focus={demoCalendarFocus} onPersonal={() => setDemoCustomerCalendarSelected(false)} /></View>
               : <Text style={{color:"#ffffff",padding:16}}>Verificando autorización del propietario…</Text>) : (<AgendaBoard
                 searchable={!(spaceCalendarOriginRef.current && spaceCalendarScope === 'spaces')}
                 dragEnabled={calOpen && !monthGridOpen && !calReservasOpen && !showBookingFromCal}
@@ -21500,7 +21802,7 @@ function HomeScreenContent() {
           {/* 📅 RESERVAS — overlay completo dentro del Modal del calendario */}
           {calReservasOpen && (
             <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}>
-              <GoReservasConfigScreen onOpenMessage={openEntryMessage} onResolveEntry={resolveEntry} canResolveEntry={canResolveEntry}
+              <BookingScreenBoundary resetKey={calReservasOpen} onBack={()=>setCalReservasOpen(false)}><GoReservasConfigScreen onOpenMessage={openEntryMessage} onResolveEntry={resolveEntry} canResolveEntry={canResolveEntry}
                 onClose={() => setCalReservasOpen(false)}
                 onDropBooking={(entry,destination)=>dropBookingProposal(entry,destination,"business")}
                 onOpenGo={openAi}
@@ -21518,316 +21820,18 @@ function HomeScreenContent() {
                 onGoToLanding={() => { setCalReservasOpen(false); setCalOpen(false); }}
                 navigateToDayISO={reservasNavDay}
                 onNavigateDayConsumed={() => setReservasNavDay(null)}
-              />
+              /></BookingScreenBoundary>
             </View>
           )}
 
+          {calOpen && renderCalendarBookingSearch()}
           {calOpen && renderUnifiedNoteEditor()}
           <GoBoardsPanel visible={boardsOpen && calOpen} onClose={() => setBoardsOpen(false)} manager={goBoards} fontScale={uiScaleFactor} handedness={handedness} />
         </View>
       </GoScreenHost>
       </Modal>
       {/* Same booking flow, accessible directly from Landing and from Calendar. */}
-      <BookingSearchOverlay
-          thumbSearch={goView.view === "USER"}
-          key={!commercialInitialBusinessId && demoBookingRepository ? "demo_" + demoBookingRepository.ownerUserId : "real"}
-          visible={showBookingFromCal && !adminAccess.checking && (!demoInitialBusinessId || !!demoBookingRepository)
-            && (!centralDemoSelection || centralDemoSelection.ownerId === demoBookingRepository?.ownerUserId)}
-          initialDateISO={centralDemoSelection?.dateISO ?? bookingInitialDateISO ?? undefined}
-          initialDemoServiceId={centralDemoSelection?.serviceId}
-          initialDemoPartySize={centralDemoSelection?.partySize}
-          demoRepository={commercialInitialBusinessId ? undefined : demoBookingRepository}
-          initialBusinessId={centralDemoSelection?.businessId ?? commercialInitialBusinessId ?? demoInitialBusinessId}
-          onDemoGoToBooking={(dateISO, timeHHMM, entryId) => {
-            setCentralDemoSelection(undefined);
-            setShowBookingFromCal(false);
-            setBookingInitialDateISO(null);
-            setDemoCalendarFocus({ dateISO, timeHHMM, entryId, token: Date.now() });
-            setDemoCustomerCalendarSelected(true);
-            setCalQuickCreateOpen(false); setCalPanelOpen(false); closeMonthGrid();
-            setCalOpen(true);
-          }}
-          onClose={() => { setCentralDemoSelection(undefined); setShowBookingFromCal(false); setBookingInitialDateISO(null); setDemoInitialBusinessId(undefined); setCommercialInitialBusinessId(undefined); }}
-          onDismissAll={() => {
-            setCentralDemoSelection(undefined);
-            // Paso 1: cerrar el modal interior (BookingSearchOverlay) inmediatamente.
-            // Como usa animationType="none", se desmonta en el siguiente frame.
-            setShowBookingFromCal(false);
-            setBookingInitialDateISO(null);
-            // Paso 2: tras dejar un ciclo de runloop para que UIKit procese el
-            // cierre del modal interior, cerrar el modal exterior (calendario) y
-            // todos sus sub-estados. Hacer ambos cierres simultáneos en un Modal
-            // anidado rompe el stack de presentación de iOS y bloquea los toques.
-            setTimeout(() => {
-              setCalReservasOpen(false);
-              setCalPanelOpen(false);
-              setCalQuickCreateOpen(false);
-              setCalOpen(false);
-            }, 80);
-          }}
-          onProviderSelected={() => {}}
-          onHoldCreated={refreshHoldBookings}
-          onGoToBooking={(dateISO, timeHHMM, entryId) => {
-            setShowBookingFromCal(false);
-            setBookingInitialDateISO(null);
-            setDateISODraft(dateISO);setCalBgViewMonth(dateISO.slice(0,7));setCalOpen(true);
-            setCalScrollToDateTarget({ dateISO, timeHHMM, entryId, token: Date.now() });
-            setCalHighlightEntryId(entryId);
-          }}
-          canonicalCustomerBookings={goView.view === "USER"}
-          onBookingConfirmed={async (booking, biz, item, confirmedProfessionalName) => {
-            if (goView.view === "USER") {
-              // The repository is authoritative; do not persist separate client/provider GO cards.
-              if (!demoBookingRepository && !tutReservaRealizada) {
-                setTutReservaRealizada(true);
-                AsyncStorage.setItem("tutorial.reservaRealizada", "1").catch(() => {});
-              }
-              await customerBookings.refresh();
-              return;
-            }
-            if (demoBookingRepository) return; // DEMO never writes tutorial, personal agenda or live booking keys.
-            console.log("[ON_BOOKING_CONFIRMED_ENTER]", {
-              timestamp: new Date().toISOString(),
-              bookingId: booking?.id,
-            });
-            if (!tutReservaRealizada) { setTutReservaRealizada(true); AsyncStorage.setItem("tutorial.reservaRealizada", "1").catch(() => {}); }
-            try {
-              const log = await readGoLog();
-              const startDate = new Date(booking.startDatetime);
-              const dateISO = startDate.toISOString().slice(0, 10);
-              const hh = String(startDate.getHours()).padStart(2, "0");
-              const mm = String(startDate.getMinutes()).padStart(2, "0");
-              const endDate = new Date(booking.endDatetime);
-              const endHH = String(endDate.getHours()).padStart(2, "0");
-              const endMM = String(endDate.getMinutes()).padStart(2, "0");
-              const dateLbl = startDate.toLocaleDateString("es-ES", { weekday: "short", day: "numeric", month: "short" });
-              const clientEntryId = `go_booking_cli_${booking.id}`;
-              const providerEntryId = `go_booking_prv_${booking.id}`;
-              // Defensive slotKey — use the one already on the booking or compute it
-              const _staffPart = booking.staffId ? booking.staffId.toLowerCase() : "any";
-              const _computedSlotKey = booking.slotKey ?? `${biz.id}|${_staffPart}|${dateISO}|${hh}:${mm}|${endHH}:${endMM}`;
-
-              // ── HARD CONFLICT GUARD (onBookingConfirmed) ─────────────────────────
-              // Secondary pre-write guard: prevents go_log_v1 / client card / provider card
-              // writes when a conflicting booking already exists in go_bookings_v1.
-              // NOTE: excludes booking.id itself — claimSlot() already wrote it here;
-              //       we only block if a DIFFERENT booking occupies the same slot.
-              {
-                const _rawBk  = await AsyncStorage.getItem("go_bookings_v1");
-                const _allBk: import("../data/booking").Booking[] = _rawBk ? JSON.parse(_rawBk) : [];
-                const _candStart = booking.startDatetime;
-                const _candEnd   = booking.endDatetime;
-                const _conflict = _allBk.find(b => {
-                  if (b.id         === booking.id)   return false; // skip the booking just created
-                  if (b.businessId !== biz.id)       return false; // 1. same business
-                  if (!["HOLD","CONFIRMED","BLOCKED","COMPLETED"].includes(b.status)) return false; // 2. active
-                  if (!b.startDatetime.startsWith(dateISO)) return false;                           // 3. same date
-                  // 4. staffId — skip only when BOTH sides are defined AND different
-                  if (
-                    booking.staffId !== undefined &&
-                    b.staffId       !== undefined &&
-                    b.staffId       !== booking.staffId
-                  ) return false;
-                  // 5. time overlap
-                  return _candStart < b.endDatetime && _candEnd > b.startDatetime;
-                });
-                if (_conflict) {
-                  console.warn("[HARD_CONFLICT_GUARD/onBookingConfirmed] BLOCKED — duplicate log entry suppressed", {
-                    candidate: {
-                      bookingId:  booking.id,
-                      businessId: biz.id,
-                      staffId:    booking.staffId ?? "(any)",
-                      date:       dateISO,
-                      startTime:  `${hh}:${mm}`,
-                      endTime:    `${endHH}:${endMM}`,
-                    },
-                    conflict: {
-                      id:        _conflict.id,
-                      businessId: _conflict.businessId,
-                      staffId:   _conflict.staffId ?? "(any)",
-                      date:      _conflict.startDatetime.slice(0, 10),
-                      startTime: _conflict.startDatetime.slice(11, 16),
-                      endTime:   _conflict.endDatetime.slice(11, 16),
-                      status:    _conflict.status,
-                    },
-                  });
-                  const { Alert } = await import("react-native");
-                  Alert.alert("Hora no disponible", "Esta hora ya está ocupada.");
-                  return;
-                }
-                console.log("[HARD_CONFLICT_GUARD/onBookingConfirmed] CLEAR — no duplicate, proceeding to write cards");
-              }
-
-              console.log("[BOOKING_BEFORE_TRANSFORM]", {
-                sourceFile:     "index.tsx",
-                functionName:   "onBookingConfirmed",
-                bookingId:      booking.id,
-                staffId:        booking.staffId   ?? undefined,
-                slotKey:        booking.slotKey   ?? undefined,
-                date:           dateISO,
-                time:           `${hh}:${mm}`,
-              });
-
-              const clientEntry: import("../components/AgendaOperativa").GoEntry = {
-                id: clientEntryId,
-                intentKey: "reserva",
-                intentLabel: t('biz_booking_intent_label'),
-                color: biz.bookingColor,
-                place: biz.location || biz.name,
-                date: dateLbl,
-                dateISO,
-                time: `${hh}:${mm}`,
-                duration: `${item.durationMinutes}min`,
-                contactName: biz.name,
-                phone: biz.phone || "",
-                whatsapp: biz.whatsapp || "",
-                estado: "aceptado",
-                notes: item.title,
-                type: "GO_BOOKING",
-                kind: "received",
-                bookingStatus: "confirmada",
-                reservationId: booking.id,
-                // Booking-critical fields — required for slot conflict detection
-                staffId:    booking.staffId,
-                slotKey:    _computedSlotKey,
-                businessId: biz.id,
-                serviceId:  item.id,
-                startTime:  `${hh}:${mm}`,
-                endTime:    `${endHH}:${endMM}`,
-                ...(confirmedProfessionalName ? { professionalName: confirmedProfessionalName } : {}),
-              };
-
-              const providerEntry: import("../components/AgendaOperativa").GoEntry = {
-                id: providerEntryId,
-                intentKey: "reserva",
-                intentLabel: t('biz_booking_intent_label'),
-                color: biz.bookingColor,
-                place: biz.location || biz.name,
-                date: dateLbl,
-                dateISO,
-                time: `${hh}:${mm}`,
-                duration: `${item.durationMinutes}min`,
-                contactName: "Cliente GO",
-                phone: "",
-                estado: "aceptado",
-                notes: item.title,
-                type: "GO_BOOKING",
-                kind: "sent",
-                bookingStatus: "confirmada",
-                reservationId: booking.id,
-                // Booking-critical fields — required for slot conflict detection
-                staffId:    booking.staffId,
-                slotKey:    _computedSlotKey,
-                businessId: biz.id,
-                serviceId:  item.id,
-                startTime:  `${hh}:${mm}`,
-                endTime:    `${endHH}:${endMM}`,
-                ...(confirmedProfessionalName ? { professionalName: confirmedProfessionalName } : {}),
-              };
-
-              console.log("[BOOKING_AFTER_TRANSFORM]", {
-                sourceFile:       "index.tsx",
-                functionName:     "onBookingConfirmed",
-                bookingId:        booking.id,
-                clientEntryId,
-                providerEntryId,
-                clientStaffId:    (clientEntry as any).staffId   ?? undefined,
-                clientSlotKey:    (clientEntry as any).slotKey   ?? undefined,
-                providerStaffId:  (providerEntry as any).staffId ?? undefined,
-                providerSlotKey:  (providerEntry as any).slotKey ?? undefined,
-                date:             dateISO,
-                time:             `${hh}:${mm}`,
-              });
-              if (!(clientEntry as any).staffId || !(clientEntry as any).slotKey) {
-                console.warn("[MISSING_STAFF_OR_SLOT]", {
-                  sourceFile:         "index.tsx",
-                  functionName:       "onBookingConfirmed → clientEntry",
-                  bookingId:          booking.id,
-                  entryId:            clientEntryId,
-                  staffId:            (clientEntry as any).staffId  ?? undefined,
-                  professionalId:     (clientEntry as any).professionalId ?? undefined,
-                  slotKey:            (clientEntry as any).slotKey  ?? undefined,
-                  bookingHadStaffId:  !!(booking as any).staffId,
-                  bookingHadSlotKey:  !!(booking as any).slotKey,
-                  date:               dateISO,
-                  time:               `${hh}:${mm}`,
-                });
-              }
-
-              // ── WRITE-LEVEL DEDUPE ─────────────────────────────────────────────
-              // Slot fingerprint: businessId|staffId|dateISO|startTime|endTime
-              // Before inserting the canonical client+provider pair, evict any existing
-              // entries for the same slot (covers both same-id updates and different-id
-              // duplicates produced by a race or a stale onBookingConfirmed call).
-              const _slotFp = `${biz.id}|${booking.staffId ?? "any"}|${dateISO}|${hh}:${mm}|${endHH}:${endMM}`;
-              const _logBeforeInsert = log.filter((e: any) => {
-                const isBkType = e.type === "GO_BOOKING" || e.type === "GO_RESERVA";
-                if (!isBkType) return true;
-                const fp = `${e.businessId ?? ""}|${e.staffId ?? "any"}|${e.dateISO ?? ""}|${e.time ?? ""}|${e.endTime ?? ""}`;
-                if (fp === _slotFp) {
-                  console.log("[WRITE_DEDUPE] evicting existing slot entry before insert", { id: e.id, fp });
-                  return false;
-                }
-                return true;
-              });
-              // Add the canonical client + provider cards (never duplicates)
-              _logBeforeInsert.push(clientEntry, providerEntry);
-              const _finalLog = _logBeforeInsert;
-              console.log("[BOOKING_CARD_BUILD]", {
-                sourceFile:     "index.tsx",
-                functionName:   "onBookingConfirmed",
-                bookingId:      booking.id,
-                clientEntryId,
-                providerEntryId,
-                slotFp:         _slotFp,
-                totalEntries:   _finalLog.length,
-              });
-              const _bk = booking as any;
-              console.log("[WRITE_GO_LOG_SOURCE]", {
-                sourceFile:     "index.tsx",
-                functionName:   "onBookingConfirmed (BookingSearchOverlay)",
-                bookingId:      booking.id,
-                businessId:     biz?.id,
-                staffId:        _bk.staffId        ?? undefined,
-                professionalId: _bk.staffId        ?? undefined,
-                serviceId:      item?.id            ?? undefined,
-                date:           dateISO,
-                startTime:      `${hh}:${mm}`,
-                endTime:        undefined,
-                slotKey:        _bk.slotKey        ?? undefined,
-                status:         booking.status,
-                clientEntryId,
-                providerEntryId,
-              });
-              if (!_bk.staffId || !_bk.slotKey) {
-                console.warn("[BOOKING_CARD_MISSING_FIELDS]", {
-                  sourceFile:     "index.tsx",
-                  functionName:   "onBookingConfirmed (BookingSearchOverlay)",
-                  bookingId:      booking.id,
-                  businessId:     biz?.id,
-                  staffId:        _bk.staffId     ?? undefined,
-                  professionalId: _bk.staffId     ?? undefined,
-                  serviceId:      item?.id         ?? undefined,
-                  date:           dateISO,
-                  startTime:      `${hh}:${mm}`,
-                  endTime:        undefined,
-                  slotKey:        _bk.slotKey     ?? undefined,
-                  status:         booking.status,
-                  missingStaffId: !_bk.staffId,
-                  missingSlotKey: !_bk.slotKey,
-                });
-              }
-              await commitGoLogSnapshot(log, _finalLog);
-              await saveBooking({ ...booking, goEntryId: clientEntryId });
-            } catch (err) {
-              console.error("[ASYNC_STORAGE_WRITE] index.tsx onBookingConfirmed CATCH:", err);
-            }
-            console.log("[ON_BOOKING_CONFIRMED_EXIT]", {
-              timestamp: new Date().toISOString(),
-              bookingId: booking?.id,
-            });
-          }}
-        />
+      {!calOpen && renderCalendarBookingSearch()}
 
 
 
