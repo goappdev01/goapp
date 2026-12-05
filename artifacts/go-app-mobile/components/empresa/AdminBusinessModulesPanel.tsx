@@ -31,8 +31,9 @@ const progressLabel = (assessment: AdminModuleAssessment, official: boolean, en:
   ? en ? "To assess" : "Por evaluar"
   : `${assessment.percent}% · ${assessment.basis === "verified" ? en ? "Verified" : "Verificado" : en ? "Estimated" : "Estimado"}`;
 
-export function AdminBusinessModulesPanel({ modules, onInfo, onOpen, canOpen, onBackChange }: {
+export function AdminBusinessModulesPanel({ modules, onInfo, onOpen, canOpen, onBackChange, leadingModule }: {
   modules: readonly ModuloEmpresaDef[];
+  leadingModule?: React.ReactNode;
   onInfo: (module: { title: string; desc: string; scrollable?: boolean }) => void;
   onOpen: (moduleKey: string) => void | Promise<boolean>;
   canOpen: (moduleKey: string) => boolean;
@@ -127,6 +128,7 @@ export function AdminBusinessModulesPanel({ modules, onInfo, onOpen, canOpen, on
     </View>
     {!!error && <Text accessibilityRole="alert" style={{ color: "#FFB8BE", fontSize: 14 }}>{error}</Text>}
     {!officialReady && !loading && <Text style={{ color: "#FFD38A", fontSize: 13 }}>{en ? "Official progress unavailable · read only" : "Sin lectura oficial · solo consulta"}</Text>}
+    {leadingModule}
     {ordered.map(({ module, assessment }) => <AdminModuleCard key={module.key} module={module} assessment={assessment} official={officialReady}
       en={en} canOpen={canOpen(module.key)} onOpen={() => onOpen(module.key)} onDetails={() => setDetailsKey(module.key)} />)}
   </ScrollView>;

@@ -5,7 +5,7 @@ const require=createRequire(import.meta.url),h=require('./helpers/react-lifecycl
 const {React,createRoot,document,evaluate}=h;
 const row=(key,percent=null)=>({module_key:key,assessment:{...contract.initialAdminModuleAssessment(key),percent,basis:percent===null?'pending':'estimated'},revision:0,updated_at:'2026-11-28T18:00:00Z',updated_by:null});
 const walk=n=>[n,...(n.childNodes??[]).flatMap(walk)];
-async function fixture({allowed=true,owner=true,request,lang='es',canOpen=k=>k==='the_go',onOpen}={}){
+async function fixture({allowed=true,owner=true,request,lang='es',canOpen=k=>k==='the_go',onOpen,leadingModule}={}){
  let identity={allowed,userId:'11111111-1111-4111-8111-111111111111',level:owner?'owner':'technical',permissions:['admin.access'],checking:false,unavailable:false},calls=[],opened=[],infos=[],dismissed=0,back=null;
  const native=name=>({children,...props})=>React.createElement('div',{ref:node=>{if(node)node.nativeProps={...props,name,style:typeof props.style==='function'?Object.assign({},...props.style({pressed:false}).filter(Boolean)):props.style};}},typeof children==='function'?children({pressed:false}):children);
  const rn=Object.fromEntries(['View','Text','ScrollView','TouchableOpacity','TextInput','ActivityIndicator','Pressable'].map(name=>[name,native(name)]));rn.Keyboard={dismiss:()=>dismissed++};rn.StyleSheet={create:x=>x};rn.Alert={alert(){}};
@@ -20,7 +20,7 @@ async function fixture({allowed=true,owner=true,request,lang='es',canOpen=k=>k==
  const {AdminBusinessModulesPanel}=evaluate('components/empresa/AdminBusinessModulesPanel.tsx',imports);
  const container=document.createElement('div'),root=createRoot(container);
  const onBackChange=value=>{back=value;};
- const render=()=>root.render(React.createElement(AdminBusinessModulesPanel,{modules:contract.ADMIN_BUSINESS_MODULES,onInfo:v=>infos.push(v),onOpen:k=>{opened.push(k);return onOpen?.(k);},canOpen,onBackChange}));
+ const render=()=>root.render(React.createElement(AdminBusinessModulesPanel,{modules:contract.ADMIN_BUSINESS_MODULES,onInfo:v=>infos.push(v),onOpen:k=>{opened.push(k);return onOpen?.(k);},canOpen,onBackChange,leadingModule}));
  await React.act(async()=>render());
  const all=()=>walk(container).filter(node=>node.nativeProps),byId=id=>all().find(node=>node.nativeProps.testID===id),button=(label,within=container)=>walk(within).find(node=>node.nativeProps?.name==='TouchableOpacity'&&node.textContent===label);
  const press=async node=>{assert.ok(node);assert.ok(!node.nativeProps.disabled);await React.act(async()=>node.nativeProps.onPress());};
@@ -132,4 +132,16 @@ test('GO Compras appears once with real pending progress and duplicate-safe imme
   await f.press(f.byId('admin-module-details-compras'));assert.equal(f.byId('admin-module-evaluate').nativeProps.disabled,true,'no official row means no attempt to create progress metadata');
   assert.ok(f.calls.every(args=>!args[2]),'opening and reading the unassessed module makes no progress writes');
  }finally{finish?.(true);await f.close();}
+});
+
+
+test('the existing GO Espacios card scrolls below criteria with the other modules and disappears in secondary pages',async()=>{
+ const f=await fixture({leadingModule:React.createElement('button',{'data-spaces':'true'},'GO Espacios')});
+ try{
+  const list=f.byId('admin-business-modules'),card=walk(list).find(n=>n.attributes?.['data-spaces']==='true');
+  assert.ok(card);assert.equal(card.parentNode,list);assert.equal(walk(f.container).filter(n=>n.attributes?.['data-spaces']==='true').length,1);
+  assert.ok(Array.from(list.childNodes).indexOf(card)>Array.from(list.childNodes).indexOf(f.byId('admin-module-state-legend')));
+  await f.press(f.byId('admin-module-details-compras'));assert.equal(walk(f.container).find(n=>n.attributes?.['data-spaces']==='true'),undefined);
+  await f.back();assert.ok(walk(f.byId('admin-business-modules')).find(n=>n.attributes?.['data-spaces']==='true'));
+ }finally{await f.close();}
 });

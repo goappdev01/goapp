@@ -14,6 +14,7 @@ function screen({allowed=true,adminView=true,owner=true,lang='es'}={}){
  const native=Object.fromEntries(['SafeAreaView','ScrollView','Text','TouchableOpacity','View'].map(n=>[n,n]));native.Dimensions={get:()=>({width:390,height:844})};native.StyleSheet={create:s=>s};
  const modules={"@/components/ui/GoCloseButton":{GoCloseButton:"GoCloseButton"},"@/components/ui/GoNavigationRail":{GoNavigationRail:"GoNavigationRail"},react:{...react,default:react},'react-native':native,'@/components/debug/OwnerContextIndicator':{OwnerContextModal:'Modal'},'@expo/vector-icons':{Feather:'Icon'},'expo-web-browser':{openBrowserAsync:async()=>({type:'dismiss'})},'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:47,bottom:34})},'expo-status-bar':{StatusBar:'StatusBar'},'@/contexts/LanguageContext':{useLanguage:()=>({lang:'es'})},'@/contexts/GoAdminAccessContext':{useAdminAccess:()=>({allowed,userId:'SYNTHETIC',isOwner:owner})},'@/contexts/GoViewContext':{useGoView:()=>({isAdminView:adminView,isOwner:owner})}};
  modules['@/components/ui/GoScreenModal']={GoScreenHost:'GoScreenHost'};
+ modules['@/components/ui/GoPressable']={GoPressable:'GoPressable'};
  modules['@/hooks/useGoNoteKeyboard']={useGoNoteKeyboard:()=>({visible:false,isActive:()=>false,dismiss:async()=>{}})};
  modules['@workspace/api-zod']=moduleContract;
  const c={exports:{},console,require:k=>{if(k in modules)return modules[k];if(k.startsWith('./')||k==='../DraggableFAB')return new Proxy({},{get:(_,name)=>String(name)});throw Error('Unexpected import '+k);}};
@@ -136,4 +137,13 @@ test('Soporte appears once in the ADMIN business catalogue with the existing car
   h.button(lang==='en'?'Close':'Cerrar').props.onPress();modal=h.all().find(n=>n.type==='Modal'&&n.props.transparent===true);assert.equal(modal.props.visible,false);
  }
  assert.equal(screen({allowed:false}).render(),null);assert.equal(screen({adminView:false}).render(),null);
+});
+
+
+test('GO Espacios is passed into the shared scroll list instead of occupying a fixed panel above it',()=>{
+ const h=screen();h.button('Módulos empresariales').props.onPress();
+ const nodes=h.all(),panel=nodes.find(n=>n.type==='AdminBusinessModulesPanel');
+ assert.ok(panel);assert.equal(nodes.filter(n=>n.props.testID==='admin-go-espacios-card').length,0);
+ const card=panel.props.leadingModule;assert.equal(card.type,'GoPressable');assert.equal(card.props.testID,'admin-go-espacios-card');
+ assert.equal(card.props.accessibilityLabel,'Abrir GO Espacios DEMO ADMIN');assert.equal(typeof card.props.onPress,'function');
 });
