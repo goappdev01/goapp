@@ -83,7 +83,7 @@ test('ACCIONES uses one measured scroller and retains the original decision cont
  for(const width of [284,339,354,394])for(const fontScale of [1,1.3,2]){
   const props=new Map();const View=p=>{if(p.testID)props.set(p.testID,p);return React.createElement('div',{},p.children);};
   const native={...rn,View,ScrollView:View,TouchableOpacity:View,PixelRatio:{getFontScale:()=>fontScale},Modal:()=>null};
-  const ui=evaluate('components/landing/LandingActionCompletion.tsx',{'react-native':native,'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:47,bottom:34,left:0,right:0})},'@/components/ui/GoCloseButton':{GoCloseButton:()=>null},'@/lib/goActionCompletion':evaluate('lib/goActionCompletion.ts')});
+  const ui=evaluate('components/landing/LandingActionCompletion.tsx',{'./GoPageTurn':require('./helpers/page-turn-motion.cjs').pageTurnModule(native),'react-native':native,'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:47,bottom:34,left:0,right:0})},'@/components/ui/GoCloseButton':{GoCloseButton:()=>null},'@/lib/goActionCompletion':evaluate('lib/goActionCompletion.ts')});
   const entry={id:'geometry-only',notes:'Actuación de prueba',dateISO:'2032-01-02',time:'10:00'};
   const model={scope:{userId:'fixture',context:'isolated:USER'},doc:{preferences:{defaultDurationMinutes:60,reminderMinutes:1440,pendingAlerts:true},records:{}},unresolved:[entry],pending:[],selected:entry.id,savingCount:0,failedDecisions:[],setSelected(){},isSaving:()=>false};
   const root=createRoot(document.createElement('div'));

@@ -117,7 +117,8 @@ export function describeReminders(entry: GoEntry, reports: NativeReminderReport[
       || matching[0].at !== reminderDeliveryInstant(entry,minutes) || matching[0].at! <= Date.now()) return false;
     try {
       const signature: unknown = JSON.parse(matching[0].signature || "null");
-      return Array.isArray(signature) && signature.length === 4 && signature[0] === matching[0].at
+      return Array.isArray(signature) && (signature.length === 4 || signature.length === 6
+        && typeof signature[4] === "boolean" && ["standard", "high"].includes(signature[5])) && signature[0] === matching[0].at
         && signature[1] === Intl.DateTimeFormat().resolvedOptions().timeZone && signature[2] === (entry.notes || "Tarea")
         && typeof signature[3] === "boolean" && (entry.reminderSound !== false || signature[3] === false);
     } catch { return false; }

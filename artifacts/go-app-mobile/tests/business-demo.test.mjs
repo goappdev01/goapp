@@ -34,7 +34,7 @@ function loadPure(name, imports = {}) {
   const exports = {};
   vm.runInNewContext(compile(name), { exports, require: key => {
     if (key in imports) return imports[key];
-    if (key === "@workspace/api-zod") return pickup;
+    if (key === "@workspace/api-zod" || key === "./pickup") return pickup;
     if (key === "./goSectorData") return loadPure("data/goSectorData.ts", { react: {}, "@react-native-async-storage/async-storage": {}, "@/data/goSectorTranslations": loadPure("data/goSectorTranslations.ts"), "@/data/hairSalonBaseCatalog": loadPure("data/hairSalonBaseCatalog.ts") });
     throw new Error("Unexpected runtime dependency: " + key);
   }, console, process:{env:{}}, Date: TestDate, Set, Map });
@@ -316,7 +316,7 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
   function load(name) {
     if (cache.has(name)) return cache.get(name);
     const exports = {}; cache.set(name,exports);
-    vm.runInNewContext(compile(name, reactCompiler && ["contexts/GoBusinessConfigContext.tsx", "components/booking/GoReservasConfigScreen.tsx", "components/empresa/EmpresaConfigScreen.tsx"].includes(name)), { exports, console, process:{env:{}}, Date, Set, Map, setTimeout: (callback, delay) => { const id = ++timerSequence; if (delay === 300) searchTimers.set(id, callback); if ([80,120,150,350].includes(delay)) floorTimers.set(id,callback); return id; }, clearTimeout(id) { searchTimers.delete(id); floorTimers.delete(id); },
+    vm.runInNewContext(compile(name, reactCompiler && ["contexts/GoBusinessConfigContext.tsx", "components/booking/GoReservasConfigScreen.tsx", "components/empresa/EmpresaConfigScreen.tsx"].includes(name)), { exports, __DEV__:false, console, process:{env:{}}, Date, Set, Map, setTimeout: (callback, delay) => { const id = ++timerSequence; if (delay === 300) searchTimers.set(id, callback); if ([80,120,150,350].includes(delay)) floorTimers.set(id,callback); return id; }, clearTimeout(id) { searchTimers.delete(id); floorTimers.delete(id); },
       setInterval: () => 1, clearInterval() {}, require(key) {
         if (realCompanyManager && key === "./DemoCompanyManager") return load("components/empresa/DemoCompanyManager.tsx");
         if (key === "@/hooks/useCatalogSources") return load("hooks/useCatalogSources.ts");
@@ -344,7 +344,7 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
         if (key === "./PartialPaymentSummary") return load("components/booking/PartialPaymentSummary.tsx");
         if (["./AdminBusinessModulesPanel", "./AdminModulesFrame", "./CommercialQrAdminPanel"].includes(key)) return componentMocks;
         if (key === "@/hooks/useGoNoteKeyboard") return { useGoNoteKeyboard: () => ({ visible:false,isActive:()=>false,dismiss:async()=>true }) };
-        if (key === "./BookingDiscountSection") return componentMocks;
+        if (key === "./BookingDiscountSection" || key === "./BookingDesignPhotos") return componentMocks;
         if (key === "./booking") return imports["@/data/booking"];
         if (key === "./catalogAssociations") return load("data/catalogAssociations.ts");
         if (key === "./serviceTiming") return load("data/serviceTiming.ts");
