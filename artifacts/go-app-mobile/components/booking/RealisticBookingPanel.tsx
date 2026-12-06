@@ -183,7 +183,7 @@ function RealisticBookingSession({ onClose }: { onClose: () => void }) {
         {doc.versions.map(v=><View key={v.id} style={s.card}>{button(v.label,()=>{setVersionId(v.versionId);setTab("recursos");})}<Text>{v.state} · {doc.zones.find(z=>z.id===v.zoneId)?.roomName ?? "Sin zona asignada"}</Text></View>)}
       </> : tab==="recursos" ? <>
         <Text style={s.heading}>{model?.label ?? "Selecciona un modelo en Modelos"}</Text>
-        
+
         <RealisticResourceView model={model} sourceUrl={source?.versionId===model?.versionId?source?.url ?? null:null} resources={resources} bindings={bindings} mode="owner" selectedResourceId={resourceId} onSelectResource={selectResource} onAnchorPicked={setAnchor} onRetry={()=>model?loadSource(model):Promise.resolve()}/>
         {button("Detalles",()=>setDetails(v=>!v))}
         {details&&button("Reabrir archivo privado",()=>run(async()=>{if(model)await loadSource(model);}),false,!model)}
