@@ -45,3 +45,7 @@ Cambiar a Empresa y abrir Plano → Modo realista 3D → Servicio: solo consulta
 ## Actualización concurrente conservada
 
 Durante la preparación de 8089, origin/desarrollo avanzó a 8ad5edb3 con PR #113 de PC2. El lanzador conservador rechazó la divergencia; se incorporó mediante merge, sin conflictos y sin modificar sus archivos ni aplicar su migración. Tras esa incorporación: TypeScript de bibliotecas/móvil correcto y 62 pruebas aprobadas (54 dirigidas anteriores, 5 de aislamiento empresarial y 3 del flujo de mesas). La prueba de mesas requiere --experimental-vm-modules; con ese mecanismo pasa sin cambios. No se toca el API desplegado ni el esquema DEV.
+
+## Verificación de módulos diferidos
+
+El panel comercial histórico pertenece a un bloque diferido y no aparece en el mapa inicial. Se conserva su ruta obligatoria: el verificador común admite deferredPaths explícitos, solicita el bloque desde el mismo Metro y compara su fuente exacta con Git. No omite rutas ni acepta HTTP 200 como evidencia suficiente. Rechaza código antiguo, rutas no autorizadas, mapas externos y bloques ausentes. 20/20 pruebas del sincronizador, incluidas cinco regresiones de esta verificación. No se crea otro sincronizador.
