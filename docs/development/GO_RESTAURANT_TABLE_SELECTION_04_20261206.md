@@ -6,6 +6,10 @@ Rama `codex/pc2-restaurant-table-04-20261205`, nacida de `origin/desarrollo`
 `82d8cae00c19d6e542418baf0b347585bd37590b`. PR exclusivamente a desarrollo.
 Sin merge, producción, MAIN, migración central, datos reales, cobros, IA de pago,
 despliegues ni cambios en los Metros 8088/8089/8090. PC1/PC3 no intervenidos.
+Actualización 06/12: el propietario autorizó la activación DEV, pero rechazó la
+solicitud del conector por su advertencia SQL. No se ha reintentado. La revisión
+segura y las retiradas imprescindibles se detallan en
+[GO_RESTAURANT_TABLE_MIGRATION_SAFETY_20261206.md](GO_RESTAURANT_TABLE_MIGRATION_SAFETY_20261206.md).
 
 ## Causa y reutilización
 
@@ -36,8 +40,8 @@ Es una transacción autocontenida sobre las dependencias existentes; falla si no
 están instaladas. Requiere las revisiones vigentes de timeline, fases, huecos,
 calendario/excepciones, multi-service, capacidad de restaurante y membresías ADMIN.
 Varias bases históricas de estos contratos aún figuran como drafts en el repo:
-Nelson debe contrastar las definiciones realmente instaladas antes de aplicar;
-esta tarjeta no autoriza instalar esos drafts por separado.
+Se han contrastado las definiciones realmente instaladas en DEV y probado sus
+cuerpos exactos en PostgreSQL nativo aislado. No se instalan drafts por separado.
 
 Cambios estructurales:
 
@@ -102,10 +106,12 @@ agenda del negocio; no se escriben notas/eventos duplicados.
 Recuperación sin pérdida: detener únicamente las nuevas entradas de esta función
 desde la publicación correspondiente y conservar esquema, recibos y reservas ya
 creadas. No ejecutar `SET NOT NULL`, borrar filas ni restaurar una copia antigua
-si existen reservas por mesa. Antes de activar, Nelson debe guardar las
-definiciones previas de funciones/constraints y una copia específica recuperable
-según su procedimiento DEV. Los cuerpos previos del compilador y del guard quedan
-privados en la migración. No se ha hecho un backup ni una restauración central.
+si existen reservas por mesa. Se guardó una copia específica privada de las
+definiciones, ACL, triggers y constraints DEV antes de solicitar la activación.
+El compilador previo queda privado; la función guard original permanece intacta.
+La recuperación completa exige ausencia de reservas sin servicio y coincidencia
+de funciones, triggers y constraints; de lo contrario solo se contiene la nueva
+entrada y se preservan los registros. No se ha restaurado ni modificado DEV.
 
 ## Validación y límites
 
@@ -119,9 +125,14 @@ sustituido. Pruebas React del recorrido y controles comunes con hardware nativo
 sustituido: elección, revisión, Atrás/X, cancelación sin escritura, doble pulsación,
 error/reintento y cambio de criterios. No equivalen a interacción física en Expo.
 
-Pendiente: aplicar/verificar en DEV con Nelson, carrera de dos conexiones contra
-PostgreSQL servidor (PGlite serializa una conexión), prueba entre dispositivos y
-QA física de gestos, escala/legibilidad y lateralidad en iPhone/Android/tablet.
+La carrera de dos conexiones independientes está superada en PostgreSQL nativo
+17.12 con las definiciones exactas de DEV 17.6: bloqueo real observado, ganador,
+rechazo de competidor, reintento al mismo ID, rollback y cambio concurrente de
+configuración. También se conserva una reserva de peluquería anterior a la
+migración, sus IDs, OID/ACL del guard, contratos compartidos, RLS, claves e índices.
+Pendiente: autorización específica de la sustitución del CHECK y retirada de NOT
+NULL, aplicación/verificación en DEV, integración/despliegue, prueba entre
+dispositivos y QA física de gestos, escala/legibilidad y lateralidad.
 
 ## Protocolo físico posterior a activación DEV
 

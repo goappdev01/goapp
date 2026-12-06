@@ -1,8 +1,10 @@
--- LOCAL REVIEW SOURCE. Register unchanged as a chronological migration before PR.
+-- Versioned restaurant table selection. Apply only to the explicitly authorized environment.
 -- Uses the existing bookings, settings, timeline compiler, negotiation and locks.
 -- Prerequisites: booking_timeline/phase/gap/calendar, multi-service, restaurant
 -- capacity migrations and trusted admin_memberships. Never creates businesses.
 begin;
+set local lock_timeout='5s';
+set local statement_timeout='60s';
 
 do $$ begin
  if to_regclass('public.admin_memberships') is null
@@ -11,7 +13,6 @@ do $$ begin
   raise exception 'RESTAURANT_TABLE_DEPENDENCIES_REQUIRED';end if;
 end $$;
 
-alter table public.bookings alter column service_id drop not null;
 alter table public.bookings add constraint restaurant_service_optional check (
  service_id is not null or coalesce((party_size is not null and restaurant_table_id is not null
   and staff_id is null and timing_snapshot->>'kind'='restaurant-table'
@@ -24,13 +25,21 @@ do $$ declare definition text; begin
  select pg_get_constraintdef(oid) into definition from pg_constraint
  where conrelid='public.bookings'::regclass and conname='booking_service_snapshot_shape';
  if definition is null then raise exception 'RESTAURANT_SERVICE_SNAPSHOT_DEPENDENCY_REQUIRED';end if;
- execute 'alter table public.bookings drop constraint booking_service_snapshot_shape';
- execute 'alter table public.bookings add constraint booking_service_snapshot_shape check ((service_id is not null and '
+ -- Validate the expanded rule against all current rows BEFORE retiring the old
+ -- CHECK. Both are active until this succeeds; the transaction holds the lock.
+ execute 'alter table public.bookings add constraint booking_service_snapshot_table_v1 check ((service_id is not null and '
   ||substr(definition,7)||') or coalesce((service_id is null and staff_id is null and party_size is not null '
   ||'and restaurant_table_id is not null and service_ids=''{}''::uuid[] and service_details=''[]''::jsonb '
   ||'and total_duration_minutes>0 and total_price is null and currency is null '
   ||'and request_key ~ ''^[a-zA-Z0-9_-]{1,128}$'' and timing_snapshot->>''kind''=''restaurant-table''),false))';
+ -- This is the only object removal required for activation: a CHECK rule, not
+ -- a table, column, index, function, policy, identity or reservation.
+ execute 'alter table public.bookings drop constraint booking_service_snapshot_shape';
+ execute 'alter table public.bookings rename constraint booking_service_snapshot_table_v1 to booking_service_snapshot_shape';
 end $$;
+-- Remove only the column's mandatory-service rule, after both replacement
+-- CHECKs are installed. Never remove the column or its values/FK/indexes.
+alter table public.bookings alter column service_id drop not null;
 
 create function go_restaurant_private.require_table_admin() returns void
 language plpgsql security definer set search_path='' as $$ begin
@@ -147,21 +156,11 @@ begin
  return result;
 end $$;
 
--- A table choice is immutable except through the shared negotiation engine.
-do $$ declare definition text;begin
- select pg_get_functiondef('go_restaurant_private.guard_booking()'::regprocedure) into definition;
- execute replace(definition,'FUNCTION go_restaurant_private.guard_booking(',
-  'FUNCTION go_restaurant_private.guard_booking_before_table_v1(');
-end $$;
-revoke all on function go_restaurant_private.guard_booking_before_table_v1() from public,anon,authenticated;
-create or replace function go_restaurant_private.guard_booking() returns trigger
+-- Keep the existing guard function, OID and ACL untouched. Only the new
+-- service-free shape uses this additional guard.
+create function go_restaurant_private.guard_table_booking_v1() returns trigger
 language plpgsql security definer set search_path='' as $$
-declare checked jsonb;
 begin
- if new.service_id is not null then
-  -- The old trigger's exact legacy behavior, retained via reviewed definition.
-  return new;
- end if;
  if new.timing_snapshot->>'kind' is distinct from 'restaurant-table' or new.staff_id is not null
   or not go_restaurant_private.is_restaurant(new.business_id) then
   raise exception using errcode='22023',message='RESTAURANT_BOOKING_ONLY';end if;
@@ -173,11 +172,10 @@ begin
 end $$;
 -- Triggers cannot call another trigger function. Keep the legacy trigger and
 -- route only service-free rows to the new guard, preserving existing sectors.
-drop trigger zzz_restaurant_booking on public.bookings;
-create trigger zzz_restaurant_booking before insert or update on public.bookings
- for each row when (new.service_id is not null) execute function go_restaurant_private.guard_booking_before_table_v1();
+create or replace trigger zzz_restaurant_booking before insert or update on public.bookings
+ for each row when (new.service_id is not null) execute function go_restaurant_private.guard_booking();
 create trigger zzz_restaurant_table_booking before insert or update on public.bookings
- for each row when (new.service_id is null) execute function go_restaurant_private.guard_booking();
+ for each row when (new.service_id is null) execute function go_restaurant_private.guard_table_booking_v1();
 
 -- Existing receipts must include reservations without a joined service.
 do $$ declare definition text;begin
@@ -249,7 +247,7 @@ begin
  return result;
 end $$;
 
-revoke all on function go_restaurant_private.require_table_admin(),go_restaurant_private.guard_booking(),
+revoke all on function go_restaurant_private.require_table_admin(),go_restaurant_private.guard_table_booking_v1(),
  public.go_restaurant_tables(uuid,date,integer,timestamptz),public.go_create_restaurant_table_booking(uuid,integer,text,timestamptz,text,jsonb,text)
  from public,anon,authenticated;
 grant execute on function go_restaurant_private.require_table_admin(),public.go_restaurant_tables(uuid,date,integer,timestamptz),
