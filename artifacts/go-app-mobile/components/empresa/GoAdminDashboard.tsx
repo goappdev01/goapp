@@ -1,9 +1,8 @@
-import {RealisticTariffAdmin} from "../booking/RealisticTariffAdmin";
 import { ADMIN_BUSINESS_MODULES, ADMIN_MODULE_REVIEW } from "@workspace/api-zod";
 import { AdminBusinessModulesPanel } from "./AdminBusinessModulesPanel";
 import { AdminModulesFrame } from "./AdminModulesFrame";
 import { GoEticaScreen } from "./GoEticaScreen";
-const MODULOS_EMPRESA_ROADMAP = ADMIN_BUSINESS_MODULES;
+const MODULOS_EMPRESA_ROADMAP = ADMIN_BUSINESS_MODULES.filter(module => module.key !== "espacios");
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
 import { GoPressable } from "@/components/ui/GoPressable";
 import { GoScreenHost } from "@/components/ui/GoScreenModal";
@@ -73,7 +72,7 @@ type AdminSection =
   | "module_ethics"
   | "modulos_empresa"
   | "siguientes_modulos"
-  | "realistic_tariffs";
+  ;
 
 
 
@@ -231,7 +230,6 @@ const SECTIONS: Array<{
   icon: React.ComponentProps<typeof Feather>["name"];
   color: string;
 }> = [
-  { key: "realistic_tariffs", label: "Modo realista 3D", label_en: "Realistic 3D", sublabel: "Tarifas y condiciones DEV", sublabel_en: "DEV rates and terms", icon: "layers", color: "#4A80BD" },
   { key: "bridge", label: "GO Puente Universal", label_en: "GO Universal Bridge", sublabel: "Fábrica y entornos privados", sublabel_en: "Private factory and environments", icon: "command", color: "#59BA83" },
   { key: "projections", label: "GO Proyecciones", label_en: "GO Projections", sublabel: "Calculadora financiera actual", sublabel_en: "Existing financial calculator", icon: "pie-chart", color: "#59BA83" },
   { key: "tools", label: "Herramientas", label_en: "Tools", sublabel: "Configuración compartida y variantes del Landing USUARIO", sublabel_en: "Shared settings and USER Landing variants", icon: "settings", color: "#4A80BD" },
@@ -376,7 +374,6 @@ export function GoAdminDashboard({ visible, onClose, onOpenContext, onOpenTools,
 
         </View>
 
-        {section === "realistic_tariffs" && <RealisticTariffAdmin/>}
         {section === "module_ethics" && <GoEticaScreen initialModule="etica" initialLabel="Ética GO" initialColor="#6366f1"/>}
         {/* ── Overview ── */}
         {section === "overview" && (

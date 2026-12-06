@@ -1,3 +1,4 @@
+import type { ModuleEconomics } from "../../data/moduleEconomics";
 /** Commercial DEMO only. These records never authorize publication or billing. */
 export type AreaPlan = {
   id: string; label: string; minM2: number; maxM2: number | null;
@@ -19,7 +20,7 @@ export type SpaceUsage = {
   homeId: string; representedM2: number; modelBytes: number | null; textureBytes: number | null;
   transferBytes: number | null; processingMs: number | null; visits: number; incidentBytes: number;
 };
-export type CommercialDemoState = { version: 2; plans: AreaPlan[]; contracts: DemoContract[]; usage: SpaceUsage };
+export type CommercialDemoState = { version: 2; moduleEconomics?: ModuleEconomics; plans: AreaPlan[]; contracts: DemoContract[]; usage: SpaceUsage };
 
 export const emptyCommercialDemo = (): CommercialDemoState => ({ version: 2, plans: [], contracts: [],
   usage: { homeId: "go-espacios-demo-home", representedM2: 88, modelBytes: null, textureBytes: null,

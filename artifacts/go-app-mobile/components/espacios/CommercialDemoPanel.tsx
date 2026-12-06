@@ -46,18 +46,19 @@ export function CommercialDemoPanel({ visible, userId, onClose, onExit }: {
   const commit = async (change: (current: CommercialDemoState) => CommercialDemoState) => {
     if (saving) return false;
     setSaving(true);
-    try { const next = await updateCommercialDemo(userId, change); setData(next); return true; }
+    try { const next = await updateCommercialDemo(userId, current => { const next=change(current); if(JSON.stringify(next.plans)!==JSON.stringify(current.plans))throw Error("Las tarifas se configuran en ADMIN → Zonas y tarifas → Módulos."); return next; }); setData(next); return true; }
     catch (error) { Alert.alert("No se guardó", error instanceof Error ? error.message :
       "No se confirmó el guardado de la configuración comercial."); return false; }
     finally { setSaving(false); }
   };
-  const openPlan = (plan?: AreaPlan) => { revealForm.current = true; setForm(plan ? {
+  const canEditTariffs = false;
+  const openPlan = (plan?: AreaPlan) => { if(!canEditTariffs)return; revealForm.current = true; setForm(plan ? {
     id: plan.id, label: plan.label, min: String(plan.minM2), max: plan.maxM2 === null ? "" : String(plan.maxM2),
     setup: asText(plan.setupCents), monthly: asText(plan.monthlyCents), annual: asText(plan.annualCents),
     conditions: plan.conditions, published: plan.published,
   } : blankForm()); };
   const savePlan = async () => {
-    if (!form || !data) return;
+    if (!canEditTariffs || !form || !data) return;
     for (const value of [form.setup, form.monthly, form.annual]) {
       if (value.trim() && parseDemoMoney(value) === null) {
         Alert.alert("Importe inválido", "Usa euros no negativos con hasta dos decimales."); return;
@@ -114,15 +115,15 @@ export function CommercialDemoPanel({ visible, userId, onClose, onExit }: {
       {!data ? <Text style={s.detail}>Cargando…</Text> : <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled"
         onContentSizeChange={() => { if (form && revealForm.current) { revealForm.current = false; scroll.current?.scrollToEnd({ animated: true }); } }}>
         {tab === "planes" && <>
-          <Text style={s.detail}>Crea modalidades y tarifas para la planificación.</Text>
+          <Text style={s.detail}>Modalidades conservadas. Configuración en ADMIN → Zonas y tarifas → Módulos.</Text>
           {data.plans.map(plan => <View key={plan.id} style={s.card}>
             <Text style={s.cardTitle}>{plan.label} · {plan.published ? "Disponible en planificación" : "Sin publicar"}</Text>
             <Text style={s.detail}>{plan.minM2}–{plan.maxM2 ?? "sin tope"} m² · Inicial {demoMoney(plan.setupCents)}</Text>
             <Text style={s.detail}>Mensual {demoMoney(plan.monthlyCents)} · Anual {demoMoney(plan.annualCents)}</Text>
             {!!plan.conditions && <Text style={s.detail}>{plan.conditions}</Text>}
-            <View style={s.row}>{chip("Editar", false, () => openPlan(plan))}{chip("Eliminar", false, () => removePlan(plan))}</View>
+            {canEditTariffs && <View style={s.row}>{chip("Editar", false, () => openPlan(plan))}{chip("Eliminar", false, () => removePlan(plan))}</View>}
           </View>)}
-          {form && <View style={s.card}>
+          {canEditTariffs && form && <View style={s.card}>
             <Text style={s.cardTitle}>{form.id ? "Editar modalidad" : "Nueva modalidad"}</Text>
             {input("Nombre", form.label, value => setForm({ ...form, label: value }))}
             <View style={s.row}>{input("Desde m²", form.min, value => setForm({ ...form, min: value }), true)}
@@ -185,7 +186,7 @@ export function CommercialDemoPanel({ visible, userId, onClose, onExit }: {
             {chip("Modalidades", tab === "planes", () => setTab("planes"), true)}
             {chip("Espacios", tab === "espacios", () => setTab("espacios"), true)}
             {chip("Consumo", tab === "consumo", () => setTab("consumo"), true)}
-            {data && tab === 'planes' && !form && chip("+ Crear modalidad", false, () => openPlan(), true)}
+            {canEditTariffs && data && tab === 'planes' && !form && chip("+ Crear modalidad", false, () => openPlan(), true)}
           </View>
           {tab === 'planes' && form && <View style={s.controlRow}>
             {chip("Cancelar", false, () => setForm(null), true)}

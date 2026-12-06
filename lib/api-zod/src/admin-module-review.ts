@@ -15,6 +15,7 @@ type Review = {
 const mobile = "artifacts/go-app-mobile/", api = "artifacts/api-server/";
 /** Source inspection is evidence of available pieces, not acceptance of the whole module. */
 export const ADMIN_MODULE_REVIEW: Record<string, Review> = {
+  espacios: { state: "development", mode: "test", ownerOnly: true, finding: "Gestión visual e incidencias existentes; contratación únicamente simulada en DEV.", sources: [mobile + "components/espacios/GoEspaciosScreen.tsx", mobile + "components/booking/RealisticBookingPanel.tsx"] },
   the_go: { state: "development", mode: "production", destination: "landing", finding: "Landing y navegación existentes. No hay aceptación integral que acredite un porcentaje del alcance completo.", sources: [mobile+"app/index.tsx", mobile+"tests/landing-admin-direct.test.mjs"] },
   reservas: { state: "development", mode: "demo", destination: "reservas-demo", ownerOnly: true, finding: "Motor y contratos reales de reservas; acceso desde ADMIN a la configuración DEMO del propietario. No acredita todos los sectores ni aceptación física.", sources: [mobile+"components/empresa/EmpresaPanel.tsx", mobile+"components/booking/GoReservasConfigScreen.tsx", api+"src/routes/bookingNegotiation.ts", mobile+"tests/demo-booking-circuit.test.mjs"] },
   marketplace: { state: "development", mode: "design", finding: "Interfaz orbital y pantalla de historial localizadas; no se acredita un destino completo y autorizado del Marketplace comercial.", sources: [mobile+"app/index.tsx", mobile+"components/marketplace/MarketplaceHistorialScreen.tsx"] },

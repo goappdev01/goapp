@@ -17,7 +17,7 @@ const componentLabels: Record<keyof RealisticPriceComponents,string> = {
 };
 
 export type RealisticContractSectionProps = {
-  document: RealisticBookingDocument; store: RealisticBookingStore; isAdmin?: boolean; mode?: "owner"|"admin";
+  document: RealisticBookingDocument; store: Pick<RealisticBookingStore,"savePlan"|"load"|"confirmContract">; isAdmin?: boolean; mode?: "owner"|"admin";
   onError?: (message: string) => void; onChange?: (document: RealisticBookingDocument) => void;
 };
 /** Local DEV rehearsal only. Never activates payments, subscriptions or server module permissions. */

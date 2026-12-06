@@ -25,7 +25,8 @@ import { SpaceCapturePanel } from "@/components/espacios/SpaceCapturePanel";
 import { PlanoEmpresaScreen } from "./PlanoEmpresaScreen";
 import { realisticBookingDevSourceUrl } from "@/data/realisticBookingDevFixture";
 import { RealisticResourceView } from "./RealisticResourceView";
-import { RealisticContractSection } from "./RealisticContractSection";
+import { ModuleServiceSection } from "./ModuleServiceSection";
+import { localModuleEconomics } from "@/data/moduleEconomicsStorage";
 
 let nextRealisticSession = 0;
 type Tab = "servicio" | "modelos" | "recursos" | "cliente";
@@ -49,12 +50,13 @@ function RealisticBookingSession({ onClose }: { onClose: () => void }) {
   live.current = { allowed, userId: admin.userId, businessId: demo?.businessId, demo };
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const economics=useMemo(()=>localModuleEconomics(admin.userId??'',()=>mounted.current&&live.current.allowed&&live.current.userId===admin.userId,()=>false),[admin.userId]);
   const store = useMemo(() => demo && admin.userId ? createRealisticBookingStore({
     scope: { ownerUserId: admin.userId, businessId: demo.businessId }, storage: AsyncStorage,
     canUse: () => mounted.current && live.current.allowed && live.current.userId === demo.ownerUserId && live.current.businessId === demo.businessId && live.current.demo === demo,
-    isAdmin: () => false,
+    isAdmin: () => false, economics,
     resourceIds: () => demo.getSnapshot().plan?.elements.filter(e=>e.reservable&&!e.demoArchived).map(e=>e.id) ?? [],
-  }) : null, [demo, admin.userId]);
+  }) : null, [demo, admin.userId,economics]);
   const repository = useMemo(() => demo ? createDemoBookingRepository(demo) : null, [demo]);
   const adapter = useMemo(() => repository ? createRealisticBookingAdapter(repository) : null, [repository]);
   const [doc, setDoc] = useState<RealisticBookingDocument | null>(null);
@@ -162,7 +164,7 @@ function RealisticBookingSession({ onClose }: { onClose: () => void }) {
     {tab===null&&<View style={{flex:1}} onLayout={e=>{const h=e.nativeEvent.layout.height;if(h>0)setOrbitHeight(old=>Math.abs(old-h)>.5?h:old);}}><ScrollView contentContainerStyle={{flexGrow:1}}><SpaceOrbitWheel availableHeight={orbitHeight||undefined} actions={[{id:"servicio",label:"Servicio"},{id:"modelos",label:"Modelos"},{id:"recursos",label:"Recursos"},{id:"cliente",label:"Vista cliente"}]} variant="sector" navigationSide={hand} onAction={id=>{setDetails(false);setZoneEditor(false);setTab(id as Tab);}} onGoAi={()=>Alert.alert("GO IA","No se realizan consultas de pago desde esta configuración.")} testPrefix="realistic-orbit"/></ScrollView></View>}
     {!!error && <Text accessibilityRole="alert" style={s.error}>{error}</Text>}{!!notice && <Text accessibilityLiveRegion="polite" style={s.caption}>{notice}</Text>}
     {tab!==null&&<ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
-      {!doc ? <Text>Cargando configuración…</Text> : tab==="servicio" ? <RealisticContractSection document={doc} store={store} onError={setError}/> : tab==="modelos" ? <>
+      {!doc ? <Text>Cargando configuración…</Text> : tab==="servicio" ? <ModuleServiceSection key={demo.businessId} document={doc} store={store} controller={economics}/> : tab==="modelos" ? <>
         {button("Plantas y zonas",()=>setZoneEditor(v=>!v))}
         {zoneEditor&&<><Text style={s.heading}>Plantas y zonas</Text><View style={s.row}><TextInput accessibilityLabel="Planta" placeholder="Planta" style={s.input} value={floorName} onChangeText={setFloorName}/><TextInput accessibilityLabel="Estancia o zona" placeholder="Estancia / terraza" style={s.input} value={roomName} onChangeText={setRoomName}/></View>
         {button("Guardar zona",()=>run(async()=>{ await store.updateZones([...doc.zones,{id:uid(),floorName:floorName.trim(),roomName:roomName.trim()}],doc.revision);setFloorName("");setRoomName("");setZoneEditor(false); }))}</>}

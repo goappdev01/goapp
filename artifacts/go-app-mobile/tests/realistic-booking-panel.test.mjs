@@ -59,6 +59,9 @@ async function fixture({privateModel=false,delaySpaces=false,adminAllowed=true,o
   Keyboard:{dismiss:()=>calls.push('keyboard-dismiss'),addListener:()=>({remove(){}})},Alert:{alert:(title,message,buttons)=>alerts.push({title,message,buttons})},Platform:{OS:'ios'},StyleSheet:{create:x=>x},useWindowDimensions:()=>({width:390,height:844,fontScale:1,scale:3})};
  const actionApi=pure('components/ui/goPressAction.ts');
  const pressable=compile('components/ui/GoPressable.tsx',{'react-native':native,'./goPressAction':actionApi});
+ const economicsApi=pure('data/moduleEconomics.ts'),registry=pure('../../lib/api-zod/src/admin-module-catalogue.ts');
+ const commercialStore=compile('components/espacios/commercialDemoStore.ts',{'@react-native-async-storage/async-storage':{default:storage,__esModule:true},'./commercialDemo':commercial,'./goSpaceGateway':{hasHostedSpaceConfig:()=>{throw Error('Remote storage forbidden in local pricing');}}});
+ const localEconomics=(userId,canRead,canManage)=>economicsApi.createModuleEconomics({userId,canRead,canManage,moduleKeys:()=>registry.ADMIN_BUSINESS_MODULES.map(m=>m.key),load:()=>commercialStore.loadCommercialDemo(userId,{localOnly:true,canUse:canRead}),update:fn=>commercialStore.updateCommercialDemo(userId,fn,{localOnly:true,canUse:()=>canRead()&&canManage()})});
  const contractUi=compile('components/booking/RealisticContractSection.tsx',{'react-native':native,'../ui/GoPressable':pressable,'../espacios/commercialDemo':commercial,'../../data/realisticBookingContract':pure('data/realisticBookingContract.ts')});
  const hand=React.createContext('right');
  const gateway={loadPrivateCaptureSpaces:async()=>{network++;if(spacesGate)await spacesGate;return [{id:'old-private',name:'Old private space'}];},loadSpaceReconstructionJobs:async()=>privateModel?[{id:'private-job',created_at:'2026-12-05T10:00:00Z',state:'review',result_media_id:'private-file'}]:[],openSpaceReconstructionModel:async()=>{if(!privateModel)throw Error('No private file fixture configured');return{spaceId:'old-private',jobId:'private-job',versionId:'private-version',modelUrl:'https://synthetic.invalid/private.glb'};}};
@@ -71,17 +74,21 @@ async function fixture({privateModel=false,delaySpaces=false,adminAllowed=true,o
   './PlanoEmpresaScreen':{PlanoEmpresaScreen:props=>{planProps=props;return React.createElement(native.View,null,'Plano de prueba');}},
   '@/data/realisticBookingDevFixture':{realisticBookingDevSourceUrl:()=> 'data:model/gltf-binary;base64,SYNTHETIC'},
   './RealisticResourceView':{RealisticResourceView:props=>{viewerProps=props;return React.createElement(native.View,null,'Visor nativo sustituido explícitamente en esta prueba');}},'./RealisticContractSection':contractUi};
+ const serviceUi=compile('components/booking/ModuleServiceSection.tsx',{'react-native':native,'../ui/GoPressable':pressable,'@/data/moduleEconomics':economicsApi,'../espacios/commercialDemo':commercial,'./RealisticContractSection':contractUi});
+ imports['./ModuleServiceSection']=serviceUi;imports['@/data/moduleEconomicsStorage']={localModuleEconomics:localEconomics};
  const panel=compile('components/booking/RealisticBookingPanel.tsx',imports);
  const adminUi=compile('components/booking/RealisticTariffAdmin.tsx',{...imports,'./RealisticContractSection':contractUi,'@/contexts/OwnerBusinessDemoContext':{useOwnerBusinessDemo:()=>({demo:currentDemo,catalog:{ownerUserId:owner,getCompanies:()=>[{id:'a',name:'Empresa A',archived:false}],select:async()=>{}}})}});
+ const pricingUi=compile('components/empresa/ModuleTariffsAdmin.tsx',{...imports,'@workspace/api-zod':registry,'@/data/moduleEconomics':economicsApi,'@/data/moduleEconomicsStorage':{localModuleEconomics:localEconomics},'../espacios/commercialDemo':commercial,'../booking/RealisticTariffAdmin':adminUi});
+ const zonesUi=compile('components/empresa/ZonasScreen.tsx',{'react-native':native,'../ui/GoPressable':pressable,'./ModuleTariffsAdmin':pricingUi,'@expo/vector-icons':{Feather:()=>null},'@/data/mockEconomia':pure('data/mockEconomia.ts'),'@/utils/guidance':{getGuidanceConfig:()=>({hintMaxCount:0})},'@/contexts/LanguageContext':{useLanguage:()=>({lang:'es'})}});
  const container=document.createElement('div'),root=createRoot(container);
  const render=async()=>{buttons.clear();fields.clear();switches.clear();await settle(()=>root.render(React.createElement(panel.RealisticBookingPanel,{onClose:()=>calls.push('close')})));};
  const idle=()=>settle();
- const tap=async label=>{const props=buttons.get(label);assert.ok(props,'Button exists '+label+'\n'+container.textContent);assert.ok(!props.disabled,'Button enabled '+label);await settle(()=>props.onPress({nativeEvent:{}}));};
+ const tap=async label=>{const props=buttons.get(label)??[...buttons.values()].find(p=>p.accessibilityLabel===label);assert.ok(props,'Button exists '+label+'\n'+container.textContent);assert.ok(!props.disabled,'Button enabled '+label);await settle(()=>props.onPress({nativeEvent:{}}));};
  const input=async(label,value)=>{const props=fields.get(label);assert.ok(props?.onChangeText,'Field exists '+label);await settle(()=>props.onChangeText(value));};
  const toggle=async(label,value)=>{const props=switches.get(label);assert.ok(props,'Switch exists '+label);await settle(()=>props.onValueChange(value));};
  await render();
  return {root,container,buttons,fields,alerts,calls,memory,auth,goView,storage,render,idle,tap,input,toggle,makeBusiness,views,network:()=>network,
-  async renderAdmin(){await settle(()=>root.render(React.createElement(adminUi.RealisticTariffAdmin)));},get demo(){return currentDemo;},get viewer(){return viewerProps;},get plan(){return planProps;},
+  async renderZones(){await settle(()=>root.render(React.createElement(zonesUi.ZonasScreen)));},async renderAdmin(){await settle(()=>root.render(React.createElement(pricingUi.ModuleTariffsAdmin)));},get demo(){return currentDemo;},get viewer(){return viewerProps;},get plan(){return planProps;},
   async changeBusiness(demo){currentDemo=demo;await render();},releaseSpaces:()=>releaseSpaces?.(),
   async close(){await settle(()=>root.unmount());}};
 }
@@ -98,7 +105,7 @@ test('real panel press flow configures simulated contract, preserves exact resou
   await adminStore.load();await assert.rejects(adminStore.savePlan(tariff,0),/ADMIN/);
   Object.assign(f.goView,ownerView('ADMIN'));await f.render();await adminStore.savePlan(tariff,0);
   Object.assign(f.goView,ownerView('BUSINESS'));await f.render();if(f.buttons.has('Servicio'))await f.tap('Servicio');
-  await f.tap('Tarifa sintética');await f.input('Superficie de prueba en metros cuadrados','30');await f.tap('Confirmar prueba sin cargo');
+  await f.tap('Configuración anterior conservada');await f.tap('Tarifa sintética');await f.input('Superficie de prueba en metros cuadrados','30');await f.tap('Confirmar prueba sin cargo');
   assert.match(f.container.textContent,/Contratación simulada confirmada/);await f.tap('Atrás');
   await f.tap('Modelos');await f.tap('Geometría sintética para probar recursos');
   const draft=f.viewer.model;assert.equal(draft.authorized,false);assert.equal(draft.assetRef,'test-room-v1');
@@ -206,8 +213,25 @@ test('a private owner-library model is not assigned to a business without explic
 });
 
 test('ADMIN tariff editor is separate and a stale save cannot write after switching to Empresa',async()=>{const f=await fixture();try{
- Object.assign(f.goView,ownerView('ADMIN'));await f.renderAdmin();await f.tap('Configurar tarifas DEV');
+ Object.assign(f.goView,ownerView('ADMIN'));await f.renderAdmin();await f.tap('Tarifas de GO Espacios');await f.tap('Configuración avanzada');await f.tap('Configurar tarifas DEV');
  for(const [label,value]of [['Modalidad','Solo ADMIN'],['Desde m²','1'],['Inicial · €','0'],['Mensual · €','0']])await f.input(label,value);
  const save=f.buttons.get('Guardar tarifa de prueba');assert.ok(save);const before=JSON.stringify([...f.memory]);
  Object.assign(f.goView,ownerView('BUSINESS'));await f.renderAdmin();await settle(()=>save.onPress());assert.equal(JSON.stringify([...f.memory]),before);assert.doesNotMatch(f.container.textContent,/Configurar tarifas DEV|Solo ADMIN/);
+ }finally{await f.close();}});
+
+test('ADMIN common modalities persist, appear in owner Servicio and freeze terms independently per business',async()=>{const f=await fixture();try{
+ Object.assign(f.goView,ownerView('ADMIN'));await f.renderAdmin();await f.tap('Tarifas de GO Espacios');await f.tap('Crear modalidad');
+ await f.input('Nombre de modalidad','Modalidad sintética');await f.input('Precio por unidad','12,50');await f.tap('m²');await f.toggle('Modalidad activa',true);await f.tap('Guardar modalidad');
+ assert.match(f.container.textContent,/Modalidad guardada/);await f.tap('Todos los módulos');await f.tap('Tarifas de GO Compras');assert.doesNotMatch(f.container.textContent,/Modalidad sintética/);
+ Object.assign(f.goView,ownerView('BUSINESS'));await f.render();await f.tap('Servicio');assert.ok(f.buttons.has('Modalidad sintética'));assert.ok(!f.buttons.has('Crear modalidad'));
+ await f.tap('Modalidad sintética');await f.input('Cantidad de contratación','30');await f.tap('Confirmar modalidad sin cargo');assert.match(f.container.textContent,/375,00/);
+ const source=[...f.memory.values()].map(v=>JSON.parse(v)).find(d=>d?.scope?.businessId===f.demo.businessId&&d.schemaVersion===1);assert.equal(source.moduleAgreement.totalCents,37500);assert.equal(source.moduleAgreement.realEntitlement,false);
+ const other=await f.makeBusiness('b');await f.changeBusiness(other);await f.tap('Servicio');assert.doesNotMatch(f.container.textContent,/375,00/);assert.ok(f.buttons.has('Modalidad sintética'));
+ const reload=storeApi.createRealisticBookingStore({scope:source.scope,storage:f.storage,canUse:()=>true,isAdmin:()=>false});assert.equal((await reload.load()).moduleAgreement.totalCents,37500);
+ }finally{await f.close();}});
+
+test('Zonas, Reglas and Módulos remain separate and the catalogue is displayed once',async()=>{const f=await fixture();try{
+ Object.assign(f.goView,ownerView('ADMIN'));await f.renderZones();const before=f.container.textContent;assert.match(before,/Centro/);await f.tap('Reglas');assert.match(f.container.textContent,/Base/);await f.tap('MÓDULOS');assert.ok(f.buttons.has('Crear modalidad')===false);
+ const registry=pure('../../lib/api-zod/src/admin-module-catalogue.ts');const rows=[...f.buttons.values()].filter(p=>p.accessibilityLabel?.startsWith('Tarifas de '));assert.equal(rows.length,registry.ADMIN_BUSINESS_MODULES.length);assert.equal(rows.filter(p=>p.accessibilityLabel==='Tarifas de GO Espacios').length,1);
+ await f.tap('Zonas');assert.equal(f.container.textContent,before);
  }finally{await f.close();}});
