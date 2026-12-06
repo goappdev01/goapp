@@ -1,3 +1,4 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 /**
  * GoOcrImportSheet
  * ─────────────────────────────────────────────────────────────────────────────
@@ -18,23 +19,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { GoCatalogAiConversation } from "./GoCatalogAiConversation";
-import {
-  Alert,
-  Animated,
-  Dimensions,
-  Easing,
-  Keyboard,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-  useWindowDimensions,
-} from "react-native";
+import {Alert, Animated, Dimensions, Easing, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions} from "react-native";
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

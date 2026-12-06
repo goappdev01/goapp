@@ -1,19 +1,8 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 import { GoAiLimitNotice } from "./booking-assistant/GoAiLimitNotice";
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
 import React, { useState, useRef } from "react";
-import {
-  View,
-  Text,
-  StyleSheet,
-  Modal,
-  TouchableOpacity,
-  FlatList,
-  TextInput,
-  KeyboardAvoidingView,
-  Platform,
-  SafeAreaView,
-  Animated,
-} from "react-native";
+import {View, Text, StyleSheet, TouchableOpacity, FlatList, TextInput, KeyboardAvoidingView, Platform, SafeAreaView, Animated} from "react-native";
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -139,7 +128,7 @@ export function GOChatLegacyScreen({ visible, onClose, onBack, handedness = "rig
   };
 
   return (
-    <Modal
+    <Modal onRequestClose={handleClose}
       visible={visible}
       animationType="slide"
       presentationStyle="fullScreen"

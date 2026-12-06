@@ -1,17 +1,9 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import React, { useEffect, useRef, useState } from "react";
-import {
-  Animated,
-  Dimensions,
-  Modal,
-  PanResponder,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import {Animated, Dimensions, PanResponder, StyleSheet, Text, TouchableOpacity, View} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { GO_SIZES, GoSizeConfig } from "../constants/goSizes";

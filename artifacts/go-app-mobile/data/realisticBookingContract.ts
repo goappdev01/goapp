@@ -1,3 +1,4 @@
+import { validateModuleAgreement, type ModuleAgreement } from './moduleEconomicContract';
 import { contractable, snapshotTerms, validatePlan, type AgreedTerms, type AreaPlan } from "../components/espacios/commercialDemo";
 import { validSpatialAnchor, type SpatialAnchorV2 } from "../components/espacios/spaceAssetContract";
 
@@ -31,7 +32,7 @@ export type RealisticResourceBinding = {
 export type RealisticBookingZone = { id: string; floorName: string; roomName: string };
 export type RealisticBookingDocument = {
   schemaVersion: 1; environment: "development"; scope: RealisticBookingScope; revision: number;
-  plans: RealisticTariff[]; contract: RealisticSimulatedContract | null;
+  plans: RealisticTariff[]; contract: RealisticSimulatedContract | null; moduleAgreement?: ModuleAgreement;
   versions: RealisticBookingModel[]; bindings: RealisticResourceBinding[];
   zones: RealisticBookingZone[]; activeVersionId: string | null;
 };
@@ -90,7 +91,7 @@ export function canPublishRealisticVersion(doc: RealisticBookingDocument, versio
   const model = doc.versions.find(v => v.versionId === versionId);
   if (!model || model.state === "retirado") return "Selecciona una versión que pueda revisarse.";
   if (!authorized) return "Confirma expresamente la publicación de prueba de esta versión.";
-  if (!doc.contract || doc.contract.simulation !== true || doc.contract.realEntitlement !== false)
+  if ((!doc.contract || doc.contract.simulation !== true || doc.contract.realEntitlement !== false) && !doc.moduleAgreement)
     return "Confirma primero la contratación simulada. No se generará ningún cargo.";
   if (!resourceIds.length || resourceIds.some(id => typeof id !== "string" || !id.trim())
     || new Set(resourceIds).size !== resourceIds.length) return "Indica los recursos reservables originales del plano.";
@@ -123,5 +124,6 @@ export function validateRealisticDocument(doc: RealisticBookingDocument, scope: 
       || c.terms.cadence !== c.cadence || !Number.isFinite(Date.parse(c.terms.agreedAt))
       || ![c.terms.setupCents,c.terms.recurringCents].every(v => Number.isSafeInteger(v) && v >= 0)) return invalid();
   }
+  if(doc.moduleAgreement){try{validateModuleAgreement(doc.moduleAgreement);if(doc.moduleAgreement.moduleKey!=="espacios")return invalid();}catch{return invalid();}}
   if (doc.activeVersionId !== null && !doc.versions.some(v => v.versionId === doc.activeVersionId && v.state === "publicado_dev" && v.authorized)) return invalid();
 }

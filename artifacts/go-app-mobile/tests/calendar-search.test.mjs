@@ -1,3 +1,4 @@
+import presenterImports from "./helpers/screen-close-presenter.cjs";
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -187,7 +188,7 @@ test('real screen host keeps the search under details and preserves query/filter
       return React.createElement(Native, null, props.ListHeaderComponent, props.data.length
         ? props.data.map(item => React.createElement(React.Fragment, { key: item.entry.id }, props.renderItem({ item }))) : props.ListEmptyComponent);
     } };
-  const host = evaluate('components/ui/GoScreenModal.tsx', { 'react-native': native });
+  const host = evaluate('components/ui/GoScreenModal.tsx', { 'react-native': native ,...presenterImports(native)});
   const api = fixture().load('data/calendarSearch.ts'); let indexed = 0, back;
   const { CalendarSearchSheet } = evaluate('components/CalendarSearchSheet.tsx', {
     'react-native': native, '@expo/vector-icons': { Feather: () => null },
@@ -242,7 +243,7 @@ test('320/375/390/430 iPhone sheets keep the input/close reachable, safe areas a
   const scope = { exports: {}, React: { createElement: (type, props, ...children) => ({ type, props, children: children.flat(Infinity) }) },
     View: 'View', GoCalendarViewSelector: 'Selector', TouchableOpacity: 'Button', Feather: 'Icon', GoCloseButton: 'Close',
     showBookingFromCal: false, insets: { top: 47, left: 0, right: 0 }, calBgViewMode: 'mes_lineal', changeCalendarView() {},
-    demoBookingRepository: true, lang: 'es', monthNavigation: null };
+    spaceCalendarError:"",renderAdminCalendarBoard:()=>null,renderCalendarToolsToggle:()=>({type:"Close",props:{touchSize:44}}),goView:{view:"USER"},goSearchOpen:false,setGoSearchOpen(){},demoBookingRepository: true, lang: 'es', monthNavigation: null };
   vm.runInNewContext(transpile('exports.tree = (' + header.getText(ast) + ')'), scope);
   const settings = nodes(scope.exports.tree, n => n.type === 'Close')[0]; assert.equal(settings.props.touchSize, 44);
   // Even with the optional customer shortcut, leave space for the existing month arrows and two-line title.

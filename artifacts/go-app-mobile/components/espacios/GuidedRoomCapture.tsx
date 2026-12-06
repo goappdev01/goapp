@@ -1,5 +1,6 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Modal, Platform, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import {ActivityIndicator, Platform, StyleSheet, Text, View, useWindowDimensions} from "react-native";
 import { GoPressable as Pressable } from "@/components/ui/GoPressable";
 import { useNavigation } from "expo-router";
 import { CameraView, useCameraPermissions } from "expo-camera";
@@ -344,7 +345,7 @@ export function GuidedRoomCapture({ visible, onClose, onVideo, maxOriginalBytes 
   const recordTop = landscapeLayout ? Math.max(insets.top + 58, screenHeight * 0.14) : "19%";
   const closeDisabled = recording || startingVideo || saving;
 
-  return <Modal visible={visible} animationType="slide" supportedOrientations={["portrait", "landscape-left", "landscape-right"]}
+  return <Modal closeGestureEnabled={!closeDisabled} visible={visible} animationType="slide" supportedOrientations={["portrait", "landscape-left", "landscape-right"]}
     onRequestClose={() => { if (!closeDisabled) onClose(); }}>
     <View style={[styles.root, { paddingTop: cameraActive ? 0 : insets.top,
       paddingBottom: cameraActive ? 0 : insets.bottom }]}>

@@ -1,20 +1,10 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
-import {
-  Animated,
-  Modal,
-  PanResponder,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import {Animated, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 // ── TIPOS ────────────────────────────────────────────────────────────────
@@ -145,17 +135,7 @@ export function OrderTrackingScreen({ visible, pedido, onClose, onStatusUpdate, 
     incidencia: "Incidencia",
   };
 
-  const dragPan = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_e, gs) => gs.dy > 8 && Math.abs(gs.dy) > Math.abs(gs.dx),
-      onPanResponderRelease: (_e, gs) => {
-        if (gs.dy > 80 || gs.vy > 0.5) {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-          onClose();
-        }
-      },
-    })
-  ).current;
+
 
   useEffect(() => {
     if (visible) {
@@ -243,7 +223,7 @@ export function OrderTrackingScreen({ visible, pedido, onClose, onStatusUpdate, 
           ]}
         >
           {/* Handle — drag down to close */}
-          <View style={styles.handleZone} {...dragPan.panHandlers}>
+          <View style={styles.handleZone} >
             <View style={styles.handle} />
           </View>
 

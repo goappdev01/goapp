@@ -1,3 +1,4 @@
+import {GoScreenCloseSurface} from "@/components/ui/GoScreenCloseSurface";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, AppState, ScrollView, Text, View, useWindowDimensions } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -34,14 +35,14 @@ export function CatalogueGenerationScreen() {
   identity.current = { store, config, authorized, account };
   const activity = config?.subId ?? (pickedNails && pickedNails === store?.businessId ? "unas" : "");
   if (!authorized || !store || !config || !account || activity !== "unas") {
-    return <View style={{ flex: 1, backgroundColor: "#FFFFFF", padding: 20, paddingTop: insets.top + 16, gap: 14 }}>
+    return <GoScreenCloseSurface automatic onClose={back} style={{ flex: 1, backgroundColor: "#FFFFFF", padding: 20, paddingTop: insets.top + 16, gap: 14 }}>
       <Text accessibilityRole="header" style={[text, { fontSize: 24, fontWeight: "800" }]}>Generar catálogo</Text>
       <Text style={text}>{!authorized ? "Esta prueba necesita una empresa DEMO seleccionada y acceso ADMIN propietario."
         : activity ? "El ensayo disponible corresponde a GO UÑAS. Selecciona esa actividad en tu empresa DEMO."
         : "Elige la actividad del borrador de prueba."}</Text>
       {authorized && !activity && store && <GoPressable style={button} onPress={() => setPickedNails(store.businessId)}><Text style={text}>Uñas</Text></GoPressable>}
       <GoCloseButton level="panel" accessibilityLabel="Atrás" onPress={back}/>
-    </View>;
+    </GoScreenCloseSurface>;
   }
   const target: CatalogueTarget = {
     scope: { kind: "owner-document", ownerUserId: account, businessId: store.businessId, documentKey: store.documentKey },
@@ -122,7 +123,7 @@ function Workspace({ target, authorize, hasCatalogue }: {
     items: draft.items.map(item => ({ ...item, businessId: target.scope.businessId })), resources: new Set<string>(),
   };
   const preview = example && selection ? goVisualExamplePreview(example, selection) : undefined;
-  return <View style={{ flex: 1, paddingTop: insets.top, backgroundColor: "#fff" }}>
+  return <GoScreenCloseSurface automatic onClose={back} enabled={!busy} style={{ flex: 1, paddingTop: insets.top, backgroundColor: "#fff" }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 14 }}>
       <GoCloseButton level="panel" accessibilityLabel="Atrás" onPress={back}/>
       <View style={{ flex: 1, gap: 4 }}>
@@ -174,5 +175,5 @@ function Workspace({ target, authorize, hasCatalogue }: {
     </ScrollView>
     {editCatalogue && draft && <CatalogUniversalEditorScreen scope={target.scope} account={target.scope.ownerUserId} localReview
       repository={repository.editor} onCancel={() => setEditCatalogue(false)} onSaved={reload}/>}
-  </View>;
+  </GoScreenCloseSurface>;
 }

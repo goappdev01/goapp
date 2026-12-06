@@ -14,7 +14,7 @@ for (const hand of ['right', 'left']) for (const mode of ['button', 'drag']) tes
   const f = await nestedCalendarFixture({ hand });
   try {
     for (let cycle = 0; cycle < 12; cycle++) {
-      await f.open(); assert.equal(f.root.enabled, false, 'native global RNGH must not compete with detail PanResponder');
+      await f.open(); assert.equal(f.root.enabled, false, 'shared Home recognizer must not compete with detail PanResponder');
       f.rootDown(); f.rootStart(); // Also inject callbacks from an already queued global recognition.
       let result;
       if (mode === 'button') await f.detail.pressClose();
@@ -61,7 +61,7 @@ for (const hand of ['right', 'left']) test(`${hand}: actual RN grant reset, inco
     assert.equal(f.detail.props.get('entry-details-modal').visible, true, 'forced system cancellation leaves the sheet usable');
     await f.releaseDetail(f.stream(), 260, 600); assert.equal(f.detail.props.get('entry-details-modal').visible, false, 'distance is measured from finger-down despite native grant resetting dy');
     await f.acknowledge(); closeCalendar(f); assert.equal(f.calendarOpenRef.current, false);
-    f.rootDown(); f.rootStart(); f.rootEnd(100); assert.equal(f.counters.globalCloses, 1); assert.equal(f.counters.resetFields, 1, 'a separate Landing gesture still invokes its original handlers');
+    f.rootDown(); f.rootStart(); f.rootEnd(260); assert.equal(f.counters.globalCloses, 1); assert.equal(f.counters.resetFields, 1, 'a separate Landing gesture still invokes its original handlers');
   } finally { await f.dispose(); }
 });
 
@@ -87,7 +87,7 @@ test('late releases and finalization from an old recognizer cannot erase the nex
     pan.onResponderTerminate(first.up); pan.onResponderRelease(first.up); // Reused finger id; older timestamp.
     pan.onResponderRelease(s.event(0, 260, 10, true)); assert.equal(f.calendarOpenRef.current, false);
     const oldRoot = f.root; f.refreshRoot(); f.rootDown(); f.rootStart(); oldRoot.onFinalize?.();
-    f.rootEnd(100); assert.equal(f.counters.globalCloses, 1, 'old finalization has recognizer-local state');
+    f.rootEnd(260); assert.equal(f.counters.globalCloses, 1, 'old finalization has recognizer-local state');
     await f.reopenCalendar(); await f.open();
     const oldSheet = f.detail.props.get('entry-details-sheet'), next = f.stream();
     oldSheet.onStartShouldSetResponderCapture(next.event()); const start = next.event(0, 13, 40);

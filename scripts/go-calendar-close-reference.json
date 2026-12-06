@@ -1,0 +1,9 @@
+{
+  "reference": "0c30c614",
+  "hashes": {
+    "lib/calendarCloseResponder.ts": "65f86627f16f2fc6ee241d41e4fbe17fff2d6a84eda0f6ece4267e039528a6a3",
+    "lib/screenCloseGesture.ts": "c3b1fcb2de5b1dffeb1304fade693460cd62182b28d7299d734132ea950f2a59",
+    "components/ui/CalendarCloseGuide.tsx": "598e028c12e0cda6b4f398a24c38e530b803cfc18188edf084783dcf87ac09c3",
+    "calendar-modal": "7773f8ee583db66a5e8c2a5a5aa58de045ab1d00b9a54ef3b13640f33a761fbe"
+  }
+}

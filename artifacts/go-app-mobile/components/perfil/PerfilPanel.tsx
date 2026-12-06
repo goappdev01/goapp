@@ -1,17 +1,7 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
 import React, { useState, useRef, useEffect } from "react";
-import {
-  Alert,
-  Animated,
-  View,
-  Text,
-  Modal,
-  PanResponder,
-  ScrollView,
-  TouchableOpacity,
-  StyleSheet,
-  Dimensions,
-} from "react-native";
+import {Alert, Animated, View, Text, PanResponder, ScrollView, TouchableOpacity, StyleSheet, Dimensions} from "react-native";
 import { restoreNemesiDemo } from "@/data/goSeedNemesiDemo";
 import { DraggableFAB } from "../DraggableFAB";
 import { LinearGradient } from "expo-linear-gradient";
@@ -176,45 +166,7 @@ export function PerfilPanel({ visible, onClose, onLogout, onOpenEmpresa, onOpenH
     _resetEdge();
   };
 
-  const rightSwipePan = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: (e) => {
-        if (e.nativeEvent.pageX >= screenW * 0.75) {
-          longPressArmedRef.current = false;
-          if (longPressTimerRef.current !== null) clearTimeout(longPressTimerRef.current);
-          edgeChargeAnim.stopAnimation();
-          Animated.timing(edgeChargeAnim, { toValue: 1, duration: 700, useNativeDriver: true }).start();
-          longPressTimerRef.current = setTimeout(() => {
-            longPressArmedRef.current = true;
-            longPressTimerRef.current = null;
-            Animated.spring(edgeArmedAnim, { toValue: 1, useNativeDriver: true }).start();
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-          }, 700);
-        } else {
-          _cancelLP();
-        }
-        return false;
-      },
-      onMoveShouldSetPanResponderCapture: (e, g) => {
-        if (!longPressArmedRef.current) {
-          if (Math.abs(g.dy) > 15 || Math.abs(g.dx) > 15) _cancelLP();
-          return false;
-        }
-        if (Math.abs(g.dy) <= 20 || Math.abs(g.dy) <= Math.abs(g.dx)) return false;
-        return e.nativeEvent.pageX >= screenW * 0.75;
-      },
-      onPanResponderRelease: (_e, g) => {
-        _cancelLP();
-        if (g.dy > 120) {
-          if (subScreenRef.current !== null) setSubScreen(null);
-          else onCloseRef.current();
-        } else if (g.dy > 60 && subScreenRef.current !== null) {
-          setSubScreen(null);
-        }
-      },
-      onPanResponderTerminate: () => { _cancelLP(); },
-    }),
-  ).current;
+
 
   const fabBottom       = insets.bottom + 24;
   const dockPadBottom   = fabBottom + 68;
@@ -239,14 +191,17 @@ export function PerfilPanel({ visible, onClose, onLogout, onOpenEmpresa, onOpenH
     { icon: "settings",    label: t("account_settings_label"), sub: t("notifications_language"), color: "#8A9BB5", screen: "ajustes"     },
   ] as Array<{ icon: keyof typeof Feather.glyphMap; label: string; sub: string; color: string; screen: SubScreen }>);
 
+  function gradientBack() {setSubScreen(
+                subScreen === "perfil_hub" ? null : subScreen === "alertas" ? "ajustes" : "perfil_hub"
+              );}
   return (
-    <Modal
+    <Modal onGradientClose={gradientBack}
       visible={visible}
       animationType="slide"
       presentationStyle="fullScreen"
       onRequestClose={onClose}
     >
-      <View style={[s.root, { paddingTop: insets.top }]} {...rightSwipePan.panHandlers}>
+      <View style={[s.root, { paddingTop: insets.top }]} >
 
         {/* Zona de cierre — brillo derecho durante long-press */}
         <Animated.View pointerEvents="none" style={{
@@ -681,9 +636,7 @@ export function PerfilPanel({ visible, onClose, onLogout, onOpenEmpresa, onOpenH
           initialBottom={fabBottom}
           maxH={subScreen!==null?138:64} buttonWidth={64}>
           {subScreen !== null && (
-            <GoCloseButton level="panel" activeOpacity={0.8} onPress={() => setSubScreen(
-                subScreen === "perfil_hub" ? null : subScreen === "alertas" ? "ajustes" : "perfil_hub"
-              )} hitSlop={8} accessibilityLabel="Volver" style={s.fabBtn}/>
+            <GoCloseButton level="panel" activeOpacity={0.8} onPress={gradientBack} hitSlop={8} accessibilityLabel="Volver" style={s.fabBtn}/>
           )}
           <GoCloseButton level="container" activeOpacity={0.8} onPress={onClose} hitSlop={8} accessibilityLabel="Cerrar Mi Perfil" style={s.fabBtn}/>
         </DraggableFAB>

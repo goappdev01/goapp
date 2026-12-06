@@ -1,3 +1,4 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
 /**
  * GoDevPanel.tsx
@@ -10,18 +11,7 @@ import {GoCloseButton} from "@/components/ui/GoCloseButton";
  * ═══════════════════════════════════════════════════════════════════════════
  */
 import React, { useRef, useState, useCallback } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Dimensions,
-  Modal,
-  PanResponder,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import {ActivityIndicator, Alert, Dimensions, PanResponder, ScrollView, StyleSheet, Text, TouchableOpacity, View} from "react-native";
 import { Feather } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -152,35 +142,7 @@ export function GoDevPanel({ visible, onClose }: GoDevPanelProps) {
   // Cierre por swipe-down desde zona derecha (≥75%)
   const lpArmedRef = useRef(false);
   const lpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const rightSwipePan = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: (e) => {
-        if (e.nativeEvent.pageX >= SCREEN_W * 0.75) {
-          if (lpTimerRef.current) clearTimeout(lpTimerRef.current);
-          lpTimerRef.current = setTimeout(() => {
-            lpArmedRef.current = true;
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-          }, 700);
-        } else {
-          lpArmedRef.current = false;
-        }
-        return false;
-      },
-      onMoveShouldSetPanResponderCapture: (_e, g) => {
-        if (!lpArmedRef.current) return false;
-        return Math.abs(g.dy) > 20 && g.dy > Math.abs(g.dx);
-      },
-      onPanResponderRelease: (_e, g) => {
-        lpArmedRef.current = false;
-        if (lpTimerRef.current) { clearTimeout(lpTimerRef.current); lpTimerRef.current = null; }
-        if (g.dy > 100) onCloseRef.current();
-      },
-      onPanResponderTerminate: () => {
-        lpArmedRef.current = false;
-        if (lpTimerRef.current) { clearTimeout(lpTimerRef.current); lpTimerRef.current = null; }
-      },
-    })
-  ).current;
+
 
   const fabBottom = insets.bottom + 16;
 
@@ -275,7 +237,7 @@ export function GoDevPanel({ visible, onClose }: GoDevPanelProps) {
 
   return (
     <Modal visible={visible} transparent={false} animationType="slide" onRequestClose={onClose}>
-      <View style={d.root} {...rightSwipePan.panHandlers}>
+      <View style={d.root} >
 
         {/* Drag pill */}
         <View style={d.handleZone}>

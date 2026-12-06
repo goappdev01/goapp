@@ -292,6 +292,18 @@ test('contract shows only booked snapshot lines, included items are not charged 
  assert.ok(text.includes(entry.detail));const scroll=nodes(f.tree,n=>n.props.testID==='entry-details-scroll')[0];assert.equal(scroll.props.bounces,false);assert.equal(scroll.props.alwaysBounceVertical,false);assert.equal(scroll.props.style.flex,1);
  const gesture=nodes(f.tree,n=>n.props.testID==='entry-details-sheet')[0];assert.equal(scroll.props.onResponderRelease,undefined);assert.ok(gesture.props.onClose);assert.equal(gesture.props.scrollRefs.length,1);
 });
+
+test('service-free restaurant reservation details show the shared table and party summary without internal resource IDs',()=>{
+ const internalTableId='floor-element-private-42';
+ const entry={...base,bookingCategory:'restaurante',bookingRestaurantTableId:internalTableId,bookingPartySize:3,
+  bookingTimeline:{kind:'restaurant-table',tableId:internalTableId,partySize:3,serviceIds:[],serviceDetails:[],timezone:'Europe/Madrid',phases:[]},
+  notes:'Reserva de mesa'};
+ const f=sheet(entry),contract=nodes(f.tree,n=>n.props.testID==='entry-contract')[0];
+ const summary=nodes(contract,n=>n.props.testID==='entry-restaurant-table-summary')[0];
+ assert.ok(summary);assert.equal(texts(summary),'Mesa · 3 comensales');
+ assert.doesNotMatch(texts(contract),new RegExp(internalTableId));
+ assert.doesNotMatch(texts(contract),/Servicios contratados|Reserva de mesa/);
+});
 test('accepted booking separates verified paid amount from agreed advance and moves IR beside the total',async()=>{
  const quote={totalPrice:75,currency:'EUR',lines:[{itemId:'main',name:'Tinte',charge:65,currency:'EUR'},{itemId:'extra',name:'Ampolla',charge:10,currency:'EUR'}]};
  const terms={totalCents:7500,bookingPercent:10,venuePercent:90,dueAtBookingCents:750,dueAtVenueCents:6750,requestedCents:0,confirmedCents:0};

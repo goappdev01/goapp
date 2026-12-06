@@ -1,5 +1,6 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 import React,{useEffect,useRef,useState} from "react";
-import {ActivityIndicator,Alert,AppState,KeyboardAvoidingView,Modal,Platform,ScrollView,Share,StyleSheet,Text,TextInput,TouchableOpacity,View} from "react-native";
+import {ActivityIndicator, Alert, AppState, KeyboardAvoidingView, Platform, ScrollView, Share, StyleSheet, Text, TextInput, TouchableOpacity, View} from "react-native";
 import {CameraView,useCameraPermissions} from "expo-camera";
 import QRCode from "react-native-qrcode-svg";
 import {useSafeAreaInsets} from "react-native-safe-area-context";

@@ -1,3 +1,4 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 import { traceCalendarDrag } from "./calendarDragDiagnostics";
 import {BookingDesignPhotos} from "./booking/BookingDesignPhotos";
 import { BookingPhaseAvailability } from "./booking/BookingPhaseAvailability";
@@ -32,22 +33,7 @@ import {
 } from "../hooks/useReceptionCountdown";
 import * as Haptics from "expo-haptics";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  Animated,
-  AppState,
-  Dimensions,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-  ViewStyle,
-} from "react-native";
+import {Animated, AppState, Dimensions, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, ViewStyle} from "react-native";
 import {
   Gesture,
   GestureDetector,
@@ -239,6 +225,7 @@ export type GoEntry = {
   bookingCatalog?: import("@/data/catalogAssociations").CatalogQuote;
   bookingServices?: import("@/data/booking").Booking["services"];
   bookingDesignSelections?: import("@/data/booking").Booking["designSelections"];
+  bookingRestaurantTableId?: string;
   bookingPartySize?: number;
   bookingTotalPrice?: number | null;
   bookingCurrency?: string;

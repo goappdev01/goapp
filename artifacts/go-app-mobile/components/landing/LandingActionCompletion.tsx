@@ -1,7 +1,8 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 import { GoPageTurnFrame, useGoPageTurn } from "./GoPageTurn";
 import React,{useEffect,useState,useRef} from "react";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
-import {PanResponder,KeyboardAvoidingView,Modal,PixelRatio,Platform,ScrollView,Switch,Text,TextInput,TouchableOpacity,View} from "react-native";
+import {PanResponder, KeyboardAvoidingView, PixelRatio, Platform, ScrollView, Switch, Text, TextInput, TouchableOpacity, View} from "react-native";
 import type {useActionCompletion} from "@/hooks/useActionCompletion";
 import type {CompletionEntry} from "@/lib/goActionCompletion";
 import {GoCloseButton} from "@/components/ui/GoCloseButton";

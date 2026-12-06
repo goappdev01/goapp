@@ -413,42 +413,12 @@ export function BookingSearchOverlay({
     })
   ).current;
 
-  const dragHandlePan = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: (_, g) => g.dy > 4 && g.dy > Math.abs(g.dx),
-      onPanResponderMove: (_, g) => {
-        if (g.dy > 0) dragAnim.setValue(g.dy);
-      },
-      onPanResponderRelease: (_, g) => {
-        if (g.dy > 80 || g.vy > 0.8) {
-          handleCloseRef.current();
-          dragAnim.setValue(0);
-        } else {
-          Animated.spring(dragAnim, { toValue: 0, useNativeDriver: true, damping: 20, stiffness: 200 }).start();
-        }
-      },
-      onPanResponderTerminate: () => {
-        Animated.spring(dragAnim, { toValue: 0, useNativeDriver: true, damping: 20, stiffness: 200 }).start();
-      },
-    })
-  ).current;
+
 
   // ── Gesto derecho de cierre ─────────────────────────────────────────────
   // Usa onMoveShouldSetPanResponder (NO Capture) para que el sheet NO pueda
   // robar el responder del botón de cierre cuando closePan ya lo tiene.
-  const rightSwipePan = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (e, g) => {
-        if (Math.abs(g.dy) <= 12 || Math.abs(g.dy) <= Math.abs(g.dx)) return false;
-        return e.nativeEvent.pageX >= SCREEN_W * 0.75;
-      },
-      onPanResponderRelease: (_e, g) => {
-        if (g.dy > 80) handleCloseRef.current();
-      },
-      onPanResponderTerminate: () => {},
-    })
-  ).current;
+
 
   // ── Keyboard awareness ────────────────────────────────────────────────────
   const [keyboardVisible, setKeyboardVisible] = useState(false);
@@ -1379,7 +1349,7 @@ export function BookingSearchOverlay({
 
   if (visible && internalAccess && !demoRepository && !changeSelection && selectedBusiness
     && canonicalBookingActivity(selectedBusiness.category) === "restaurante") {
-    return <Modal visible presentationStyle="fullScreen" animationType="none" onRequestClose={handleDismissAll}>
+    return <Modal closeGestureEnabled={!confirming} visible presentationStyle="fullScreen" animationType="none" onRequestClose={handleDismissAll}>
       <BookingScreenBoundary resetKey={visible} onBack={handleDismissAll}>
       <RestaurantBookingEntry key={selectedBusiness.id} business={selectedBusiness}
         onBack={() => {setSelectedBusiness(null);setSelectedItem(null);setSelectedServiceIds([]);setStep("search");}}
@@ -1390,13 +1360,13 @@ export function BookingSearchOverlay({
 
   // Common pickup intent never creates a service HOLD.
   if (selectedCategory === "alimentacion" && remoteInternalAccess) return (
-    <Modal visible={visible} presentationStyle="fullScreen" animationType="none" onRequestClose={() => setSelectedCategory(null)}>
+    <Modal closeGestureEnabled={!confirming} visible={visible} presentationStyle="fullScreen" animationType="none" onRequestClose={() => setSelectedCategory(null)}>
       <PickupScreen onBack={() => setSelectedCategory(null)} onClose={onDismissAll ?? onClose} />
     </Modal>
   );
 
   return (
-    <Modal visible={visible} transparent={false} presentationStyle="fullScreen" animationType="none" onRequestClose={handleClose}>
+    <Modal closeGestureEnabled={!confirming} visible={visible} transparent={false} presentationStyle="fullScreen" animationType="none" onGradientClose={()=>handleBackRef.current()} onRequestClose={handleClose}>
       <BookingScreenBoundary resetKey={visible} onBack={handleClose}>
       <View testID="booking-overlay-frame" style={[s.overlay, {
         paddingTop: insets.top,
@@ -1411,7 +1381,7 @@ export function BookingSearchOverlay({
             { flex: 1 },
             { transform: [{ translateY: Animated.add(slideAnim, dragAnim) }] },
           ]}
-          {...rightSwipePan.panHandlers}
+
         >
           {/* Accent glow border — softer intensity */}
           <View
@@ -1421,13 +1391,13 @@ export function BookingSearchOverlay({
           />
 
           {/* Drag handle */}
-          <View style={s.handleZone} {...dragHandlePan.panHandlers}>
+          <View style={s.handleZone} >
             <View style={s.handlePill} />
           </View>
 
           {/* Header — también recibe dragHandlePan para que el arrastre hacia abajo
               funcione desde aquí (los navBtn son Views de layout, sin toques) */}
-          {!simpleHairConfirmation && <View onLayout={servicesFooterVisible ? event => updateServicesLayout({ headerBottom: event.nativeEvent.layout.y + event.nativeEvent.layout.height }) : undefined} style={[s.header, step === "item" && compactServices && s.serviceHeader, step === "hold" && s.holdHeader]} {...dragHandlePan.panHandlers}>
+          {!simpleHairConfirmation && <View onLayout={servicesFooterVisible ? event => updateServicesLayout({ headerBottom: event.nativeEvent.layout.y + event.nativeEvent.layout.height }) : undefined} style={[s.header, step === "item" && compactServices && s.serviceHeader, step === "hold" && s.holdHeader]} >
             {step === "item" && compactServices ? <>
               <Text testID="booking-service-context" style={[s.serviceContext, { color: accentColor }]}>{selectedBusiness?.name}</Text>
               <Text style={[s.headerTitle, s.serviceHeading]}>{t("biz_step_service_label").toUpperCase()}</Text>
@@ -1958,7 +1928,7 @@ export function BookingSearchOverlay({
                   contentContainerStyle={s.holdContent}
                 >
                   <View style={s.holdDetails}>
-                  <View style={[s.promptWrap, s.holdPrompt]} {...(simpleHairConfirmation ? dragHandlePan.panHandlers : {})}>
+                  <View style={[s.promptWrap, s.holdPrompt]} >
                     <Text style={[s.promptText, simpleHairConfirmation && { fontSize: 20, lineHeight: 25 }]}>{changeSelection?(lang==="en"?"Review change proposal":"Revisar propuesta de cambio"):t(simpleHairConfirmation ? "biz_confirm_booking_btn" : "biz_confirm_booking_title")}</Text>
                   </View>
 

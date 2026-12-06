@@ -17,11 +17,11 @@ const componentLabels: Record<keyof RealisticPriceComponents,string> = {
 };
 
 export type RealisticContractSectionProps = {
-  document: RealisticBookingDocument; store: RealisticBookingStore; isAdmin?: boolean;
+  document: RealisticBookingDocument; store: Pick<RealisticBookingStore,"savePlan"|"load"|"confirmContract">; isAdmin?: boolean; mode?: "owner"|"admin";
   onError?: (message: string) => void; onChange?: (document: RealisticBookingDocument) => void;
 };
 /** Local DEV rehearsal only. Never activates payments, subscriptions or server module permissions. */
-export function RealisticContractSection({document,store,isAdmin=false,onError,onChange}:RealisticContractSectionProps) {
+export function RealisticContractSection({document,store,isAdmin=false,mode="owner",onError,onChange}:RealisticContractSectionProps) {
   const [selectedId,setSelectedId]=useState("");
   const [area,setArea]=useState("");
   const [cadence,setCadence]=useState<RealisticCadence>("mensual");
@@ -61,8 +61,9 @@ export function RealisticContractSection({document,store,isAdmin=false,onError,o
       keyboardType={numeric?"decimal-pad":"default"} style={styles.input} placeholder={numeric?"Sin definir":""} returnKeyType="done" onSubmitEditing={Keyboard.dismiss}/>
   </View>;
   return <View style={styles.section}>
-    <Text style={styles.heading}>Contratación de prueba</Text>
+    <Text style={styles.heading}>{mode==="admin"?"Tarifas · Modo realista 3D":"Servicio realista 3D"}</Text>
     <Text style={styles.help}>DEV · Sin cobros ni habilitación comercial real.</Text>
+    {mode!=="admin"&&<>
     {document.contract&&<View style={styles.agreement}>
       <Text style={styles.label}>{document.contract.terms.planLabel} · {document.contract.areaM2} m² · {document.contract.cadence}</Text>
       <Text style={styles.help}>Inicial {demoMoney(document.contract.terms.setupCents)} · Cuota {demoMoney(document.contract.terms.recurringCents)} · Simulada</Text>
@@ -79,7 +80,9 @@ export function RealisticContractSection({document,store,isAdmin=false,onError,o
       <GoPressable accessibilityRole="button" busy={saving} onPress={()=>run(()=>store.confirmContract({planId:selected.id,areaM2:/^\d+(?:[.,]\d+)?$/.test(area.trim())?Number(area.replace(",",".")):NaN,cadence},document.revision),"Contratación simulada confirmada. No se ha realizado ningún cargo.")} style={styles.primary}>
         <Text style={styles.primaryText}>Confirmar prueba sin cargo</Text></GoPressable>
     </>}
-    {isAdmin&&<>
+    </>}
+    {isAdmin&&mode==="admin"&&<>
+      <View style={styles.row}>{document.plans.map(plan=><GoPressable key={plan.id} onPress={()=>setSelectedId(plan.id)} style={[styles.choice,plan.id===selectedId&&styles.selected]}><Text style={styles.buttonText}>{plan.label}</Text></GoPressable>)}</View>
       <View style={styles.row}><GoPressable accessibilityRole="button" disabled={saving} onPress={()=>setForm(form?null:blankDraft())} style={styles.choice}><Text style={styles.buttonText}>{form?"Cerrar tarifas":"Configurar tarifas DEV"}</Text></GoPressable>
         {!!selected&&<GoPressable accessibilityRole="button" disabled={saving} onPress={()=>edit(selected)} style={styles.choice}><Text style={styles.buttonText}>Editar modalidad</Text></GoPressable>}</View>
       {form&&<View style={styles.form}>
@@ -94,7 +97,7 @@ export function RealisticContractSection({document,store,isAdmin=false,onError,o
           <GoPressable accessibilityRole="button" disabled={saving} onPress={()=>{setForm(null);Keyboard.dismiss();}} style={styles.choice}><Text style={styles.buttonText}>Cancelar</Text></GoPressable></View>
       </View>}
     </>}
-    {(selected||form)&&<GoPressable accessibilityRole="button" onPress={Keyboard.dismiss} style={styles.keyboard}><Text style={styles.buttonText}>Ocultar teclado</Text></GoPressable>}
+    {false&&<GoPressable accessibilityRole="button" onPress={Keyboard.dismiss} style={styles.keyboard}><Text style={styles.buttonText}>Ocultar teclado</Text></GoPressable>}
     {!!error&&<View accessibilityRole="alert"><Text style={styles.error}>{error}</Text><GoPressable busy={saving} onPress={()=>run(()=>store.load(),"Configuración actualizada. Revisa los datos antes de guardar.")} style={styles.choice}><Text style={styles.buttonText}>Actualizar configuración</Text></GoPressable></View>}
     {!!message&&<Text accessibilityLiveRegion="polite" style={styles.success}>{message}</Text>}
   </View>;

@@ -1,3 +1,4 @@
+import presenterImports from "./screen-close-presenter.cjs";
 import {shoppingPickupImports} from './shopping-pickup-ui.mjs';
 import assert from 'node:assert/strict';import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),h=require('./unified-note-fixture.cjs');
@@ -65,7 +66,7 @@ export async function shoppingUI(f,{handedness='right',width=390,height=844,font
   const close=h.load('components/ui/GoCloseButton.tsx',{'react-native':native,'@expo/vector-icons':icons,'./goNavigationAppearance':{useNavigationOpacity:()=>75}});
   const fab=h.load('components/DraggableFAB.tsx',{'react-native':{...native,Dimensions:{get:()=>({width,height})}},...safe,'@/components/ui/GoNavigationHand':hand,'react-native-reanimated':{__esModule:true,default:{View:host('AnimatedFAB')},useSharedValue:value=>React.useRef({value}).current,useAnimatedStyle:fn=>fn(),withSpring:value=>value,runOnJS:fn=>fn},'react-native-gesture-handler':gh,'@react-native-async-storage/async-storage':f.disk.storage,'expo-haptics':{selectionAsync(){},impactAsync(){},ImpactFeedbackStyle:{Light:'light'}}});
   const floating=h.load('components/ui/GoNavigationFloating.tsx',{'react-native':native,...safe,'./GoNavigationHand':hand,'@/components/DraggableFAB':fab,'react-native-gesture-handler':gh});
-  navigationImports={'@/components/ui/GoNavigationHand':hand,'@/components/ui/GoCloseButton':close,'@/components/ui/GoNavigationFloating':floating,'@/components/ui/GoScreenModal':h.load('components/ui/GoScreenModal.tsx',{'react-native':native})};
+  navigationImports={'@/components/ui/GoNavigationHand':hand,'@/components/ui/GoCloseButton':close,'@/components/ui/GoNavigationFloating':floating,'@/components/ui/GoScreenModal':h.load('components/ui/GoScreenModal.tsx',{'react-native':native,...presenterImports(native)})};
  }
  const pickupImports=pickupPreview?shoppingPickupImports(h,native,f,scope,calls,navigationImports,globals):{'./ShoppingPickupFlow':{ShoppingPickupFlow:()=>null}};
  const {GoShoppingNote}=h.load('components/notes/GoShoppingNote.tsx',{...pickupImports,'@/components/booking-assistant/GoAiLimitNotice':{GoAiLimitNotice:p=>p.children({indicator:null,notice:null})},'react-native':native,'react-native-gesture-handler':gh,'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:44,bottom:20,left:0,right:0})},'expo-linear-gradient':{LinearGradient:native.View},'expo-haptics':{selectionAsync:async()=>{calls.push(['haptic']);}},

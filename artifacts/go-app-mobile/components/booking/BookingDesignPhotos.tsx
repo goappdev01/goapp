@@ -1,5 +1,6 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 import React,{useState} from "react";
-import {Modal,Text,View} from "react-native";
+import {Text, View} from "react-native";
 import {Image} from "expo-image";
 import {GoPressable} from "@/components/ui/GoPressable";
 import type {BookingDesignSelection} from "@/data/booking";

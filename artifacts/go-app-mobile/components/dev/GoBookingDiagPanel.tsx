@@ -1,18 +1,11 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 /**
  * GoBookingDiagPanel.tsx  — TEMPORAL, solo debug
  * Acceso: pulsación larga (800 ms) en botón "RESERVAR" del calendario.
  * Solo lectura. Eliminar cuando se confirme/corrija el bug de staffId.
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Modal,
-  PanResponder,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import {PanResponder, ScrollView, StyleSheet, Text, TouchableOpacity, View} from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
@@ -83,18 +76,7 @@ export function GoBookingDiagPanel({ visible, onClose }: { visible: boolean; onC
   useEffect(() => { if (visible) reload(); }, [visible, reload]);
 
   // Swipe-down para cerrar
-  const pan = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: (_, g) => g.dy > 8,
-      onPanResponderRelease: (_, g) => {
-        if (g.dy > 60) {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-          onCloseRef.current();
-        }
-      },
-    })
-  ).current;
+
 
   // ── Valores clave ─────────────────────────────────────────────────────────
   const savedStaffId = data?.lastBooking?.staffId ?? null;   // lo que está en storage
@@ -117,7 +99,7 @@ export function GoBookingDiagPanel({ visible, onClose }: { visible: boolean; onC
       <View style={[s.root, { paddingTop: insets.top + 6 }]}>
 
         {/* Header — drag para cerrar */}
-        <View style={s.header} {...pan.panHandlers}>
+        <View style={s.header} >
           <View style={s.pill} />
           <Text style={s.title}>🔍 Diag Booking</Text>
           <TouchableOpacity onPress={() => { reload(); Haptics.selectionAsync().catch(() => {}); }}

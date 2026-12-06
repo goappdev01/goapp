@@ -1,14 +1,8 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 import { GO_ROADMAP_TREE } from "@workspace/api-zod";
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
 import React from "react";
-import {
-  Modal,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import {ScrollView, StyleSheet, Text, TouchableOpacity, View} from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLanguage } from "@/contexts/LanguageContext";

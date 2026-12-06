@@ -1,3 +1,4 @@
+import {GoScreenCloseSurface} from "@/components/ui/GoScreenCloseSurface";
 import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Platform, Text, View, useWindowDimensions } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -76,7 +77,8 @@ function ExampleWorkspace({ account }: { account: string }) {
   const preview = useMemo(() => { try { return draft ? goVisualExamplePreview({ ...example, document: draft.document }, draft.selection) : null; }
     catch { return null; } }, [draft, example]);
   const money = preview ? new Intl.NumberFormat(lang, { style: "currency", currency: preview.currency }).format(preview.totalCents / 100) : "—";
-  return <KeyboardAvoidingView testID="go-visual-example-workspace" style={{ flex: 1, backgroundColor: "#fff", paddingTop: insets.top }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+  const closePage=()=>{if(review)setReview(false);else if(mode==="editor"){Keyboard.dismiss();setMode("client");}else back();};
+  return <GoScreenCloseSurface automatic onClose={closePage} enabled={!chat} handedness={hand} style={{flex:1}}><KeyboardAvoidingView testID="go-visual-example-workspace" style={{ flex: 1, backgroundColor: "#fff", paddingTop: insets.top }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
     <View style={{ padding: 16, gap: 4 }}><Text accessibilityRole="header" style={[text, { fontSize: 24, fontWeight: "800" }]}>GO VISUAL</Text>
       <Text style={text}>{label("Ejemplos · precios ficticios · sin reserva", "Examples · fictional prices · no booking")}</Text></View>
     {loading ? <ActivityIndicator testID="visual-example-loading" color={ink}/> : error ? <View style={{ padding: 16, gap: 10 }}>
@@ -115,5 +117,5 @@ function ExampleWorkspace({ account }: { account: string }) {
     </View>
     <Navigation onBack={() => { if (review) setReview(false); else if (mode === "editor") { Keyboard.dismiss(); setMode("client"); } else back(); }}/>
     {chat && <GOChatScreen visible onClose={() => setChat(false)} onBack={() => setChat(false)} onGoToLanding={exit} handedness={hand}/>}
-  </KeyboardAvoidingView>;
+  </KeyboardAvoidingView></GoScreenCloseSurface>;
 }

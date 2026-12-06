@@ -26,6 +26,15 @@ Trabajar a pantalla completa. Perfil, promoción, vivienda y otros selectores de
 
 # Cierre común por degradado
 
-Las ventanas que incorporen el degradado de cierre deben reutilizar GoScreenCloseSurface y GoScreenCloseGuide. Calendario utiliza el mismo createScreenCloseGesture como padre. No crear umbrales, reconocedores ni zonas táctiles independientes, ni añadir este gesto a pantallas sin degradado. Conservar su diseño y los botones de navegación.
+Las ventanas que incorporen el degradado de cierre deben reutilizar GoScreenCloseSurface y GoScreenCloseGuide. Calendario utiliza el mismo createScreenCloseGesture como padre. No crear umbrales, reconocedores ni zonas táctiles independientes. Las ventanas susceptibles de cierre heredan el sistema mediante GoScreenModal/OwnerContextModal; sus áreas a pantalla completa utilizan GoScreenCloseSurface y sus herramientas GoToolPanel. Conservar su diseño y los botones de navegación.
 
 El gesto comienza en toda la extensión medida del degradado y requiere un deslizamiento deliberado hacia abajo: screenCloseDistance calcula el 25 % de la altura de la ventana, entre 180 y 260 puntos. No exigir velocidad. Un contacto cierra una sola ventana; cancelar eventos antiguos, multitáctiles o interrumpidos y devolver el control al scroll cuando corresponda. Conservar explícitamente touchHistory al adaptar eventos nativos.
+
+
+# Norma transversal de ventanas — PC1, PC2 y PC3
+
+Toda ventana nueva utiliza GoScreenModal y un onRequestClose contextual. El degradado y el gesto de Calendario se incorporan automáticamente; no importar Modal de react-native fuera del presentador común, el adaptador original de Calendario o la recuperación de errores documentada. No copiar PanResponder ni umbrales por pantalla. Las páginas sin Modal usan GoScreenCloseSurface automatic; las herramientas usan GoToolPanel con onGradientClose y closeGestureEnabled. Conservar exactamente el reconocedor, el degradado y el umbral aprobados de Calendario.
+
+El gesto solo actúa en la ventana superior. Debe llamar a la misma acción de retroceso que la flecha, conservando confirmaciones y borradores. Deshabilitarlo durante una escritura o captura crítica mediante closeGestureEnabled; no usarlo como cancelación implícita de una operación económica. Un teclado o confirmación que mantenga abierta la ventana no puede bloquear futuros gestos. Remedir al finalizar la presentación nativa, sin demoras artificiales. No mover controles ni alterar geometrías para resolver el gesto.
+
+Antes de publicar: node scripts/check-go-window-close.mjs y las regresiones de cierre. Generar el inventario con --write cuando cambien ventanas. Las excepciones técnicas y los gestos de navegación horizontal/colapso interno aprobados se documentan en el inventario; no autorizan reconocedores verticales nuevos. CI rechaza ventanas incompatibles. La validación técnica no sustituye la comprobación física en iPhone.

@@ -1,3 +1,4 @@
+import type { ModuleEconomicsController } from './moduleEconomics';
 import { canPublishRealisticVersion, emptyRealisticBookingDocument, makeRealisticContract,
   validateRealisticBinding, validateRealisticDocument, validateRealisticModel, validateRealisticTariff,
   type RealisticBookingDocument, type RealisticBookingModel, type RealisticBookingScope,
@@ -12,7 +13,7 @@ export const realisticBookingStorageKey = (scope: RealisticBookingScope): string
 /** Isolated local DEV document. Permission is injected from live identity, never from persisted flags. */
 export function createRealisticBookingStore(options: {
   scope: RealisticBookingScope; storage: RealisticBookingStorage; canUse: () => boolean;
-  isAdmin: () => boolean; now?: () => string; resourceIds?: () => readonly string[];
+  isAdmin: () => boolean; economics?: ModuleEconomicsController; now?: () => string; resourceIds?: () => readonly string[];
 }) {
   const scope = { ...options.scope }, key = realisticBookingStorageKey(scope);
   let snapshot = emptyRealisticBookingDocument(scope);
@@ -58,6 +59,17 @@ export function createRealisticBookingStore(options: {
       const plan = next.plans.find(p => p.id === input.planId); if (!plan) throw new Error("Selecciona una modalidad de prueba configurada por ADMIN.");
       next.contract = makeRealisticContract(plan, input, (options.now ?? (() => new Date().toISOString()))());
     }),
+    confirmModuleContract: async (input:{offerId:string;quantity:number;catalogRevision:number},expectedRevision:number) => {
+      assertAllowed();if(!options.economics)throw Error("La central de tarifas no está disponible.");
+      const agreement=await options.economics.agreement("espacios",input.offerId,input.quantity,input.catalogRevision);assertAllowed();
+      return change(expectedRevision,next=>{next.moduleAgreement=agreement;});
+    },
+    confirmAdvancedContract: async(input:{planId:string;areaM2:number;cadence:RealisticCadence;catalogRevision:number},expectedRevision:number)=>{
+      assertAllowed();if(!options.economics)throw Error("La central de tarifas no está disponible.");const d=await options.economics.load();assertAllowed();if(d.revision!==input.catalogRevision)throw Error("Las condiciones han cambiado. Revisa antes de confirmar.");
+      const plan=d.advancedPlans.find(p=>p.id===input.planId);if(!plan)throw Error("La modalidad no está disponible.");
+      const contract=makeRealisticContract(plan,input,(options.now??(()=>new Date().toISOString()))());
+      return change(expectedRevision,next=>{next.contract=contract;});
+    },
     saveVersion: (model: RealisticBookingModel, expectedRevision: number) => change(expectedRevision, next => {
       const error = validateRealisticModel(model); if (error) throw new Error(error);
       if (next.versions.some(v => v.id === model.id || v.versionId === model.versionId)) throw new Error("Esta versión ya está conservada. Crea una referencia nueva sin sobrescribirla.");

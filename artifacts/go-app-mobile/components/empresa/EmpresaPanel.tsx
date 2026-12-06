@@ -370,55 +370,7 @@ export function EmpresaPanel({ visible, onClose, initialModulo, onModuloChange, 
     }
   };
 
-  const rightSwipePan = useRef(
-    PanResponder.create({
-      // Registramos el toque inicial en la zona derecha para iniciar el timer.
-      // Devolvemos false → NO reclamamos el responder todavía (scroll sigue libre).
-      // Ignorado por completo si el asistente de configuración está activo.
-      onStartShouldSetPanResponder: (e, _gs) => {
-        if (moduloRef.current === "empresa_config") { _cancelLongPress(); return false; }
-        if (e.nativeEvent.pageX >= screenW * 0.75) {
-          longPressArmedRef.current = false;
-          if (longPressTimerRef.current !== null) clearTimeout(longPressTimerRef.current);
-          longPressTimerRef.current = setTimeout(() => {
-            longPressArmedRef.current = true;
-            longPressTimerRef.current = null;
-          }, 1000);
-        } else {
-          _cancelLongPress();
-        }
-        return false;
-      },
-      // Solo reclamamos el responder si: (a) la pulsación larga ya se armó,
-      // (b) el drag es claramente vertical y (c) estamos en la zona derecha.
-      // Cualquier movimiento ≥ 8 px antes de armarse cancela el timer.
-      onMoveShouldSetPanResponder: (e, gs) => {
-        if (moduloRef.current === "empresa_config") { _cancelLongPress(); return false; }
-        if (!longPressArmedRef.current) {
-          if (Math.abs(gs.dy) > 8 || Math.abs(gs.dx) > 8) _cancelLongPress();
-          return false;
-        }
-        if (Math.abs(gs.dy) <= 30 || Math.abs(gs.dy) <= Math.abs(gs.dx) * 1.5) return false;
-        return e.nativeEvent.pageX >= screenW * 0.75;
-      },
-      onPanResponderRelease: (_e, gs) => {
-        _cancelLongPress();
-        if (moduloRef.current === "empresa_config") return;
-        if (gs.dy > 250) {
-          onCloseRef.current();
-        } else if (gs.dy > 140) {
-          if (moduloRef.current !== "home") {
-            goHomeRef.current(); // módulo → GO Reservas
-          } else {
-            onCloseRef.current();
-          }
-        }
-      },
-      onPanResponderTerminate: () => {
-        _cancelLongPress();
-      },
-    })
-  ).current;
+
 
   const goToModulo = (key: ModuloKey) => {
     if (demo && key !== "empresa_config") clearLocationReturn();
@@ -483,13 +435,7 @@ export function EmpresaPanel({ visible, onClose, initialModulo, onModuloChange, 
                  (navega por la ruta interna: paso→paso, activity→sector, etc.)
                – Si no → goHome (módulo → GO Reservas) */}
           {hasPrevious && (
-            <GoCloseButton level="panel" activeOpacity={0.8} onPress={() => {
-                if (modulo === "empresa_config" && modulePrevRef.current) {
-                  modulePrevRef.current();
-                } else {
-                  goHome();
-                }
-              }} hitSlop={8} accessibilityLabel={t("biz_panel_back")} style={s.fabBtn}/>
+            <GoCloseButton level="panel" activeOpacity={0.8} onPress={gradientBack} hitSlop={8} accessibilityLabel={t("biz_panel_back")} style={s.fabBtn}/>
           )}
           {/* Botón 2: cerrar todo el panel — doble flecha para distinguirlo */}
           <GoCloseButton level="container" activeOpacity={0.8} onPress={closePanel} hitSlop={8} accessibilityLabel={t("biz_panel_close")} style={s.fabBtn}/>
@@ -503,15 +449,22 @@ export function EmpresaPanel({ visible, onClose, initialModulo, onModuloChange, 
     </TouchableOpacity>
   ) : null;
 
+  function gradientBack() {
+                if (modulo === "empresa_config" && modulePrevRef.current) {
+                  modulePrevRef.current();
+                } else {
+                  goHome();
+                }
+              }
   return (
-    <Modal
+    <Modal onGradientClose={gradientBack}
       visible={panelVisible}
       animationType="slide"
       presentationStyle="fullScreen"
       onRequestClose={closePanel}
     >
       <StatusBar style="dark" />
-      <KeyboardAvoidingView style={[s.root, { paddingTop: operationsPanel ? 0 : insets.top }]} {...rightSwipePan.panHandlers}
+      <KeyboardAvoidingView style={[s.root, { paddingTop: operationsPanel ? 0 : insets.top }]}
         pointerEvents={changingBusiness ? "none" : "auto"}
         testID="empresa-keyboard-frame" enabled={modulo === "empresa_config" || demo && demoManagerOpen}
         behavior={Platform.OS === "ios" ? "padding" : "height"} keyboardVerticalOffset={0}>

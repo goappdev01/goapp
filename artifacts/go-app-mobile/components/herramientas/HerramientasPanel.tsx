@@ -1,19 +1,10 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 import { GoBuildVersion } from "@/components/dev/GoBuildVersion";
 import {GoNavigationAppearanceControl} from "@/components/ui/GoNavigationAppearanceControl";
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
 import { useGoDockPreference } from "@/hooks/useGoDockPreference";
 import React, { useRef, useState, useCallback } from "react";
-import {
-  View,
-  Text,
-  Modal,
-  PanResponder,
-  ScrollView,
-  TouchableOpacity,
-  TextInput,
-  StyleSheet,
-  Dimensions,
-} from "react-native";
+import {View, Text, PanResponder, ScrollView, TouchableOpacity, TextInput, StyleSheet, Dimensions} from "react-native";
 import { GoDevPanel } from "@/components/dev/GoDevPanel";
 import { DraggableFAB } from "../DraggableFAB";
 import { LinearGradient } from "expo-linear-gradient";
@@ -114,16 +105,7 @@ export function HerramientasPanel({
   }, []);
 
   const screenW = Dimensions.get("window").width;
-  const rightSwipePan = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponderCapture: (e, g) => {
-        if (Math.abs(g.dy) <= 12 || Math.abs(g.dy) <= Math.abs(g.dx)) return false;
-        return e.nativeEvent.pageX >= screenW * 0.75;
-      },
-      onPanResponderRelease: (_e, g) => { if (g.dy > 120) onCloseRef.current(); },
-      onPanResponderTerminate: () => {},
-    }),
-  ).current;
+
 
   const fabBottom        = insets.bottom + 24;
   const contentPadBottom = fabBottom + 80;
@@ -132,7 +114,7 @@ export function HerramientasPanel({
   const currentCountry = COUNTRY_CONFIGS[userMarket];
 
   const content = (<>
-      <View style={[s.root, { paddingTop: insets.top }]} {...rightSwipePan.panHandlers}>
+      <View style={[s.root, { paddingTop: insets.top }]} >
 
         <View style={s.handleZone}>
           <View style={s.handlePill} />
