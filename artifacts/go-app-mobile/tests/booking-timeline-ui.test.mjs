@@ -111,6 +111,7 @@ function fixture(kind = "provider", overrides = {}) {
       if (state.availabilityError) return Response.json({error: "Disponibilidad no verificada"}, {status: state.availabilityError});
       if (parsed.searchParams.get("datesOnly") === "true") return Response.json({ version: 1, phasePolicyVersion:1, gapPolicyVersion:1, timezone: "Europe/Madrid",
         availableDates: state.availableDates ?? [today, tomorrow, "2030-10-29"], slots: [] });
+      if(state.restaurantTableChange && parsed.searchParams.get("service_ids")==="")return Response.json({version:1,phasePolicyVersion:1,gapPolicyVersion:1,timezone:"Europe/Madrid",availableDates:[today],slots:[state.tablePlan]});
       const unassignedRequest=calls.filter(call=>call.url.pathname.endsWith('/booking-availability')&&call.url.searchParams.get('datesOnly')!=='true'&&!call.url.searchParams.has('staff_id')).length;
       const parameters = { date: parsed.searchParams.get("dateISO"), staffId: parsed.searchParams.get("staff_id") ?? (state.rotateUnassignedStaff && unassignedRequest%2===0?secondStaff:firstStaff),
         serviceId: parsed.searchParams.get("service_ids").split(",")[0] };
@@ -504,6 +505,15 @@ function savedChangeSelection() {
  bookingTimeline:plan,bookingServices:plan.serviceDetails,contactName:"Peluquería primera",professionalName:"Ana",
  bookingCategory:"peluqueria",intentLabel:"Corte exacto",startDatetime:plan.startsAt,endDatetime:plan.endsAt});
 }
+function savedRestaurantTableChangeSelection() {
+ const startsAt=`${today}T10:00:00.000Z`,endsAt=`${today}T11:45:00.000Z`;
+ const plan={version:1,kind:"restaurant-table",phasePolicyVersion:1,gapPolicy:{version:1,professionals:[]},tableId:"table-large",partySize:4,staffId:null,
+  startsAt,endsAt,timezone:"Europe/Madrid",totalClientMinutes:105,totalDurationMinutes:105,workMinutes:105,waitMinutes:0,serviceIds:[],serviceDetails:[],
+  restaurantTerms:{version:1,durationMinutes:105,bufferMinutes:15},resourcesConfigured:true,phases:[],workIntervals:[],resourceIntervals:[]};
+ const entry={reservationId:bookingId,businessId:business,bookingRestaurantTableId:"table-large",bookingPartySize:4,bookingTimeline:plan,
+  contactName:"Restaurante primera",bookingCategory:"restauracion",startDatetime:startsAt,endDatetime:endsAt};
+ return changeApi.bookingChangeSelection(entry,{id:bookingId,restaurantTableId:"table-large",restaurantPartySize:4,timingSnapshot:plan});
+}
 async function openChangeSlots(f,person="Ana") {
  await f.start();
  assert.ok(button(f.tree(),"save"),"the shared Services and Products step is the entry point");
@@ -528,6 +538,25 @@ test("change slot notice uses two uppercase lines and the selected business name
 test("normal new booking slots do not display a change-proposal notice",async()=>{
  const f=fixture('overlay');await openOverlaySlots(f);
  assert.equal(nodes(f.tree()).find(n=>n.props.testID==='booking-change-slot-notice'),undefined);
+});
+
+test("table-only restaurant changes open the existing date/time proposal without services or staff",async()=>{
+ const selection=savedRestaurantTableChangeSelection(),tablePlan=selection.timeline;
+ assert.equal(selection.isRestaurantTable,true);assert.equal(selection.item,null);assert.equal(selection.restaurantTableId,"table-large");assert.equal(selection.peopleCount,4);
+ const f=fixture("overlay",{changeSelection:selection,restaurantTableChange:true,tablePlan});await f.start();
+ assert.ok(button(f.tree(),"booking-date-")||nodes(f.tree()).some(node=>String(node.props.testID??"").startsWith("booking-date-")));
+ assert.equal(button(f.tree(),"Corte exacto"),undefined);assert.equal(button(f.tree(),"Ana"),undefined);
+ assert.equal(f.calls.some(call=>call.url.pathname.endsWith("/services")||call.url.pathname.endsWith("/staff")),false,"table reservations do not load a fictitious catalogue");
+ const availability=actualSlots(f);assert.ok(availability.length>0);assert.ok(availability.every(call=>call.url.searchParams.get("service_ids")===""&&!call.url.searchParams.has("staff_id")&&!call.url.searchParams.has("party_size")));
+ const slotButton=buttons(f.tree()).find(node=>text(node).includes("11:00"));assert.ok(slotButton,"server table plan is selectable: "+text(f.tree()));
+ await slotButton.props.onPress();f.render();await f.settle();
+ assert.match(text(f.tree()),/Revisar propuesta de cambio/);assert.match(text(f.tree()),/Reserva de mesa/);assert.match(text(f.tree()),/4\s+comensales/);assert.match(text(f.tree()),/105\s+min/);
+ assert.equal(posted(f).length,0);assert.equal(f.writes.length,0);
+ await f.back();assert.ok(nodes(f.tree()).some(node=>node.props.testID==="booking-change-slot-notice"));assert.equal(posted(f).length,0);
+ const sameSlot=buttons(f.tree()).find(node=>text(node).includes("11:00"));assert.ok(sameSlot,"returning from review keeps the selected day and reloads authoritative slots");
+ await sameSlot.props.onPress();f.render();await f.settle();
+ await f.press("ENVIAR PROPUESTA");assert.equal(f.navigation.length,1);assert.equal(f.navigation[0].selection,undefined);
+ assert.equal(changeApi.timeOnlyBookingProposal(selection,f.navigation[0]),true);assert.equal(f.writes.length,0);
 });
 
 test("proposal starts at the same services catalogue, keeps the original selection, and uses normal review without a HOLD",async()=>{
