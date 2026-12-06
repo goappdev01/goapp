@@ -4,9 +4,11 @@
 
 PR #113, exclusivamente a `desarrollo`. El propietario rechazó la solicitud de
 aplicación por la advertencia SQL; el conector devolvió `declined`. No se repitió
-por CLI, SQL directo ni otra vía. La comprobación posterior confirma que el RPC
-nuevo no existe y `bookings.service_id` continúa siendo NOT NULL. No se ha hecho
-merge ni despliegue. MAIN, producción y otros ordenadores quedan excluidos.
+por CLI, SQL directo ni otra vía. La comprobación posterior a ese rechazo confirmó
+que el RPC nuevo no existía y `bookings.service_id` seguía siendo NOT NULL.
+Posteriormente el propietario autorizó expresamente los dos cambios revisados:
+se aplicaron exclusivamente en DEV con el conector y se verificaron. El historial
+y las evidencias posteriores figuran al final. MAIN y producción quedan excluidos.
 
 Destino inspeccionado: Supabase DEV `goapp`, PostgreSQL 17.6. Dependencias de
 timeline, fases, huecos, calendario, selección, capacidades y membresías presentes.
@@ -16,8 +18,9 @@ personales. El fingerprint de configuración tras el rechazo coincide con el de
 la lectura inmediatamente anterior.
 
 Archivo revisado:
-`artifacts/api-server/supabase/migrations/20261205225933_restaurant_table_selection_v1.sql`.
-La migración nunca se ha aplicado centralmente; puede revisarse en esta misma PR.
+`artifacts/api-server/supabase/migrations/20261206003718_restaurant_table_selection_v1.sql`.
+La revisión inicial se llamó `20261205225933_...`; el nombre final coincide con la
+versión registrada por el conector en DEV. El contenido SQL revisado es idéntico.
 
 ## Inventario completo de sentencias de activación
 
@@ -114,6 +117,47 @@ primer competidor, cambio de política concurrente, contención sin perder recib
 permisos y aislamiento, negociación y cancelación comunes, aprobación y cobros
 bloqueados. PGlite valida los otros escenarios SQL; no sustituye la carrera nativa.
 
-Pendientes: autorización específica de los dos cambios de reglas indicados,
-aplicación y comprobación central DEV, integración/despliegue de esta PR y prueba
-física con cuenta/establecimiento autorizados. No se declara disponible en iPhone.
+## Activación autorizada y comprobación central DEV
+
+El 06/12/2026 el propietario autorizó específicamente sustituir el CHECK validando
+previamente su reemplazo y retirar NOT NULL sin eliminar columna, valores ni
+relaciones. Se comprobó de nuevo que las funciones, trigger y CHECK originales
+coincidían exactamente con la copia probada, y que Railway seguía en entorno
+`desarrollo`, repositorio `goappdev01/goapp`, rama `desarrollo`, sin cambios staged.
+
+El conector Supabase respondió `success:true`. Historial DEV:
+`20261206003718 / restaurant_table_selection_v1`. SHA-256 del archivo aplicado:
+`F59D7233F53C992153052507772A3EA6F7E6429EEC1D61736B05CF02D18BA163`.
+No se instalaron dependencias/drafts ni otras migraciones.
+
+Comprobaciones posteriores:
+
+- 0 reservas antes/después, mismo fingerprint. No se crearon reservas centrales
+  de prueba; las pruebas de conservación con reservas existentes se realizaron
+  en el PostgreSQL nativo aislado.
+- 3 configuraciones empresariales antes/después, mismo fingerprint
+  `e94d44c4521642cd20d2afc196406212` con el mismo método de cálculo.
+- RLS, políticas y ACL de `bookings` idénticos; función guard original idéntica.
+- Copia privada del compilador exactamente igual al cuerpo previo.
+- CHECK ampliado y protección condicional presentes; columna `service_id` y sus
+  relaciones conservadas, sin NOT NULL global.
+- Ambos RPC presentes; anon sin EXECUTE; authenticated con EXECUTE; copia del
+  compilador sin ejecución directa. La comprobación ADMIN continúa en cada RPC.
+- Invocaciones reales sin identidad a ambos RPC rechazadas antes de consultar o
+  escribir negocios; contador de reservas sigue en 0.
+- Advisor de seguridad: advertencia esperada de SECURITY DEFINER ejecutable por
+  authenticated para `go_restaurant_tables`. Se revisó: es una consulta privilegiada
+  deliberada de ocupación/configuración que RLS no debe ocultar al cálculo. Exige
+  ADMIN efectivo al inicio, usa search_path vacío y devuelve solo geometría y
+  disponibilidad permitidas; anon está revocado. No se convierte en acceso general
+  ni se cambian RLS para silenciar el aviso. Los avisos de otros objetos quedan
+  fuera de esta intervención. Referencia del
+  [advisor](https://supabase.com/docs/guides/database/database-linter?lint=0028_authenticated_security_definer_function_executable).
+
+Se guardaron imagen posterior y SQL de recuperación con guards de concurrencia
+en almacenamiento privado ignorado. SHA-256 del SQL de recuperación preparado:
+`71B78A825C948BF49FB1ABF990A91DE5A4AFE49A6077C75E986B94D2B33776F5`.
+No se ejecutó esa recuperación ni se publicaron secretos/datos privados.
+
+Integración y despliegue DEV se verifican a través de PR #113. Pruebas autenticadas
+con establecimiento autorizado y validación física en iPhone siguen pendientes.

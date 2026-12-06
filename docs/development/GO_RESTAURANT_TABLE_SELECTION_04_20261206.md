@@ -4,11 +4,11 @@
 
 Rama `codex/pc2-restaurant-table-04-20261205`, nacida de `origin/desarrollo`
 `82d8cae00c19d6e542418baf0b347585bd37590b`. PR exclusivamente a desarrollo.
-Sin merge, producción, MAIN, migración central, datos reales, cobros, IA de pago,
-despliegues ni cambios en los Metros 8088/8089/8090. PC1/PC3 no intervenidos.
-Actualización 06/12: el propietario autorizó la activación DEV, pero rechazó la
-solicitud del conector por su advertencia SQL. No se ha reintentado. La revisión
-segura y las retiradas imprescindibles se detallan en
+MAIN y producción excluidos; sin datos reales, cobros ni IA de pago. PC1/PC3 no
+intervenidos. Actualización 06/12: después del rechazo inicial y la revisión,
+el propietario autorizó expresamente los dos cambios de reglas. La migración
+revisada ya está aplicada y verificada exclusivamente en Supabase DEV. La revisión
+segura y las comprobaciones de activación se detallan en
 [GO_RESTAURANT_TABLE_MIGRATION_SAFETY_20261206.md](GO_RESTAURANT_TABLE_MIGRATION_SAFETY_20261206.md).
 
 ## Causa y reutilización
@@ -33,8 +33,10 @@ documento comercial ficticio para representar las mesas ya configuradas.
 ## Contrato y migración para Nelson
 
 Archivo generado con el CLI oficial Supabase 3.5.0, comando local `migration new`:
-`artifacts/api-server/supabase/migrations/20261205225933_restaurant_table_selection_v1.sql`.
-No se ha aplicado a Supabase DEV ni a producción.
+`artifacts/api-server/supabase/migrations/20261206003718_restaurant_table_selection_v1.sql`.
+El archivo de revisión se creó inicialmente como `20261205225933_...`; después
+de la aplicación autorizada se alinea con la versión `20261206003718` registrada
+por el conector en DEV, sin cambiar sus bytes SQL. Nunca aplicado a producción.
 
 Es una transacción autocontenida sobre las dependencias existentes; falla si no
 están instaladas. Requiere las revisiones vigentes de timeline, fases, huecos,
@@ -130,9 +132,10 @@ La carrera de dos conexiones independientes está superada en PostgreSQL nativo
 rechazo de competidor, reintento al mismo ID, rollback y cambio concurrente de
 configuración. También se conserva una reserva de peluquería anterior a la
 migración, sus IDs, OID/ACL del guard, contratos compartidos, RLS, claves e índices.
-Pendiente: autorización específica de la sustitución del CHECK y retirada de NOT
-NULL, aplicación/verificación en DEV, integración/despliegue, prueba entre
-dispositivos y QA física de gestos, escala/legibilidad y lateralidad.
+La autorización específica de CHECK/NOT NULL y la aplicación/verificación en DEV
+están completadas. Integración y despliegue se siguen en la PR #113 hacia
+desarrollo. Pendientes: prueba autenticada entre dispositivos y QA física de
+gestos, escala/legibilidad y lateralidad; no se sustituyen por HTTP 200.
 
 ## Protocolo físico posterior a activación DEV
 
