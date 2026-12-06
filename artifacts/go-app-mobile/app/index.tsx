@@ -7948,6 +7948,14 @@ function HomeScreenContent() {
   const persistBookingProposal = async (entry:GoEntry,input:Parameters<typeof customerBookings.mutate>[2],actor:"customer"|"business") => {
     const repository=proposalRepository(entry,actor);
     if(actor==="customer")await customerBookings.mutate(entry as CustomerBookingEntry,"propose",input);
+    else if(entry.businessBooking && entry.bookingTimeline?.kind==="restaurant-table") {
+      const bookingId=String(entry.reservationId ?? "");
+      if(!entry.ownerUserId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(bookingId)
+        || bookingContextRef.current.view!=="BUSINESS" || bookingContextRef.current.businessId!==entry.businessId) {
+        throw Error(lang==="en"?"The restaurant booking context changed. The original reservation remains unchanged.":"Ha cambiado el contexto de la reserva. La reserva original se mantiene.");
+      }
+      await negotiateRealBooking(bookingId,"propose",{...input,expectedRevision:entry.bookingChangeRevision??0,proposalId:entry.changeProposal?.id},entry.ownerUserId);
+    }
     else if(repository && bookingContextRef.current.view==="BUSINESS" && bookingContextRef.current.businessId===entry.businessId)
       await repository.changeBooking(String(entry.reservationId),String(entry.businessId),"business","propose",input);
     else if(entry.businessBooking && entry.ownerUserId && bookingContextRef.current.view==="BUSINESS" && bookingContextRef.current.businessId===entry.businessId)
@@ -7962,7 +7970,7 @@ function HomeScreenContent() {
 
     const input={dateISO:draft.slot.startDatetime.slice(0,10),date:draft.slot.startDatetime.slice(0,10),time:draft.slot.startDatetime.slice(11,16),
       startsAt:draft.slot.startInstant,acceptFinancialTerms:true,
-      ...(!timeOnlyBookingProposal(context,draft)?{selection:draft.selection}:{})};
+      ...(!timeOnlyBookingProposal(context,draft) && draft.selection ? {selection:draft.selection} : {})};
     await persistBookingProposal(entry,input,actor);
   };
   const openBookingProposal = (entry:GoEntry,actor:"customer"|"business"="customer",initial?:{dateISO:string;time:string}) => {
