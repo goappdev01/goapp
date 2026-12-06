@@ -155,3 +155,8 @@ export async function respondCentral(authorization: string | undefined, messages
     calls: usage.calls, estimatedMaximumMicroUsd: 200000, actualMicroUsd: usage.cost,
     chargedMicroUsd: metrics.chargedMicroUsd, remainingMicroUsd: metrics.remainingMicroUsd, model: CENTRAL_MODEL } };
 }
+
+/** Separate request: never sends conversation, private records, boards or attachments to web search. */
+export async function respondCentralCommerce(authorization:string|undefined,request:{query:string;allowExternal:boolean},signal:AbortSignal,requestId?:string){
+ const {searchCentralCommerce}=await import('./centralAiCommerce');return searchCentralCommerce(authorization,request,signal,requestId);
+}

@@ -4,7 +4,7 @@ import {centralConversationSchema,centralHistoryWriteSchema,filterOperationalIns
 import {requireAdmin} from "../middleware/requireAdmin";
 import {bearerHeader,supabaseRequest} from "../lib/supabase";
 import {centralSettings,centralControl,centralBookingsEnabled,CentralAiError} from "../lib/centralAiBudget";
-import {respondCentral} from "../lib/centralAiResponse";
+import {respondCentral,respondCentralCommerce} from "../lib/centralAiResponse";
 import {confirmCentralBooking,centralGoApi} from "../lib/centralAiBookingTools";
 import {centralAiTimeZone} from "../lib/centralAiTemporal";
 
@@ -99,6 +99,15 @@ router.put("/history",async(req,res)=>{
     if(!Array.isArray(rows)||rows.length!==1||rows[0]?.revision!==revision+1){res.status(409).json({error:"El historial cambió en otra sesión. Recárgalo antes de guardar."});return;}
     res.json({revision:revision+1});
   }catch{res.status(502).json({error:"No se pudo guardar el historial entre dispositivos."});}
+});
+router.post('/commerce/search',async(req,res)=>{
+ res.setHeader('Cache-Control','no-store');
+ if(process.env.GO_CENTRAL_COMMERCE_PREVIEW_ENABLED!=='true'||process.env.GO_RUNTIME_ENV!=='development'){res.status(503).json({error:'La búsqueda comercial no está habilitada.'});return;}
+ const b=req.body;if(!b||typeof b.query!=='string'||typeof b.allowExternal!=='boolean'||Object.keys(b).some(k=>!['query','allowExternal','requestId'].includes(k))){res.status(400).json({error:'Revisa la consulta y su autorización externa.'});return;}
+ if(b.allowExternal&&(typeof b.requestId!=='string'||!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(b.requestId))){res.status(400).json({error:'Identifica la consulta para evitar duplicados.'});return;}
+ const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),30000);const cancel=()=>abort.abort();res.on("close",cancel);
+ try{res.json(await respondCentralCommerce(req.header('authorization'),b,abort.signal,b.requestId));}
+ catch(e){res.status(e instanceof CentralAiError?e.status:502).json({error:e instanceof CentralAiError&&e.code==='AI_COMMERCE_QUERY'?e.message:'La búsqueda no está disponible o ha alcanzado su límite. No se ha realizado ninguna compra.'});}finally{clearTimeout(timer);res.off('close',cancel);}
 });
 router.post("/transcribe",(_req,res)=>{res.status(503).json({error:"Esta prueba no utiliza audio de pago. Puedes usar el dictado del teclado del dispositivo o escribir."});});
 router.post("/respond",async(req,res)=>{
