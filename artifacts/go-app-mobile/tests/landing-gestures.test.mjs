@@ -113,14 +113,9 @@ test('the installed native recognizer at the shared ancestor retains horizontal 
   }
 });
 
-test('global vertical recognizer has a downward threshold, not an interval that activates at Y=0', () => {
-  const call = find(variable('universalSwipeGesture'), node => ts.isCallExpression(node)
-    && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'activeOffsetY');
-  assert.ok(call);
-  const offset = vm.runInNewContext(call.arguments[0].getText(home));
-  assert.equal(offset, 40); // Positive scalar configures only activeOffsetYEnd in RNGH.
-  for (const dy of [0, 1, -30, 39]) assert.equal(dy > offset, false);
-  assert.equal(41 > offset, true);
+test('Landing delegates global close to the shared screen surface without a competing root pan', () => {
+  assert.match(source, /const\s+universalSwipeGesture\s*=\s*useMemo\(\(\)\s*=>\s*Gesture\.Pan\(\)\.enabled\(false\)\s*,\s*\[\]\s*\)/);
+  assert.match(source, /<GoScreenCloseSurface\s+automatic\b/, 'the shared close surface owns the close interaction');
 });
 
 test('calendar header remains laid out but invisible and untouchable throughout Nueva reserva', () => {
@@ -136,9 +131,10 @@ test('calendar header remains laid out but invisible and untouchable throughout 
   assert.ok(selector, "the existing view selector stays inside the protected calendar header");
   assert.ok(selector.attributes.properties.some(attr => attr.name?.getText(home) === "value"
     && attr.initializer?.getText(home) === "{calBgViewMode}"));
-  assert.ok(opening.parent.getText(home).includes('setCalConfigVisible(visible => !visible)'));
+  assert.ok(opening.parent.getText(home).includes('renderCalendarToolsToggle()'));
+  assert.ok(variable('renderCalendarToolsToggle')?.initializer?.getText(home).includes('setCalConfigVisible(visible => !visible)'));
   for (const showBookingFromCal of [false, true, false]) {
-    const context = { showBookingFromCal, insets: { top: 44 } };
+    const context = { showBookingFromCal, insets: { top: 44 }, goView: { view: 'USER' }, adminAccess: { allowed: false }, calendarBoardSize: { height: 0 } };
     const style = vm.runInNewContext(`(${attribute('style')})`, context);
     assert.equal(vm.runInNewContext(attribute('pointerEvents'), context), showBookingFromCal ? 'none' : 'auto');
     assert.equal(style.opacity, showBookingFromCal ? 0 : 1);
