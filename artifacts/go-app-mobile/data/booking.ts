@@ -449,7 +449,7 @@ type RemoteBooking = {
   currency?: string;
   id: string;
   business_id: string;
-  service_id: string;
+  service_id: string | null;
   staff_id?: string | null;
   customer_id: string;
   starts_at: string;
@@ -534,7 +534,7 @@ function mapRemoteBooking(row: RemoteBooking): Booking {
   return {
     id: row.id,
     businessId: row.business_id,
-    bookableItemId: row.service_id,
+    bookableItemId: row.service_id ?? "",
     customerId: row.customer_id,
     staffId: row.staff_id ?? undefined,
     startInstant:row.starts_at,endInstant:row.ends_at,createdInstant:row.created_at,
@@ -555,7 +555,7 @@ function mapRemoteBooking(row: RemoteBooking): Booking {
     designSelections: decodeBookingDesignNotes(row.notes).designSelections,
     changeProposal: row.change_proposal ?? undefined,changeHistory: row.change_history,changeRevision:Number(row.change_revision ?? 0),
     serverStatus:row.status,
-    receipt:{customerName:row.customer_name,customerPhone:row.customer_phone,businessName:row.business_name,businessPhone:row.business_phone,businessWhatsapp:row.business_whatsapp,address:row.business_address,timezone:row.timing_snapshot?.timezone ?? row.business_timezone,serviceName:row.timing_snapshot?.serviceDetails?.map(service=>service.title).join(" + ") || row.service_name,staffName:row.staff_name},
+    receipt:{customerName:row.customer_name,customerPhone:row.customer_phone,businessName:row.business_name,businessPhone:row.business_phone,businessWhatsapp:row.business_whatsapp,address:row.business_address,timezone:row.timing_snapshot?.timezone ?? row.business_timezone,serviceName:row.timing_snapshot?.kind === "restaurant-table" ? "Reserva de mesa" : row.timing_snapshot?.serviceDetails?.map(service=>service.title).join(" + ") || row.service_name,staffName:row.staff_name},
     slotKey: getBookingSlotKey({
       businessId: row.business_id,
       staffId: row.staff_id ?? undefined,
@@ -3016,6 +3016,36 @@ export async function getLiveCustomerBookings(options?: GoAiCommunicationRequest
 const bookingUpdateListeners=new Set<()=>void>();
 export function subscribeBookingUpdates(listener:()=>void){bookingUpdateListeners.add(listener);return()=>{bookingUpdateListeners.delete(listener);};}
 export function notifyBookingUpdated(){for(const listener of bookingUpdateListeners)listener();}
+
+/** Same canonical row, receipt mapper and update signal as service bookings. */
+const tableRequestKeys=new Map<string,Promise<string>>();
+const tableRequestScope=(user:string,input:{businessId:string;tableId:string;partySize:number;startsAt:string})=>
+  "go_restaurant_table_request_v1:"+JSON.stringify([user,input.businessId,input.tableId,input.partySize,input.startsAt]);
+async function durableTableRequest(user:string,input:{businessId:string;tableId:string;partySize:number;startsAt:string;requestKey:string}):Promise<string>{
+  const scope=tableRequestScope(user,input);
+  const pending=tableRequestKeys.get(scope);if(pending)return pending;
+  const request=(async()=>{const saved=await AsyncStorage.getItem(scope);if(saved)return saved;
+    await AsyncStorage.setItem(scope,input.requestKey);return input.requestKey;})();
+  tableRequestKeys.set(scope,request);try{return await request;}finally{tableRequestKeys.delete(scope);}
+}
+export async function createRestaurantTableBooking(input: {businessId:string; partySize:number; tableId:string;
+  startsAt:string; requestKey:string; expectedPlan:BookingTimeline}):Promise<Booking>{
+  const user = await getAuthenticatedUserId();
+  if (!user) throw new BookingAuthenticationError();
+  const requestKey=await durableTableRequest(user,input);
+  const payload = await supabaseApiRequest<RemoteBooking | RemoteBooking[]>("/supabase/bookings/restaurant-table", {
+    method:"POST",body:JSON.stringify({business_id:input.businessId,party_size:input.partySize,table_id:input.tableId,
+      starts_at:input.startsAt,request_key:requestKey,expected_plan:input.expectedPlan})},true,user);
+  const row=Array.isArray(payload)?payload[0]:payload;
+  if(!row?.id || row.business_id!==input.businessId || row.customer_id!==user || row.service_id!==null
+    || row.staff_id!==null || row.party_size!==input.partySize || row.restaurant_table_id!==input.tableId
+    || !["PENDING","CONFIRMED"].includes(row.status) || row.timing_snapshot?.kind!=="restaurant-table")
+    throw new BookingApiError("No se pudo verificar el resultado. Consulta Mis reservas antes de repetir.",502,"INVALID_TABLE_RECEIPT");
+  // Keep the key across unknown results, release it only after an acknowledged
+  // row so a later cancelled reservation can legitimately be booked again.
+  try { await AsyncStorage.removeItem(tableRequestScope(user,input)); } catch { /* A retained retry key is safe. */ }
+  notifyBookingUpdated();return mapRemoteBooking(row);
+}
 /** No local-success fallback: real negotiation requires an authenticated server transaction. */
 export async function changeBookingRequest(id:string,operation:"propose"|"accept"|"reject"|"cancel"|"confirm",input:BookingChangeInput,expectedUserId:string,options?:GoAiCommunicationRequest):Promise<Booking>{
  if(!isRemoteBookingId(id))throw new BookingApiError("Esta reserva necesita su repositorio original.",400);
