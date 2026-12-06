@@ -3,9 +3,11 @@ import {
   View,
   Text,
   ScrollView,
-  TouchableOpacity,
+
   StyleSheet,
 } from "react-native";
+import { GoPressable } from "../ui/GoPressable";
+import { ModuleTariffsAdmin } from "./ModuleTariffsAdmin";
 import { Feather } from "@expo/vector-icons";
 import { MOCK_ZONAS, MOCK_REGLAS } from "@/data/mockEconomia";
 import type { NivelComercial } from "@/types/economia";
@@ -39,7 +41,7 @@ const DARK = {
   EXPANDED_BG:     "transparent",
 };
 
-type Tab = "zonas" | "reglas";
+type Tab = "zonas" | "reglas" | "modulos";
 
 const ZONA_BARRIO_EN: Record<string, string> = {
   "Centro / Sol":      "Centre / Sol",
@@ -102,8 +104,7 @@ export function ZonasScreen({ guidanceLevel = 5, dark = false }: { guidanceLevel
   return (
     <View style={[s.container, { backgroundColor: C.BG }]}>
       <View style={s.tabs}>
-        <TouchableOpacity
-          activeOpacity={0.8}
+        <GoPressable
           onPress={() => setTab("zonas")}
           style={[s.tab, { backgroundColor: C.CARD, borderColor: C.BORD },
             tab === "zonas" && { backgroundColor: C.TAB_ACTIVE_BG, borderColor: C.TAB_ACTIVE_BORD }]}
@@ -112,9 +113,8 @@ export function ZonasScreen({ guidanceLevel = 5, dark = false }: { guidanceLevel
             tab === "zonas" && { color: C.TAB_ACTIVE_TXT, fontWeight: "700" }]}>
             {lang === "en" ? "Zones" : "Zonas"}
           </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          activeOpacity={0.8}
+        </GoPressable>
+        <GoPressable
           onPress={() => setTab("reglas")}
           style={[s.tab, { backgroundColor: C.CARD, borderColor: C.BORD },
             tab === "reglas" && { backgroundColor: C.TAB_ACTIVE_BG, borderColor: C.TAB_ACTIVE_BORD }]}
@@ -123,11 +123,12 @@ export function ZonasScreen({ guidanceLevel = 5, dark = false }: { guidanceLevel
             tab === "reglas" && { color: C.TAB_ACTIVE_TXT, fontWeight: "700" }]}>
             {lang === "en" ? "Rules" : "Reglas"}
           </Text>
-        </TouchableOpacity>
+        </GoPressable>
+        <GoPressable accessibilityRole="button" accessibilityLabel="MÓDULOS" onPress={()=>setTab("modulos")} style={[s.tab,{backgroundColor:C.CARD,borderColor:C.BORD},tab==="modulos"&&{backgroundColor:C.TAB_ACTIVE_BG,borderColor:C.TAB_ACTIVE_BORD}]}><Text style={[s.tabTxt,{color:tab==="modulos"?C.TAB_ACTIVE_TXT:C.DIM}]}>{lang==="en"?"Modules":"Módulos"}</Text></GoPressable>
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} style={{ flex: 1 }}>
-        {tab === "zonas" ? (
+      <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} style={{ flex: 1 }}>
+        {tab === "modulos" ? <ModuleTariffsAdmin dark={dark}/> : tab === "zonas" ? (
           <>
             {guidanceCfg.hintMaxCount > 0 && (
               <Text style={[s.hint, { color: C.HINT }]}>
@@ -140,9 +141,8 @@ export function ZonasScreen({ guidanceLevel = 5, dark = false }: { guidanceLevel
               const nivel = NIVEL_CFG[z.nivelComercial];
               const isOpen = expandida === z.zoneId;
               return (
-                <TouchableOpacity
+                <GoPressable
                   key={z.zoneId}
-                  activeOpacity={0.85}
                   onPress={() => setExpandida(isOpen ? null : z.zoneId)}
                   style={[s.card, { backgroundColor: C.CARD, borderColor: isOpen ? nivel.color + "55" : C.BORD }]}
                 >
@@ -183,7 +183,7 @@ export function ZonasScreen({ guidanceLevel = 5, dark = false }: { guidanceLevel
                       </Text>
                     </View>
                   )}
-                </TouchableOpacity>
+                </GoPressable>
               );
             })}
           </>

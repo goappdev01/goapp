@@ -13,7 +13,7 @@ async function assistantToolsFixture({handedness='right',width=390,height=300}={
    Keyboard:{isVisible:()=>keyboardVisible,dismiss(){keyboardVisible=false;events.get('keyboardDidHide')?.({duration:0});},addListener:(name,fn)=>{events.set(name,fn);return{remove:()=>events.delete(name)};}},
  };
  const icons={Feather:()=>null},fab={DraggableFAB:props=>{frames.push(props);return props.children;}};
- const rail=evaluate('components/ui/GoToolRail.tsx',{'react-native':runtime,'@expo/vector-icons':icons,'@/components/DraggableFAB':fab});
+ const rail=evaluate('components/ui/GoToolRail.tsx',{'@/components/ui/GoScreenCloseSurface':{GoScreenCloseSurface:View},'react-native':runtime,'@expo/vector-icons':icons,'@/components/DraggableFAB':fab});
  const ui=evaluate('components/booking-assistant/BookingAssistantUI.tsx',{'react-native':runtime,'@expo/vector-icons':icons});
  const go={manager:{state:null},active:null,choices:[],dispatch:(...args)=>calls.push(['dispatch',...args]),start:kind=>calls.push(['start',kind]),reset(){}};
  const panels=evaluate('components/booking-assistant/BookingAssistantPanels.tsx',{'react-native':runtime,'@/components/ui/GoToolRail':rail,

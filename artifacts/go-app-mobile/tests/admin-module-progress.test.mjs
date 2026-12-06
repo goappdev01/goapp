@@ -11,8 +11,8 @@ const plain=x=>JSON.parse(JSON.stringify(x)),base=()=>plain(contract.initialAdmi
 test('the single shared catalogue preserves all 24 previous modules, submodules, information and commercial metadata',()=>{
  const source=execFileSync('git',['show','64ef315e6d4e2a26b518e375e60d24e4214ad3d1:artifacts/go-app-mobile/components/empresa/GoAdminDashboard.tsx'],{encoding:'utf8'}),ast=ts.createSourceFile('admin.tsx',source,99,true,4);let value;
  for(const node of ast.statements)if(ts.isVariableStatement(node))for(const declaration of node.declarationList.declarations)if(declaration.name.getText(ast)==='MODULOS_EMPRESA_ROADMAP')value=declaration.initializer.getText(ast);
- const c={};vm.runInNewContext('catalogue='+value,c);assert.deepEqual(plain(contract.ADMIN_BUSINESS_MODULES.filter(module=>module.key!=="compras")),plain(c.catalogue));
- assert.equal(new Set(contract.ADMIN_BUSINESS_MODULES.map(module=>module.key)).size,25);
+ const c={};vm.runInNewContext('catalogue='+value,c);assert.deepEqual(plain(contract.ADMIN_BUSINESS_MODULES.filter(module=>!["compras","espacios"].includes(module.key))),plain(c.catalogue));
+ assert.equal(new Set(contract.ADMIN_BUSINESS_MODULES.map(module=>module.key)).size,26);
  for(const module of contract.ADMIN_BUSINESS_MODULES){const initial=contract.initialAdminModuleAssessment(module.key);assert.equal(initial.percent,null);assert.equal(initial.basis,'pending');assert.ok(contract.adminModuleAssessmentSchema.safeParse(initial).success);for(const source of contract.ADMIN_MODULE_REVIEW[module.key].sources)assert.ok(fs.existsSync('../../'+source),source);}
 });
 test('percentages require explicit estimated/verified basis, evidence and criteria, and never change access or commercial publication',()=>{

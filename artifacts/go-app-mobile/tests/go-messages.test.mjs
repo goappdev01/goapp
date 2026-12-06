@@ -23,6 +23,7 @@ async function fixture({initial=true,context,offline=false,account='customer',pl
  const text=n=>Array.isArray(n)?n.map(text).join(''):typeof n==='string'?n:n?.props?text(n.props.children):'';
  class Value{setValue(){}interpolate(){return 0;}}
  const motion={start:fn=>fn?.()};const chain=new Proxy({},{get:()=>()=>chain});
+ let closeSurfaceProps;
  const NativeView=native('View');const View=props=>{React.useLayoutEffect(()=>{props.onLayout?.({nativeEvent:{layout:{x:10,y:0,width:370,height}}});},[]);return React.createElement(NativeView,props);};
  const keyboard={isVisible:()=>keyboardVisible,dismiss(){keyboardVisible=false;for(const fn of keyboardEvents.get('keyboardDidHide')||[])fn();},addListener:(name,fn)=>{const set=keyboardEvents.get(name)||new Set();set.add(fn);keyboardEvents.set(name,set);return{remove:()=>set.delete(fn)};}};
  const runtime={...rn,AppState:appState,View,Text:native('Text'),Platform:{OS:platform},Keyboard:keyboard,Share:{share:async value=>shares.push(value)},Modal:props=>{modalProps=props;return props.visible?props.children:null;},
@@ -34,7 +35,7 @@ async function fixture({initial=true,context,offline=false,account='customer',pl
  };
  const pressable={'@/components/ui/GoPressable':{GoPressable:runtime.TouchableOpacity}};
  const railFrames=[];
- const rail=evaluate('components/ui/GoToolRail.tsx',{'react-native':runtime,'@expo/vector-icons':{Feather:()=>null},'@/components/DraggableFAB':{DraggableFAB:props=>{railFrames.push(props);return props.children;}}});
+ const rail=evaluate('components/ui/GoToolRail.tsx',{'@/components/ui/GoScreenCloseSurface':{GoScreenCloseSurface:View},'react-native':runtime,'@expo/vector-icons':{Feather:()=>null},'@/components/DraggableFAB':{DraggableFAB:props=>{railFrames.push(props);return props.children;}}});
  const messageTools=evaluate('components/messages/MessageTools.tsx',{...pressable,'@expo/vector-icons':{Feather:()=>null},'react-native':runtime,'@/components/ui/GoToolRail':rail,'@/data/contactPlaces':places,
    'expo-image-picker':{launchImageLibraryAsync:async options=>{pickerCalls.push(['photo',options]);return photos?photos():{canceled:false,assets:[{uri:'file:///private/photo.jpg',fileName:'elegida.jpg',mimeType:'image/jpeg',fileSize:2048}]};}},
    'expo-document-picker':{getDocumentAsync:async options=>{pickerCalls.push(['document',options]);return documents?documents():{canceled:false,assets:[{uri:'file:///private/informe.pdf',name:'informe.pdf',mimeType:'application/pdf',size:4096}]};}},
@@ -43,7 +44,7 @@ async function fixture({initial=true,context,offline=false,account='customer',pl
  });
  const screen=evaluate('components/MessagesScreen.tsx',{
   ...pressable,'@/components/ai/GoAiIdentity':{GoAiIdentity:()=>null},
-  '@/components/ui/GoScreenCloseSurface':{GoScreenCloseSurface:View,GoScreenCloseGuide:()=>null},
+  '@/components/ui/GoScreenCloseSurface':{GoScreenCloseSurface:p=>{closeSurfaceProps=p;return React.createElement(View,p);},GoScreenCloseGuide:()=>null},
   '@/data/booking':booking,'@/data/goMessages':data,'@/lib/sessionEvents':{onSessionChanged:fn=>{events.add(fn);return()=>events.delete(fn);}},
   '@/data/contactPlaces':places,'./MessageLocationTools':{MessageLocationTools:props=>{locationTools=props;return null;},
    MessageLocationBubble:props=>React.createElement('span',null,props.place.title)},
@@ -61,7 +62,7 @@ async function fixture({initial=true,context,offline=false,account='customer',pl
  await settle(render);
  const input=()=>inputs.findLast(p=>p.placeholder==='Escribe un mensaje...');
  const send=()=>buttons.findLast(p=>p.label==='msg_send_btn');
- return{memory,aiContexts,attachmentShares,records,container,data,requests,shares,copies,pickerCalls,scrolls,railFrames,async press(label,wait=true){await settle(()=>{const hit=buttons.findLast(p=>p.label===label);assert.ok(hit,label);hit.onPressIn?.();const result=hit.onPress();if(wait)return result;});},button:label=>buttons.findLast(p=>p.label===label),async keyboard(){await settle(()=>{keyboardVisible=true;for(const fn of keyboardEvents.get('keyboardDidShow')||[])fn();});},oldServer:()=>{legacy=true;},holdRead:()=>{holdRead=true;},async releaseRead(){await settle(()=>releaseRead());},malformed:()=>{malformed=true;},async foreground(){await settle(()=>{for(const state of ['background','active']){appState.currentState=state;for(const fn of appListeners)fn(state);}});},get dismissed(){return dismissed;},async hide(){shown=false;await settle(render);},async nativeDismiss(){await settle(()=>modalProps.onDismiss());},get closed(){return closed;},get landings(){return landings;},get aiOpens(){return aiOpens;},get attempts(){return attempts;},get input(){return input();},get send(){return send();},get locationTools(){return locationTools;},
+ return{gradient:()=>settle(()=>closeSurfaceProps.onClose()),memory,aiContexts,attachmentShares,records,container,data,requests,shares,copies,pickerCalls,scrolls,railFrames,async press(label,wait=true){await settle(()=>{const hit=buttons.findLast(p=>p.label===label);assert.ok(hit,label);hit.onPressIn?.();const result=hit.onPress();if(wait)return result;});},button:label=>buttons.findLast(p=>p.label===label),async keyboard(){await settle(()=>{keyboardVisible=true;for(const fn of keyboardEvents.get('keyboardDidShow')||[])fn();});},oldServer:()=>{legacy=true;},holdRead:()=>{holdRead=true;},async releaseRead(){await settle(()=>releaseRead());},malformed:()=>{malformed=true;},async foreground(){await settle(()=>{for(const state of ['background','active']){appState.currentState=state;for(const fn of appListeners)fn(state);}});},get dismissed(){return dismissed;},async hide(){shown=false;await settle(render);},async nativeDismiss(){await settle(()=>modalProps.onDismiss());},get closed(){return closed;},get landings(){return landings;},get aiOpens(){return aiOpens;},get attempts(){return attempts;},get input(){return input();},get send(){return send();},get locationTools(){return locationTools;},
   async type(value){await settle(()=>input().onChangeText(value));},async submit(){await settle(()=>send().onPress());},
  async sendLocation(place){let result;await settle(async()=>{result=await locationTools.onSend(place);});return result;},
   async double(){await settle(()=>Promise.all([send().onPress(),send().onPress()]));},fail(v){fail=v;},lose(){loseResponse=true;},
@@ -296,7 +297,7 @@ test('existing location tools embed without a second arrow, capture only on dema
  const runtime={...rn,ScrollView:rn.View,TouchableOpacity:props=>{buttons.push(props);return React.createElement('button',null,props.children);}};
  const places=evaluate('data/contactPlaces.ts',{});
  const tools=evaluate('components/MessageLocationTools.tsx',{'react-native':runtime,'@/data/contactPlaces':places,'@expo/vector-icons':{Feather:()=>null},
-  '@/components/ui/GoToolRail':evaluate('components/ui/GoToolRail.tsx',{'react-native':runtime,'@expo/vector-icons':{Feather:()=>null},'@/components/DraggableFAB':{DraggableFAB:({children})=>children}}),
+  '@/components/ui/GoToolRail':evaluate('components/ui/GoToolRail.tsx',{'@/components/ui/GoScreenCloseSurface':{GoScreenCloseSurface:rn.View},'react-native':runtime,'@expo/vector-icons':{Feather:()=>null},'@/components/DraggableFAB':{DraggableFAB:({children})=>children}}),
   './contactos/ContactPlacesPanel':{ContactPlacesPanel:()=>null,openPlace:async()=>{}},
   'expo-location':{hasServicesEnabledAsync:async()=>true,getForegroundPermissionsAsync:async()=>({status:'granted',granted:true}),getCurrentPositionAsync:async()=>{positions++;return{coords:{latitude:40.4,longitude:-3.7,accuracy:5}};},Accuracy:{Balanced:3}},
  });
@@ -320,3 +321,5 @@ test('CHAT opens the animated GO identity from an empty list and passes only a v
   assert.equal(thread.attempts,0);
  }finally{await empty.close();await thread.close();}
 });
+
+test('gradient in a booking conversation reuses its back action and preserves the unsent draft',async()=>{const f=await fixture({context});try{await f.type('Borrador conservado');await f.gradient();assert.equal(f.closed,1);assert.equal(f.attempts,0);assert.ok([...f.memory.values()].includes('Borrador conservado'));}finally{await f.close();}});

@@ -1,9 +1,10 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 import { useBusinessActivityPresentation } from "@/theme/businessActivityTheme";
 import { GoPressable } from "@/components/ui/GoPressable";
 import * as ImageManipulator from "expo-image-manipulator";
 import type { CatalogOwnerScope } from "@/data/catalogImport";
 import React, { useState } from "react";
-import { Alert, FlatList, Modal, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
+import {Alert, FlatList, ScrollView, Text, TextInput, TouchableOpacity, View} from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";

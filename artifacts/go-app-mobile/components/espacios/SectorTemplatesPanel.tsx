@@ -1,5 +1,6 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 import React, { useContext, useEffect, useState } from "react";
-import { Alert, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import {Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View} from "react-native";
 import { GoPressable as Pressable } from "@/components/ui/GoPressable";
 import { GoNavigationHand } from "@/components/ui/GoNavigationHand";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

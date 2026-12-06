@@ -40,6 +40,20 @@ async function verify(target,head){
  const collect=m=>{for(const section of m.sections??[])collect(section.map);for(let n=0;n<(m.sources??[]).length;n++)if(m.sourcesContent?.[n])sources.set(m.sources[n].replaceAll('\\','/'),m.sourcesContent[n]);};collect(map);
  const find=file=>[...sources].find(([name])=>name.endsWith('/'+file)||name===file)?.[1];
  const files=target.verifyPaths??['app/index.tsx','components/espacios/SpaceCapturePanel.tsx','components/empresa/EmpresaConfigScreen.tsx'];
+ const deferredProofs=[];
+ for(const file of target.deferredPaths??[]){
+  if(!files.includes(file)||!/^([A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.tsx?$/.test(file))throw Error('INVALID_DEFERRED_SOURCE');
+  if(find(file)!==undefined)continue;
+  const entry=origin+'/artifacts/go-app-mobile/'+file.replace(/\.tsx?$/,'.bundle')+'?platform=ios&dev=true&minify=false&runModule=false&modulesOnly=true';
+  const deferredBundle=await(await request(entry)).text();
+  const deferredMapURL=[...deferredBundle.matchAll(/^\/\/# sourceMappingURL=(.+)$/gm)].at(-1)?.[1]?.trim();
+  if(!deferredMapURL||new URL(deferredMapURL).origin!==origin)throw Error('DEFERRED_SOURCE_MAP_UNAVAILABLE');
+  const deferredMap=await(await request(deferredMapURL)).json();let content;
+  const collectDeferred=m=>{for(const section of m.sections??[])collectDeferred(section.map);for(let n=0;n<(m.sources??[]).length;n++){const name=m.sources[n].replaceAll('\\','/');if(name===file||name.endsWith('/'+file))content=m.sourcesContent?.[n];}};
+  collectDeferred(deferredMap);if(typeof content==='string')sources.set(file,content);
+  deferredProofs.push({file,bundleSha256:crypto.createHash('sha256').update(deferredBundle).digest('hex')});
+ }
+
  const checks=files.map(file=>({file,exact:normalized(find(file)??'')===normalized(run(target.workspace,['show',head+':artifacts/go-app-mobile/'+file]))}));
  if(checks.some(check=>!check.exact))throw Object.assign(Error('STALE_BUNDLE_SOURCES'),{mismatches:checks.filter(c=>!c.exact).map(c=>c.file)});
  const stamp=find('lib/__generated__/goBuildInfo.js');
@@ -49,7 +63,7 @@ async function verify(target,head){
  const apiSha256=crypto.createHash('sha256').update(api).digest('hex');
  if(!stamp.includes('\"apiSha256\":\"'+apiSha256+'\"')||server.apiSha256!==apiSha256)throw Error('STALE_JS_API_CONFIGURATION');
  if(!bundle.includes(api))throw Error('API_CONFIGURATION_MISSING');
- return{head,manifestStatus:200,bundleStatus:200,bundleSha256:crypto.createHash('sha256').update(bundle).digest('hex'),checkedSources:checks,jsVersion:head,serverVersion:server.sha,apiSha256,verifiedAt:new Date().toISOString()};
+ return{head,manifestStatus:200,bundleStatus:200,bundleSha256:crypto.createHash('sha256').update(bundle).digest('hex'),checkedSources:checks,deferredProofs,jsVersion:head,serverVersion:server.sha,apiSha256,verifiedAt:new Date().toISOString()};
 }
 function publicEnvironment(mobile){
  // Read only already-public, authorized destinations; never copy secrets or log dotenv content.

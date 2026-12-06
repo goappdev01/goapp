@@ -420,7 +420,7 @@ export function GoNoteEditor({visible,initial,seed,scope,ready,handedness,onClos
       </KeyboardAvoidingView>
     </GoScreenCloseSurface>
     <View testID="note-tools-floating-layer" pointerEvents="box-none" style={{position:"absolute",left:workspaceBounds.x,top:workspaceBounds.y,width:workspaceBounds.width,height:workspaceBounds.height,zIndex:40}}>
-        <GoToolPanel handedness={handedness} testID="note-tools-panel" pointerEvents={toolsOpen?"auto":"none"} accessibilityElementsHidden={!toolsOpen} importantForAccessibility={toolsOpen?"auto":"no-hide-descendants"}
+        <GoToolPanel onGradientClose={back} closeGestureEnabled={toolsOpen&&!busy&&!toolFinishing&&!attachmentBusy&&!openingTool} scrollRefs={[toolsScroll]} handedness={handedness} testID="note-tools-panel" pointerEvents={toolsOpen?"auto":"none"} accessibilityElementsHidden={!toolsOpen} importantForAccessibility={toolsOpen?"auto":"no-hide-descendants"}
           style={[panel==="time"&&{paddingTop:48},{width:toolsWidth,height:toolsHeight,maxHeight:workspaceBounds.height||"100%",display:toolsOpen?"flex":"none"}]}>
           {!!openingTool&&<View style={{padding:16}}><Text accessibilityLiveRegion="polite" style={s.text}>Preparando herramienta…</Text></View>}
           <View style={{flex:panel==="date"?1:undefined,flexShrink:1,minHeight:0,display:openingTool?"none":"flex"}}>

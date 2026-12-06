@@ -76,7 +76,7 @@ import { isArchivedNote, linkedNotesForEntry, noteDocument, noteInScope, validNo
 import { saveUnifiedNote, moveUnifiedNote, discardUnifiedNoteDraft, discardExclusiveGoNote } from "@/lib/unifiedNoteStore";
 import { noteReminderOperationCurrent } from "@/lib/goNoteSaveProgress";
 import { savedNoteTarget, type NoteRevealTarget } from "@/lib/goNoteNavigation";
-import { GoScreenCloseGuide } from "@/components/ui/GoScreenCloseSurface";
+import { GoScreenCloseGuide,GoScreenCloseSurface } from "@/components/ui/GoScreenCloseSurface";
 import { GoCalendarViewSelector } from "@/components/ui/GoCalendarViewSelector";
 import { GoBoardsPanel } from "@/components/boards/GoBoardsPanel";
 import { SportsEventsAdminPanel } from "@/components/sports/SportsEventsAdminPanel";
@@ -4921,39 +4921,6 @@ function HomeScreenContent() {
   const calScreenWRef = useRef(Dimensions.get("window").width);
   const calendarOpenRef = useRef(calOpen);
   calendarOpenRef.current = calOpen;
-
-  // ── PANEL NOTA — zona derecha de cierre gestual ────────────────────
-  // Funciona con el teclado abierto (PanResponder nativo, no RNGH).
-  // El ref de cierre se actualiza con el valor siempre vivo de setNotesOpen.
-  const notesCloseRef = useRef<() => void>(() => {});
-  const notesSwipeRef = useRef(
-    PanResponder.create({
-      // Solo captura drags claramente verticales hacia abajo en el 22% derecho.
-      onMoveShouldSetPanResponder: (e, g) => {
-        if (g.dy <= 14 || Math.abs(g.dy) <= Math.abs(g.dx)) return false;
-        return e.nativeEvent.pageX >= calScreenWRef.current * 0.78;
-      },
-      onPanResponderRelease: (_e, g) => {
-        // Umbral intencional: 80 px — evita cierres por microgestos.
-        if (g.dy > 80) notesCloseRef.current();
-      },
-    }),
-  ).current;
-
-  // ── PANEL QR — zona derecha de cierre gestual ─────────────────────
-  // Mismo patrón que notesSwipeRef: swipe-down en el 22% derecho cierra.
-  const qrCloseRef = useRef<() => void>(() => {});
-  const qrSwipeRef = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (e, g) => {
-        if (g.dy <= 14 || Math.abs(g.dy) <= Math.abs(g.dx)) return false;
-        return e.nativeEvent.pageX >= calScreenWRef.current * 0.78;
-      },
-      onPanResponderRelease: (_e, g) => {
-        if (g.dy > 80) qrCloseRef.current();
-      },
-    }),
-  ).current;
 
   // Swipe-down on the bottom panel → only collapses the panel (keeps calendar open)
   const calSheetSwipeRef = useRef(
@@ -11850,38 +11817,7 @@ function HomeScreenContent() {
   // resetContactFields is declared a few lines below — assigned there.
 
   const detailGestureOpen = useSyncExternalStore(calendarGestureOwnership.subscribe, calendarGestureOwnership.detailOpen, calendarGestureOwnership.detailOpen);
-  const universalSwipeGesture = useMemo(
-    () => {
-      const startZone: { valid: boolean; ticket: CalendarGestureTicket | null } = { valid: false, ticket: null };
-      return Gesture.Pan()
-        .enabled(!goAuthOpen && !calOpen && !detailGestureOpen)
-        .runOnJS(true)
-        .activeOffsetY(40)
-        .failOffsetX([-65, 65])
-        .onTouchesDown(() => {
-          startZone.valid = false;
-          startZone.ticket = calendarOpenRef.current ? null : calendarGestureOwnership.beginParentTouch();
-        })
-        .onStart((e) => {
-          const w = Dimensions.get("window").width;
-          const h = Dimensions.get("window").height;
-          startZone.valid =
-            e.absoluteY > h * 0.45 && e.absoluteX > w * 0.32;
-        })
-        .onEnd((e, success) => {
-          const { valid, ticket } = startZone;
-          startZone.valid = false; startZone.ticket = null;
-          if (!success || !valid || calendarOpenRef.current || !calendarGestureOwnership.consumeParentTouch(ticket)) return;
-          if (e.translationY < 80) return;
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-          swipeHandlersRef.current.closeAllOverlays();
-          swipeHandlersRef.current.resetContactFields();
-          swipeHandlersRef.current.setOtrosOpen(false);
-        })
-        .onFinalize(() => { startZone.valid = false; startZone.ticket = null; });
-    },
-    [goAuthOpen, calOpen, detailGestureOpen],
-  );
+  const universalSwipeGesture = useMemo(()=>Gesture.Pan().enabled(false),[]);
 
   // Callback de guardar del flujo normal (creación/edición de GO).
   // La validación de fecha pasada la gestiona el hook internamente via `validate`;
@@ -12063,10 +11999,6 @@ function HomeScreenContent() {
     // MODO CREAR: reabre la cuadrícula en modo corrección (flujo activo)
     calFlow.openDateCorrection();
   };
-  // Keep notesCloseRef current so the once-created PanResponder always
-  // calls the latest version without stale closure issues.
-  notesCloseRef.current = () => setNotesOpen(false);
-  qrCloseRef.current = () => { Haptics.selectionAsync().catch(() => {}); setQrOpen(false); };
   monthGridCloseRef.current = closeMonthGrid;
   monthGridOpenRef.current = calFlow.monthGridOpen;
   // Navegación mensual delegada al hook (usa calFlow.monthSlideX internamente)
@@ -13410,19 +13342,7 @@ function HomeScreenContent() {
   // V2 NAV · Swipe-down para cerrar el sheet "Llego tarde"
   // (overlay propio, no usa BottomSheet). Misma regla que en
   // los demás modales: deslizar la cabecera hacia abajo cierra.
-  const lateSheetSwipeDown = useMemo(
-    () =>
-      Gesture.Pan()
-        .activeOffsetY([0, 12])
-        .failOffsetY([-12, 0])
-        .onEnd((e) => {
-          "worklet";
-          if (e.translationY > 60 || e.velocityY > 600) {
-            runOnJS(setLateSheetGo)(null);
-          }
-        }),
-    [],
-  );
+
   const lateDynamicGesture = useMemo(() => {
     const pan = Gesture.Pan()
       .minDistance(0)
@@ -15141,7 +15061,7 @@ function HomeScreenContent() {
   return (
     <GoNavigationHand.Provider value={handedness}>
     <GoFloatingPreferenceScope.Provider value={completionIdentity.scope ? JSON.stringify(completionIdentity.scope) : null}>
-    <GestureDetector gesture={universalSwipeGesture}>
+    <GestureDetector gesture={universalSwipeGesture}><GoScreenCloseSurface automatic handedness={handedness} enabled={!calOpen&&(otrosOpen||activeSatCtx!==null||orbitSecondLevel!==null||marketplaceCheckout!==null||respondOpen||aiOpen||contactOpen||modeOpen||mapOpen||genericMode||otroSelected)} onClose={closeTopLayer} style={{flex:1}}>
     <View ref={landingSurfaceRef} style={[styles.root, { paddingTop }]} onLayout={(e) => {
       const { width, height } = e.nativeEvent.layout;
       setLandingSurfaceSize(prev => prev?.width === width && prev?.height === height ? prev : { width, height });
@@ -16485,7 +16405,7 @@ function HomeScreenContent() {
         />
       )}
       {lateSheetGo && (
-        <View
+        <GoScreenCloseSurface automatic handedness={handedness} onClose={()=>setLateSheetGo(null)}
           style={{
             position: "absolute",
             ...(handedness === "right" ? { right: 14 } : { left: 14 }),
@@ -16532,7 +16452,7 @@ function HomeScreenContent() {
                 desde el FAB flotante del sistema. El grid de minutos
                 NO se incluye para no interferir con el botón
                 dinámico (que tiene su propio gesture vertical). */}
-            <GestureDetector gesture={lateSheetSwipeDown}>
+            <>
               <View
                 collapsable={false}
                 style={{
@@ -16575,7 +16495,7 @@ function HomeScreenContent() {
                 </Text>
               </View>
               </View>
-            </GestureDetector>
+            </>
 
             {/* Cuadrícula 3×2 — 5 opciones fijas + 1 botón dinámico.
                 Cada botón usa flexBasis 30 % + flexGrow 1 con gap 8 →
@@ -16759,7 +16679,7 @@ function HomeScreenContent() {
               </GestureDetector>
             </View>
           </View>
-        </View>
+        </GoScreenCloseSurface>
       )}
 
       {/* DRAGGABLE TOOL BAR — [LISTADO] [AGENDA] [CONTACTO] [IA]
@@ -20585,7 +20505,6 @@ function HomeScreenContent() {
                   Los panHandlers se limitan a esta franja superior para no
                   interferir con el scroll vertical de la ScrollView. */}
               <View
-                {...qrSwipeRef.panHandlers}
                 style={{ flexDirection: "row", justifyContent: "flex-end", paddingHorizontal: 2, paddingBottom: 10, paddingTop: 2 }}
               >
                 <GoCloseButton level="panel" onPress={() => { Haptics.selectionAsync().catch(() => {}); setQrOpen(false); }} activeOpacity={0.8} accessibilityLabel="Cerrar" hitSlop={8} style={{
@@ -25107,7 +25026,7 @@ function HomeScreenContent() {
           }} accessibilityLabel="Volver"/></Animated.View></GoNavigationFloating>
 
     </View>
-    </GestureDetector>
+    </GoScreenCloseSurface></GestureDetector>
     {/* The account modal owns its touches; Landing gestures stay behind it. */}
     <LandingSupport key={`support-user:${adminAccess.userId ?? "anonymous"}:${goView.view==="BUSINESS"&&businessAccess.allowed?businessAccess.snapshot?.business?.id??"personal":"personal"}`} visible={supportOpen} kind={supportKind} initialAssistantRequest={supportAiRequest} handedness={handedness} onClose={()=>setSupportOpen(false)} scopeKey={adminAccess.userId ?? "anonymous"} gateway={GO_SUPPORT_LIVE_ENABLED&&adminAccess.userId?supportGateway:undefined} businessId={goView.view==="BUSINESS"&&businessAccess.allowed?businessAccess.snapshot?.business?.id:null}/>
     <SupportAdminPanel key={`support-admin:${adminAccess.userId??"anonymous"}`} visible={supportAdminOpen&&goView.isAdminView&&adminAccess.isOwner} onClose={()=>setSupportAdminOpen(false)} view={supportAdminView} gateway={supportGateway} backendReady={GO_SUPPORT_LIVE_ENABLED} handedness={handedness}/>
@@ -25438,25 +25357,7 @@ function SheetActions({
 // Regla del sistema de navegación: NO se añade swipe lateral
 // ni flechas arriba; la única forma alternativa al botón
 // global de atrás es deslizar el sheet hacia abajo.
-function useSheetSwipeDown(onClose: () => void) {
-  return useMemo(
-    () =>
-      Gesture.Pan()
-        // Solo nos interesa el desplazamiento vertical hacia
-        // abajo: activamos a partir de 12 px, y fallamos si el
-        // primer movimiento real es hacia arriba (deja libre
-        // cualquier futuro gesto de scroll/abrir).
-        .activeOffsetY([0, 16])
-        .failOffsetY([-16, 0])
-        .onEnd((e) => {
-          "worklet";
-          if (e.translationY > 120 || e.velocityY > 850) {
-            runOnJS(onClose)();
-          }
-        }),
-    [onClose],
-  );
-}
+
 
 function BottomSheet({
   visible,
@@ -25626,7 +25527,7 @@ function BottomSheet({
   // navegación). Llama directamente a onClose, igual que la X
   // o el tap en el backdrop. NO se usa cuando `dragToClose` está
   // activo: en ese modo el sheet entero responde al gesto.
-  const swipeDownGesture = useSheetSwipeDown(onClose);
+
 
   // ── V3 NAV · Drag-to-close (modo `dragToClose`) ───────────────────
   // `translateY`: desplazamiento vertical actual del panel (px).
@@ -25674,124 +25575,6 @@ function BottomSheet({
   // rápido igual que en iOS nativo.
   // EXCLUSIÓN: si el teclado está abierto, ignoramos el gesto para
   // no competir con el comportamiento del input activo.
-  const dragGesture = useMemo(
-    () =>
-      Gesture.Pan()
-        .enabled(!!dragToClose && !blockPan)
-        .activeOffsetY([0, 8])
-        .failOffsetY([-8, 0])
-        .failOffsetX([-8, 8])
-        .simultaneousWithExternalGesture(nativeScrollGesture)
-        .onUpdate((e) => {
-          "worklet";
-          // Teclado abierto → no arrastramos el panel.
-          if (keyboardVisible.value) {
-            translateY.value = 0;
-            return;
-          }
-          // ScrollView no está en top + movimiento hacia abajo →
-          // dejamos que el scroll consuma el gesto.
-          if (scrollOffset.value > 0 || e.translationY < 0) {
-            translateY.value = 0;
-            return;
-          }
-          // Resistencia suave: el panel "pesa" un 15 % más que el dedo.
-          translateY.value = e.translationY * 0.85;
-        })
-        .onEnd((e) => {
-          "worklet";
-          if (keyboardVisible.value) return;
-          if (expandToSafeTop && scrollOffset.value > 0) return;
-          const h = panelH.value || 600;
-          // Umbral máximo 80 px para respuesta inmediata.
-          const threshold = Math.min(h * 0.28, 80);
-          if (translateY.value > threshold || e.velocityY > 600) {
-            // ── Gesto en dos niveles ──────────────────────────────────────
-            // Si hay un nivel previo (swipeStepDown.value === 0):
-            //   → rebote suave + llamada a onSwipeStepDown (oculta filtros).
-            // Si ya estamos en el nivel base (value === 1 o sin prop):
-            //   → cierre fluido tipo iOS.
-            if (swipeStepDown && swipeStepDown.value === 0 && onSwipeStepDown) {
-              translateY.value = withSpring(0, { damping: 22, stiffness: 240, mass: 0.7 });
-              runOnJS(onSwipeStepDown)();
-            } else {
-              translateY.value = withTiming(
-                h + 100,
-                { duration: 230 },
-                (finished) => {
-                  "worklet";
-                  if (finished) runOnJS(onClose)();
-                },
-              );
-            }
-          } else {
-            // Rebote elástico de vuelta a la posición de reposo.
-            translateY.value = withSpring(0, {
-              damping: 22,
-              stiffness: 240,
-              mass: 0.7,
-            });
-          }
-        }),
-    [dragToClose, blockPan, expandToSafeTop, nativeScrollGesture, onClose, swipeStepDown, onSwipeStepDown, translateY, scrollOffset, panelH, keyboardVisible],
-  );
-
-  // ── Gesto zona derecha (22 %) — bypass keyboard ──────────────────
-  // Gesto RNGH separado que opera en el 22% derecho del panel.
-  // NO verifica keyboardVisible → funciona aunque el teclado esté abierto.
-  // Tracking visual inmediato: el panel sigue al dedo en onUpdate para dar
-  // sensación física de "agarrar el panel", idéntico a un sheet iOS nativo.
-  const rzStartedInZone = useSharedValue(false);
-  const rzScreenW = useSharedValue(Dimensions.get("window").width);
-
-  // Función estable que cruza al hilo JS — runOnJS lo requiere.
-  const doClose = useCallback(() => { onClose(); }, [onClose]);
-
-  const rightZoneGesture = useMemo(
-    () =>
-      Gesture.Pan()
-        .enabled(!!rightZoneClose && !!dragToClose && !blockPan && !(noteKeyboardScroll && kbVisible))
-        // Activa tras 4 px (antes: 8) — respuesta casi inmediata.
-        .activeOffsetY([0, 4])
-        // Falla si el gesto va claramente hacia arriba.
-        .failOffsetY([-10, 0])
-        .onStart((e) => {
-          "worklet";
-          rzStartedInZone.value = e.x >= rzScreenW.value * 0.60;
-          // Asegura posición de reposo limpia al iniciar.
-          if (rzStartedInZone.value) translateY.value = 0;
-        })
-        .onUpdate((e) => {
-          "worklet";
-          if (!rzStartedInZone.value) return;
-          // Solo hacia abajo; upward pull se ignora (no levanta el panel).
-          if (e.translationY <= 0) { translateY.value = 0; return; }
-          // Resistencia suave 0.85 — el panel "pesa" igual que el dragGesture normal.
-          translateY.value = e.translationY * 0.85;
-        })
-        .onFinalize((e, success) => {
-          "worklet";
-          if (!rzStartedInZone.value) return;
-          const h = panelH.value || 600;
-          // Cierra si: arrastre > 50 px  O  flick rápido (>500 px/s).
-          // Umbral reducido de 80 → 50 px para sensación más táctil.
-          if (success && (e.translationY > 50 || e.velocityY > 500)) {
-            translateY.value = withTiming(
-              h + 100,
-              { duration: 220 },
-              (finished) => {
-                "worklet";
-                if (finished) runOnJS(doClose)();
-              },
-            );
-          } else {
-            // Rebote elástico de vuelta — mismo spring que el dragGesture principal.
-            translateY.value = withSpring(0, { damping: 22, stiffness: 240, mass: 0.7 });
-          }
-        }),
-    [rightZoneClose, dragToClose, blockPan, noteKeyboardScroll, kbVisible, rzStartedInZone, rzScreenW, doClose, translateY, panelH],
-  );
-
   const sheetAnimStyle = useAnimatedStyle(() => {
     const h = panelH.value || 600;
     const progress = Math.max(0, Math.min(1, translateY.value / h));
@@ -25832,6 +25615,8 @@ function BottomSheet({
         visible={visible}
         transparent
         animationType="slide"
+        closeGestureEnabled={!blockPan&&!screenOverlay}
+        onGradientClose={()=>{if(swipeStepDown&&swipeStepDown.value===0&&onSwipeStepDown)onSwipeStepDown();else onClose();}}
         onRequestClose={onClose}
         onShow={onShow}
         onDismiss={onDismiss}
@@ -25839,7 +25624,7 @@ function BottomSheet({
         {/* GestureDetector envuelve TODO el área del modal — incluido
             el backdrop superior vacío — para que el swipe ↓ se detecte
             desde cualquier punto de la pantalla, no solo desde el panel. */}
-        <GestureDetector gesture={Gesture.Race(rightZoneGesture, dragGesture)}>
+        <>
         <View pointerEvents={screenOverlay?"none":"auto"} accessibilityElementsHidden={!!screenOverlay} importantForAccessibility={screenOverlay?"no-hide-descendants":"auto"} style={{ flex: 1, justifyContent: noteKeyboardScroll ? "flex-start" : "flex-end" }}>
           <AnimatedPressable
             style={[
@@ -26021,7 +25806,7 @@ function BottomSheet({
               </Reanimated.View>
           </SheetKeyboardFrame>
         </View>
-        </GestureDetector>
+        </>
         {floatingClose&&!modalOverlay&&!screenOverlay&&noteFooterHeight>0&&<View testID={floatingClose.screenKey+"-floating-close"} pointerEvents="box-none" style={{position:"absolute",top:noteInsets.top+8,left:noteInsets.left,right:noteInsets.right,bottom:(kbVisible?floatingKeyboardHeight:noteInsets.bottom)+noteFooterHeight+20,zIndex:50}}>
           <DraggableFAB navigation handedness={floatingClose.handedness} screenKey={floatingClose.screenKey} buttonKey={"close-"+floatingClose.handedness} buttonWidth={64} maxH={64}
             bounds={{width:sheetViewport.width-noteInsets.left-noteInsets.right,height:Math.max(80,sheetViewport.height-noteInsets.top-8-(kbVisible?floatingKeyboardHeight:noteInsets.bottom)-noteFooterHeight-20)}}
@@ -26090,7 +25875,7 @@ function BottomSheet({
                 NO incluye el cuerpo (ScrollView) para que el
                 scroll vertical interno NO compita con el gesto
                 de cierre. */}
-            <GestureDetector gesture={swipeDownGesture}>
+            <>
               <View collapsable={false}>
                 <View
                   style={[
@@ -26130,7 +25915,7 @@ function BottomSheet({
                   </Text>
                 ) : null}
               </View>
-            </GestureDetector>
+            </>
             {compact ? (
               // Sin ScrollView: el contenido (TextInput multiline) crece
               // hacia arriba con el texto, sin huecos extra abajo.

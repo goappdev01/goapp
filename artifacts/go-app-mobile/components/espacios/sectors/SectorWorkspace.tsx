@@ -1,3 +1,4 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 import React, {
   Suspense,
   lazy,
@@ -10,15 +11,7 @@ import React, {
   useState,
   useSyncExternalStore,
 } from "react";
-import {
-  Image,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  ScrollView,
-  Text,
-  View,
-} from "react-native";
+import {Image, KeyboardAvoidingView, Platform, ScrollView, Text, View} from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { GoNavigationHand } from "@/components/ui/GoNavigationHand";

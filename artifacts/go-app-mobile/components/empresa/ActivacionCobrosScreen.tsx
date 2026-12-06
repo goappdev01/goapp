@@ -1,3 +1,4 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 /**
  * ActivacionCobrosScreen
  * ════════════════════════════════════════════════════════════════════════════
@@ -9,15 +10,7 @@
  * ════════════════════════════════════════════════════════════════════════════
  */
 import React, { useEffect, useState } from "react";
-import {
-  Animated,
-  Modal,
-  ScrollView,
-  StatusBar,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import {Animated, ScrollView, StatusBar, Text, TouchableOpacity, View} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";

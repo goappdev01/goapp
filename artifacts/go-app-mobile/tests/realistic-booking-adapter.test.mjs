@@ -35,7 +35,7 @@ const repoModule = load('data/demoBookingRepository.ts', {
       claimSlot: async () => { registeredCalls++; throw Error('No network'); } };
   } },
 });
-const { createRealisticBookingAdapter } = load('data/realisticBookingAdapter.ts', {
+const { createRealisticBookingAdapter,exactRealisticBookingRepository } = load('data/realisticBookingAdapter.ts', {
   './demoBookingRepository': repoModule,
 });
 const initial = { businessName: '', address: '', cartaUrl: '', sectorId: null, subId: null,
@@ -193,3 +193,5 @@ test('registered resources report unknown and reject exact booking before any se
   }
   assert.equal(registeredCalls, 0); assert.equal(f.store.getSnapshot().bookings.length, 0);
 });
+
+test('shared reservation UI dates remain bound to the exact resource while another resource is available',async()=>{const f=await fixture({restaurant:true});const current=f.store.getSnapshot().plan;await f.store.saveFloorPlan({...current,elements:current.elements.map(e=>e.id==='element_0'?{...e,status:'bloqueado'}:e)});const bound=exactRealisticBookingRepository(f.repo,'element_0');assert.deepEqual(plain(await bound.getAvailableDates(f.store.businessId,[f.input.bookableItemId],'2030-01-07',undefined,1,1)),[]);assert.deepEqual(plain(await f.repo.getAvailableDates(f.store.businessId,[f.input.bookableItemId],'2030-01-07',undefined,1,1)),['2030-01-07']);});

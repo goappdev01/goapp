@@ -1,22 +1,9 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import React, { useState, useRef, useEffect, useCallback } from "react";
-import {
-  Animated,
-  KeyboardAvoidingView,
-  Modal,
-  PanResponder,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-  Linking,
-} from "react-native";
+import {Animated, KeyboardAvoidingView, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, Linking} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { MarketplacePedido, OrderStatus } from "@/components/OrderTrackingScreen";
 
@@ -483,17 +470,7 @@ export function MarketplaceHistorialScreen({
     }
   }, [visible]);
 
-  const panResponder = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_, g) => g.dy > 10 && Math.abs(g.dy) > Math.abs(g.dx),
-      onPanResponderRelease: (_, g) => {
-        if (g.dy > 60) {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-          onClose();
-        }
-      },
-    }),
-  ).current;
+
 
   const filteredPedidos = filterPedidos(pedidos, activeTab);
   const sortedPedidos   = [...filteredPedidos].sort((a, b) => b.createdAt - a.createdAt);
@@ -527,7 +504,7 @@ export function MarketplaceHistorialScreen({
       <Animated.View style={[s.panel, { paddingBottom: 0, marginBottom: bottomReserved, transform: [{ translateY }] }]}>
 
         {/* Drag handle */}
-        <View {...panResponder.panHandlers} style={s.handleZone}>
+        <View  style={s.handleZone}>
           <View style={s.handle} />
         </View>
 

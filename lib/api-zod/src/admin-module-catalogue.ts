@@ -67,6 +67,13 @@ export const CATEGORIA_LABEL_EN: Record<ModuloEmpresaCategoria, string> = {
 export const CATEGORIA_ORDEN: ModuloEmpresaCategoria[] = ["maduros", "sociales", "rutas", "empresa", "inteligentes"];
 
 export const ADMIN_BUSINESS_MODULES: ModuloEmpresaDef[] = [
+  {
+    key: "espacios", emoji: "▱", label: "GO Espacios", color: "#4A80BD", categoria: "empresa",
+    desc: "Gestión visual de espacios y actuaciones.", desc_en: "Visual spaces and actions.",
+    info: "Espacios, representaciones e incidencias. Contratación únicamente simulada en DEV.",
+    info_en: "Spaces, representations and incidents. DEV simulated contracting only.",
+    estado: "En desarrollo", estado_en: "In development", chips: ["Espacios", "Incidencias"], chips_en: ["Spaces", "Incidents"],
+  },
   // ── MÓDULOS YA MADUROS / DEMOSTRABLES ──────────────────────────────
   {
     key: "the_go",

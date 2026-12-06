@@ -1,3 +1,4 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 import { traceCalendarDrag } from "./calendarDragDiagnostics";
 import {BookingDesignPhotos} from "./booking/BookingDesignPhotos";
 import { BookingPhaseAvailability } from "./booking/BookingPhaseAvailability";
@@ -32,22 +33,7 @@ import {
 } from "../hooks/useReceptionCountdown";
 import * as Haptics from "expo-haptics";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  Animated,
-  AppState,
-  Dimensions,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-  ViewStyle,
-} from "react-native";
+import {Animated, AppState, Dimensions, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, ViewStyle} from "react-native";
 import {
   Gesture,
   GestureDetector,

@@ -1,0 +1,19 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),cp=require('node:child_process'),crypto=require('node:crypto');
+const {verify}=require('./sync.cjs');
+async function fixture(fn){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'go-deferred-proof-')),original=global.fetch;
+ try{const git=(...args)=>cp.execFileSync('git',args,{cwd:dir,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();git('init','-b','desarrollo');git('config','user.name','Synthetic verifier');git('config','user.email','synthetic@example.invalid');const mobile=path.join(dir,'artifacts/go-app-mobile'),file='components/Deferred.tsx',source='export const preserved=1;';fs.mkdirSync(path.join(mobile,'components'),{recursive:true});fs.writeFileSync(path.join(mobile,file),source);git('add','.');git('commit','-m','Synthetic module');fs.writeFileSync(path.join(mobile,'.env.local'),'EXPO_PUBLIC_API_URL=https://api-dev.example.invalid/api');const head=git('rev-parse','HEAD'),apiSha256=crypto.createHash('sha256').update('https://api-dev.example.invalid/api').digest('hex'),origin='http://127.0.0.1:8089';let stale=false,offOrigin=false,missing=false;
+ global.fetch=async input=>{const url=String(input);assert.ok(url.startsWith(origin));let body;
+ if(url===origin+'/')body={launchAsset:{url:origin+'/index.bundle'}};
+ else if(url===origin+'/index.bundle')return new Response('https://api-dev.example.invalid/api\n//# sourceMappingURL='+origin+'/index.map');
+ else if(url===origin+'/index.map')body={sources:['lib/__generated__/goBuildInfo.js'],sourcesContent:['exports.goBuildInfo={"sha":"'+head+'","apiSha256":"'+apiSha256+'"}']};
+ else if(url.startsWith(origin+'/artifacts/go-app-mobile/components/Deferred.bundle?')){if(missing)return new Response('missing',{status:404});return new Response('deferred\n//# sourceMappingURL='+(offOrigin?'https://external.invalid':origin)+'/deferred.map');}
+ else if(url===origin+'/deferred.map')body={sources:['root/'+file],sourcesContent:[stale?'old source':source]};
+ else if(url===origin+'/__go/version')body={sha:head,dirty:false,apiSha256};else throw Error('Unexpected request '+url);
+ return new Response(JSON.stringify(body));};
+ await fn({head,file,target:{workspace:dir,port:8089,host:'127.0.0.1',verifyPaths:[file]},stale:()=>stale=true,offOrigin:()=>offOrigin=true,missing:()=>missing=true});
+ }finally{global.fetch=original;const resolved=path.resolve(dir);assert.ok(resolved.startsWith(path.resolve(os.tmpdir())+path.sep)&&path.basename(resolved).startsWith('go-deferred-proof-'));fs.rmSync(resolved,{recursive:true,force:true});}}
+test('missing launch sources still fail without explicit deferred verification',()=>fixture(async f=>assert.rejects(verify(f.target,f.head),/STALE_BUNDLE_SOURCES/)));
+test('explicit deferred sources are fetched and compared exactly, never removed from the required checks',()=>fixture(async f=>{const proof=await verify({...f.target,deferredPaths:[f.file]},f.head);assert.equal(proof.checkedSources.length,1);assert.equal(proof.checkedSources[0].exact,true);assert.equal(proof.deferredProofs[0].file,f.file);assert.match(proof.deferredProofs[0].bundleSha256,/^[a-f0-9]{64}$/);}));
+test('a stale deferred source with HTTP 200 still fails',()=>fixture(async f=>{f.stale();await assert.rejects(verify({...f.target,deferredPaths:[f.file]},f.head),/STALE_BUNDLE_SOURCES/);}));
+test('external deferred source maps and missing bundles are rejected',()=>fixture(async f=>{f.offOrigin();await assert.rejects(verify({...f.target,deferredPaths:[f.file]},f.head),/DEFERRED_SOURCE_MAP_UNAVAILABLE/);f.missing();await assert.rejects(verify({...f.target,deferredPaths:[f.file]},f.head),/HTTP_404/);}));
+test('deferred configuration cannot introduce paths outside the required source list',()=>fixture(async f=>{await assert.rejects(verify({...f.target,deferredPaths:['../private.ts']},f.head),/INVALID_DEFERRED_SOURCE/);}));

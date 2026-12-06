@@ -1,3 +1,4 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 import {GoNavigationFloating} from "@/components/ui/GoNavigationFloating";
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
 import type { ScrollViewInstance } from "react-native";
@@ -18,16 +19,7 @@ import type { ScrollViewInstance } from "react-native";
  * ════════════════════════════════════════════════════════════════════
  */
 import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
-import {
-  ActivityIndicator,
-  Linking,
-  Modal,
-  ScrollView,
-  StatusBar,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import {ActivityIndicator, Linking, ScrollView, StatusBar, Text, TouchableOpacity, View} from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
@@ -1382,7 +1374,7 @@ function LocalProveedorReservaSheet({
   const _debugDayOfWeek = _debugJsDay >= 0 ? _DAY_NAMES_ES[_debugJsDay] : "—";
 
   return (
-    <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={handleClose}>
+    <Modal closeGestureEnabled={!saving} visible animationType="slide" presentationStyle="fullScreen" onRequestClose={handleClose}>
       <StatusBar barStyle="light-content" />
 
       {/* ── Debug overlay — fullscreen, z-index 9999 (dev only) ── */}

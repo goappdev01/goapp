@@ -1,3 +1,4 @@
+import presenterImports from "./helpers/screen-close-presenter.cjs";
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import lifecycle from './helpers/react-lifecycle.cjs';
@@ -8,7 +9,7 @@ async function fixture(strict=false){
  let api,props,nativeCount=0,nativeMounts=0;const dismiss=[],shows=[];
  const View=({children,...p})=>React.createElement('div',{'data-testid':p.testID,'data-top':String(p.accessibilityViewIsModal??false)},children);
  function NativeModal(p){props=p;React.useLayoutEffect(()=>{nativeCount++;nativeMounts++;return()=>nativeCount--;},[]);return React.createElement('div',{'data-native':'Modal'},p.children);}
- const screen=evaluate('components/ui/GoScreenModal.tsx',{'react-native':{View,Modal:NativeModal,StyleSheet:{absoluteFill:{position:'absolute',top:0,left:0,right:0,bottom:0}}}});
+ const screen=evaluate('components/ui/GoScreenModal.tsx',{'react-native':{View,Modal:NativeModal,StyleSheet:{absoluteFill:{position:'absolute',top:0,left:0,right:0,bottom:0}}},...presenterImports({View,Modal:NativeModal,StyleSheet:{absoluteFill:{position:'absolute',top:0,left:0,right:0,bottom:0}}})});
  function App(){const [state,setState]=React.useState({mounted:true,visible:true,detail:false,message:false,ai:false});api={set:patch=>setState(s=>({...s,...patch})),state};
   return React.createElement(React.Fragment,null,React.createElement('div',null,'LANDING'),state.mounted&&React.createElement(screen.GoScreenModal,{visible:state.visible,onRequestClose:()=>api.set({visible:false}),onDismiss:()=>api.set({mounted:false})},React.createElement('div',{'data-testid':'calendar'},'CALENDAR'),
    React.createElement(screen.GoScreenModal,{visible:state.detail,onShow:()=>shows.push('detail'),onRequestClose:()=>api.set({detail:false}),onDismiss:()=>dismiss.push('detail')},React.createElement('div',{'data-testid':'detail'},'DETAIL'),
