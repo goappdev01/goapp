@@ -152,7 +152,7 @@ Comprobaciones posteriores:
   disponibilidad permitidas; anon está revocado. No se convierte en acceso general
   ni se cambian RLS para silenciar el aviso. Los avisos de otros objetos quedan
   fuera de esta intervención. Referencia del
-  [advisor](https://supabase.com/docs/guides/database/database-linter?lint=0028_authenticated_security_definer_function_executable).
+  [advisor](https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable).
 
 Se guardaron imagen posterior y SQL de recuperación con guards de concurrencia
 en almacenamiento privado ignorado. SHA-256 del SQL de recuperación preparado:
