@@ -13,6 +13,7 @@ export async function pickupUI({available=true,width=390,hand='right',disk=new M
  const data=loadTs(new URL('../../data/pickup.ts',import.meta.url),{'@react-native-async-storage/async-storage':storage,'./booking':{supabaseApiRequest:async()=>{throw Error('NO NETWORK IN TEST');}},'@/lib/authSession':auth});
  const imports={'react-native':{...rn,...components,Alert:{alert(){}},useWindowDimensions:()=>({width,height:844,fontScale:1}),Keyboard:{dismiss(){}}},'@workspace/api-zod':contract,
   '@/components/ui/GoPressable':{GoPressable:components.Pressable},'@/components/ui/GoNavigationHand':{GoNavigationHand:React.createContext(hand)},
+  '@/components/ui/GoScreenCloseSurface':{GoScreenCloseSurface:({as:Root=components.View,...props})=>React.createElement(Root,props)},
   'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:44,bottom:34,left:0,right:0})},'@/lib/authSession':auth,'@/data/pickup':data,
  };
  const {PickupOrderCard}=evaluate('components/booking/PickupOrderCard.tsx',imports);

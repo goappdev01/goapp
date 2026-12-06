@@ -11,7 +11,7 @@
     },
     {
       "file": "app/index.tsx",
-      "line": 16408,
+      "line": 16411,
       "tag": "GoScreenCloseSurface",
       "source": "componente común",
       "callback": "{()=>setLateSheetGo(null)}",
@@ -20,7 +20,7 @@
     },
     {
       "file": "app/index.tsx",
-      "line": 19618,
+      "line": 19621,
       "tag": "BottomSheet",
       "source": "componente común",
       "callback": "{saveContact}",
@@ -29,7 +29,7 @@
     },
     {
       "file": "app/index.tsx",
-      "line": 20323,
+      "line": 20326,
       "tag": "BottomSheet",
       "source": "componente común",
       "callback": "{() => setSilencedOpen(false)}",
@@ -38,7 +38,7 @@
     },
     {
       "file": "app/index.tsx",
-      "line": 20383,
+      "line": 20386,
       "tag": "BottomSheet",
       "source": "componente común",
       "callback": "{() => setBlockedOpen(false)}",
@@ -47,7 +47,7 @@
     },
     {
       "file": "app/index.tsx",
-      "line": 20474,
+      "line": 20477,
       "tag": "BottomSheet",
       "source": "componente común",
       "callback": "{() => setQrOpen(false)}",
@@ -56,7 +56,7 @@
     },
     {
       "file": "app/index.tsx",
-      "line": 20705,
+      "line": 20708,
       "tag": "Modal",
       "source": "@/components/debug/OwnerContextIndicator",
       "callback": "{() => setCartaOpen(false)}",
@@ -65,7 +65,7 @@
     },
     {
       "file": "app/index.tsx",
-      "line": 20768,
+      "line": 20771,
       "tag": "BottomSheet",
       "source": "componente común",
       "callback": "{() => setMapOpen(false)}",
@@ -74,16 +74,16 @@
     },
     {
       "file": "app/index.tsx",
-      "line": 20817,
+      "line": 20820,
       "tag": "Modal",
       "source": "@/components/debug/OwnerContextIndicator",
-      "callback": "{() => {\n          if (calendarLayerBackRef.current?.()) return;\n          if (calendarTaskContextRef.current && fieldSelectorOpen) {\n            closeFieldSelectorPanel();\n            return;\n          }\n          if (calQuickCreateOpen) {\n            closeCalendarTaskPanel();\n            return;\n          }\n          // RUTA 2: dismiss during move flow = cancel (no save, no Landing update)\n          if (pendingMoveCtxRef.current) {\n            cancelMoveFlow();\n          } else if (spaceCalendarOriginRef.current) {\n            returnToSpaceCalendarOrigin();\n          } else {\n            saveCal();\n          }\n        }}",
+      "callback": "{() => {\r\n          if (calendarLayerBackRef.current?.()) return;\r\n          if (calendarTaskContextRef.current && fieldSelectorOpen) {\r\n            closeFieldSelectorPanel();\r\n            return;\r\n          }\r\n          if (calQuickCreateOpen) {\r\n            closeCalendarTaskPanel();\r\n            return;\r\n          }\r\n          // RUTA 2: dismiss during move flow = cancel (no save, no Landing update)\r\n          if (pendingMoveCtxRef.current) {\r\n            cancelMoveFlow();\r\n          } else if (spaceCalendarOriginRef.current) {\r\n            returnToSpaceCalendarOrigin();\r\n          } else {\r\n            saveCal();\r\n          }\r\n        }}",
       "guard": "Ventana activa",
       "exception": null
     },
     {
       "file": "app/index.tsx",
-      "line": 20843,
+      "line": 20846,
       "tag": "GoScreenHost",
       "source": "@/components/ui/GoScreenModal",
       "callback": null,
@@ -92,7 +92,7 @@
     },
     {
       "file": "app/index.tsx",
-      "line": 21959,
+      "line": 21962,
       "tag": "Modal",
       "source": "@/components/debug/OwnerContextIndicator",
       "callback": "{commitAndCloseClock}",
@@ -101,7 +101,7 @@
     },
     {
       "file": "app/index.tsx",
-      "line": 22049,
+      "line": 22052,
       "tag": "BottomSheet",
       "source": "componente común",
       "callback": "{()=>setSocialOpen(false)}",
@@ -110,7 +110,7 @@
     },
     {
       "file": "app/index.tsx",
-      "line": 22053,
+      "line": 22056,
       "tag": "BottomSheet",
       "source": "componente común",
       "callback": "{()=>{if(goChatOpen)setGoChatOpen(false);else setCalculatorOpen(false);}}",
@@ -119,7 +119,7 @@
     },
     {
       "file": "app/index.tsx",
-      "line": 22054,
+      "line": 22057,
       "tag": "GoScreenHost",
       "source": "@/components/ui/GoScreenModal",
       "callback": null,
@@ -128,7 +128,7 @@
     },
     {
       "file": "app/index.tsx",
-      "line": 22059,
+      "line": 22062,
       "tag": "BottomSheet",
       "source": "componente común",
       "callback": "{() => { if(goChatOpen){setGoChatOpen(false);return;}setRemindOpen(false); setRemindTitle(\"\"); setRemindText(\"\"); setRemindTime(\"\"); setRemindPreset(null); }}",
@@ -137,7 +137,7 @@
     },
     {
       "file": "app/index.tsx",
-      "line": 22062,
+      "line": 22065,
       "tag": "GoScreenHost",
       "source": "@/components/ui/GoScreenModal",
       "callback": null,
@@ -146,7 +146,7 @@
     },
     {
       "file": "app/index.tsx",
-      "line": 22109,
+      "line": 22112,
       "tag": "BottomSheet",
       "source": "componente común",
       "callback": "{() => { if(listToolsOpen){setListToolsOpen(false);return;}if(listNoteLayerBackRef.current?.())return;setListOpen(false); setLlamadasListOpen(false); setListMinimized(false); }}",
@@ -155,7 +155,7 @@
     },
     {
       "file": "app/index.tsx",
-      "line": 22114,
+      "line": 22117,
       "tag": "GoScreenHost",
       "source": "@/components/ui/GoScreenModal",
       "callback": null,
@@ -164,16 +164,16 @@
     },
     {
       "file": "app/index.tsx",
-      "line": 23067,
+      "line": 23070,
       "tag": "BottomSheet",
       "source": "componente común",
-      "callback": "{() => {\n          stopRecognition();\n          resetAudio();\n          setAiListening(false);\n          setAiOpen(false);\n        }}",
+      "callback": "{() => {\r\n          stopRecognition();\r\n          resetAudio();\r\n          setAiListening(false);\r\n          setAiOpen(false);\r\n        }}",
       "guard": "Ventana activa",
       "exception": null
     },
     {
       "file": "app/index.tsx",
-      "line": 23144,
+      "line": 23147,
       "tag": "BottomSheet",
       "source": "componente común",
       "callback": "{cancelAiSummary}",
@@ -182,7 +182,7 @@
     },
     {
       "file": "app/index.tsx",
-      "line": 23708,
+      "line": 23711,
       "tag": "Modal",
       "source": "@/components/debug/OwnerContextIndicator",
       "callback": "{closeMode}",
@@ -191,7 +191,7 @@
     },
     {
       "file": "app/index.tsx",
-      "line": 23866,
+      "line": 23869,
       "tag": "Modal",
       "source": "@/components/debug/OwnerContextIndicator",
       "callback": "{() => setOtroInputVisible(false)}",
@@ -200,7 +200,7 @@
     },
     {
       "file": "app/index.tsx",
-      "line": 23952,
+      "line": 23955,
       "tag": "Modal",
       "source": "@/components/debug/OwnerContextIndicator",
       "callback": "{() => setRespondOpen(false)}",
@@ -209,7 +209,7 @@
     },
     {
       "file": "app/index.tsx",
-      "line": 24016,
+      "line": 24019,
       "tag": "Modal",
       "source": "@/components/debug/OwnerContextIndicator",
       "callback": "{() => setReceivedDetailOpen(false)}",
@@ -218,7 +218,7 @@
     },
     {
       "file": "app/index.tsx",
-      "line": 24191,
+      "line": 24194,
       "tag": "Modal",
       "source": "@/components/debug/OwnerContextIndicator",
       "callback": "{() => setFullMsgOpen(false)}",
@@ -227,7 +227,7 @@
     },
     {
       "file": "app/index.tsx",
-      "line": 24234,
+      "line": 24237,
       "tag": "Modal",
       "source": "@/components/debug/OwnerContextIndicator",
       "callback": "{() => setSuggestOpen(false)}",
@@ -236,7 +236,7 @@
     },
     {
       "file": "app/index.tsx",
-      "line": 24344,
+      "line": 24347,
       "tag": "Modal",
       "source": "@/components/debug/OwnerContextIndicator",
       "callback": "{() => setCancelOpen(false)}",
@@ -245,7 +245,7 @@
     },
     {
       "file": "app/index.tsx",
-      "line": 24393,
+      "line": 24396,
       "tag": "Modal",
       "source": "@/components/debug/OwnerContextIndicator",
       "callback": "{() => setCancelSuccessOpen(false)}",
@@ -254,7 +254,7 @@
     },
     {
       "file": "app/index.tsx",
-      "line": 25614,
+      "line": 25617,
       "tag": "Modal",
       "source": "@/components/debug/OwnerContextIndicator",
       "callback": "{()=>{if(swipeStepDown&&swipeStepDown.value===0&&onSwipeStepDown)onSwipeStepDown();else onClose();}}",
@@ -263,7 +263,7 @@
     },
     {
       "file": "app/index.tsx",
-      "line": 25823,
+      "line": 25826,
       "tag": "Modal",
       "source": "@/components/debug/OwnerContextIndicator",
       "callback": "{onClose}",
@@ -272,7 +272,7 @@
     },
     {
       "file": "components/AgendaOperativa.tsx",
-      "line": 3483,
+      "line": 3484,
       "tag": "Modal",
       "source": "@/components/ui/GoScreenModal",
       "callback": "{() => { setBookingMsgEntry(null); setBookingMsgDraft(\"\"); }}",
@@ -308,7 +308,7 @@
     },
     {
       "file": "components/GoEntryDetails.tsx",
-      "line": 335,
+      "line": 337,
       "tag": "Modal",
       "source": "@/components/ui/GoScreenModal",
       "callback": "{dismiss}",
@@ -317,7 +317,7 @@
     },
     {
       "file": "components/GoEntryDetails.tsx",
-      "line": 337,
+      "line": 339,
       "tag": "GoScreenCloseSurface",
       "source": "componente común",
       "callback": "{dismiss}",
@@ -493,6 +493,15 @@
       "source": "@/components/debug/OwnerContextIndicator",
       "callback": "{() => closeMonthPicker()}",
       "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/booking/PickupScreen.tsx",
+      "line": 482,
+      "tag": "GoScreenCloseSurface",
+      "source": "componente común",
+      "callback": "{back}",
+      "guard": "{!busy}",
       "exception": null
     },
     {
@@ -1076,7 +1085,7 @@
       "line": 272,
       "tag": "NativeModal",
       "source": "react-native",
-      "callback": "{(event) => {\n        if (!nestedBack.current?.()) onRequestClose?.(event);\n      }}",
+      "callback": "{(event) => {\r\n        if (!nestedBack.current?.()) onRequestClose?.(event);\r\n      }}",
       "guard": "Ventana activa",
       "exception": "Único presentador nativo del contenedor transversal."
     },

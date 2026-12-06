@@ -27,6 +27,7 @@ import {
 } from "@workspace/api-zod";
 import { GoPressable } from "@/components/ui/GoPressable";
 import { GoNavigationFloating } from "@/components/ui/GoNavigationFloating";
+import { GoScreenCloseSurface } from "@/components/ui/GoScreenCloseSurface";
 import { GoCloseButton } from "@/components/ui/GoCloseButton";
 import { GoNavigationHand } from "@/components/ui/GoNavigationHand";
 import { readAuthSession } from "@/lib/authSession";
@@ -478,7 +479,13 @@ export function PickupScreen({
   const reviewTotal = reviewLines&&reviewLines.every(line=>line.estimateMinor!==null)
     ? reviewLines.reduce((sum,line)=>sum+line.estimateMinor!,0):null;
   return (
-    <KeyboardAvoidingView
+    <GoScreenCloseSurface
+      as={KeyboardAvoidingView}
+      testID="pickup-close-surface"
+      automatic
+      onClose={back}
+      enabled={!busy}
+      {...{ behavior: Platform.OS === "ios" ? "padding" as const : undefined }}
       style={[
         s.screen,
         {
@@ -487,7 +494,6 @@ export function PickupScreen({
           paddingRight: insets.right,
         },
       ]}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <View style={s.header}>
         <Text accessibilityRole="header" style={s.heading}>
@@ -908,7 +914,7 @@ export function PickupScreen({
           onPress={close}
         />
       </GoNavigationFloating>
-    </KeyboardAvoidingView>
+    </GoScreenCloseSurface>
   );
 }
 const s = StyleSheet.create({

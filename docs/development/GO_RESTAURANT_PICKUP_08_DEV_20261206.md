@@ -132,3 +132,32 @@ comercio acepta o propone otra hora, cliente acepta la propuesta, preparar/listo
 entregado. Recuperar el mismo ID en ambos perfiles y comprobar ausencia de reservas
 de mesa/pagos. No realizar esta prueba en negocios reales ni declarar cerrada la
 tarjeta sin esta evidencia y la validación física del propietario.
+
+## Continuación de compatibilidad · 06/12/2026
+
+Se incorpora desarrollo `b3186113ebee7dc8da6357df213c2b360e7eabd0` mediante merge,
+conservando los cambios de PC1 en fichas y cierre universal. El checkpoint original
+`dc72e7f6809253947ce6b8a20db2ac7c790aaa5d` sigue recuperable en la historia.
+`BookingSearchOverlay` conserva el presentador común y sus protecciones nuevas.
+
+La raíz del formulario común de recogida reutiliza `GoScreenCloseSurface` con el
+mismo `KeyboardAvoidingView`, sin cambiar geometría ni crear otro gesto. El
+degradado llama al mismo Atrás: desde revisión vuelve al formulario; desde el
+formulario conserva el borrador antes de salir. Durante la operación pendiente
+queda deshabilitado y conserva la propiedad de la ventana frente al padre,
+siguiendo la reparación común de PC1. La X conserva su acción diferenciada.
+
+Dos pruebas adicionales comprueban esa conexión contextual, el borrador y la
+protección durante el envío con transporte sintético. Se conserva la prueba del
+reconocedor común con ambos laterales y ventanas anidadas; no es QA física iPhone.
+La revisión concreta del recurso y la frontera atómica está en la propuesta de
+persistencia anterior. No se ha recibido un contrato nuevo de PC1/Nelson.
+
+Verificación de esta continuación: 100 pruebas móviles después del merge y dos
+pruebas nuevas de cierre; las 26 afectadas por la conexión de recogida/Compras
+quedan correctas tras adaptar sus fixtures al import compartido. Son **102 casos
+móviles distintos**, no 126. Además, 12 pruebas de política de cierre correctas;
+inventario actualizado de 130 ventanas sin infracciones, TypeScript móvil y
+`git diff --check` correctos. Las 36 pruebas API previas se conservan: no se repiten
+porque el contrato/controlador no cambió. No hay prueba de persistencia central
+ni de envío real nueva. Metros, backend y bases no se han modificado.

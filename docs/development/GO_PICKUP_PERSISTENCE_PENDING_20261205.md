@@ -21,3 +21,53 @@ Antes de escribir DDL, PC1 debe identificar el motor común publicado de recogid
 Nelson decide recurso/tablas existentes que se amplían, índices de aislamiento y claves idempotentes, policies/RLS, triggers de revisión y la estrategia de bloqueo. Preparar entonces una migración autocontenida cronológica en artifacts/api-server/supabase/migrations/, con pruebas PostgreSQL aisladas de concurrencia, rollback, permisos y recuperación. Revisar impacto en pilotos y datos existentes y pedir la autorización específica correspondiente. Nada de SQL manual ni DDL destructivo, bases duplicadas, pagos o producción.
 
 Criterios de aceptación antes de conectar el adaptador: dos instancias independientes, reinicio de servidor entre reintentos, concurrencia de capacidad/revisión, revocación, segregación entre empresas, outbox deduplicado, recuperación de respaldo autorizada si afecta datos existentes y vuelta atrás compatible sin pérdida. Las pruebas actuales usan un repositorio sintético de tests y NO cumplen por sí solas estos criterios centrales.
+
+## Revisión concreta para Nelson · 06/12/2026
+
+Base contrastada: desarrollo `b3186113ebee7dc8da6357df213c2b360e7eabd0`.
+El router sigue construyéndose sin repositorio. La consulta de metadatos de
+Supabase **goapp DEV** identificó `businesses`, `business_settings`, `services`,
+`availability`, documentos empresariales, reservas, catálogo y sus recibos;
+no identifica un agregado de pedidos para recoger entre las tablas consultadas
+de `public` y `go_*`. No se consultaron filas comerciales. La consulta no cubre
+otros esquemas ni trabajo sin publicar: confirmar el recurso canónico sigue siendo
+necesario antes de diseñar otro.
+
+| Frontera | Reutilización y decisión necesaria |
+| --- | --- |
+| Identidad y establecimiento | Usar los IDs, JWT y autorización empresarial existentes. Confirmar cómo se resuelve sucursal: el candidato exige `businessId` y `branchId`; no inventar una sucursal persistente a partir del negocio. |
+| Carta y precios | Leer productos/canales/ofertas del catálogo existente, conservando IDs, fotos, orden y condiciones. Acordar la referencia de variantes/extras y su versión; el contrato simple actual no los representa. |
+| Pedido | Un agregado propio del motor común de recogida, no una copia del catálogo o de Compras. `bookings` es la reserva existente con efectos de mesa/servicio y no se reutilizará insertando reservas ficticias. Nelson debe indicar el recurso canónico o aprobar uno aditivo. |
+| Configuración y habituales | Confirmar contenedor central, revisión y propiedad. No guardar datos de otros clientes dentro de la configuración privada del empresario ni considerar los borradores locales una copia central. |
+| Recibos | Clave por actor y operación, huella de términos, resultado original recuperable tras reinicio; mismo recibo y mutación en la transacción. No reutilizar recibos de reserva con semántica distinta. |
+| Capacidad y concurrencia | Una transacción debe bloquear la misma sucursal/franja para crear, cambiar condiciones o desactivar capacidad; revalidar catálogo, acceso y revisión dentro del bloqueo. Definir orden estable para cambios entre franjas y su calendario/zona. |
+| Proyecciones | Una salida durable por pedido/revisión. Coordinar con PC1 adaptadores reales de Calendario/Listados/avisos; publicar un evento de outbox no acredita que el cliente o comercio lo recibió. |
+
+### Frontera transaccional que debe aprobarse
+
+`PickupRepository.transact` recibe actualmente un callback TypeScript con varias
+lecturas/escrituras. El transporte existente `supabaseRequest` realiza peticiones
+HTTP autenticadas independientes; encadenar llamadas no satisface por sí mismo el
+contrato atómico. Antes de programar el adaptador hay que acordar una de estas
+fronteras: operación completa en RPC versionada con JWT original, o transacción
+de conexión dedicada con identidad y RLS correctamente establecidos y auditados.
+La segunda exige una conexión autorizada que esta tarjeta no crea ni configura;
+la primera exige revisar cómo conservar el mismo contrato y validaciones sin
+introducir un segundo motor divergente. No se conectará un adaptador que solo
+imite atomicidad con una caché, mutex de Node o varias llamadas REST.
+
+### Autorización siguiente solicitada
+
+1. PC1/Nelson: confirmar recurso, sucursal, contrato publicado y frontera
+   transaccional, o aceptar la preparación de una propuesta aditiva común.
+2. Solo después, implementar y probar esa propuesta en PostgreSQL **aislado**:
+   dos conexiones y dos identidades sintéticas; último cupo concurrente,
+   desactivación concurrente, cambio de franja, claves repetidas/conflictivas,
+   pérdida de respuesta/reinicio, revisión, propuestas y revocación; rollback y
+   recuperación conservando reservas y configuración ajenas.
+3. Presentar diff SQL cronológico, matriz de objetos/ACL/RLS/triggers afectados y
+   evidencia de recuperación. La aplicación central DEV requerirá la autorización
+   específica que corresponda; esta revisión documental no la concede.
+
+No hay DDL ejecutable, migración nueva, activación, credenciales nuevas, permiso
+ampliado ni escritura central en esta propuesta. No se declara cerrado #932.
