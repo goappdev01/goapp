@@ -3,11 +3,17 @@ import assert from 'node:assert/strict';
 import lifecycle from './helpers/react-lifecycle.cjs';
 
 const { evaluate, React } = lifecycle;
-const { SpaceFloatingNavigation } = evaluate('components/espacios/SpaceFloatingNavigation.tsx', {
+const { SpaceFloatingNavigation, spaceActionSideInset } = evaluate('components/espacios/SpaceFloatingNavigation.tsx', {
   'react-native': { View: 'View' },
   '../ui/GoKeyboardDismissControl': {GoKeyboardDismissControl:'GoKeyboardDismissControl'},
   '@/components/ui/GoCloseButton': { GoCloseButton: 'GoCloseButton' },
   '@/components/ui/GoNavigationFloating': { GoNavigationFloating: 'GoNavigationFloating' },
+});
+
+test('reference actions reserve only the handed navigation side, including landscape safe areas', () => {
+  const insets = { left: 47, right: 24 };
+  assert.deepEqual({ ...spaceActionSideInset('left', insets) }, { paddingLeft: 127 });
+  assert.deepEqual({ ...spaceActionSideInset('right', insets) }, { paddingRight: 104 });
 });
 
 test('GO Espacios keeps a shared lower navigation pair locked to the preferred side', () => {
