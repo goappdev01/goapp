@@ -1,0 +1,77 @@
+{
+  "postgres": "native",
+  "migration": "20261206044757_go_pickup_persistence_v1.sql",
+  "cases": [
+    {
+      "name": "a failure before migration commit rolls back schema, role and grants without touching existing objects",
+      "passed": true
+    },
+    {
+      "name": "fresh native connections recover orders/configuration; server SQL catalogue overrides client price/title",
+      "passed": true
+    },
+    {
+      "name": "two independent writers competing for the final capacity produce exactly one order",
+      "passed": true
+    },
+    {
+      "name": "duplicate concurrent confirmation and a restarted repository replay one durable receipt/outbox",
+      "passed": true
+    },
+    {
+      "name": "RLS segregates customers and business owners; capacity reveals no private order fields",
+      "passed": true
+    },
+    {
+      "name": "untrusted JWT, absent/revoked live pilot grant and public database roles cannot access private storage",
+      "passed": true
+    },
+    {
+      "name": "changed business ownership invalidates an already minted scope and its old configuration receipt",
+      "passed": true
+    },
+    {
+      "name": "latest catalogue price wins after a concurrent SQL update; inactive and foreign products cannot be ordered",
+      "passed": true
+    },
+    {
+      "name": "a cancelled order releases capacity without losing its history or reusing its identity",
+      "passed": true
+    },
+    {
+      "name": "concurrent revision edits cannot lose history; rejected proposal changes no agreed terms",
+      "passed": true
+    },
+    {
+      "name": "configuration disabling serializes with a waiting create and preserves existing orders",
+      "passed": true
+    },
+    {
+      "name": "rollback after a real insert leaves neither order, receipt nor outbox; explicit retry is safe",
+      "passed": true
+    },
+    {
+      "name": "containment preserves all persisted data and reads; exact forward recovery re-enables writes",
+      "passed": true
+    },
+    {
+      "name": "a real PostgreSQL stop/start retains receipts and exact replay without recreating an order",
+      "passed": true
+    },
+    {
+      "name": "targeted logical backup restores the five complete tables into a separate isolated cluster",
+      "passed": true
+    },
+    {
+      "name": "pre-existing hair reservation, settings, tables, ACLs, RLS and constraints are preserved",
+      "passed": true
+    }
+  ],
+  "centralApplied": false,
+  "realAccounts": false,
+  "sha256": "a07484400ecb9ccd6c115c2f6d56232b184d699429374afa8ab645ef34731cd8",
+  "databaseRestartVerified": true,
+  "backupRestored": true,
+  "passed": true,
+  "version": "17.12"
+}

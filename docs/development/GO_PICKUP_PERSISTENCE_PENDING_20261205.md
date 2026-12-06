@@ -1,8 +1,16 @@
 # Decisión de persistencia pendiente · Nelson / PC1 · #932 / #935 / #936
 
-Estado: propuesta documental separada. NO contiene SQL ejecutable. NO se ha aplicado migración.
+Estado actualizado 06/12/2026: propuesta SQL preparada y probada exclusivamente
+en PostgreSQL aislado por autorización posterior del propietario. **No aplicada
+a Supabase DEV ni producción.** Revisión, objetos y recuperación:
+[GO_PICKUP_POSTGRES_REVIEW_20261206.md](GO_PICKUP_POSTGRES_REVIEW_20261206.md).
+Esta página conserva los requisitos y decisiones pendientes de activación central.
 
-Antes de escribir DDL, PC1 debe identificar el motor común publicado de recogida (rama, SHA, contrato, rutas y migraciones autorizadas). Reutilizar su recurso canónico si existe. El canal pickup del catálogo no sustituye un pedido ni su autorización.
+Antes de una activación central, PC1 debe identificar el motor común publicado
+de recogida (rama, SHA, contrato, rutas y migraciones autorizadas). Se reutiliza
+el controlador ya publicado; la preparación SQL aislada no presume acuerdo de
+sucursal, conexión o resolver del catálogo. Reutilizar el recurso canónico si
+existe. El canal pickup del catálogo no sustituye un pedido ni su autorización.
 
 ## Garantías que requiere PickupRepository
 
@@ -56,7 +64,11 @@ la primera exige revisar cómo conservar el mismo contrato y validaciones sin
 introducir un segundo motor divergente. No se conectará un adaptador que solo
 imite atomicidad con una caché, mutex de Node o varias llamadas REST.
 
-### Autorización siguiente solicitada
+### Secuencia de autorización y revisión
+
+La preparación y las pruebas aisladas de los puntos siguientes ya fueron
+autorizadas por el propietario el 06/12/2026 y tienen su informe enlazado arriba.
+La aprobación del contrato y de una aplicación central sigue pendiente.
 
 1. PC1/Nelson: confirmar recurso, sucursal, contrato publicado y frontera
    transaccional, o aceptar la preparación de una propuesta aditiva común.

@@ -161,3 +161,17 @@ inventario actualizado de 130 ventanas sin infracciones, TypeScript móvil y
 `git diff --check` correctos. Las 36 pruebas API previas se conservan: no se repiten
 porque el contrato/controlador no cambió. No hay prueba de persistencia central
 ni de envío real nueva. Metros, backend y bases no se han modificado.
+
+## Propuesta SQL aislada autorizada posteriormente
+
+El propietario autoriza preparar/probar la persistencia, manteniendo pendiente
+la aplicación central. Se añade `pickupPostgresRepository.ts` como adaptador
+sin conexión al router, migración `20261206044757_go_pickup_persistence_v1.sql`,
+scripts de contención/recuperación y pruebas nativas PostgreSQL. Reutiliza el
+mismo `pickupService`; no convierte la lógica en un segundo motor SQL.
+
+La [revisión estructural y evidencias](GO_PICKUP_POSTGRES_REVIEW_20261206.md)
+detalla cinco tablas, RLS, rol interno sin membresías, bloqueos, recibos/outbox,
+restricciones de sucursal/catálogo, copia restaurada y reinicio real del clúster
+aislado. No se debe confundir con persistencia central, conexión de notificaciones
+o QA física. La PR sigue en borrador hasta resolver las fronteras y autorizaciones.
