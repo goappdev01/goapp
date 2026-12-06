@@ -11,7 +11,7 @@ import {GoPressable} from "@/components/ui/GoPressable";
 import {GoCalculator} from "@/components/landing/GoCalculator";
 import {GoReminderFields} from "@/components/landing/GoReminderFields";
 import {LandingQuickTool} from "@/components/landing/LandingQuickTool";
-import {createGoTorchController,deviceTorchPort,openNativeGoCalculator} from "@/lib/goDeviceTools";
+import {createGoTorchController,deviceTorchPort} from "@/lib/goDeviceTools";
 import {SwipeableRow} from "@/components/ui/SwipeableRow";
 import { useGoDockPreference, writeGoDockPreference } from "@/hooks/useGoDockPreference";
 import {GoNavigationFloating} from "@/components/ui/GoNavigationFloating";
@@ -9217,7 +9217,7 @@ function HomeScreenContent() {
     setRemindTitle("");setRemindText("");setRemindTime("");setRemindPreset(null);
     setRemindDateISO(formatISODate(getToday()));setRemindDateLabel(formatDayLabel(getToday()));setRemindOpen(true);
   };
-  const openLandingCalculator=async()=>{if(!await openNativeGoCalculator())setCalculatorOpen(true);};
+  const openLandingCalculator = () => setCalculatorOpen(true);
   const reminderSaveLock = useRef(false);
   const createReminder = async () => {
     if (reminderSaveLock.current) return;
@@ -22132,8 +22132,12 @@ function HomeScreenContent() {
       </BottomSheet>
 
       <BottomSheet visible={calculatorOpen} onClose={()=>{if(goChatOpen)setGoChatOpen(false);else setCalculatorOpen(false);}}
-        blockPan={goChatOpen} modalOverlay={calculatorOpen&&goChatOpen?<GoScreenHost>{goChatScreen}</GoScreenHost>:undefined} title={lang==="en"?"Calculator":"Calculadora"} paddingBottom={paddingBottom+20} compactHeader dragToClose>
-        <GoCalculator key={noteIdentity.scope?.userId||"anonymous"} onOpenAi={()=>openAi()}/>
+        blockPan={goChatOpen} modalOverlay={calculatorOpen&&goChatOpen?<GoScreenHost>{goChatScreen}</GoScreenHost>:undefined}
+        title={lang==="en"?"Calculator":"Calculadora"} paddingBottom={paddingBottom+8}
+        contentMaxHeight={Math.max(140,landingWindow.height-insets.top-insets.bottom-74)} anchorBottom compactHeader dragToClose>
+        <GoCalculator key={noteIdentity.scope?.userId||"anonymous"} visible={calculatorOpen&&!goChatOpen} handedness={handedness}
+          voiceUserId={goView.isAdminView&&adminAccess.allowed&&!adminAccess.checking ? adminAccess.userId : null}
+          onClose={()=>setCalculatorOpen(false)} onOpenAi={()=>openAi()}/>
       </BottomSheet>
 
       {/* ── RECUÉRDAME — panel compacto tras seleccionar hora en el reloj GO ── */}
@@ -25474,6 +25478,7 @@ function BottomSheet({
   minimized,
   liftBottom,
   anchorBottom,
+  contentMaxHeight = 460,
   onPanelHeightChange,
   dragToClose,
   swipeStepDown,
@@ -25532,6 +25537,7 @@ function BottomSheet({
   // arriba dejando un hueco vacío. Sin anclar, el ScrollView llena
   // desde arriba y el espacio sobrante queda visible al final del sheet.
   anchorBottom?: boolean;
+  contentMaxHeight?: number;
   // Reporta la altura medida del panel al padre, para que el GO pueda
   // adaptar dinámicamente su posición y escala al espacio disponible.
   // Se llama con la altura real cada vez que el panel se mide, y con 0
@@ -25969,7 +25975,7 @@ function BottomSheet({
                         <Reanimated.ScrollView
                           testID={expandToSafeTop?"listados-scroll":undefined}
                           style={[
-                            { maxHeight: minimized ? 0 : noteKeyboardScroll||expandToSafeTop ? undefined : 460, overflow: "hidden",
+                            { maxHeight: minimized ? 0 : noteKeyboardScroll||expandToSafeTop ? undefined : contentMaxHeight, overflow: "hidden",
                               ...(noteKeyboardScroll ? {flexGrow:1,flexShrink:1}:{}),...(expandToSafeTop&&!minimized?{flex:1,minHeight:0}: {}) },
                             { WebkitOverflowScrolling: "touch", overscrollBehavior: "contain", touchAction: "pan-y" } as any,
                           ]}
@@ -25987,7 +25993,7 @@ function BottomSheet({
                       ) : (
                         <KeyboardAwareScrollView
                           testID={expandToSafeTop?"listados-scroll":undefined}
-                          style={{ maxHeight: minimized ? 0 : noteKeyboardScroll||expandToSafeTop ? undefined : 460, overflow: "hidden", ...(noteKeyboardScroll ? {flexGrow:1,flexShrink:1}:{}),...(expandToSafeTop&&!minimized?{flex:1,minHeight:0}: {}) }}
+                          style={{ maxHeight: minimized ? 0 : noteKeyboardScroll||expandToSafeTop ? undefined : contentMaxHeight, overflow: "hidden", ...(noteKeyboardScroll ? {flexGrow:1,flexShrink:1}:{}),...(expandToSafeTop&&!minimized?{flex:1,minHeight:0}: {}) }}
                           keyboardShouldPersistTaps="handled"
                           showsVerticalScrollIndicator={false}
                           bounces={!noteKeyboardScroll}
