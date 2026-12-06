@@ -16,10 +16,13 @@ export function shoppingPickupImports(h,native,f,scope,calls,navigationImports,g
   '@/components/ui/GoNavigationHand':hand,'@/components/ui/GoPressable':{GoPressable:native.TouchableOpacity},
   '@/components/ui/GoNavigationFloating':{GoNavigationFloating:({children})=>h.React.createElement(native.View,null,children)},
   '@/components/ui/GoCloseButton':{GoCloseButton:native.TouchableOpacity},
+  '@/components/ui/GoScreenCloseSurface':{GoScreenCloseSurface:({as:Root=native.View,...props})=>h.React.createElement(Root,props)},
   '@/lib/authSession':{readAuthSession:async()=>({user:{id:scope.userId}})},...navigationImports,
  };
  const order=h.load('components/booking/PickupOrderCard.tsx',imports,globals);
- const pickup=h.load('components/booking/PickupScreen.tsx',{...imports,'./PickupOrderCard':order},globals);
+ // This navigation rehearsal has no quoted catalogue products; selector behaviour
+ // is exercised by pickup-catalog-selection.test.mjs with the real component.
+ const pickup=h.load('components/booking/PickupScreen.tsx',{...imports,'./PickupOrderCard':order,'./PickupCatalogSelection':{PickupCatalogSelection:()=>null}},globals);
  const flow=h.load('components/notes/ShoppingPickupFlow.tsx',{...imports,'@/components/booking/PickupScreen':pickup},globals);
  return{'./ShoppingPickupFlow':flow};
 }

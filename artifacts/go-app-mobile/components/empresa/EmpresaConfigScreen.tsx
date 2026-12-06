@@ -3323,6 +3323,7 @@ function StepReservas({ saveRef }: { saveRef: StepSaveRef }) {
         <TextInput testID="restaurant-booking-buffer" accessibilityLabel={lang==="en"?"Gap between reservations":"Margen entre reservas"}
           value={tableBuffer} onChangeText={setTableBuffer} keyboardType="number-pad" style={{backgroundColor:"#fff",color:"#000",padding:10,borderWidth:1,borderRadius:8}}/>
       </View>}
+      {restaurant&&config.businessId&&<PickupBusinessPanel key={config.businessId} businessId={config.businessId} color={activityColor(GOLD)} activity="restaurant"/>}
       <PolicySection
         title={t("biz_booking_type")}
         opts={PAYMENT_OPTS}

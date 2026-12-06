@@ -3,6 +3,7 @@ import { compatibleIncident } from './incidentCompatibility';
 import {SpaceSolutionsHeading} from './SpaceSingleLineText';
 import {useSpaceGoActivity} from '@/hooks/useSpaceGoActivity';
 import {SpaceIncidentStages,incidentStage,type IncidentStage} from './SpaceIncidentStages';
+import { SpaceIncidentFilters } from "./SpaceIncidentFilters";
 import React, { useCallback, useEffect, useMemo, useRef, useState, useContext, useTransition } from "react";
 import {Alert, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View} from "react-native";
 import { GoPressable as Pressable } from "@/components/ui/GoPressable";
@@ -22,7 +23,7 @@ import SpaceScene from "./SpaceScene.dom";
 import { SpacePlan2D } from "./SpacePlan2D";
 import { SpaceDateControl } from "./SpaceDateControl";
 import { SpaceEntryPanel } from "./SpaceEntryPanel";
-import { SpaceFloatingNavigation } from "./SpaceFloatingNavigation";
+import { SpaceFloatingNavigation, spaceActionSideInset } from "./SpaceFloatingNavigation";
 import { GoNavigationHand } from "@/components/ui/GoNavigationHand";
 import { SpaceRepresentationSwitch } from "./SpaceRepresentationSwitch";
 import { SpaceLoadingState } from "./SpaceLoadingState";
@@ -122,7 +123,6 @@ export function GoEspaciosScreen({ onBack }: { onBack?: () => void } = {}) {
   const [dueOn, setDueOn] = useState("");
   const [datePicker, setDatePicker] = useState<"detected" | "planned" | "due" | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [filterDatePicker, setFilterDatePicker] = useState<"from" | "to" | null>(null);
   const [saving, setSaving] = useState(false);
   const [focusRequest, setFocusRequest] = useState<{ key: number; camera: SurfaceAnchor["camera"] } | null>(null);
   const [sceneSize, setSceneSize] = useState<{ width: number; height: number } | null>(null);
@@ -133,6 +133,7 @@ export function GoEspaciosScreen({ onBack }: { onBack?: () => void } = {}) {
   const [navigating,startNavigation]=useTransition();
   const setViewMode=useCallback((value:React.SetStateAction<SpaceViewMode>)=>startNavigation(()=>updateViewMode(value)),[startNavigation]);
   const hand=useContext(GoNavigationHand);
+  const referenceSideInset = spaceActionSideInset(hand, insets);
   const [modelVisited,setModelVisited]=useState(false);
   useEffect(()=>{if(viewMode==="model")setModelVisited(true);},[viewMode]);
   const [illustrationTrail, setIllustrationTrail] = useState<SpaceViewMode[]>([]);
@@ -678,8 +679,8 @@ export function GoEspaciosScreen({ onBack }: { onBack?: () => void } = {}) {
       </View>}
       {viewMode === "plan" && <View style={{ flex: 1 }}>
         <SpacePlan2D incidents={incidents} onRoom={enterRoomFromPlan} onIncident={item => { setSolutionIncidentId(item.id); setListOpen(true); }} />
-        <View style={styles.referenceBar}>
-          <Pressable accessibilityRole="button" disabled={referenceBusy} onPress={offerPlanImport} style={styles.referenceButton}>
+        <View style={[styles.referenceBar, referenceSideInset]}>
+          <Pressable accessibilityRole="button" busy={referenceBusy} onPress={offerPlanImport} style={styles.referenceButton}>
             <Text style={styles.primaryText}>+ Importar plano</Text></Pressable>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7 }}>
             {planReferences.map(item => <View key={item.attachment.id} style={styles.referenceEntry}>
@@ -691,29 +692,39 @@ export function GoEspaciosScreen({ onBack }: { onBack?: () => void } = {}) {
           </ScrollView>
         </View>
       </View>}
-      {viewMode === "photos" && <View style={styles.photoPanel}>
-        <Text style={styles.detail}>Imágenes reales importadas · sin geometría ni calibración. No se asignan coordenadas 3D desde esta vista.</Text>
+      {viewMode === "photos" && <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.photoPanel}
+        keyboardShouldPersistTaps="handled">
+        <Text style={styles.detail}>Fotos importadas del espacio. Para ubicar una incidencia en 3D, abre el modelo.</Text>
         {selectedPhoto && access.userId && spaceMediaUri(access.userId, selectedPhoto.attachment)
-          ? <ScrollView horizontal style={{ flex: 1 }} contentContainerStyle={{ alignItems: "center" }}>
+          ? <ScrollView horizontal style={styles.photoStrip} contentContainerStyle={{ alignItems: "center" }}>
               <Image source={{ uri: spaceMediaUri(access.userId, selectedPhoto.attachment)! }} resizeMode="contain"
                 style={{ width: Math.min((sceneSize?.width ?? 320) * 3, Math.max(sceneSize?.width ?? 320,
                   ((selectedPhoto.attachment.width ?? 1) / (selectedPhoto.attachment.height ?? 1)) * ((sceneSize?.height ?? 400) * 0.65))),
                   height: (sceneSize?.height ?? 400) * 0.65 }} />
             </ScrollView>
-          : <View style={{ flex: 1, justifyContent: "center" }}><Text style={styles.detail}>Aún no hay fotografías de este espacio.</Text></View>}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7, paddingVertical: 6 }}>
-          {photoReferences.map(item => <View key={item.attachment.id} style={styles.referenceEntry}>
-            <Pressable accessibilityRole="button" onPress={() => setSelectedReferenceId(item.attachment.id)}>
-              <Text numberOfLines={1} style={styles.meta}>{item.attachment.name}</Text></Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${item.attachment.name}`} onPress={() => removeReference(item)}>
-              <Feather name="x" size={16} color="#173a68" /></Pressable>
-          </View>)}
-        </ScrollView>
-        <Pressable accessibilityRole="button" disabled={referenceBusy} onPress={() => importReference("photo", "image")} style={styles.referenceButton}>
-          <Text style={styles.primaryText}>+ Añadir imagen del espacio</Text></Pressable>
-        {hostedSpaceId && <Pressable accessibilityRole="button" onPress={() => openCapture("manage")} style={styles.referenceButton}>
-          <Text style={styles.primaryText}>Capturar otro espacio privado</Text></Pressable>}
-      </View>}
+          : <View style={styles.photoEmpty}><Text style={styles.detail}>Aún no hay fotografías de este espacio.</Text></View>}
+        <View style={referenceSideInset}>
+          <ScrollView horizontal style={styles.photoStrip} showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: 7, paddingVertical: 6 }}>
+            {photoReferences.map(item => <View key={item.attachment.id} style={[styles.referenceEntry, styles.photoReferenceEntry]}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Ver ${item.attachment.name}`}
+                accessibilityState={{ selected: item.attachment.id === selectedPhoto?.attachment.id }}
+                style={{ flexShrink: 1 }} onPress={() => setSelectedReferenceId(item.attachment.id)}>
+                <Text style={styles.meta}>{item.attachment.name}</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${item.attachment.name}`} onPress={() => removeReference(item)}>
+                <Feather name="x" size={16} color="#173a68" /></Pressable>
+            </View>)}
+          </ScrollView>
+          <View testID="space-photo-actions" style={styles.referenceActions}>
+            <Pressable accessibilityRole="button" busy={referenceBusy} onPress={() => importReference("photo", "image")}
+              style={styles.referenceButton}>
+              <Text style={styles.primaryText}>+ Añadir imagen del espacio</Text></Pressable>
+            {hostedSpaceId && <Pressable accessibilityRole="button" disabled={referenceBusy}
+              onPress={() => openCapture("manage")} style={styles.referenceButton}>
+              <Text style={styles.primaryText}>Capturar otro espacio privado</Text></Pressable>}
+          </View>
+        </View>
+      </ScrollView>}
       {viewMode === "model" && sceneStatus === "loading" && <View style={StyleSheet.absoluteFill}>
         <SpaceLoadingState active={focused && !captureOpen} />
       </View>}
@@ -728,7 +739,7 @@ export function GoEspaciosScreen({ onBack }: { onBack?: () => void } = {}) {
     </View>}
     {!captureOpen&&(viewMode==="plan"||viewMode==="model")&&<View style={[{height:52,paddingVertical:4,paddingHorizontal:12,alignItems:hand==="left"?"flex-start":"flex-end"},hand==="left"?{paddingLeft:84}:{paddingRight:84}]}><SpaceRepresentationSwitch mode={viewMode==="plan"?"2d":"3d"} onChange={mode=>navigateIllustration(mode==="2d"?"plan":"model")}/></View>}
     {navigating&&!captureOpen&&<View style={StyleSheet.absoluteFill}><SpaceLoadingState active={focused}/></View>}
-    {!captureOpen && <SpaceFloatingNavigation screenKey={viewMode}
+    {!captureOpen && <SpaceFloatingNavigation screenKey={viewMode} disabled={viewMode === "photos" && referenceBusy}
       backLabel={viewMode === "landing" ? "Volver a GO" : undefined} onBack={() => {
       if (illustrationTrail.length > 1) { const trail = illustrationTrail.slice(0, -1); setIllustrationTrail(trail); setViewMode(trail[trail.length - 1]); }
       else { setViewMode('landing'); setIllustrationTrail([]); setCaptureOpen(true); }
@@ -886,37 +897,16 @@ export function GoEspaciosScreen({ onBack }: { onBack?: () => void } = {}) {
     <Modal visible={listOpen} animationType="slide" onRequestClose={() => { setListOpen(false); }}>
       <View style={[styles.screen, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
         <View style={styles.header}><SpaceSolutionsHeading/></View>
-        <SpaceIncidentStages statuses={incidents.map(row => row.status)} value={stageFilter}
-          onChange={value => { setFilter(previous => ({ ...previous, status: 'todas' })); setStageFilter(value); }}/>
-        <TextInput accessibilityLabel="Buscar incidencias" placeholder="Buscar por número, estancia o texto"
-          placeholderTextColor="#607b91" value={search} onChangeText={setSearch} style={[styles.input, { marginHorizontal: 16 }]} />
-        <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 170 }}>
-          <SpaceChoicePicker label="Estado" value={filter.status}
-            options={[{ value: "todas", label: "Todas" }, ...INCIDENT_STATUSES.map(value =>
-              ({ value, label: STATUS_LABELS[value] }))]}
-            onChange={value => { setStageFilter(null); setFilter(previous => ({ ...previous, status: value as IncidentFilter["status"] })); }} />
-          <SpaceChoicePicker label="Estancia" value={filter.room}
-            options={[{ value: "todas", label: "Todas" }, ...(Object.keys(ROOM_LABELS) as RoomId[]).map(value =>
-              ({ value, label: ROOM_LABELS[value] }))]}
-            onChange={value => setFilter(previous => ({ ...previous, room: value as IncidentFilter["room"] }))} />
-          <SpaceChoicePicker label="Responsable" value={filter.responsible ?? ""} searchable
-            options={[{ value: "todos", label: "Todos" }, { value: "", label: "Sin asignar" },
-              ...DEMO_RESPONSIBLES.map(person => ({ value: person.id, label: person.name }))]}
-            onChange={value => setFilter(previous => ({ ...previous,
-              responsible: value ? value as IncidentFilter["responsible"] : null }))} />
-          <SpaceChoicePicker label="Prioridad" value={filter.priority}
-            options={[{ value: "todas", label: "Todas" }, ...priorities.map(value =>
-              ({ value, label: upper(value) }))]}
-            onChange={value => setFilter(previous => ({ ...previous, priority: value as IncidentFilter["priority"] }))} />
-          <Text style={styles.fieldLabel}>Registro · desde / hasta</Text>
-          <SpaceDateControl label="Desde" value={filter.from} optional
-            onChange={value => setFilter(previous => ({ ...previous, from: value }))}
-            open={filterDatePicker === "from"} onToggle={() => setFilterDatePicker(filterDatePicker === "from" ? null : "from")}
-            onClose={() => setFilterDatePicker(null)} />
-          <SpaceDateControl label="Hasta" value={filter.to} optional
-            onChange={value => setFilter(previous => ({ ...previous, to: value }))}
-            open={filterDatePicker === "to"} onToggle={() => setFilterDatePicker(filterDatePicker === "to" ? null : "to")}
-            onClose={() => setFilterDatePicker(null)} />
+        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
+          contentContainerStyle={styles.incidentList}>
+          <SpaceIncidentStages statuses={incidents.map(row => row.status)} value={stageFilter}
+            onChange={value => { setFilter(previous => ({ ...previous, status: "todas" })); setStageFilter(value); }} />
+          <TextInput accessibilityLabel="Buscar incidencias" placeholder="Buscar por número, estancia o texto"
+            placeholderTextColor="#607b91" value={search} onChangeText={setSearch} style={styles.input} />
+          <SpaceIncidentFilters filter={filter} priorities={priorities} onChange={update => {
+            if (update.status !== undefined) setStageFilter(null);
+            setFilter(previous => ({ ...previous, ...update }));
+          }} />
           {!visibleIncidents.length && <Text style={styles.detail}>No hay incidencias para este filtro.</Text>}
           {visibleIncidents.map(item => <View key={item.id} style={[styles.listCard, { borderLeftWidth: 5, borderLeftColor: incidentPresentation(item.status).color }]}>
             <Text style={styles.cardTitle}>#{item.number} · {ROOM_LABELS[item.anchor.roomId]}</Text>
@@ -1000,8 +990,8 @@ export function GoEspaciosScreen({ onBack }: { onBack?: () => void } = {}) {
               <Text numberOfLines={1} style={[styles.detail, { flex: 1 }]}>#{incident.number} · {file.name}</Text>
             </Pressable>)}
         </ScrollView>
-        <View style={[styles.actions, { paddingHorizontal: 16, paddingBottom: 8 }]}>
-          <Pressable accessibilityRole="button" disabled={referenceBusy}
+        <View style={[styles.actions, { paddingHorizontal: 16, paddingBottom: 8 }, referenceSideInset]}>
+          <Pressable accessibilityRole="button" busy={referenceBusy}
             onPress={() => importReference("document", "pdf", documentType)} style={styles.primary}>
             <Text style={styles.primaryText}>+ Añadir PDF</Text></Pressable>
           <Pressable accessibilityRole="button" disabled={referenceBusy} onPress={offerPlanImport} style={styles.secondary}>
@@ -1047,11 +1037,17 @@ const styles = StyleSheet.create({
     fontSize: 11, fontWeight: "700", backgroundColor: "#f7fbff" },
   referenceBar: { minHeight: 54, padding: 7, flexDirection: "row", alignItems: "center", gap: 8,
     backgroundColor: "#f7fbff", borderTopWidth: 1, borderColor: "#dce7f2" },
-  referenceButton: { minHeight: 42, justifyContent: "center", paddingHorizontal: 12, borderRadius: 9,
+  referenceButton: { minHeight: 44, flexShrink: 1, maxWidth: "100%", justifyContent: "center",
+    paddingHorizontal: 12, paddingVertical: 6, borderRadius: 9,
     backgroundColor: "#2766ab" },
   referenceEntry: { minHeight: 40, maxWidth: 135, flexDirection: "row", alignItems: "center", gap: 6,
     paddingHorizontal: 8, borderRadius: 8, borderWidth: 1, borderColor: "#cfdeeb", backgroundColor: "#fff" },
-  photoPanel: { flex: 1, padding: 10, gap: 8, backgroundColor: "#f7fbff" },
+  photoPanel: { flexGrow: 1, padding: 10, gap: 8, backgroundColor: "#f7fbff" },
+  photoStrip: { flexGrow: 0, flexShrink: 0 },
+  photoEmpty: { flexGrow: 1, minHeight: 96, justifyContent: "center" },
+  photoReferenceEntry: { maxWidth: 196, paddingVertical: 6 },
+  referenceActions: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: 8 },
+  incidentList: { padding: 16, gap: 10, paddingBottom: 170 },
   dateRow: { flexDirection: "row", gap: 8 },
   title: { color: "#172d51", fontSize: 22, fontWeight: "800" },
   subtitle: { color: "#416b8d", fontSize: 11, fontWeight: "700", letterSpacing: 0.6 },

@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { createDevPickupRepositoryProvider } from '../lib/pickupRuntime';
 import { PickupError } from "@workspace/api-zod";
 import {
   requireAdmin,
@@ -10,18 +11,23 @@ import {
   type PickupOperation,
 } from "../lib/pickupService";
 
-/** Internal pilot only. Supplying a repository requires the agreed #932 adapter and Nelson's persistence approval.
- * No environment flag can activate a simulated or temporary store. Production is not deployed by this mission.
+/** Internal DEV pilot only. Default provider requires the exact approved schema protocol and DEV target.
+ * No environment flag can activate a simulated store. Central application/activation remain separately approved.
  */
-export function createPickupRouter(repository?: PickupRepository) {
+export function createPickupRouter(source?: PickupRepository | ((authorization:string)=>Promise<PickupRepository|undefined>)) {
   const router = Router();
   router.use(requireAdmin, requireAdminPermission("development"));
   router.use((_req, res, next) => {
     res.setHeader("Cache-Control", "no-store");
     next();
   });
-  router.get("/capabilities", (_req, res) =>
-    res.json({
+  router.use(async(req,res,next)=>{
+    try{res.locals.pickupRepository=typeof source==='function'?await source(req.header('authorization')!):source;}
+    catch{res.locals.pickupRepository=undefined;}next();
+  });
+  router.get("/capabilities", (_req, res) => {
+    const repository=res.locals.pickupRepository as PickupRepository|undefined;
+    return res.json({
       version: 1,
       available: !!repository,
       ...(!repository
@@ -30,9 +36,10 @@ export function createPickupRouter(repository?: PickupRepository) {
               "La recogida está pendiente de conectar al almacenamiento común autorizado. El envío central aún no está disponible.",
           }
         : {}),
-    }),
-  );
+    });
+  });
   router.use(async (req, res, next) => {
+    const repository=res.locals.pickupRepository as PickupRepository|undefined;
     if (!repository) {
       res.status(503).json({
         code: "PICKUP_PERSISTENCE_PENDING",
@@ -61,7 +68,7 @@ export function createPickupRouter(repository?: PickupRepository) {
   router.get("/", async (_req, res) => {
     try {
       res.json(
-        await createPickupService(repository!).read(res.locals.pickupActor),
+        await createPickupService(res.locals.pickupRepository).read(res.locals.pickupActor),
       );
     } catch {
       res.status(503).json({
@@ -70,10 +77,17 @@ export function createPickupRouter(repository?: PickupRepository) {
       });
     }
   });
+  router.post('/quote',async(req,res)=>{
+    const repository=res.locals.pickupRepository as PickupRepository;
+    if(!repository.quote){res.status(503).json({code:'CATALOG_PICKUP_QUOTE_UNAVAILABLE',error:'El catálogo de recogida no está disponible.'});return;}
+    try{res.json(await repository.quote(res.locals.pickupActor,req.body?.businessId,req.body?.line,req.body?.startsAt));}
+    catch(error){res.status(error instanceof PickupError?400:503).json({code:error instanceof PickupError?error.code:'CATALOG_PICKUP_QUOTE_UNAVAILABLE',
+      error:error instanceof PickupError?error.message:'No se pudieron comprobar las opciones del catálogo.'});}
+  });
   router.post("/", async (req, res) => {
     try {
       res.json(
-        await createPickupService(repository!).execute(
+        await createPickupService(res.locals.pickupRepository).execute(
           res.locals.pickupActor,
           req.body as PickupOperation,
         ),
@@ -105,4 +119,4 @@ export function createPickupRouter(repository?: PickupRepository) {
   });
   return router;
 }
-export default createPickupRouter();
+export default createPickupRouter(createDevPickupRepositoryProvider());

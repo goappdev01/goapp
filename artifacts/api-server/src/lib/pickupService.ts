@@ -18,6 +18,7 @@ import {
   type PickupDraft,
   type PickupConfig,
   type PickupCommand,
+  type PickupLine,
 } from "@workspace/api-zod";
 
 export type PickupUsual = {
@@ -31,6 +32,8 @@ export type PickupUsual = {
  * and outbox, and reject reuse of an actor/key with a different fingerprint. No in-memory runtime fallback.
  */
 export interface PickupTransaction {
+  /** Canonical catalogue quote in this same transaction, including offers/extras. */
+  quoteLines?(draft: PickupDraft, business: PickupBusiness): Promise<ReturnType<typeof pricePickupLines>>;
   businesses(): Promise<PickupBusiness[]>;
   business(id: string, branchId: string): Promise<PickupBusiness | null>;
   orders(): Promise<PickupOrder[]>;
@@ -47,6 +50,8 @@ export interface PickupTransaction {
   ): Promise<void>;
 }
 export interface PickupRepository {
+  ready?(authorization:string):Promise<boolean>;
+  quote?(actor:PickupActor,businessId:string,line:PickupLine,startsAt?:string):Promise<Record<string,unknown>>;
   /** Must validate JWT and live membership, not user_metadata or client-provided business IDs. */
   actor(authorization: string): Promise<PickupActor>;
   read<T>(
@@ -156,13 +161,15 @@ export function createPickupService(
               );
             const d = operation.draft,
               b = await scoped(tx, d.businessId, d.branchId);
+            if(!tx.quoteLines&&d.lines.some(line=>line.selectedAssociationIds?.length||line.offerMembershipIds?.length))
+              error('CATALOG_PICKUP_QUOTE_UNAVAILABLE','No se pudieron comprobar las variantes y complementos.');
             assertPickupSlot(
               b.config,
               d.window,
               now,
               await tx.activeOrders(b.id, b.branchId),
             );
-            const lines = pricePickupLines(d.lines, b.config, b.products);
+            const lines = tx.quoteLines ? await tx.quoteLines(d,b) : pricePickupLines(d.lines, b.config, b.products);
             const order: PickupOrder = {
               version: 1,
               id: operation.orderId,
@@ -277,7 +284,8 @@ export function createPickupService(
                 await tx.activeOrders(b.id, b.branchId),
                 original.id,
               );
-            pricePickupLines(terms.lines, b.config, b.products);
+            if(tx.quoteLines)await tx.quoteLines({...original,lines:terms.lines,window:terms.window},b);
+            else pricePickupLines(terms.lines, b.config, b.products);
           }
           await tx.save(updated);
           await tx.project(pickupOrderProjection(updated), updated.revision);

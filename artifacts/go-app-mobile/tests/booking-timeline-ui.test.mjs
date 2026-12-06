@@ -226,7 +226,7 @@ function fixture(kind = "provider", overrides = {}) {
     { id: "legacy", emoji: "👤", staffNames: ["Fake local professional"], staffServices: [[]] },
   ], activeDays: [], daySchedules: {}, staffSchedules: {}, openFrom: "00:00", openTo: "00:01" };
   const timers = new Map(); let timerId = 0;
-  const modules = {"./RestaurantTableFlow":{RestaurantTableFlow:"RestaurantTableFlow"},"@/components/ui/GoScreenModal":{GoScreenModal:"Modal"},"./BookingScreenBoundary":{BookingScreenBoundary:"BookingScreenBoundary"},"./PickupScreen":{PickupScreen:()=>null},"@/components/ui/GoNavigationFloating":{GoNavigationFloating:"GoNavigationFloating"},"@/components/ui/GoCloseButton":{GoCloseButton:"GoCloseButton"},
+  const modules = {"./RestaurantBookingEntry":{RestaurantBookingEntry:"RestaurantBookingEntry"},"@/components/ui/GoScreenModal":{GoScreenModal:"Modal"},"./BookingScreenBoundary":{BookingScreenBoundary:"BookingScreenBoundary"},"./PickupScreen":{PickupScreen:()=>null},"@/components/ui/GoNavigationFloating":{GoNavigationFloating:"GoNavigationFloating"},"@/components/ui/GoCloseButton":{GoCloseButton:"GoCloseButton"},
     "@/components/ui/GoPressable": { GoPressable: "GoPressable" },
     "@/components/ui/GoNavigationHand": { GoNavigationHand: {} },
     "@workspace/api-zod": modulePublicationPolicy,
@@ -779,8 +779,8 @@ test('table confirmation reuses its durable key after a lost reply and a fresh m
 });
 
 
-test('ADMIN restaurant discovery enters the table flow without choosing a service or professional',async()=>{
+test('ADMIN restaurant discovery enters the shared restaurant entry without choosing a service or professional',async()=>{
  const f=fixture('overlay',{restaurant:true});await f.start();await f.press('Peluquería primera');
- const table=nodes(f.tree()).find(node=>node.type==='RestaurantTableFlow');assert.ok(table);assert.equal(table.props.business.id,business);
- assert.equal(f.commands.size,0);table.props.onBack();await f.settle();assert.ok(!nodes(f.tree()).some(node=>node.type==='RestaurantTableFlow'));
+ const table=nodes(f.tree()).find(node=>node.type==='RestaurantBookingEntry');assert.ok(table);assert.equal(table.props.business.id,business);
+ assert.equal(f.commands.size,0);table.props.onBack();await f.settle();assert.ok(!nodes(f.tree()).some(node=>node.type==='RestaurantBookingEntry'));
 });
