@@ -1,0 +1,106 @@
+{
+  "date": "2026-12-06",
+  "environment": "desarrollo",
+  "project": "goapp",
+  "migration": {
+    "sourceFile": "20261206044757_go_pickup_persistence_v1.sql",
+    "sha256LF": "29232d3f2adf9ac6682526ea90f8fda14feecc1f0837f60803831c4283720411",
+    "supabaseHistoryVersion": "20261206070736",
+    "supabaseHistoryName": "20261206044757_go_pickup_persistence_v1",
+    "applied": true,
+    "historyGeneratedBy": "Supabase MCP apply_migration",
+    "noOtherMigrationsApplied": true
+  },
+  "verification": {
+    "tables": [
+      {
+        "name": "configurations",
+        "rls": true,
+        "forceRls": true
+      },
+      {
+        "name": "orders",
+        "rls": true,
+        "forceRls": true
+      },
+      {
+        "name": "usuals",
+        "rls": true,
+        "forceRls": true
+      },
+      {
+        "name": "receipts",
+        "rls": true,
+        "forceRls": true
+      },
+      {
+        "name": "outbox",
+        "rls": true,
+        "forceRls": true
+      }
+    ],
+    "hooks": [
+      {
+        "table": "profiles",
+        "name": "go_pickup_profile_erasure",
+        "enabled": "O"
+      },
+      {
+        "table": "businesses",
+        "name": "go_pickup_business_erasure",
+        "enabled": "O"
+      }
+    ],
+    "executor": {
+      "rolname": "go_pickup_executor",
+      "rolsuper": false,
+      "rolinherit": false,
+      "rolcanlogin": false,
+      "rolbypassrls": false,
+      "rolcreaterole": false
+    },
+    "executorMembers": [
+      "postgres"
+    ],
+    "executorAuthUsage": false,
+    "executorCanCallErasure": false,
+    "authenticatedCanCallErasure": false,
+    "authenticatedPrivateSchemaUsage": false,
+    "newCascadeCount": 0,
+    "pilotDataChecksumsUnchanged": true,
+    "newTableCounts": {
+      "orders": 0,
+      "outbox": 0,
+      "usuals": 0,
+      "receipts": 0,
+      "configurations": 0
+    }
+  },
+  "publication": {
+    "pr": 120,
+    "developmentSha": "0edf88ba1d815fb7c10ee67d89ce35d73338a8e6",
+    "railwayDevDeployment": "9ff03ac4-dd50-4fac-98b7-d96009140bcf",
+    "railwayStatus": "SUCCESS",
+    "healthz": 200,
+    "pickupWithoutSession": 401
+  },
+  "tests": {
+    "isolatedPostgres": 24,
+    "apiAfterIntegration": 51,
+    "mobileAfterIntegration": 110,
+    "typeScript": "passed",
+    "centralAuthenticated": "pending: no DATABASE_URL; owner accepted dependency documentation",
+    "physical": "grouped after global integration"
+  },
+  "activation": {
+    "runtimeEnabled": false,
+    "databaseUrlConfigured": false,
+    "existingCredentialsUnchanged": true,
+    "aiCalls": 0,
+    "payments": 0
+  },
+  "coordination": {
+    "pc1": "single comment on Trello #932; no active PC1 chat accessible",
+    "outboxConsumers": "pending PC1 confirmation: Calendar/Listados/notices, same ID/revision; no duplicated engine"
+  }
+}

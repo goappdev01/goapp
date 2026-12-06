@@ -1,3 +1,43 @@
+# Estado vigente · migración aplicada exclusivamente DEV · 06/12/2026
+
+El propietario autorizó expresamente la revisión corregida SHA-256
+29232d3f2adf9ac6682526ea90f8fda14feecc1f0837f60803831c4283720411.
+Aplicada una sola vez en goapp DEV mediante Supabase MCP. Registro generado por
+la herramienta: versión 20261206070736, nombre 20261206044757_go_pickup_persistence_v1.
+El archivo autorizado original y su hash se conservan; no se ha reescrito a mano
+el historial ni aplicado otra migración. Consultar este registro por nombre/hash
+antes de cualquier reparación de historial o push masivo de migraciones de Nelson.
+
+Verificado en DEV: cinco tablas vacías con RLS habilitada/forzada; dos hooks de
+eliminación activos; 14 funciones con search_path vacío; ejecutor NOLOGIN,
+NOINHERIT, NOSUPERUSER, NOBYPASSRLS, sin CREATEROLE. Solo postgres es miembro.
+Sin acceso Auth del ejecutor, sin permiso EXECUTE sobre minimización para ejecutor
+o authenticated, sin nuevas FK CASCADE. Checksums y recuentos de negocios,
+servicios, configuración y reservas idénticos al preflight. Advisor de seguridad
+sin incidencias del esquema nuevo. No se han eliminado cuentas/empresas reales.
+Los escenarios de eliminación, rollback y recuperación usan PostgreSQL aislado;
+no se presentan como una prueba destructiva central sobre personas/negocios.
+
+PR120 integrada en desarrollo 0edf88ba1d815fb7c10ee67d89ce35d73338a8e6.
+Railway DEV SUCCESS 9ff03ac4-dd50-4fac-98b7-d96009140bcf, healthz 200;
+recogida sin sesión devuelve 401. PC2 8088/8089 sirven ese SHA; 8090 independiente
+se conserva. 24 PostgreSQL, 51 API y 110 móviles correctos; tipos correctos.
+
+**Dependencia aceptada por el propietario:** Railway DEV carece de DATABASE_URL.
+Se deja documentada; no solicitar valores por chat, crear/restablecer credenciales
+ni activar el runtime sin la conexión segura del mismo proyecto DEV. La prueba
+autenticada extremo a extremo CENTRAL sigue pendiente; 401/healthz no la sustituyen.
+PC1 tiene la coordinación de consumidores del outbox en el comentario único #932.
+QA física agrupada por orden del propietario después de la integración global.
+
+Evidencia sanitizada: evidence/GO_PICKUP_DEV_ACTIVATION_20261206.json.
+Recuperación específica local conservada; contención/resume y copia restaurada
+se comprobaron aisladamente. No MAIN, producción, pagos, inferencias o fábrica.
+
+Las secciones siguientes conservan la trazabilidad del preflight y la propuesta
+anteriores a esta aplicación; sus solicitudes de autorización ya están resueltas.
+
+---
 ## Preflight real DEV posterior a la autorización
 
 El hash inicialmente autorizado era 2a49dd3b…848ec6e8. Antes de aplicar se verificó
