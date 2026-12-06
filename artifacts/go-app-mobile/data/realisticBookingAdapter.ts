@@ -69,12 +69,12 @@ export function createRealisticBookingAdapter(repository: DemoBookingRepository)
 }
 
 /** Bind the existing reservation UI to one original resource, without another booking engine. */
-export function exactRealisticBookingRepository(repository:DemoBookingRepository,elementId:string):DemoBookingRepository{
+export function exactRealisticBookingRepository(repository:DemoBookingRepository,elementId:string,onHeld?:(booking:DemoBooking)=>void):DemoBookingRepository{
  const adapter=createRealisticBookingAdapter(repository);
  return {...repository,
   getAllSlots:(business,item,date,staff,services,people)=>repository.getAllSlots(business,item,date,staff,services,people,elementId),
   getAvailableDates:(business,services,date,staff,days,people)=>repository.getAvailableDates(business,services,date,staff,days,people,elementId),
-  createHold:input=>adapter.createHold(elementId,input),
+  createHold:async input=>{const result=await adapter.createHold(elementId,input);if(result.ok)onHeld?.(result.booking);return result;},
   claimSlot:input=>adapter.confirmHold(elementId,input),
  };
 }
