@@ -749,7 +749,16 @@
     },
     {
       "file": "components/empresa/GoAdminDashboard.tsx",
-      "line": 362,
+      "line": 363,
+      "tag": "Modal",
+      "source": "@/components/debug/OwnerContextIndicator",
+      "callback": "{closePrint}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/empresa/GoAdminDashboard.tsx",
+      "line": 385,
       "tag": "Modal",
       "source": "@/components/debug/OwnerContextIndicator",
       "callback": "{()=>{if(!moduleLayerBack.current?.())gradientBack();}}",
@@ -758,7 +767,7 @@
     },
     {
       "file": "components/empresa/GoAdminDashboard.tsx",
-      "line": 619,
+      "line": 656,
       "tag": "Modal",
       "source": "@/components/debug/OwnerContextIndicator",
       "callback": "{() => setInfoPanel(null)}",
@@ -767,7 +776,7 @@
     },
     {
       "file": "components/empresa/GoAdminDashboard.tsx",
-      "line": 663,
+      "line": 700,
       "tag": "GoScreenHost",
       "source": "@/components/ui/GoScreenModal",
       "callback": null,

@@ -1,5 +1,7 @@
 import { ADMIN_BUSINESS_MODULES, ADMIN_MODULE_REVIEW } from "@workspace/api-zod";
 import { AdminBusinessModulesPanel } from "./AdminBusinessModulesPanel";
+import { PrintNativeDemo } from "@/components/imprimir/PrintNativeDemo";
+import { getPrintDemoOrigin } from "@/components/imprimir/printDemoApi";
 import { AdminModulesFrame } from "./AdminModulesFrame";
 import { GoEticaScreen } from "./GoEticaScreen";
 const MODULOS_EMPRESA_ROADMAP = ADMIN_BUSINESS_MODULES.filter(module => module.key !== "espacios");
@@ -9,11 +11,12 @@ import { GoScreenHost } from "@/components/ui/GoScreenModal";
 import {GoNavigationRail} from "@/components/ui/GoNavigationRail";
 import {useGoNoteKeyboard} from "@/hooks/useGoNoteKeyboard";
 import { OwnerContextModal as Modal } from "@/components/debug/OwnerContextIndicator";
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import * as WebBrowser from "expo-web-browser";
 import {
   Alert,
   Dimensions,
+  Platform,
   SafeAreaView,
   ScrollView,
   StyleSheet,
@@ -270,6 +273,13 @@ export function GoAdminDashboard({ visible, onClose, onOpenContext, onOpenTools,
   const [directProjection, setDirectProjection] = useState(false);
   const [infoPanel, setInfoPanel]       = useState<{ title: string; desc: string; scrollable?: boolean } | null>(null);
   const [bridgeOpening, setBridgeOpening] = useState(false);
+  const [printOwner, setPrintOwner] = useState<string | null>(null);
+  const printOrigin = (Platform.OS === "ios" || Platform.OS === "android") && goView.isAdminView
+    && adminAccess.isOwner && !adminAccess.checking && !adminAccess.unavailable
+    ? getPrintDemoOrigin(process.env.EXPO_PUBLIC_GO_IMPRIMIR_DEMO_ORIGIN, __DEV__) : null;
+  useEffect(() => {
+    if (!visible || !printOrigin || printOwner !== adminAccess.userId) setPrintOwner(null);
+  }, [adminAccess.userId, printOrigin, printOwner, visible]);
 
   const bridgeUrl = (() => {
     try {
@@ -347,6 +357,19 @@ export function GoAdminDashboard({ visible, onClose, onOpenContext, onOpenTools,
 
   if (!adminAccess.allowed || !goView.isAdminView) return null;
 
+  if (visible && printOrigin && printOwner && printOwner === adminAccess.userId) {
+    const closePrint = () => setPrintOwner(null);
+    return (
+      <Modal visible animationType="slide" onRequestClose={closePrint}
+        supportedOrientations={["portrait", "landscape-left", "landscape-right"]}>
+        <StatusBar style="light" />
+        <SafeAreaView style={s.root}>
+          <PrintNativeDemo origin={printOrigin} onClose={closePrint} />
+        </SafeAreaView>
+      </Modal>
+    );
+  }
+
   const navigationButtons = <>
     <GoCloseButton level="panel" activeOpacity={0.8} keyboardVisible={financialView&&financeKeyboard.visible} onPress={gradientBack} hitSlop={8} accessibilityLabel={financialView&&financeKeyboard.visible?"Ocultar teclado":lang === 'en' ? "Go back one step" : "Volver al paso anterior"} style={s.fabBtn}/>
     <GoCloseButton level="container" activeOpacity={0.8} onPress={onClose} hitSlop={8} accessibilityLabel={lang === 'en' ? "Return to GO Landing" : "Volver al Landing GO"} style={s.fabBtn}/>
@@ -413,7 +436,7 @@ export function GoAdminDashboard({ visible, onClose, onOpenContext, onOpenTools,
 
         {section === "modulos_empresa" && <AdminModulesFrame controls={navigationButtons}>
         <AdminBusinessModulesPanel modules={MODULOS_EMPRESA_ROADMAP} onInfo={setInfoPanel}
-          leadingModule={<GoPressable accessibilityRole="button" accessibilityLabel="Abrir GO Espacios DEMO ADMIN"
+          leadingModule={<><GoPressable accessibilityRole="button" accessibilityLabel="Abrir GO Espacios DEMO ADMIN"
           testID="admin-go-espacios-card"
           onPress={async () => {
             const allowed = await adminAccess.refresh();
@@ -431,7 +454,21 @@ export function GoAdminDashboard({ visible, onClose, onOpenContext, onOpenTools,
             <Text style={{ color: "#8fb7e7", fontSize: 10, fontWeight: "800" }}>DEMO · ADMIN</Text>
           </View>
           <Feather name="chevron-right" size={19} color="#8fb7e7" />
-        </GoPressable>}
+        </GoPressable>
+          {printOrigin && adminAccess.userId && (
+            <GoPressable accessibilityRole="button" accessibilityLabel="Abrir GO Imprimir DEMO"
+              testID="admin-go-imprimir-demo" onPress={() => setPrintOwner(adminAccess.userId)}
+              style={[s.sectCard, { marginBottom: 14 }]}>
+              <View style={[s.sectIcon, { backgroundColor: "#2B2414" }]}>
+                <Feather name="printer" size={20} color="#C8A037" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.sectLabel}>GO Imprimir</Text>
+                <Text style={s.sectSub}>DEMO · OWNER</Text>
+              </View>
+              <Feather name="chevron-right" size={14} color={DIM} />
+            </GoPressable>
+          )}</>}
           onBackChange={back => { businessModulesBack.current = back; }}
           canOpen={key => { const review=ADMIN_MODULE_REVIEW[key];return !!review?.destination && (!review.ownerOnly||adminAccess.isOwner) && (["financial","ethics"].includes(review.destination)||!!onOpenModule); }}
           onOpen={key => {const review=ADMIN_MODULE_REVIEW[key];if(!review?.destination||review.ownerOnly&&!adminAccess.isOwner)return;
