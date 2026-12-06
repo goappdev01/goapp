@@ -239,6 +239,7 @@ export type GoEntry = {
   bookingCatalog?: import("@/data/catalogAssociations").CatalogQuote;
   bookingServices?: import("@/data/booking").Booking["services"];
   bookingDesignSelections?: import("@/data/booking").Booking["designSelections"];
+  bookingRestaurantTableId?: string;
   bookingPartySize?: number;
   bookingTotalPrice?: number | null;
   bookingCurrency?: string;
