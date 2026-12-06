@@ -43,8 +43,8 @@ do $$begin
 end;$$;
 create schema go_pickup_private;
 revoke all on schema go_pickup_private from public, anon, authenticated, service_role;
-grant usage on schema go_pickup_private, auth to go_pickup_executor;
-grant execute on function auth.uid() to go_pickup_executor;
+grant usage on schema go_pickup_private to go_pickup_executor;
+-- Auth remains platform-owned: only guarded existing helpers resolve the caller.
 
 create function go_pickup_private.internal_access() returns boolean
 language sql stable security definer set search_path = '' as $$
@@ -160,7 +160,7 @@ begin
  if old.erased or new.erased then raise exception using errcode='23514',message='PICKUP_DATA_ERASED';end if;
  if new.id<>old.id or new.business_id<>old.business_id or new.branch_id<>old.branch_id
   or new.customer_id<>old.customer_id or new.document->>'createdAt' is distinct from old.document->>'createdAt'
-  or new.revision<>old.revision+1 or new.document->'history'->-1->>'actorId' is distinct from auth.uid()::text
+  or new.revision<>old.revision+1 or new.document->'history'->-1->>'actorId' is distinct from go_pickup_private.assert_context()::text
   or (new.document->'history')-(jsonb_array_length(new.document->'history')-1) is distinct from old.document->'history'
  then raise exception using errcode='23514',message='PICKUP_IDENTITY_OR_HISTORY_CHANGED';end if;
  return new;
@@ -276,18 +276,18 @@ create policy pickup_config_insert on go_pickup_private.configurations for inser
 create policy pickup_config_update on go_pickup_private.configurations for update to go_pickup_executor
  using(go_pickup_private.manages(business_id)) with check(go_pickup_private.manages(business_id));
 create policy pickup_order_read on go_pickup_private.orders for select to go_pickup_executor
- using(go_pickup_private.internal_access() and (customer_id=auth.uid() or go_pickup_private.manages(business_id)));
+ using(go_pickup_private.internal_access() and (customer_id=go_pickup_private.assert_context() or go_pickup_private.manages(business_id)));
 create policy pickup_order_insert on go_pickup_private.orders for insert to go_pickup_executor
- with check(go_pickup_private.internal_access() and customer_id=auth.uid() and go_pickup_private.business_visible(business_id));
+ with check(go_pickup_private.internal_access() and customer_id=go_pickup_private.assert_context() and go_pickup_private.business_visible(business_id));
 create policy pickup_order_update on go_pickup_private.orders for update to go_pickup_executor
- using(go_pickup_private.internal_access() and (customer_id=auth.uid() or go_pickup_private.manages(business_id)))
- with check(go_pickup_private.internal_access() and (customer_id=auth.uid() or go_pickup_private.manages(business_id)));
+ using(go_pickup_private.internal_access() and (customer_id=go_pickup_private.assert_context() or go_pickup_private.manages(business_id)))
+ with check(go_pickup_private.internal_access() and (customer_id=go_pickup_private.assert_context() or go_pickup_private.manages(business_id)));
 create policy pickup_usuals on go_pickup_private.usuals for all to go_pickup_executor
- using(go_pickup_private.internal_access() and customer_id=auth.uid())
- with check(go_pickup_private.internal_access() and customer_id=auth.uid());
+ using(go_pickup_private.internal_access() and customer_id=go_pickup_private.assert_context())
+ with check(go_pickup_private.internal_access() and customer_id=go_pickup_private.assert_context());
 create policy pickup_receipts on go_pickup_private.receipts for all to go_pickup_executor
- using(go_pickup_private.internal_access() and actor_id=auth.uid())
- with check(go_pickup_private.internal_access() and actor_id=auth.uid());
+ using(go_pickup_private.internal_access() and actor_id=go_pickup_private.assert_context())
+ with check(go_pickup_private.internal_access() and actor_id=go_pickup_private.assert_context());
 create policy pickup_outbox_read on go_pickup_private.outbox for select to go_pickup_executor
  using(go_pickup_private.internal_access() and exists(select 1 from go_pickup_private.orders o where o.id=order_id));
 create policy pickup_outbox_insert on go_pickup_private.outbox for insert to go_pickup_executor

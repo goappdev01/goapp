@@ -1,3 +1,28 @@
+## Preflight real DEV posterior a la autorización
+
+El hash inicialmente autorizado era 2a49dd3b…848ec6e8. Antes de aplicar se verificó
+que `postgres` no tiene GRANT OPTION sobre el esquema Auth gestionado. Los GRANT
+propuestos no concederían acceso; la prueba aislada anterior no reproducía esa
+propiedad. **No se aplicó la revisión defectuosa ni se alteraron permisos centrales.**
+
+La revisión actual elimina únicamente esos GRANT y cambia las llamadas directas
+a auth.uid() en el guard invocador y políticas por el assert_context() privado ya
+existente. No añade objetos, privilegios ni otro motor. La prueba de operador
+limitado ahora reproduce Auth como propiedad de la plataforma, demuestra ausencia
+de USAGE para el ejecutor y verifica creación, confirmación y eliminación.
+Las 24 pruebas PostgreSQL pasan con esta revisión. Se solicita aprobación de este
+nuevo hash antes de su aplicación central, porque difiere del autorizado.
+
+Railway desarrollo está verificado: goapp-api sigue origin/desarrollo, healthcheck
+/api/healthz, sin cambios staged. No existe DATABASE_URL entre sus variables
+(incluidas las selladas). La conexión transaccional necesita la conexión DEV
+existente introducida en ese campo seguro por su responsable; no se solicita su
+valor por chat ni se crea/resetea una credencial. No activar ni declarar pruebas
+autenticadas centrales mientras falte esa conexión.
+
+Referencia oficial contrastada 06/12/2026:
+https://supabase.com/kb/troubleshooting/permission-errors-when-granting-custom-roles-access-to-the-auth-schema-9e32e7
+
 # Recogida común · propuesta definitiva para DEV · 06/12/2026
 
 ## Estado y alcance
@@ -12,7 +37,7 @@ Railway, Metros, PC1/PC3, Tailscale ni fábricas. No hay pagos ni inferencias.
 La tarea sí propone cambios estructurales. Archivo único pendiente de aprobación:
 `artifacts/api-server/supabase/migrations/20261206044757_go_pickup_persistence_v1.sql`.
 SHA-256 del SQL UTF-8 normalizado a LF:
-`2a49dd3bd584a0dc1f5330ecdd3c47b6975fc9d777f008a8738593f0848ec6e8`.
+`29232d3f2adf9ac6682526ea90f8fda14feecc1f0837f60803831c4283720411`.
 
 ## Eliminación y protección de datos
 

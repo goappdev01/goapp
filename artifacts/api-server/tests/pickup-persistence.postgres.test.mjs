@@ -368,9 +368,12 @@ test('native PostgreSQL: common pickup engine, real persistence, RLS, concurrent
     // elevated setup rights BEFORE applying/testing the proposed migration.
     await root.query('create role pickup_sql_operator login createrole noinherit superuser;set role pickup_sql_operator');
     await prepare(root);await root.query('reset role;alter role pickup_sql_operator nosuperuser nobypassrls;alter database go_restaurant_table_test owner to pickup_sql_operator');
+    // Hosted Auth is platform-owned; operator has USAGE without grant option.
+    await root.query('create role synthetic_auth_platform nologin;alter schema auth owner to synthetic_auth_platform;alter function auth.uid() owner to synthetic_auth_platform;grant usage on schema auth to pickup_sql_operator');
     await root.query('set role pickup_sql_operator');await root.query(sql);await root.query('reset role');
     const members=(await root.query("select distinct member::regrole::text member from pg_auth_members where roleid='go_pickup_executor'::regrole")).rows;
     assert.deepEqual(members,[{member:'pickup_sql_operator'}]);
+    assert.equal((await root.query("select has_schema_privilege('go_pickup_executor','auth','USAGE') allowed")).rows[0].allowed,false);
     const owner=randomUUID(),client=randomUUID(),business=randomUUID(),product=randomUUID();
     for(const id of [owner,client])await root.query('insert into auth.users(id,email) values($1,$2)',[id,id+'@example.invalid']);
     await root.query("set go.admin_change_reason='Synthetic managed-role test'");
@@ -388,6 +391,8 @@ test('native PostgreSQL: common pickup engine, real persistence, RLS, concurrent
     await execute(api,merchant,{type:'config',requestId:'managed-config',expectedRevision:0,config:config(business)});
     const saved=await execute(api,customer,operation(draft('2090-02-01',business,product)));
     assert.equal((await api.read(merchant)).orders[0].id,saved.id);
+    const confirmed=await act(api,merchant,saved,{type:'status',status:'confirmed'},'managed-confirm');
+    assert.equal(confirmed.status,'confirmed');assert.equal(confirmed.revision,2);
     await root.query("delete from public.admin_memberships where user_id=$1",[client]);
     await root.query('delete from auth.users where id=$1',[client]);
     const row=(await root.query('select document,customer_id from go_pickup_private.orders where id=$1',[saved.id])).rows[0];
