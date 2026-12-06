@@ -15,6 +15,9 @@ import { createRestaurantTableBooking, type Booking, type Business } from "@/dat
 import { businessWallTime } from "@/data/bookingTimeline";
 import { getRestaurantTables, type RestaurantTable, type RestaurantTableAvailability } from "@/data/restaurantTables";
 import { FloorElementView } from "./PlanoEmpresaScreen";
+import { RestaurantMenuEstimate } from "./RestaurantMenuEstimate";
+import type { RestaurantMenuEstimate as MenuEstimate } from "@/data/restaurantMenu";
+import { onSessionChanged } from "@/lib/sessionEvents";
 
 /** A read-only view of the existing floor, never a second floor editor/store. */
 export function RestaurantTablePlan({tables, selectedId, onSelect}: {tables: RestaurantTable[]; selectedId?: string; onSelect:(table:RestaurantTable)=>void}) {
@@ -41,20 +44,23 @@ export function RestaurantTableFlow({business,onBack,onClose}: {business:Busines
   const {lang}=useLanguage(),admin=useAdminAccess(),hand=useContext(GoNavigationHand),insets=useSafeAreaInsets();
   const label=(es:string,en:string)=>lang==="en"?en:es;
   const [party,setParty]=useState(""),[date,setDate]=useState(()=>businessWallTime(new Date().toISOString(),business.timezone??"UTC").slice(0,10));
-  const [stage,setStage]=useState<"criteria"|"slots"|"tables"|"review"|"saved">("criteria");
+  const [stage,setStage]=useState<"criteria"|"slots"|"tables"|"menu"|"review"|"saved">("criteria");
+  const [menuAvailable,setMenuAvailable]=useState(false);
+  const [menuEstimate,setMenuEstimate]=useState<MenuEstimate|null>(null);
   const [availability,setAvailability]=useState<RestaurantTableAvailability|null>(null),[startsAt,setStartsAt]=useState("");
   const [table,setTable]=useState<RestaurantTable|null>(null),[saved,setSaved]=useState<Booking|null>(null);
   const [error,setError]=useState(""),[busy,setBusy]=useState(false);
   const generation=useRef(0),mounted=useRef(true),writing=useRef(false),requestKey=useRef<string|null>(null);
   const count=Number(party),valid=Number.isInteger(count)&&count>=1&&count<=40&&/^\d{4}-\d{2}-\d{2}$/.test(date);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;generation.current++;};},[]);
-  useEffect(()=>{generation.current++;setAvailability(null);setTable(null);setStartsAt("");requestKey.current=null;setStage("criteria");},[business.id,party,date]);
+  useEffect(()=>onSessionChanged(()=>{generation.current++;setAvailability(null);setTable(null);setMenuAvailable(false);setMenuEstimate(null);setSaved(null);setBusy(false);requestKey.current=null;setStage("criteria");}),[]);
+  useEffect(()=>{generation.current++;setAvailability(null);setTable(null);setMenuAvailable(false);setMenuEstimate(null);setStartsAt("");requestKey.current=null;setStage("criteria");},[business.id,party,date]);
   async function load(start?:string){
     if(busy||!valid||!admin.allowed||admin.checking)return;
     const revision=++generation.current;setBusy(true);setError("");
     try {const result=await getRestaurantTables(business.id,date,count,start);
       if(!mounted.current||generation.current!==revision)return;
-      setAvailability(result);setTable(null);requestKey.current=null;
+      setAvailability(result);setTable(null);setMenuAvailable(false);setMenuEstimate(null);requestKey.current=null;
       if(start){setStartsAt(start);setStage("tables");}else setStage("slots");
     }catch(cause){if(mounted.current&&generation.current===revision)setError(cause instanceof Error?cause.message:label("No se pudo consultar la disponibilidad.","Availability could not be checked."));}
     finally{if(mounted.current&&generation.current===revision)setBusy(false);}
@@ -62,20 +68,28 @@ export function RestaurantTableFlow({business,onBack,onClose}: {business:Busines
   async function confirm(){
     if(writing.current||!table?.plan||!table.available||!admin.allowed||admin.checking)return;
     writing.current=true;setBusy(true);setError("");
+    const revision=generation.current;
     const key=requestKey.current??=`table_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}_${Math.random().toString(36).slice(2)}`;
     try {const result=await createRestaurantTableBooking({businessId:business.id,partySize:count,tableId:table.id,
       startsAt,requestKey:key,expectedPlan:table.plan});
-      if(mounted.current){setSaved(result);setStage("saved");}
-    }catch(cause){if(mounted.current)setError(cause instanceof Error?cause.message:label("No se pudo confirmar. Puedes reintentar con la misma referencia.","Confirmation failed. Retry with the same reference."));}
-    finally{writing.current=false;if(mounted.current)setBusy(false);}
+      if(mounted.current&&generation.current===revision){setSaved(result);setStage("saved");}
+    }catch(cause){if(mounted.current&&generation.current===revision)setError(cause instanceof Error?cause.message:label("No se pudo confirmar. Puedes reintentar con la misma referencia.","Confirmation failed. Retry with the same reference."));}
+    finally{writing.current=false;if(mounted.current&&generation.current===revision)setBusy(false);}
   }
   function back(){if(busy)return;setError("");
-    if(stage==="criteria"||stage==="saved")onBack();else if(stage==="review")setStage("tables");
+    if(stage==="criteria"||stage==="saved")onBack();else if(stage==="review")setStage(menuAvailable?"menu":"tables");
+    else if(stage==="menu")setStage("tables");
     else if(stage==="tables"){setTable(null);setStage("slots");}else setStage("criteria");}
   const format=(instant:string)=>new Intl.DateTimeFormat(lang==="en"?"en-GB":"es-ES",{timeZone:availability?.timezone??business.timezone??"UTC",hour:"2-digit",minute:"2-digit",timeZoneName:"shortOffset"}).format(new Date(instant));
   return <View style={[s.root,{paddingTop:insets.top+8,paddingBottom:insets.bottom}]} testID="restaurant-table-flow">
     <Text style={s.title}>{business.name}</Text>
-    <ScrollView contentContainerStyle={{padding:16,flexGrow:1,justifyContent:"flex-end",gap:12}} keyboardShouldPersistTaps="handled">
+    {/* Only a personal estimate. Sending/storing dishes awaits the reviewed
+        atomic contract; neither the estimate nor an order enters table writes. */}
+    {stage==="menu"&&admin.allowed&&!admin.checking?<RestaurantMenuEstimate businessId={business.id}
+      estimateEnabled initialEstimate={menuEstimate} onMenuLoaded={setMenuAvailable}
+      onSkipEmptyMenu={()=>{setMenuAvailable(false);setMenuEstimate(null);setStage("review");}}
+      onContinue={estimate=>{setMenuEstimate(estimate);setStage("review");}}/>
+    :<ScrollView contentContainerStyle={{padding:16,flexGrow:1,justifyContent:"flex-end",gap:12}} keyboardShouldPersistTaps="handled">
       {!admin.allowed||admin.checking?<Text accessibilityRole="alert" style={s.text}>{label("Acceso de prueba reservado a ADMIN autorizado.","This pilot requires authorized ADMIN access.")}</Text>:<>
         {stage==="criteria"&&<>
           <Text style={s.text}>{label("Comensales","Diners")}</Text>
@@ -92,10 +106,10 @@ export function RestaurantTableFlow({business,onBack,onClose}: {business:Busines
         {stage==="tables"&&availability&&<>
           <Text style={s.text}>{date} · {format(startsAt)} · {count} {label("comensales","diners")}</Text>
           <Text style={s.text}>{label("Elige una mesa disponible en el plano.","Choose an available table on the floor plan.")}</Text>
-          <RestaurantTablePlan tables={availability.tables} selectedId={table?.id} onSelect={next=>{setTable(next);requestKey.current=null;setError("");}}/>
+          <RestaurantTablePlan tables={availability.tables} selectedId={table?.id} onSelect={next=>{setTable(next);setMenuEstimate(null);requestKey.current=null;setError("");}}/>
           {/* Accessible alternative for very large/custom floors, same selection. */}
           {availability.tables.map(item=><GoPressable key={item.id} testID={"table-choice-"+item.id} disabled={!item.available}
-            onPress={()=>{setTable(item);requestKey.current=null;setError("");}} accessibilityState={{selected:table?.id===item.id}}
+            onPress={()=>{setTable(item);setMenuEstimate(null);requestKey.current=null;setError("");}} accessibilityState={{selected:table?.id===item.id}}
             style={[s.chip,{marginRight:hand==="right"?68:0,marginLeft:hand==="left"?68:0},table?.id===item.id&&{borderColor:"#ffb000",borderWidth:3},!item.available&&{opacity:.5}]}>
             <Text style={s.text}>{item.label||item.number||item.id} · {item.capacity} · {item.zone} · {item.available?label("Disponible","Available"):label("No disponible","Unavailable")}</Text>
           </GoPressable>)}
@@ -105,7 +119,12 @@ export function RestaurantTableFlow({business,onBack,onClose}: {business:Busines
           <Text style={s.text}>{date} · {format(startsAt)} – {format(table.plan.endsAt)}</Text>
           {table.plan.latestDeparture&&<Text style={s.text}>{label("Salida máxima","Latest departure")}: {format(table.plan.latestDeparture)}</Text>}
           {table.plan.approvalRequired&&<Text style={s.text}>{label("Requiere aceptación del restaurante.","Restaurant approval is required.")}</Text>}
-          <Text style={s.text}>{label("Sin cobro anticipado. La carta no está incluida.","No advance payment. Menu items are not included.")}</Text>
+          {menuEstimate&&<View testID="table-menu-estimate" style={{gap:6}}>
+            {menuEstimate.quote.lines.map(line=><Text key={line.itemId} style={s.text}>{line.name} · {new Intl.NumberFormat(lang==="en"?"en-GB":"es-ES",{style:"currency",currency:menuEstimate.quote.currency}).format(line.charge)}</Text>)}
+            <Text style={s.text}>{label("Presupuesto estimado","Estimated budget")}: {new Intl.NumberFormat(lang==="en"?"en-GB":"es-ES",{style:"currency",currency:menuEstimate.quote.currency}).format(menuEstimate.quote.totalPrice)}</Text>
+            <Text style={s.text}>{label("Solo orientativo; no se enviará al restaurante.","For guidance only; it will not be sent to the restaurant.")}</Text>
+          </View>}
+          <Text style={s.text}>{label("Reserva solo de mesa. Los platos no se encargan ni se cobran.","Table booking only. Dishes are not ordered or charged.")}</Text>
         </View>}
         {stage==="saved"&&saved&&<View style={s.card}>
           <Text accessibilityRole="alert" style={s.text}>{saved.serverStatus==="CONFIRMED"?label("Reserva confirmada","Booking confirmed"):label("Pendiente de confirmación","Pending confirmation")}</Text>
@@ -115,10 +134,10 @@ export function RestaurantTableFlow({business,onBack,onClose}: {business:Busines
       </>}
       {!!error&&<Text testID="table-error" accessibilityRole="alert" style={[s.text,{color:"#ffb8ac"}]}>{error}</Text>}
       {busy&&<ActivityIndicator accessibilityLabel={label("Comprobando","Checking")} color="#ffb000"/>}
-    </ScrollView>
-    {admin.allowed&&!admin.checking&&<View style={[s.footer,{paddingLeft:hand==="left"?82:12,paddingRight:hand==="right"?82:12}]}>
+    </ScrollView>}
+    {admin.allowed&&!admin.checking&&stage!=="menu"&&<View style={[s.footer,{paddingLeft:hand==="left"?82:12,paddingRight:hand==="right"?82:12}]}>
       <GoPressable testID="table-primary" disabled={busy||stage==="criteria"&&!valid||stage==="tables"&&!table} busy={busy}
-        onPress={()=>stage==="criteria"?load():stage==="review"?confirm():stage==="tables"?setStage("review"):stage==="slots"?load():onBack()}
+        onPress={()=>stage==="criteria"?load():stage==="review"?confirm():stage==="tables"?setStage("menu"):stage==="slots"?load():onBack()}
         style={s.primary}><Text style={s.primaryText}>{stage==="review"?label("Confirmar reserva","Confirm booking"):stage==="tables"?label("Revisar","Review"):stage==="saved"?label("Volver","Back"):stage==="slots"?label("Actualizar horas","Refresh times"):label("Ver horas disponibles","See available times")}</Text></GoPressable>
     </View>}
     <GoNavigationFloating screenKey="booking" buttonKey="navigation" vertical width={64} height={136}>
