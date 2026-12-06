@@ -31,9 +31,9 @@ export function CatalogQuoteBreakdown({ quote, showTotal = true, accentColor = "
   </View>;
 }
 
-export function CatalogComplementSelector({ businessId, rootIds, onChange, repository,accentColor="#65b883", showTotal = true, initialSelected, showPhotos = false }: { businessId: string; rootIds: string[]; accentColor?:string; showTotal?: boolean; initialSelected?:string[]; showPhotos?: boolean; onChange: (quote: CatalogQuote | null) => void; repository?: import("@/data/demoBookingRepository").DemoBookingRepository }) {
+export function CatalogComplementSelector({ businessId, rootIds, onChange, repository,accentColor="#65b883", showTotal = true, initialSelected, initialOfferSelected, showPhotos = false, quoteRequest, individualBreakdown = false }: { businessId: string; rootIds: string[]; accentColor?:string; showTotal?: boolean; initialSelected?:string[]; initialOfferSelected?:string[]; showPhotos?: boolean; individualBreakdown?:boolean; quoteRequest?:(businessId:string,rootIds:string[],selectedIds:string[],offerIds:string[])=>Promise<CatalogQuote>; onChange: (quote: CatalogQuote | null) => void; repository?: import("@/data/demoBookingRepository").DemoBookingRepository }) {
   const { lang } = useLanguage(); const label = (es: string, en: string) => lang === "en" ? en : es;
-  const [selected, setSelected] = useState<string[]>(initialSelected ?? []), [selectedOffers,setSelectedOffers]=useState<string[]>([]), [quote, setQuote] = useState<CatalogQuote | null>(null), [error, setError] = useState("");
+  const [selected, setSelected] = useState<string[]>(initialSelected ?? []), [selectedOffers,setSelectedOffers]=useState<string[]>(initialOfferSelected ?? []), [quote, setQuote] = useState<CatalogQuote | null>(null), [error, setError] = useState("");
   const [photoItems, setPhotoItems] = useState<BookableItem[]>([]);
   useEffect(() => {
     let current = true; setPhotoItems([]);
@@ -42,24 +42,28 @@ export function CatalogComplementSelector({ businessId, rootIds, onChange, repos
     return () => { current = false; };
   }, [repository, businessId, showPhotos]);
   const [sessionRevision, setSessionRevision] = useState(0);
+  const [retryRevision,setRetryRevision]=useState(0);
   useEffect(() => onSessionChanged(() => setSessionRevision(value => value + 1)), []);
   const scope = businessId + "|" + rootIds.join(",") + "|" + sessionRevision;
   const [selectionScope, setSelectionScope] = useState(scope);
   const initialSelection = sessionRevision===0 ? initialSelected ?? [] : [];
   const selection = selectionScope === scope ? selected : initialSelection;
-  const offerSelection = selectionScope === scope ? selectedOffers : [];
+  const offerSelection = selectionScope === scope ? selectedOffers : sessionRevision===0 ? initialOfferSelected ?? [] : [];
   const currentQuote = selectionScope === scope && quote?.businessId === businessId && JSON.stringify(quote.rootIds) === JSON.stringify(rootIds) ? quote : null;
-  useEffect(() => { setSelected(initialSelection); setSelectedOffers([]); setSelectionScope(scope); }, [scope, initialSelected?.join(",")]);
+  useEffect(() => { setSelected(initialSelection); setSelectedOffers(sessionRevision===0 ? initialOfferSelected ?? [] : []); setSelectionScope(scope); }, [scope, initialSelected?.join(","), initialOfferSelected?.join(",")]);
   useEffect(() => {
     let current = true; onChange(null); setQuote(null); setError("");
     if (!rootIds.length) return () => { current = false; };
-    void (repository ? repository.quoteCatalog(businessId, rootIds, selection) : quoteCatalog(businessId, rootIds, selection,undefined,offerSelection)).then(value => { if (current) { setQuote(value); onChange(value); } }).catch(error => { if (current) setError(error.message); });
+    void (quoteRequest ? quoteRequest(businessId,rootIds,selection,offerSelection) : repository ? repository.quoteCatalog(businessId, rootIds, selection) : quoteCatalog(businessId, rootIds, selection,undefined,offerSelection)).then(value => { if (current) { setQuote(value); onChange(value); } }).catch(error => { if (current) setError(error.message); });
     return () => { current = false; };
-  }, [scope, selection.join(","), offerSelection.join(","), onChange, repository]);
+  }, [scope, selection.join(","), offerSelection.join(","), onChange, repository, quoteRequest, retryRevision]);
   if (!rootIds.length) return null;
   return <View accessibilityLabel={label("Complementos del catálogo", "Catalogue extras")} style={{ gap: 8, paddingVertical: 8 }}>
     {!currentQuote && !error && <ActivityIndicator color="white" />}
     {!!error && <Text accessibilityRole="alert" style={{ color: "#ff9c80" }}>{error}</Text>}
+    {!!error && <GoPressable accessibilityRole="button" onPress={()=>setRetryRevision(value=>value+1)} style={{minHeight:44,justifyContent:"center"}}>
+      <Text style={{color:"white"}}>{label("Reintentar","Retry")}</Text>
+    </GoPressable>}
     {currentQuote?.options.map(option => <GoPressable key={option.associationId} accessibilityRole="checkbox" accessibilityState={{ checked: option.selected, disabled: option.mode === "included" }}
       disabled={option.mode === "included"} onPress={() => {setSelected(toggleCatalogOption(currentQuote, option.associationId));setSelectedOffers([]);}}
       style={{ minHeight: 44, borderWidth: 1, borderRadius: 10, borderColor:option.mode==="included"?"#666666":option.selected?accentColor:accentColor+"90",backgroundColor:option.selected&&option.mode!=="included"?accentColor+"18":"transparent", padding: 10 }}>
@@ -83,6 +87,6 @@ export function CatalogComplementSelector({ businessId, rootIds, onChange, repos
         </GoPressable>)}
       </View>);
     })()}
-    {currentQuote && <CatalogQuoteBreakdown quote={currentQuote} showTotal={showTotal} accentColor={accentColor} />}
+    {currentQuote && <CatalogQuoteBreakdown quote={currentQuote} showTotal={showTotal} accentColor={accentColor} individual={individualBreakdown} />}
   </View>;
 }

@@ -16,13 +16,18 @@ import {
   type PickupSnapshot,
 } from "@/data/pickup";
 import { PickupOrderCard } from "@/components/booking/PickupOrderCard";
+import { useSupportRefresh } from "@/hooks/useSupportRefresh";
 /** Uses the same registered business and opening-hours wizard; no duplicate business or catalogue. */
 export function PickupBusinessPanel({
   businessId,
   color,
+  activity = "food",
+  mode = "all",
 }: {
   businessId: string;
   color: string;
+  activity?: "food" | "restaurant";
+  mode?: "all" | "orders";
 }) {
   const [api, setApi] = useState<PickupClient>(),
     [snapshot, setSnapshot] = useState<PickupSnapshot>({
@@ -44,30 +49,40 @@ export function PickupBusinessPanel({
       capacity: "",
     });
   const running = useRef(false);
+  const generation = useRef(0);
+  const invalidate = () => {
+    generation.current++;
+    running.current=false; setBusy(false);
+    setApi(undefined); setBusiness(undefined); setConfig(undefined);
+    setSnapshot({businesses:[],orders:[],usuals:[]}); setAvailable(false);
+  };
   const run = async (work: () => Promise<void>) => {
     if (running.current) return;
     running.current = true;
+    const version=generation.current;
     setBusy(true);
     setError("");
     try {
       await work();
     } catch (e) {
-      setError(pickupErrorMessage(e, "No se pudo completar la acción."));
+      if(version===generation.current)setError(pickupErrorMessage(e, "No se pudo completar la acción."));
     } finally {
-      running.current = false;
-      setBusy(false);
+      if(version===generation.current){running.current = false;setBusy(false);}
     }
   };
   const load = async () => {
+    const version = generation.current;
     const session = await readAuthSession();
     if (!session) throw Error("Inicia sesión.");
     const client = pickupClient(session.user.id);
-    setApi(client);
     const capability = await client.capabilities();
+    if (version !== generation.current) return;
+    setApi(client);
     setAvailable(capability.available);
     setMessage(capability.reason ?? "");
-    if (!capability.available) return;
+    if (!capability.available) { setConfig(undefined); setBusiness(undefined); setSnapshot({businesses:[],orders:[],usuals:[]}); return; }
     const data = await client.read();
+    if (version !== generation.current || (await readAuthSession())?.user.id !== session.user.id) return;
     setSnapshot(data);
     const b = data.businesses.find((b) => b.id === businessId);
     setBusiness(b);
@@ -79,14 +94,12 @@ export function PickupBusinessPanel({
       );
   };
   useEffect(() => {
-    let active = true;
-    void run(async () => {
-      if (active) await load();
-    });
-    return () => {
-      active = false;
-    };
+    invalidate();
+    void run(load);
+    return () => { generation.current++; };
   }, [businessId]);
+  // Reuse GO's foreground/session refresh; no background notification claim.
+  useSupportRefresh(mode === "orders" && !busy, () => { void run(load); }, invalidate);
   const button = (
     label: string,
     action: () => void | Promise<void>,
@@ -106,7 +119,7 @@ export function PickupBusinessPanel({
   return (
     <View style={[s.card, { borderColor: color }]}>
       <Text accessibilityRole="header" style={s.title}>
-        Encargos para recoger
+        {activity==="restaurant"?"Pedidos para recoger":"Encargos para recoger"}
       </Text>
       {!!error && (
         <Text accessibilityRole="alert" style={s.error}>
@@ -116,12 +129,13 @@ export function PickupBusinessPanel({
       {!!message && <Text style={s.hint}>{message}</Text>}
       {config && business && (
         <>
+          {mode === "all" && <>
           {button(
             config.enabled ? "Activar recogida ✓" : "Activar recogida",
             () => setConfig({ ...config, enabled: !config.enabled }),
             "enabled",
           )}
-          <View style={s.row}>
+          {activity!=="restaurant"&&<View style={s.row}>
             {FOOD_PICKUP_CATEGORIES.map((c) =>
               button(
                 (config.categories.includes(c.id) ? "✓ " : "") + c.name,
@@ -135,16 +149,26 @@ export function PickupBusinessPanel({
                 c.id,
               ),
             )}
-          </View>
+          </View>}
           <Text style={s.hint}>
-            Se conservan los horarios y productos de este establecimiento. Las
-            franjas deben quedar dentro de su horario de apertura.
+            {activity==="restaurant"
+              ? "Platos y precios del catálogo existente. Las franjas deben quedar dentro del horario de apertura."
+              : "Se conservan los horarios y productos de este establecimiento. Las franjas deben quedar dentro de su horario de apertura."}
           </Text>
           {button(
             config.freeText ? "Texto libre permitido ✓" : "Solo catálogo",
             () => setConfig({ ...config, freeText: !config.freeText }),
             "free-text",
           )}
+          {business.products.length > 0 && <View style={s.row}>
+            {business.products.map(product => button(
+              ((config.catalogIds ?? business.products.map(p => p.id)).includes(product.id) ? "✓ " : "") + product.title,
+              () => {
+                const ids = config.catalogIds ?? business.products.map(p => p.id);
+                setConfig({...config,catalogIds:ids.includes(product.id)?ids.filter(id=>id!==product.id):[...ids,product.id]});
+              }, "catalog-" + product.id,
+            ))}
+          </View>}
           <Text style={s.text}>Antelación mínima (minutos)</Text>
           <TextInput
             accessibilityLabel="Antelación mínima"
@@ -244,7 +268,9 @@ export function PickupBusinessPanel({
                   ...config,
                   minimumLeadMinutes: Number(lead),
                 });
+                const version = generation.current;
                 const saved = await api!.config(next, newPickupId());
+                if (version !== generation.current) return;
                 if (saved.revision !== next.revision + 1)
                   throw Error("No se pudo confirmar el guardado.");
                 setConfig(saved);
@@ -252,6 +278,9 @@ export function PickupBusinessPanel({
               }),
             "save",
           )}
+          </>}
+          {mode === "orders" && !snapshot.orders.some(o=>o.businessId===businessId) &&
+            <Text style={s.hint}>Todavía no hay pedidos para recoger.</Text>}
           {snapshot.orders
             .filter(
               (o) =>
@@ -265,7 +294,9 @@ export function PickupBusinessPanel({
                 timezone={business.config.timezone}
                 onAction={(command, key) =>
                   run(async () => {
+                    const version = generation.current;
                     const result = await api!.action(order, command, key);
+                    if (version !== generation.current) return;
                     if (
                       result.id !== order.id ||
                       result.revision <= order.revision

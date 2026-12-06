@@ -13,6 +13,7 @@ test('actual HTTP boundary: native JWT membership/permission gate, closed storag
   },
  });
  const {createPickupRouter}=loadTs(new URL('../src/routes/pickup.ts',import.meta.url),{
+  '../lib/pickupRuntime':{createDevPickupRepositoryProvider:()=>async()=>undefined},
   '../middleware/requireAdmin':{requireAdmin,requireAdminPermission},'../lib/pickupService':loadTs(new URL('../src/lib/pickupService.ts',import.meta.url)),
  });
  const f=fixture(),app=express();app.use(express.json());app.use('/disabled',createPickupRouter());app.use('/enabled',createPickupRouter(f.repository));
