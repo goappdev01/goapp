@@ -189,3 +189,7 @@ Referencias técnicas contrastadas 06/12/2026: RLS y grants de
 [Supabase](https://supabase.com/docs/guides/database/postgres/row-level-security)
 y bloqueos transaccionales de
 [PostgreSQL 17](https://www.postgresql.org/docs/17/explicit-locking.html).
+
+## Integración de código en desarrollo · comprobación previa
+
+La rama incorpora origin/desarrollo 06c69fe93e6c82ff77db5c442ca9d83d93c2c1b4 mediante merge sin conflictos, conservando las mejoras publicadas de GO Espacios, Landing y reprogramación de mesa. TypeScript API/móvil y 110 pruebas móviles de compatibilidad pasan tras ese merge; inventario 130 ventanas sin infracciones. La integración de código no activa la persistencia ni autoriza SQL de un hash distinto. La aplicación central y las pruebas autenticadas siguen pendientes de los dos requisitos del preflight.
