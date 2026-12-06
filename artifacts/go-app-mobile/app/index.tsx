@@ -192,7 +192,7 @@ import { LandingVisitOutline, LandingEntryOutline, LANDING_VISIT_FRAME, LANDING_
 import { reservationCardPolicy, GO_ENTRY_COLORS as ENTRY_COLORS } from "@/data/reservationCardPolicy";
 import { ListEntryHeader, ListadosTools } from "@/components/listados/ListadosControls";
 import { GoEntryDetailsSheet, GoEntryQuickActions, GoEntryMicroActions, GoListActionRow } from "@/components/GoEntryDetails";
-import { entryHeading, entryIdentity, entryIsReservation, entryMapsUrl, lateArrivalNotice, entryMessageContext, entryIsInternal, entryPhone, internalEntryCommand, openEntryMaps } from "@/data/goEntryPresentation";
+import { entryHeading, entryIdentity, entryIsReservation, entryRestaurantBookingSummary, entryMapsUrl, lateArrivalNotice, entryMessageContext, entryIsInternal, entryPhone, internalEntryCommand, openEntryMaps } from "@/data/goEntryPresentation";
 import { changeTask } from "@/lib/goTaskManagement";
 import { LandingPanelCommands } from "@/components/landing/LandingPanelCommands";
 import { compactLandingOrbit, landingOrbitSafeBounds, redistributeLandingLowerArc } from "@/components/landing/landingLowerArc";
@@ -15738,6 +15738,7 @@ function HomeScreenContent() {
         if (dt) dateParts.push(formatDayLetterSlashLang(dt, lang));
         if (g.time) dateParts.push(g.time);
         const dateStr = dateParts.join(" · ");
+        const restaurantBookingSummary = entryRestaurantBookingSummary(g, lang);
 
         // Etiqueta compacta para el indicador de posición (sin datos privados)
         const INDICATOR_FEMININE = new Set(["reunion", "comida", "fiesta", "cena", "llamada", "reserva"]);
@@ -16001,6 +16002,8 @@ function HomeScreenContent() {
                     </View>
                     <View testID="landing-date-status" style={{flexShrink:0,alignItems:"flex-end"}}>{renderEntryQuickActions(g,true,true,undefined,undefined,true)}</View>
                   </View>
+                  {!!restaurantBookingSummary && <Text testID="landing-restaurant-booking-summary" numberOfLines={1} ellipsizeMode="tail"
+                    style={{ color: "#cfcfcf", fontSize: Math.round(12 * uiScaleFactor), fontWeight: "600" }}>{restaurantBookingSummary}</Text>}
                   {renderEntryMicroActions(g, true)}
                 </>}
                 secondary={[

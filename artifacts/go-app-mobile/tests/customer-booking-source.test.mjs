@@ -2,11 +2,12 @@ import {test} from 'node:test';import assert from 'node:assert/strict';import fs
 const require=createRequire(path.join(process.cwd(),'package.json')),{React,createRoot,document,ts}=require('./tests/helpers/react-lifecycle.cjs');
 const compile=source=>ts.transpileModule(source,{compilerOptions:{ esModuleInterop: false, alwaysStrict: false,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 const projection={exports:{}};vm.runInNewContext(compile(fs.readFileSync('data/customerBookingProjection.ts','utf8')),projection);
+const presentation={exports:{}};vm.runInNewContext(compile(fs.readFileSync('data/goEntryPresentation.ts','utf8')),presentation);
 const owner='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222';
 const booking={id:'reservation',businessId:'company',bookableItemId:'cut',customerId:owner,startDatetime:'2030-01-07T10:00:00',endDatetime:'2030-01-07T10:30:00',status:'CONFIRMED',paymentStatus:'none'};
 async function fixture({demo=true,error=false,missingBusiness=false,demoReadError=false,table=false}={}){
  let user=owner,enabled=true,model,sessionListener,updates,repoListener,revision=0,change;
- const calls=[],nativeListeners=new Set(),rows=[table?{...booking,bookableItemId:'',restaurantTableId:'table-1',peopleCount:2,timingSnapshot:{kind:'restaurant-table',timezone:'Europe/Madrid',serviceIds:[]},receipt:{serviceName:'Reserva de mesa'}}:{...booking}],repo={ownerUserId:owner,store:{subscribe:fn=>{repoListener=fn;return()=>repoListener=undefined;}},getPersistedBookings:()=>rows,getMyBookings:async()=>{if(demoReadError)throw Error("Unrelated company offline fixture");return rows;},getCustomerEntries:()=>rows.map(b=>({...projection.exports.customerBookingEntry(b,{name:'GO PELUQUERÍA',phone:'',location:'Murcia',timezone:'Europe/Madrid'},{title:'Corte'}),id:'demo_customer_'+b.id})),cancelBooking:async id=>{calls.push(['demo-cancel',id]);rows[0]={...rows[0],status:'CANCELLED'};repoListener?.();},changeBooking:async(...args)=>calls.push(['demo-change',...args])};
+ const calls=[],nativeListeners=new Set(),rows=[table?{...booking,bookableItemId:'',restaurantTableId:'table-1',restaurantPartySize:2,peopleCount:2,timingSnapshot:{kind:'restaurant-table',tableId:'table-1',partySize:2,timezone:'Europe/Madrid',serviceIds:[]},receipt:{serviceName:'Reserva de mesa'}}:{...booking}],repo={ownerUserId:owner,store:{subscribe:fn=>{repoListener=fn;return()=>repoListener=undefined;}},getPersistedBookings:()=>rows,getMyBookings:async()=>{if(demoReadError)throw Error("Unrelated company offline fixture");return rows;},getCustomerEntries:()=>rows.map(b=>({...projection.exports.customerBookingEntry(b,{name:'GO PELUQUERÍA',phone:'',location:'Murcia',timezone:'Europe/Madrid'},{title:'Corte'}),id:'demo_customer_'+b.id})),cancelBooking:async id=>{calls.push(['demo-cancel',id]);rows[0]={...rows[0],status:'CANCELLED'};repoListener?.();},changeBooking:async(...args)=>calls.push(['demo-change',...args])};
  const api={getAuthenticatedUserId:async()=>user,getLiveCustomerBookings:async()=>{calls.push(['live-read']);if(error)throw Error('Network unavailable');return rows;},getBusinesses:async()=>missingBusiness?[]:[{id:'company',name:'GO PELUQUERÍA',phone:'',location:'Murcia',timezone:'Europe/Madrid'}],getBookableItems:async()=>table?[]:[{id:'cut',title:'Corte'}],getStaff:async()=>[],cancelBooking:async id=>calls.push(['live-cancel',id]),changeBookingRequest:async(...args)=>calls.push(['live-change',...args]),subscribeBookingUpdates:fn=>{updates=fn;return()=>updates=undefined;}};
  const context={exports:{},Error,console,setInterval:()=>1,clearInterval(){},require:key=>key==='react'?React:key==='react-native'?{AppState:{addEventListener:(_event,fn)=>{nativeListeners.add(fn);return{remove:()=>nativeListeners.delete(fn)};}}}:key==='@/data/booking'?api:key==='@/data/customerBookingProjection'?projection.exports:key==='@/lib/sessionEvents'?{onSessionChanged:fn=>{sessionListener=fn;return()=>sessionListener=undefined;}}:undefined};
  vm.runInNewContext(compile(fs.readFileSync('hooks/useCustomerBookings.ts','utf8')),context);
@@ -31,8 +32,16 @@ test('live reservations keep their canonical ID/card type and do not disappear i
 });
 
 
-test('service-free table reservations enter the same canonical calendar/list projection',async()=>{
- const f=await fixture({demo:false,table:true});try{assert.equal(f.model.entries.length,1);const entry=f.model.entries[0];assert.equal(entry.bookingId,booking.id);assert.equal(entry.serviceId,'');assert.match(JSON.stringify(entry),/Reserva de mesa/);assert.equal(entry.reservationId,booking.id);}finally{await f.close();}
+test('service-free table reservations carry their resource and party size into Próxima visita without exposing its internal ID',async()=>{
+ const f=await fixture({demo:false,table:true});try{
+  assert.equal(f.model.entries.length,1);const entry=f.model.entries[0];assert.equal(entry.bookingId,booking.id);assert.equal(entry.serviceId,'');
+  assert.match(JSON.stringify(entry),/Reserva de mesa/);assert.equal(entry.reservationId,booking.id);
+  assert.equal(entry.bookingRestaurantTableId,'table-1');assert.equal(entry.bookingPartySize,2);
+  assert.equal(presentation.exports.entryRestaurantBookingSummary(entry,'es'),'Mesa · 2 comensales');
+  assert.equal(presentation.exports.entryRestaurantBookingSummary(entry,'en'),'Table · 2 diners');
+  assert.equal(presentation.exports.entryRestaurantBookingSummary({...entry,bookingRestaurantTableId:undefined,bookingTimeline:undefined},'es'),null);
+  const landing=fs.readFileSync('app/index.tsx','utf8');assert.match(landing,/testID="landing-restaurant-booking-summary"[\s\S]{0,240}\{restaurantBookingSummary\}/);
+ }finally{await f.close();}
 });
 
 test('persisted confirmed reservation stays in the shared Calendar/Landing projection when another catalog company fails refresh',async()=>{

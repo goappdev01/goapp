@@ -92,6 +92,16 @@ export function entryIsReservation(entry: GoEntry): boolean {
   return !!(entry.customerBooking || entry.businessBooking || entry.bookingPerspective || ["GO_BOOKING","GO_RESERVA"].includes(entry.type ?? ""));
 }
 
+/** Concise, truthful restaurant-table summary for shared reservation cards. */
+export function entryRestaurantBookingSummary(entry: Pick<GoEntry, "bookingRestaurantTableId" | "bookingTimeline" | "bookingPartySize">, lang = "es"): string | null {
+  if (!entry.bookingRestaurantTableId && entry.bookingTimeline?.kind !== "restaurant-table") return null;
+  const partySize = entry.bookingPartySize ?? entry.bookingTimeline?.partySize;
+  if (!Number.isInteger(partySize) || (partySize ?? 0) < 1) return lang === "en" ? "Restaurant table" : "Mesa reservada";
+  return lang === "en"
+    ? `Table · ${partySize} ${partySize === 1 ? "diner" : "diners"}`
+    : `Mesa · ${partySize} ${partySize === 1 ? "comensal" : "comensales"}`;
+}
+
 /** Keep the stored duration intact; show only values with a known unit. */
 export function entryDurationLabel(value?: string, lang = "es"): string | null {
   const raw = value?.trim() ?? "";
