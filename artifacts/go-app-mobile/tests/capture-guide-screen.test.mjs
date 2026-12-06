@@ -17,8 +17,8 @@ test("the capture guide keeps the camera full-screen and removes manual view che
 
 test("recording does not depend on every guide mark and the saved video is reviewed before upload", () => {
   const start = guided.slice(guided.indexOf("const startVideo"), guided.indexOf("const stopVideo"));
-  assert.doesNotMatch(start, /isLandscape|cameraOrientation|horizontal/);
-  assert.doesNotMatch(guided, /Gira el móvil a horizontal|Pon el móvil en horizontal/);
+  assert.match(start, /!horizontalRef\.current/);
+  assert.match(guided, /Pon el móvil en horizontal para grabar el vídeo/);
   assert.doesNotMatch(start, /validated|cells\.every/);
   assert.match(capturePanel, /inspectVideoFrames\(localUri, durationSeconds,/);
   assert.ok(capturePanel.indexOf("inspectVideoFrames(localUri, durationSeconds,")
@@ -27,11 +27,11 @@ test("recording does not depend on every guide mark and the saved video is revie
 
 test("starting the guide shows an immediate busy state and recording labels direction without claiming coverage", () => {
   assert.match(guided, /setError\(""\); setStartingVideo\(true\)/);
-  assert.match(guided, /finally \{\s*setStartingVideo\(false\);/);
+  assert.match(guided, /finally \{\s*if \(current\(\)\) \{ preparingGuide\.current = false; setStartingVideo\(false\);/);
   assert.doesNotMatch(guided, /#55b6ff|marca azul|muted size/);
   assert.match(guided, /stroke=\{color\[state\]\}/);
   assert.match(guided, /newGuideSession/);
   const record = guided.slice(guided.indexOf("const runVideo"), guided.indexOf("const startVideo"));
   assert.doesNotMatch(record, /emptyCells\(/);
-  assert.match(guided, /vídeo se revisa al terminar/);
+  assert.match(guided, /vídeo se revisa al terminar/i);
 });

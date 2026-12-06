@@ -848,11 +848,20 @@
     },
     {
       "file": "components/espacios/GuidedRoomCapture.tsx",
-      "line": 348,
+      "line": 387,
       "tag": "Modal",
       "source": "@/components/ui/GoScreenModal",
       "callback": "{() => { if (!closeDisabled) onClose(); }}",
       "guard": "{!closeDisabled}",
+      "exception": null
+    },
+    {
+      "file": "components/espacios/GuidedRoomCapture.tsx",
+      "line": 496,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{() => setInfoVisible(false)}",
+      "guard": "Ventana activa",
       "exception": null
     },
     {
