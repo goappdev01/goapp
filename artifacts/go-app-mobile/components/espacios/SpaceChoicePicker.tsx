@@ -5,10 +5,10 @@ import { Feather } from "@expo/vector-icons";
 
 export type SpaceChoice = { value: string; label: string };
 type Props = { label: string; value: string; options: readonly SpaceChoice[];
-  onChange: (value: string) => void; searchable?: boolean; compact?: boolean; compactMinWidth?: number; fitContent?: boolean };
+  onChange: (value: string) => void; searchable?: boolean; compact?: boolean; compactMinWidth?: number; fitContent?: boolean; wrapValue?: boolean };
 
 /** Compact GO selector. The same control stays usable with a large authorized roster. */
-export function SpaceChoicePicker({ label, value, options, onChange, searchable = false, compact = false, compactMinWidth, fitContent = false }: Props) {
+export function SpaceChoicePicker({ label, value, options, onChange, searchable = false, compact = false, compactMinWidth, fitContent = false, wrapValue = false }: Props) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(40);
@@ -22,7 +22,7 @@ export function SpaceChoicePicker({ label, value, options, onChange, searchable 
       accessibilityState={{ expanded: open }} onPress={() => setOpen(current => !current)}
       style={{ minHeight: fitContent ? 52 : 46, height: fitContent ? 52 : undefined, borderRadius: 11, borderWidth: 1, borderColor: "#cfdeeb",
         backgroundColor: "#fff", paddingHorizontal: fitContent ? 10 : 12, flexDirection: "row", alignItems: "center", gap: fitContent ? 6 : 8 }}>
-      <Text numberOfLines={fitContent || !compact ? 1 : undefined} style={{ color: "#29465e", fontSize: 15,
+      <Text numberOfLines={fitContent || (!compact && !wrapValue) ? 1 : undefined} style={{ color: "#29465e", fontSize: 15,
         ...(fitContent ? { flexGrow: 1, flexShrink: 0 } : { flex: 1 }) }}>{chosen}</Text>
       <Feather name={open ? "chevron-up" : "chevron-down"} size={18} color="#316b9a" />
     </Pressable>
