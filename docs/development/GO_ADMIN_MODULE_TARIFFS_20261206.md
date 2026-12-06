@@ -41,3 +41,7 @@ Cambiar a Empresa y abrir Plano → Modo realista 3D → Servicio: solo consulta
 ## Pruebas técnicas
 
 54/54 pruebas dirigidas de central económica, Zonas/Reglas, registro ADMIN, contratación, modelos, correspondencias y reserva compartida; 17/17 salvaguardas. TypeScript de bibliotecas, móvil y API correcto. Persistencia probada con almacenamiento local simulado, sin llamar a servicios. Las pruebas incluyen dos cuentas, varias empresas, revocación durante lectura y callbacks antiguos, revisión concurrente, contratos congelados, importación idempotente y conservación frente a lecturas heredadas. No equivalen a sincronización remota ni validación física en iPhone.
+
+## Actualización concurrente conservada
+
+Durante la preparación de 8089, origin/desarrollo avanzó a 8ad5edb3 con PR #113 de PC2. El lanzador conservador rechazó la divergencia; se incorporó mediante merge, sin conflictos y sin modificar sus archivos ni aplicar su migración. Tras esa incorporación: TypeScript de bibliotecas/móvil correcto y 62 pruebas aprobadas (54 dirigidas anteriores, 5 de aislamiento empresarial y 3 del flujo de mesas). La prueba de mesas requiere --experimental-vm-modules; con ese mecanismo pasa sin cambios. No se toca el API desplegado ni el esquema DEV.
