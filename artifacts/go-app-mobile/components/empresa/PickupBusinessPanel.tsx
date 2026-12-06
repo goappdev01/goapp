@@ -20,9 +20,11 @@ import { PickupOrderCard } from "@/components/booking/PickupOrderCard";
 export function PickupBusinessPanel({
   businessId,
   color,
+  activity = "food",
 }: {
   businessId: string;
   color: string;
+  activity?: "food" | "restaurant";
 }) {
   const [api, setApi] = useState<PickupClient>(),
     [snapshot, setSnapshot] = useState<PickupSnapshot>({
@@ -106,7 +108,7 @@ export function PickupBusinessPanel({
   return (
     <View style={[s.card, { borderColor: color }]}>
       <Text accessibilityRole="header" style={s.title}>
-        Encargos para recoger
+        {activity==="restaurant"?"Pedidos para recoger":"Encargos para recoger"}
       </Text>
       {!!error && (
         <Text accessibilityRole="alert" style={s.error}>
@@ -121,7 +123,7 @@ export function PickupBusinessPanel({
             () => setConfig({ ...config, enabled: !config.enabled }),
             "enabled",
           )}
-          <View style={s.row}>
+          {activity!=="restaurant"&&<View style={s.row}>
             {FOOD_PICKUP_CATEGORIES.map((c) =>
               button(
                 (config.categories.includes(c.id) ? "✓ " : "") + c.name,
@@ -135,10 +137,11 @@ export function PickupBusinessPanel({
                 c.id,
               ),
             )}
-          </View>
+          </View>}
           <Text style={s.hint}>
-            Se conservan los horarios y productos de este establecimiento. Las
-            franjas deben quedar dentro de su horario de apertura.
+            {activity==="restaurant"
+              ? "Platos y precios del catálogo existente. Las franjas deben quedar dentro del horario de apertura."
+              : "Se conservan los horarios y productos de este establecimiento. Las franjas deben quedar dentro de su horario de apertura."}
           </Text>
           {button(
             config.freeText ? "Texto libre permitido ✓" : "Solo catálogo",

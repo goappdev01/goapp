@@ -33,6 +33,15 @@ export type PickupDraftEnvelope = {
   pending: PickupCreate | null;
   fields?: { day: string; from: string; to: string; budget: string };
 };
+/** A view filter, never authorization. The common API must still enforce scope. */
+export function scopePickupSnapshot(snapshot: PickupSnapshot, businessId?: string): PickupSnapshot {
+  if (!businessId) return snapshot;
+  return {
+    businesses: snapshot.businesses.filter(b => b.id === businessId && b.config.businessId === b.id && b.config.branchId === b.branchId),
+    orders: snapshot.orders.filter(o => o.businessId === businessId),
+    usuals: snapshot.usuals.filter(u => u.draft.businessId === businessId),
+  };
+}
 export const newPickupId = () =>
   "pickup-" +
   Date.now().toString(36) +

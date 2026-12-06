@@ -261,7 +261,7 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
     resetToSubActivity: (sectorId,subId) => data.store.transformConfig(config => ({ ...config, sectorId, subId })),
   });
   const imports = {
-    "./RestaurantTableFlow": { RestaurantTableFlow: "RestaurantTableFlow" },
+    "./RestaurantBookingEntry": { RestaurantBookingEntry: "RestaurantBookingEntry" },
     "@workspace/api-zod": {...pickup,...modulePublicationPolicy,...loadPure("../../lib/api-zod/src/catalog-classification.ts")},
     "@/lib/businessSpaceLayout": loadPure("lib/businessSpaceLayout.ts"),
     "@/hooks/useBookingModulePublication": loadModulePublicationHook(React, { context: "BUSINESS", owner: authorized }),

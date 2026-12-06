@@ -17,6 +17,7 @@ import {
   pickupLocalWindow,
   validatePickupDraft,
   repeatPickupOrder,
+  pricePickupLines,
   type FoodPickupCategory,
   type PickupBusiness,
   type PickupDraft,
@@ -34,6 +35,7 @@ import {
   newPickupId,
   pickupClient,
   pickupDraftStore,
+  scopePickupSnapshot,
   type PickupClient,
   type PickupCreate,
   type PickupDraftEnvelope,
@@ -68,6 +70,7 @@ export function PickupScreen({
   prepareDraft,
   validatePreparedDraft,
   navigationRef,
+  businessScope,
 }: {
   onBack: () => void;
   onClose: () => void;
@@ -77,6 +80,8 @@ export function PickupScreen({
   prepareOnly?: boolean;
   prepareDraft?: (business: PickupBusiness) => PickupDraft;
   validatePreparedDraft?: (draft: PickupDraft) => void;
+  /** Existing restaurant/sucursal scope; never a grant or a different order store. */
+  businessScope?: string;
   navigationRef?: React.MutableRefObject<{
     back: () => void;
     close: () => void;
@@ -113,6 +118,7 @@ export function PickupScreen({
     working = useRef(false),
     sendLock = useRef(false),
     store = useRef<ReturnType<typeof pickupDraftStore> | null>(null);
+  const openedScope = useRef<string | null>(null);
   const guard = async (fn: () => Promise<void>) => {
     if (working.current) return;
     working.current = true;
@@ -131,21 +137,21 @@ export function PickupScreen({
   };
   const reload = async (client = api) => {
     if (preview) {
-      setSnapshot(preview.snapshot);
+      setSnapshot(scopePickupSnapshot(preview.snapshot,businessScope));
       return;
     }
     if (!client) return;
     const cap = await client.capabilities();
     setAvailable(cap.version === 1 && cap.available);
     setNotice(cap.reason ?? "");
-    if (cap.available) setSnapshot(await client.read());
+    if (cap.available) setSnapshot(scopePickupSnapshot(await client.read(),businessScope));
     else setSnapshot(empty);
   };
   useEffect(() => {
     let active = true;
     if (preview) {
       setUserId(injectedUserId ?? "preview-user");
-      setSnapshot(preview.snapshot);
+      setSnapshot(scopePickupSnapshot(preview.snapshot,businessScope));
       setAvailable(false);
       setNotice("");
       return () => {
@@ -168,7 +174,7 @@ export function PickupScreen({
         setNotice(cap.reason ?? "");
         if (cap.available) {
           const data = await client.read();
-          if (active) setSnapshot(data);
+          if (active) setSnapshot(scopePickupSnapshot(data,businessScope));
         }
       } catch (e) {
         if (active)
@@ -179,7 +185,7 @@ export function PickupScreen({
       active = false;
       generation.current++;
     };
-  }, [injected, injectedUserId, preview]);
+  }, [injected, injectedUserId, preview, businessScope]);
   const change = (value: PickupDraft) => {
     if (pending) return;
     setDraft(value);
@@ -188,6 +194,7 @@ export function PickupScreen({
   const open = async (b: PickupBusiness, repeated?: PickupDraft) => {
     if (working.current) return;
     await guard(async () => {
+      if(businessScope&&b.id!==businessScope)throw Error("Este establecimiento no corresponde al pedido.");
       const version = ++generation.current;
       setReady(false);
       const memoryKey = b.id + ":" + b.branchId;
@@ -262,6 +269,11 @@ export function PickupScreen({
       setReady(true);
     });
   };
+  useEffect(()=>{
+    if(!businessScope||!userId||(!available&&!preview)||business||showOrders||openedScope.current===businessScope+':'+userId)return;
+    const branches=snapshot.businesses.filter(b=>b.config.enabled);
+    if(branches.length===1){openedScope.current=businessScope+':'+userId;void open(branches[0]);}
+  },[snapshot,businessScope,available,userId,preview]);
   const build = () => {
     if (!draft || !business) throw Error("Selecciona el comercio.");
     if (pending) return pending.draft;
@@ -354,6 +366,7 @@ export function PickupScreen({
         setBusiness(null);
         setDraft(null);
         setReview(false);
+        if(businessScope&&snapshot.businesses.filter(b=>b.config.enabled).length===1)onBack();
       });
       return;
     }
@@ -459,6 +472,11 @@ export function PickupScreen({
           v.toLocaleLowerCase().includes(query.toLocaleLowerCase()),
         )),
   );
+  let reviewLines: ReturnType<typeof pricePickupLines> | null = null,priceError="";
+  if(review&&draft&&business)try{reviewLines=pricePickupLines(draft.lines,business.config,business.products);}
+  catch(cause){priceError=pickupErrorMessage(cause,"No se pudo comprobar el precio. Revisa los productos.");}
+  const reviewTotal = reviewLines&&reviewLines.every(line=>line.estimateMinor!==null)
+    ? reviewLines.reduce((sum,line)=>sum+line.estimateMinor!,0):null;
   return (
     <KeyboardAvoidingView
       style={[
@@ -474,7 +492,7 @@ export function PickupScreen({
       <View style={s.header}>
         <Text accessibilityRole="header" style={s.heading}>
           {business?.name ??
-            (showOrders ? "Mis encargos" : "Supermercados y alimentación")}
+            (showOrders ? "Mis encargos" : businessScope?"Pedido para recoger":"Supermercados y alimentación")}
         </Text>
         <Text style={s.hint}>
           {business
@@ -559,7 +577,7 @@ export function PickupScreen({
               onChangeText={setQuery}
               style={s.input}
             />
-            <View style={s.wrap}>
+            {!businessScope&&<View style={s.wrap}>
               {FOOD_PICKUP_CATEGORIES.map((c) =>
                 button(
                   c.emoji + " " + c.name,
@@ -567,7 +585,7 @@ export function PickupScreen({
                   "pickup-category-" + c.id,
                 ),
               )}
-            </View>
+            </View>}
             {!!category &&
               label(
                 FOOD_PICKUP_CATEGORIES.find((c) => c.id === category)?.name ??
@@ -580,7 +598,7 @@ export function PickupScreen({
                 "pickup-business-" + b.id + "-" + b.branchId,
               ),
             )}
-            {available && category && !choices.length && (
+            {available && (category||businessScope) && !choices.length && (
               <Text style={s.text}>
                 No hay comercios con recogida habilitada en esta sección.
               </Text>
@@ -616,6 +634,7 @@ export function PickupScreen({
                   <Text style={s.text}>
                     {line.quantity} {line.unit} · {line.title}
                     {line.approximate ? " (aprox.)" : ""}
+                    {" · "+money(reviewLines?.[i]?.estimateMinor??null)}
                   </Text>
                 ) : (
                   <>
@@ -804,6 +823,8 @@ export function PickupScreen({
                 <Text style={s.text}>
                   Presupuesto máximo: {budget ? budget + " €" : "No indicado"}
                 </Text>
+                <Text testID="pickup-review-total" style={s.text}>Total orientativo: {money(reviewTotal)}</Text>
+                {!!priceError&&<Text accessibilityRole="alert" style={s.error}>{priceError}</Text>}
                 <Text style={s.text}>{draft.notes}</Text>
               </>
             )}
@@ -844,7 +865,7 @@ export function PickupScreen({
                     } else await send();
                   }),
                 "pickup-confirm",
-                !available && !prepareOnly && !preview,
+                !available && !prepareOnly && !preview || !pending&&!!priceError,
               )
             : button(
                 "Revisar encargo",

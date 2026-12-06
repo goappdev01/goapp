@@ -2,7 +2,7 @@ import { BookingScreenBoundary } from "./BookingScreenBoundary";
 import { GoScreenModal as Modal } from "@/components/ui/GoScreenModal";
 import { PickupScreen } from "./PickupScreen";
 import {GoPressable} from "@/components/ui/GoPressable";
-import { RestaurantTableFlow } from "./RestaurantTableFlow";
+import { RestaurantBookingEntry } from "./RestaurantBookingEntry";
 import {GoNavigationFloating} from "@/components/ui/GoNavigationFloating";
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
 import {GoNavigationHand} from "@/components/ui/GoNavigationHand";
@@ -1381,7 +1381,7 @@ export function BookingSearchOverlay({
     && canonicalBookingActivity(selectedBusiness.category) === "restaurante") {
     return <Modal visible presentationStyle="fullScreen" animationType="none" onRequestClose={handleDismissAll}>
       <BookingScreenBoundary resetKey={visible} onBack={handleDismissAll}>
-      <RestaurantTableFlow key={selectedBusiness.id} business={selectedBusiness}
+      <RestaurantBookingEntry key={selectedBusiness.id} business={selectedBusiness}
         onBack={() => {setSelectedBusiness(null);setSelectedItem(null);setSelectedServiceIds([]);setStep("search");}}
         onClose={handleDismissAll}/>
       </BookingScreenBoundary>

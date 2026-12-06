@@ -3,8 +3,8 @@ import {createRequire} from 'node:module';
 import * as contract from '../../../../lib/api-zod/src/pickup.ts';
 import {fixture as serviceFixture,customer,loadTs} from '../../../api-server/tests/helpers/pickup-fixture.mjs';
 const require=createRequire(import.meta.url),h=require('./react-lifecycle.cjs');
-export async function pickupUI({available=true,width=390,hand='right',disk=new Map(),api:override,category='pescaderia',screenProps={}}={}){
- const {React,createRoot,document,evaluate,rn}=h,props=new Map(),engine=serviceFixture(),calls={send:0,back:0,close:0,reads:0};let identity=customer.userId;
+export async function pickupUI({available=true,width=390,hand='right',disk=new Map(),api:override,category='pescaderia',screenProps={},businessFixture}={}){
+ const {React,createRoot,document,evaluate,rn}=h,props=new Map(),engine=serviceFixture({initialBusiness:businessFixture}),calls={send:0,back:0,close:0,reads:0};let identity=customer.userId;
  const native=name=>p=>{const id=React.useId();props.set(id,{...p,native:name});return React.createElement('div',{'data-prop-id':id},typeof p.children==='function'?p.children({pressed:false}):p.children);};
  const components=Object.fromEntries(['View','Text','TextInput','ScrollView','Pressable','TouchableOpacity','KeyboardAvoidingView'].map(n=>[n,native(n)]));
  const storage={getItem:async k=>disk.get(k)??null,setItem:async(k,v)=>disk.set(k,v)};
