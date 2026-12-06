@@ -74,6 +74,12 @@ const DIM    = "#9CA3AF";
 const BLUE   = "#4A80BD";
 const GREEN  = "#3D9A84";
 import { GoAiIdentity } from "@/components/ai/GoAiIdentity";
+import { GoPressable } from "@/components/ui/GoPressable";
+import { useAdminAccess } from "@/contexts/GoAdminAccessContext";
+import { PickupBusinessPanel } from "@/components/empresa/PickupBusinessPanel";
+import { canonicalBookingActivity, FOOD_PICKUP_CATEGORIES } from "@workspace/api-zod";
+import { businessActivityTheme } from "@/theme/businessActivityTheme";
+import { SECTORS } from "@/data/goSectorData";
 
 // ─── Date helpers ─────────────────────────────────────────────────────────────
 
@@ -99,13 +105,14 @@ function getCurrentYearMonth(): string {
 
 // ─── View modes ───────────────────────────────────────────────────────────────
 
-type ViewMode = "plano" | "split" | "calendario" | "clientes";
+type ViewMode = "plano" | "split" | "calendario" | "clientes" | "pedidos";
 
 const VIEW_MODES: { key: ViewMode; icon: keyof typeof Feather.glyphMap; label: string }[] = [
   { key: "plano",      icon: "map",      label: "Plano"      },
   { key: "split",      icon: "layout",   label: "Dividido"   },
   { key: "calendario", icon: "calendar", label: "Calendario" },
   { key: "clientes", icon: "users", label: "Clientes" },
+  { key: "pedidos", icon: "shopping-bag", label: "Pedidos" },
 ];
 
 // ─── Props ────────────────────────────────────────────────────────────────────
@@ -191,6 +198,10 @@ function useGoReservasContent({ onOpenMessage,onResolveEntry,canResolveEntry, on
   // iPhone keeps the compact layout in landscape; tablets retain the split view.
   const isPhone = Platform.OS === "ios" ? !Platform.isPad : viewportWidth < 600;
   const { config, calendarWorkHours } = useBusinessConfig();
+  const pickupAdmin = useAdminAccess();
+  const pickupActivity = canonicalBookingActivity(config.subId ?? config.sectorId ?? "");
+  const canReceivePickup = !demoStore && pickupAdmin.allowed && !pickupAdmin.checking && !!config.businessId
+    && (pickupActivity === "restaurante" || FOOD_PICKUP_CATEGORIES.some(c=>c.id===pickupActivity));
   const { lang, t }  = useLanguage();
   const [professionalState, setProfessionalState] = useState<{businessId?:string;rows:import("@/data/booking").Staff[]}>({rows:[]});
   const liveProfessionals = professionalState.businessId === config.businessId ? professionalState.rows : [];
@@ -638,20 +649,19 @@ function useGoReservasContent({ onOpenMessage,onResolveEntry,canResolveEntry, on
 
       {/* ── View mode tabs ── */}
       <View style={[g.modeTabs, { backgroundColor: tk.card, borderBottomColor: tk.border, paddingLeft: insets.left + 8, paddingRight: insets.right + 8 }]}>
-        {VIEW_MODES.filter(m => !isPhone || m.key !== "split").map(m => {
+        {VIEW_MODES.filter(m => (!isPhone || m.key !== "split") && (m.key !== "pedidos" || canReceivePickup)).map(m => {
           const active = m.key === viewMode;
           return (
-            <TouchableOpacity
+            <GoPressable
               key={m.key}
-              activeOpacity={0.8}
               onPress={() => selectMode(m.key)}
               style={[g.modeTab, { backgroundColor: tk.bg, borderColor: tk.border }, active && { backgroundColor: BLUE, borderColor: BLUE }]}
             >
               {!isPhone && <Feather name={m.icon} size={14} color={active ? "#fff" : tk.gray} />}
               <Text style={[g.modeTabTxt, { color: tk.gray }, active && { color: "#fff" }]} adjustsFontSizeToFit minimumFontScale={0.8} numberOfLines={1}>
-                {m.key === "plano" ? t("view_mode_plano") : m.key === "split" ? t("view_mode_dividido") : m.key === "calendario" ? t("view_mode_calendario") : lang === "en" ? "Clients" : "Clientes"}
+                {m.key === "plano" ? t("view_mode_plano") : m.key === "split" ? t("view_mode_dividido") : m.key === "calendario" ? t("view_mode_calendario") : m.key === "pedidos" ? lang === "en" ? "Orders" : "Pedidos" : lang === "en" ? "Clients" : "Clientes"}
               </Text>
-            </TouchableOpacity>
+            </GoPressable>
           );
         })}
         {isPhone && (
@@ -797,6 +807,13 @@ function useGoReservasContent({ onOpenMessage,onResolveEntry,canResolveEntry, on
         {viewMode === "clientes" && (demoStore
           ? <BusinessClientsScreen mode="demo" isDark={isDark} demoClients={demoStore.getSnapshot().demoClients} onUpdateDemoClient={demoStore.updateDemoClient} />
           : <BusinessClientsScreen mode="real" businessId={config.businessId} bookings={liveClientsRead?.bookings ?? []} loading={liveClientsRead?.loading ?? false} error={liveClientsRead?.error ?? ""} authorized={liveClientsRead?.authorized ?? false} isDark={isDark} />)}
+
+        {viewMode === "pedidos" && canReceivePickup && <ScrollView testID="go-reservas-pickup-reception"
+          contentContainerStyle={{padding:12,paddingBottom:insets.bottom+180}}>
+          <PickupBusinessPanel key={config.businessId+":"+pickupAdmin.userId} businessId={config.businessId!}
+            color={businessActivityTheme(config.sectorId,SECTORS.find(s=>s.id===config.sectorId)?.color).accent}
+            activity={pickupActivity==="restaurante"?"restaurant":"food"} mode="orders" />
+        </ScrollView>}
 
       </View>
 

@@ -1,3 +1,5 @@
+Estado vigente 06/12/2026: la conexión, catálogo canónico, recepción y protección de eliminación ya están implementados y probados aisladamente. Consulta [la revisión definitiva](GO_PICKUP_POSTGRES_REVIEW_20261206.md). La aplicación y activación central DEV siguen pendientes de autorización. Los apartados siguientes conservan la trazabilidad de los checkpoints anteriores.
+
 # PC2 · #932 / Restaurante 08 · recogida independiente de mesa
 
 ## Alcance, base y filtro Nelson

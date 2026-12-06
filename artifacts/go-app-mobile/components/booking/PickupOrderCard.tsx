@@ -73,6 +73,9 @@ export function PickupOrderCard({
           style: "currency",
           currency: "EUR",
         });
+  if(order.erased)return <View style={s.card} testID="pickup-erased-history"><Text style={s.title}>Historial anonimizado</Text>
+    <Text selectable style={s.small}>{order.id}</Text><Text style={s.text}>{PICKUP_STATUS_LABELS[order.status]}</Text>
+    <Text style={s.small}>Los datos personales se han eliminado. Este registro no admite cambios.</Text></View>;
   return (
     <View style={s.card}>
       {!!error && (

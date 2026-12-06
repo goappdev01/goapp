@@ -1,7 +1,7 @@
-import { PickupError, type PickupActor, type PickupBusiness, type PickupConfig, type PickupOrder } from '@workspace/api-zod';
+import { PickupError, pickupDecimal, pricePickupLines, validatePickupLine, type PickupActor, type PickupBusiness, type PickupConfig, type PickupOrder } from '@workspace/api-zod';
 import type { PickupRepository, PickupTransaction, PickupUsual } from './pickupService';
 
-/** Proposal only: deliberately NOT imported by the router or environment bootstrap.
+/** DEV-only adapter, default disabled until the versioned schema and activation are approved.
  * One real connection/transaction runs the existing pickupService callback.
  * No SQL business-rule clone, REST transaction emulation or process-wide mutex.
  */
@@ -22,7 +22,7 @@ export function createPostgresPickupRepository({ pool, verifyBearer, resolveBusi
   verifyBearer: (authorization: string) => Promise<{ userId: string }>;
   /** Canonical catalogue/opening/publication resolver, using THIS transaction connection.
    * Must not substitute mobile/local data, other connections or a parallel catalogue.
-   * The production resolver is a separate, explicit prerequisite for activation.
+   * Runtime supplies the existing canonical catalogue resolver, never a mobile copy.
    */
   resolveBusinesses: PickupBusinessResolver;
 }): PickupRepository {
@@ -47,6 +47,10 @@ export function createPostgresPickupRepository({ pool, verifyBearer, resolveBusi
       const code = (error as { code?: string })?.code;
       if (code === '42501') denied();
       if (code === '23505') throw new PickupError('ORDER_EXISTS', 'El identificador ya existe. Recupera el resultado.');
+      if(code==='40001'||code==='40P01')throw new PickupError('REVISION_CONFLICT','Otro dispositivo ha cambiado los datos. Revisa y reintenta.');
+      if(/^PT4\d\d$/.test(code??'')||code==='22P02'){
+        const reason=String((error as Error).message);throw new PickupError(/^CATALOG_[A-Z_]+$/.test(reason)?reason:'INVALID_SELECTION','Revisa los productos, opciones y condiciones de recogida.');
+      }
       // No automatic retries: a lost COMMIT response may already be durable.
       throw new PickupError('PICKUP_SAVE_UNCONFIRMED', 'No se pudo confirmar la operación. Reintenta con la misma referencia.');
     } finally { db.release(destroy); }
@@ -81,12 +85,28 @@ export function createPostgresPickupRepository({ pool, verifyBearer, resolveBusi
       businesses: () => sources(),
       async business(id, branchId) {
         if (!uuid(id) || branchId !== id) return null;
-        if (writing) await db.query('select go_pickup_private.lock_business($1)', [id]);
+        if (writing) {await db.query('select go_pickup_private.lock_business($1)', [id]);await liveScope(db,actor);}
         return (await sources(id))[0] ?? null;
       },
       orders: () => documents<PickupOrder>('select document from go_pickup_private.orders order by id'),
       async order(id) {
-        return (await documents<PickupOrder>('select document from go_pickup_private.orders where id=$1' + (writing ? ' for update' : ''), [id]))[0] ?? null;
+        const row=(await documents<PickupOrder>('select document from go_pickup_private.orders where id=$1' + (writing ? ' for update' : ''), [id]))[0] ?? null;
+        if(writing&&row){if(row.erased)throw new PickupError('PICKUP_DATA_ERASED','Este encargo pertenece al historial anonimizado.');
+          await db.query('select go_pickup_private.lock_business($1)',[row.businessId]);await liveScope(db,actor);}
+        return row;
+      },
+      async quoteLines(draft,business){
+        const base=pricePickupLines(draft.lines,business.config,business.products),out=[];
+        for(const line of base){
+          if(!line.productId){out.push(line);continue;}
+          const product=business.products.find(p=>p.id===line.productId)!;
+          if(product.requiresQuote===false&&product.priceMinor===null&&!line.selectedAssociationIds?.length&&!line.offerMembershipIds?.length){out.push(line);continue;}
+          const q=(await db.query('select go_pickup_private.catalog_quote($1,$2,$3) data',[business.id,line,draft.window.startsAt])).rows[0].data;
+          if(q.ready!==true||q.currency!=='EUR'||!Number.isFinite(q.totalPrice))throw new PickupError('CATALOG_SELECTION_REQUIRED','Completa las opciones del catálogo antes de enviar.');
+          const root=q.lines.find((item:{itemId:string})=>item.itemId===line.productId);
+          if(!root)throw new PickupError('PRODUCT_UNAVAILABLE','El producto no está disponible.');
+          out.push({...line,title:root.name,estimateMinor:Math.round(q.totalPrice*100*pickupDecimal(line.quantity)/1000),catalogQuote:q});
+        }return out;
       },
       async activeOrders(businessId, branchId) {
         if (branchId !== businessId) return [];
@@ -116,7 +136,7 @@ export function createPostgresPickupRepository({ pool, verifyBearer, resolveBusi
           if (changed.rowCount !== 1) throw new PickupError('REVISION_CONFLICT', 'La configuración ha cambiado.');
         }
       },
-      usuals: () => documents<PickupUsual>('select document from go_pickup_private.usuals order by id'),
+      usuals: () => documents<PickupUsual>("select document from go_pickup_private.usuals where jsonb_typeof(document->'draft')='object' and coalesce(document->>'erased','false')<>'true' order by id"),
       async saveUsual(value) {
         if (!writing) denied();
         await db.query(`insert into go_pickup_private.usuals(id,customer_id,document) values($1,$2,$3)
@@ -130,6 +150,22 @@ export function createPostgresPickupRepository({ pool, verifyBearer, resolveBusi
     };
   }
   return {
+    async quote(actor,businessId,line,startsAt){
+      validatePickupLine(line);
+      if(!line.productId||startsAt!==undefined&&(!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(startsAt)||!Number.isFinite(Date.parse(startsAt))))
+        throw new PickupError('INVALID_SELECTION','Revisa el producto y la fecha.');
+      return connection(token(actor),async(db,userId)=>{
+        if(userId!==actor.userId)denied();await liveScope(db,actor);
+        const business=await transaction(db,actor,false).business(businessId,businessId);
+        if(!business||!business.config.enabled)throw new PickupError('PICKUP_DISABLED','El establecimiento no admite recogida.');
+        pricePickupLines([line],business.config,business.products);
+        return (await db.query('select go_pickup_private.catalog_quote($1,$2,$3) data',[businessId,line,startsAt??null])).rows[0].data;
+      });
+    },
+    async ready(authorization){
+      try{return await connection(authorization,async db=>(await db.query('select go_pickup_private.protocol() version')).rows[0].version===2);}
+      catch{return false;}
+    },
     async actor(authorization) {
       const actor = await connection(authorization, async (db, userId) => {
         const owned: string[] = (await db.query('select go_pickup_private.owned_businesses() ids')).rows[0].ids;
@@ -149,8 +185,9 @@ export function createPostgresPickupRepository({ pool, verifyBearer, resolveBusi
         if (userId !== actor.userId) denied();
         await liveScope(db, actor);
         await db.query("select pg_advisory_xact_lock(hashtextextended('go-pickup-request:'||$1||':'||$2,0))", [userId, requestId]);
-        const prior = (await db.query('select fingerprint,result from go_pickup_private.receipts where actor_id=$1 and request_id=$2', [userId, requestId])).rows[0];
+        const prior = (await db.query('select fingerprint,result,erased from go_pickup_private.receipts where actor_id=$1 and request_id=$2', [userId, requestId])).rows[0];
         if (prior) {
+          if(prior.erased)throw new PickupError('PICKUP_DATA_ERASED','Los datos personales de esta operación se han eliminado.');
           if (prior.fingerprint !== fingerprint) throw new PickupError('IDEMPOTENCY_CONFLICT', 'Esta referencia ya tiene otras condiciones.');
           // A receipt is not a permanent permission grant after business ownership changes.
           if (prior.result.customerId !== userId && !(prior.result.businessId

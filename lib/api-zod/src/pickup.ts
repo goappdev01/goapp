@@ -31,6 +31,8 @@ export type PickupStatus = keyof typeof PICKUP_STATUS_LABELS;
 export type PickupUnit = "unit" | "kg" | "g" | "litre";
 export type PickupWindow = { startsAt: string; endsAt: string };
 export type PickupLine = {
+  selectedAssociationIds?: string[];
+  offerMembershipIds?: string[];
   id: string;
   productId?: string;
   title: string;
@@ -50,6 +52,8 @@ export type PickupDraft = {
   currency: "EUR";
 };
 export type PickupConfig = {
+  /** References into the SAME published catalogue. Omission retains existing eligibility. */
+  catalogIds?: string[];
   version: 1;
   businessId: string;
   branchId: string;
@@ -63,6 +67,9 @@ export type PickupConfig = {
   windows: { weekday: number; from: string; to: string; capacity: number }[];
 };
 export type PickupProduct = {
+  requiresQuote?: boolean;
+  photos?: string[];
+  category?: string;
   id: string;
   businessId: string;
   title: string;
@@ -80,7 +87,7 @@ export type PickupBusiness = {
   openingHours: { weekday: number; from: string; to: string }[];
   products: PickupProduct[];
 };
-export type PickupPricedLine = PickupLine & { estimateMinor: number | null };
+export type PickupPricedLine = PickupLine & { estimateMinor: number | null; catalogQuote?: Record<string, unknown> };
 export type PickupTerms = {
   lines: PickupPricedLine[];
   window: PickupWindow;
@@ -92,6 +99,8 @@ export type PickupProposal = PickupTerms & {
   createdAt: string;
 };
 export type PickupOrder = Omit<PickupDraft, "lines"> & {
+  /** Read-only, minimised history after an authorised parent erasure. Not a cancellation. */
+  erased?: boolean;
   id: string;
   customerId: string;
   revision: number;
@@ -199,6 +208,8 @@ export function pickupWindow(value: PickupWindow): PickupWindow {
   return value;
 }
 export function validatePickupConfig(value: PickupConfig): PickupConfig {
+  if(value?.catalogIds!==undefined&&(!Array.isArray(value.catalogIds)||value.catalogIds.length>2000
+    ||new Set(value.catalogIds).size!==value.catalogIds.length||value.catalogIds.some(id=>!idOk(id))))fail('INVALID_CONFIG','Revisa los productos habilitados para recoger.');
   if (
     !value ||
     value.version !== 1 ||
@@ -272,7 +283,19 @@ export function validatePickupDraft(d: PickupDraft): PickupDraft {
     new Set(d.lines.map((l) => l?.id)).size !== d.lines.length
   )
     fail("INVALID_DRAFT", "Revisa el comercio y los productos del encargo.");
-  for (const line of d.lines) {
+  for (const line of d.lines) validatePickupLine(line);
+  pickupWindow(d.window);
+  pickupMoney(d.maxBudgetMinor);
+  return d;
+}
+/** Shared read/write line validation; previews never invent a date to validate a line. */
+export function validatePickupLine(line:PickupLine):PickupLine {
+    for(const key of ['selectedAssociationIds','offerMembershipIds'] as const){
+      const selected=line?.[key];
+      if(selected!==undefined&&(!Array.isArray(selected)||selected.length>64||new Set(selected).size!==selected.length
+        ||selected.some(id=>typeof id!=='string'||!id.trim()||id.length>1024||/[\u0000-\u001f]/.test(id))
+        ||selected.length>0&&!line.productId))fail('INVALID_LINE','Revisa las variantes y complementos seleccionados.');
+    }
     if (
       !line ||
       !idOk(line.id) ||
@@ -286,10 +309,7 @@ export function validatePickupDraft(d: PickupDraft): PickupDraft {
     pickupDecimal(line.quantity);
     if (line.unit === "unit" && pickupDecimal(line.quantity) % 1000)
       fail("INVALID_QUANTITY", "Indica unidades enteras para este producto.");
-  }
-  pickupWindow(d.window);
-  pickupMoney(d.maxBudgetMinor);
-  return d;
+  return line;
 }
 /** Local wall-clock conversion: reject non-existent/ambiguous DST times instead of silently shifting. */
 export function pickupLocalWindow(
@@ -421,6 +441,7 @@ export function pricePickupLines(
       (p) =>
         p.id === line.productId &&
         p.businessId === config.businessId &&
+        (config.catalogIds===undefined||config.catalogIds.includes(p.id)) &&
         p.active,
     );
     if (!product)
@@ -462,6 +483,7 @@ export function pickupCanRead(order: PickupOrder, actor: PickupActor): boolean {
   );
 }
 export function repeatPickupOrder(order: PickupOrder): PickupDraft {
+  if(order.erased)fail("PICKUP_DATA_ERASED","Este encargo pertenece al historial anonimizado.");
   return {
     version: 1,
     businessId: order.businessId,
@@ -482,7 +504,7 @@ export function pickupOrderProjection(order: PickupOrder) {
     status: order.status,
     startsAt: order.window.startsAt,
     endsAt: order.window.endsAt,
-    visible: !["cancelled", "rejected"].includes(order.status),
+    visible: !order.erased && !["cancelled", "rejected"].includes(order.status),
     completed: order.status === "delivered",
   };
 }
@@ -492,6 +514,7 @@ export function applyPickupCommand(
   actor: PickupActor,
   now: string,
 ): PickupOrder {
+  if(original.erased)fail("PICKUP_DATA_ERASED","Este encargo pertenece al historial anonimizado.");
   if (!command || typeof command !== "object")
     fail("INVALID_COMMAND", "Acción de encargo no válida.");
   if (!pickupCanRead(original, actor))

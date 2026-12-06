@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { supabaseApiRequest } from "./booking";
 import { readAuthSession } from "@/lib/authSession";
+import type { CatalogQuote } from "./catalogAssociations";
 import type {
   PickupBusiness,
   PickupCapabilities,
@@ -39,7 +40,7 @@ export function scopePickupSnapshot(snapshot: PickupSnapshot, businessId?: strin
   return {
     businesses: snapshot.businesses.filter(b => b.id === businessId && b.config.businessId === b.id && b.config.branchId === b.branchId),
     orders: snapshot.orders.filter(o => o.businessId === businessId),
-    usuals: snapshot.usuals.filter(u => u.draft.businessId === businessId),
+    usuals: snapshot.usuals.filter(u => u.draft?.businessId === businessId),
   };
 }
 export const newPickupId = () =>
@@ -57,6 +58,7 @@ export interface PickupClient {
     requestId: string,
   ): Promise<PickupOrder>;
   config(value: PickupConfig, requestId: string): Promise<PickupConfig>;
+  quote?(businessId: string, line: PickupDraft["lines"][number], startsAt?: string): Promise<CatalogQuote>;
   usual(
     order: PickupOrder,
     title: string,
@@ -72,6 +74,7 @@ export function pickupClient(userId: string): PickupClient {
   return {
     capabilities: () => request("/capabilities"),
     read: () => request(""),
+    quote: (businessId,line,startsAt) => request("/quote", {method:"POST",body:JSON.stringify({businessId,line,startsAt})}),
     send: post,
     action: (order, command, requestId) =>
       post({

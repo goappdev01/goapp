@@ -7,6 +7,14 @@
       "passed": true
     },
     {
+      "name": "runtime target checks refuse production, foreign projects and missing activation before opening a pool",
+      "passed": true
+    },
+    {
+      "name": "real HTTP -> runtime -> canonical catalogue -> PostgreSQL -> merchant receipt, confirmation and client recovery",
+      "passed": true
+    },
+    {
       "name": "fresh native connections recover orders/configuration; server SQL catalogue overrides client price/title",
       "passed": true
     },
@@ -51,6 +59,22 @@
       "passed": true
     },
     {
+      "name": "legitimate Auth deletion minimises pickup history without blocking deletion or cascading orders",
+      "passed": true
+    },
+    {
+      "name": "legitimate business deletion keeps minimised orders but removes business references and private drafts",
+      "passed": true
+    },
+    {
+      "name": "the existing catalogue motor resolves offers/extras, pickup channel and quantity without fake services",
+      "passed": true
+    },
+    {
+      "name": "catalogue eligibility is a reference filter; variable-price food keeps unknown amounts instead of inventing zero",
+      "passed": true
+    },
+    {
       "name": "containment preserves all persisted data and reads; exact forward recovery re-enables writes",
       "passed": true
     },
@@ -65,11 +89,15 @@
     {
       "name": "pre-existing hair reservation, settings, tables, ACLs, RLS and constraints are preserved",
       "passed": true
+    },
+    {
+      "name": "a managed SQL owner without SUPERUSER/BYPASSRLS can apply, connect and minimise on authorised deletion",
+      "passed": true
     }
   ],
   "centralApplied": false,
   "realAccounts": false,
-  "sha256": "a07484400ecb9ccd6c115c2f6d56232b184d699429374afa8ab645ef34731cd8",
+  "sha256": "2a49dd3bd584a0dc1f5330ecdd3c47b6975fc9d777f008a8738593f0848ec6e8",
   "databaseRestartVerified": true,
   "backupRestored": true,
   "passed": true,

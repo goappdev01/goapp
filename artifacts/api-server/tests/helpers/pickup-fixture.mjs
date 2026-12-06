@@ -7,7 +7,7 @@ export {contract};
 const require=createRequire(import.meta.url),ts=require('typescript');
 export function loadTs(url,imports={}){
  const module={exports:{}};const code=ts.transpileModule(readFileSync(url,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
- vm.runInNewContext(code,{module,exports:module.exports,structuredClone,Date,JSON,URLSearchParams,console,require:name=>name in imports?imports[name]:name==='@workspace/api-zod'?contract:require(name)});return module.exports;
+ vm.runInNewContext(code,{module,exports:module.exports,structuredClone,Date,JSON,URL,URLSearchParams,process:{env:{}},console,require:name=>name in imports?imports[name]:name==='@workspace/api-zod'?contract:require(name)});return module.exports;
 }
 export const {createPickupService}=loadTs(new URL('../../src/lib/pickupService.ts',import.meta.url));
 export const customer={userId:'synthetic-customer',businessScopes:[]},merchant={userId:'synthetic-merchant',businessScopes:[{businessId:'synthetic-shop',branchId:'synthetic-branch'}]};

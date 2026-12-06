@@ -5,11 +5,24 @@ import {randomUUID,createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {openSync,closeSync,readFileSync} from 'node:fs';
 import path from 'node:path';
-import {startRestaurantPostgres,prepareRestaurantSchema} from './helpers/restaurant-postgres.mjs';
-import {loadTs,createPickupService} from './helpers/pickup-fixture.mjs';
+import {createRequire} from 'node:module';
+import {startRestaurantPostgres,prepareRestaurantSchema,Client} from './helpers/restaurant-postgres.mjs';
+import {loadTs,createPickupService,contract} from './helpers/pickup-fixture.mjs';
 const binary=process.env.GO_PICKUP_POSTGRES_BIN;
 const migration='20261206044757_go_pickup_persistence_v1.sql';
 const {createPostgresPickupRepository}=loadTs(new URL('../src/lib/pickupPostgresRepository.ts',import.meta.url));
+const publication=loadTs(new URL('../../../lib/api-zod/src/module-publication.ts',import.meta.url),{'./pickup':contract});
+const {createPickupCatalogResolver}=loadTs(new URL('../src/lib/pickupCatalogResolver.ts',import.meta.url),{'@workspace/api-zod':{...contract,...publication}});
+const {createDevPickupRepositoryProvider,pickupDevTargetAllowed}=loadTs(new URL('../src/lib/pickupRuntime.ts',import.meta.url),{
+ './pickupPostgresRepository':{createPostgresPickupRepository},'./pickupCatalogResolver':{createPickupCatalogResolver},
+ './supabase':{},'./modulePublication':{serverModulePublication:publication.defaultGoModulePublication},
+});
+const prepare=async db=>prepareRestaurantSchema(db,null,async()=>{
+ // Isolated fixture uses the EXISTING reviewed catalogue source, like the other
+ // booking fixtures. We do NOT reapply its historical activation migration or
+ // remove/alter its central snapshot guard. The pickup migration itself is exact.
+ await db.query(await readFile('supabase/drafts/catalog_structure_editor_v1.sql','utf8'));
+});
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const config=id=>({version:1,businessId:id,branchId:id,revision:0,enabled:true,categories:['restaurante'],timezone:'UTC',
  freeText:true,minimumLeadMinutes:30,windows:Array.from({length:7},(_,weekday)=>({weekday,from:'10:00',to:'20:00',capacity:1}))});
@@ -21,7 +34,7 @@ test('native PostgreSQL: common pickup engine, real persistence, RLS, concurrent
  const check=(name,work)=>t.test(name,async()=>{try{await work();evidence.cases.push({name,passed:true});}catch(error){evidence.cases.push({name,passed:false});throw error;}});
  const ids=Object.fromEntries(['owner','ownerB','client','clientB','outsider','business','businessB','product','productB','hair','hairService'].map(k=>[k,randomUUID()]));
  const clock=()=> '2090-01-01T08:00:00.000Z';let sequence=0,dateSequence=9;
- const date=()=>`2090-01-${String(++dateSequence).padStart(2,'0')}`;
+ const date=()=>new Date(Date.UTC(2090,0,++dateSequence)).toISOString().slice(0,10);
  const draft=(day=date(),business=ids.business,product=ids.product)=>({version:1,businessId:business,branchId:business,
   lines:[{id:'line-1',productId:product,title:'UNTRUSTED CLIENT TITLE',quantity:'2',unit:'unit',approximate:false,preparation:'Synthetic only'}],
   window:{startsAt:day+'T12:00:00.000Z',endsAt:day+'T12:30:00.000Z'},notes:'SYNTHETIC ISOLATED TEST',maxBudgetMinor:2000,currency:'EUR'});
@@ -29,12 +42,8 @@ test('native PostgreSQL: common pickup engine, real persistence, RLS, concurrent
  const pool={connect:async()=>{const c=await server.connect();return{query:(...args)=>c.query(...args),release(){closing.push(c.end());}};}};
  const tokens=new Map(Object.entries(ids).filter(([k])=>['owner','ownerB','client','clientB','outsider'].includes(k)).map(([k,id])=>['Bearer isolated-'+k,id]));
  const verifyBearer=async bearer=>{if(!tokens.has(bearer))throw Error('ISOLATED_AUTH_REJECTED');return{userId:tokens.get(bearer)};};
- // This resolver is explicitly TEST-ONLY. It queries actual SQL catalogue rows on
- // the supplied transaction connection; it is not an implemented production resolver.
- const resolveBusinesses=async(conn,actor,businessId)=>{
-  const rows=(await conn.query('select go_pickup_test.sources($1) data',[businessId??null])).rows[0].data;
-  return rows.map(b=>({...b,config:config(b.id)}));
- };
+ // The SAME canonical resolver as runtime; only identities/data are synthetic.
+ const resolveBusinesses=createPickupCatalogResolver();
  const repository=()=>createPostgresPickupRepository({pool,verifyBearer,resolveBusinesses});
  const service=repo=>createPickupService(repo,clock);
  let repoA,repoB,apiA,apiB,customer,customerB,merchant,merchantB,legacyRow,legacySecurity;
@@ -47,7 +56,7 @@ test('native PostgreSQL: common pickup engine, real persistence, RLS, concurrent
   'outbox',(select coalesce(jsonb_agg(to_jsonb(o) order by order_id,revision),'[]') from go_pickup_private.outbox o)) result`)).rows[0].result;
  const blocked=async count=>{for(let i=0;i<100;i++){const n=(await monitor.query("select count(*)::int n from pg_stat_activity where datname=current_database() and cardinality(pg_blocking_pids(pid))>0")).rows[0].n;if(n>=count)return;await pause(15);}assert.fail('Expected real blocked PostgreSQL connections');};
  try{
-  await prepareRestaurantSchema(db,null);
+  await prepare(db);
   for(const key of ['owner','ownerB','client','clientB','outsider'])await db.query('insert into auth.users(id,email) values($1,$2)',[ids[key],key+'@example.invalid']);
   await db.query("set go.admin_change_reason='Synthetic isolated pickup tests'");
   for(const key of ['owner','ownerB','client','clientB'])await db.query("insert into public.admin_memberships(user_id,level,permissions) values($1,'technical',array['admin.access','development'])",[ids[key]]);
@@ -74,17 +83,52 @@ test('native PostgreSQL: common pickup engine, real persistence, RLS, concurrent
    assert.deepEqual((await db.query(securitySql)).rows[0].result,legacySecurity);
   });
   await db.query(sql);
-  // Fixture-only source function, never part of the migration or runtime.
-  await db.query(`create schema go_pickup_test;create function go_pickup_test.sources(bid uuid) returns jsonb language sql security definer set search_path='' as $$
-   select coalesce(jsonb_agg(jsonb_build_object('id',b.id,'branchId',b.id,'name',b.name,'location',b.address,
-    'openingHours',(select coalesce(jsonb_agg(jsonb_build_object('weekday',a.weekday,'from',to_char(a.start_time,'HH24:MI'),'to',to_char(a.end_time,'HH24:MI'))),'[]') from public.availability a where a.business_id=b.id and a.staff_id is null and a.active),
-    'products',(select coalesce(jsonb_agg(jsonb_build_object('id',s.id,'businessId',b.id,'title',s.name,'active',s.active,'unit','unit','priceMinor',round(s.price*100))),'[]') from public.services s where s.business_id=b.id and s.ui_metadata->>'catalogKind'='product')) order by b.id),'[]')
-    from public.businesses b where (bid is null or bid=b.id) and go_pickup_private.business_visible(b.id);
-   $$;revoke all on function go_pickup_test.sources(uuid) from public;grant usage on schema go_pickup_test to go_pickup_executor;grant execute on function go_pickup_test.sources(uuid) to go_pickup_executor;`);
   repoA=repository();repoB=repository();apiA=service(repoA);apiB=service(repoB);
   customer=await repoA.actor('Bearer isolated-client');customerB=await repoB.actor('Bearer isolated-clientB');
   merchant=await repoA.actor('Bearer isolated-owner');merchantB=await repoB.actor('Bearer isolated-ownerB');
   for(const [actor,id,api]of [[merchant,ids.business,apiA],[merchantB,ids.businessB,apiB]])await execute(api,actor,{type:'config',requestId:'initial-config-'+id,expectedRevision:0,config:config(id)});
+
+  await check('runtime target checks refuse production, foreign projects and missing activation before opening a pool',async()=>{
+   const valid={GO_PICKUP_PERSISTENCE_ENABLED:'true',RAILWAY_ENVIRONMENT_NAME:'desarrollo',GO_PICKUP_ENVIRONMENT:'development',
+    GO_PICKUP_EXPECTED_SUPABASE_PROJECT_REF:'isolateddevref',SUPABASE_URL:'https://isolateddevref.supabase.co',DATABASE_URL:'postgresql://test@db.isolateddevref.supabase.co/postgres'};
+   assert.equal(pickupDevTargetAllowed(valid),true);let opened=0;
+   for(const patch of [{GO_PICKUP_PERSISTENCE_ENABLED:'false'},{RAILWAY_ENVIRONMENT_NAME:'production'},{GO_PICKUP_ENVIRONMENT:'production'},
+    {GO_PICKUP_EXPECTED_SUPABASE_PROJECT_REF:'anotherproject'},{DATABASE_URL:'postgresql://test@db.wrongproject.supabase.co/postgres'}]){
+    const env={...valid,...patch};assert.equal(pickupDevTargetAllowed(env),false);
+    const disabled=createDevPickupRepositoryProvider({env,loadPool:async()=>{opened++;return pool;},verifyBearer});
+    assert.equal(await disabled('Bearer isolated-client'),undefined);
+   }assert.equal(opened,0);
+  });
+  await check('real HTTP -> runtime -> canonical catalogue -> PostgreSQL -> merchant receipt, confirmation and client recovery',async()=>{
+   const require=createRequire(import.meta.url),express=require('express');
+   const auth={bearerHeader:header=>({Authorization:header}),supabaseRequest:async(path,init)=>{
+    const user=tokens.get(init?.headers?.Authorization);if(!user)return{ok:false,status:401,json:async()=>({})};
+    if(path==='/auth/v1/user')return{ok:true,json:async()=>({id:user})};
+    return{ok:true,json:async()=>(await db.query('select user_id,level,permissions,active from public.admin_memberships where user_id=$1',[user])).rows};
+   }};
+   const guards=loadTs(new URL('../src/middleware/requireAdmin.ts',import.meta.url),{'../lib/supabase':auth,
+    '../lib/adminPermissions':loadTs(new URL('../src/lib/adminPermissions.ts',import.meta.url))});
+   const route=loadTs(new URL('../src/routes/pickup.ts',import.meta.url),{'../middleware/requireAdmin':guards,
+    '../lib/pickupService':{createPickupService},'../lib/pickupRuntime':{createDevPickupRepositoryProvider}});
+   const provider=createDevPickupRepositoryProvider({env:{GO_PICKUP_PERSISTENCE_ENABLED:'true',RAILWAY_ENVIRONMENT_NAME:'desarrollo',GO_PICKUP_ENVIRONMENT:'development',
+    GO_PICKUP_EXPECTED_SUPABASE_PROJECT_REF:'isolateddevref',SUPABASE_URL:'https://isolateddevref.supabase.co',DATABASE_URL:'postgresql://test@db.isolateddevref.supabase.co/postgres'},loadPool:async()=>pool,verifyBearer});
+   const app=express();app.use(express.json());app.use('/pickup',route.createPickupRouter(provider));
+   const http=app.listen(0,'127.0.0.1');await new Promise(r=>http.once('listening',r));const url='http://127.0.0.1:'+http.address().port+'/pickup';
+   const request=(suffix,actor,body)=>fetch(url+suffix,{method:body?'POST':'GET',headers:{Authorization:'Bearer isolated-'+actor,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+   try{
+    assert.equal((await(await request('/capabilities','client')).json()).available,true);
+    const op=operation(draft(date(),ids.businessB,ids.productB));let response=await request('','client',op);assert.equal(response.status,200);const saved=await response.json();
+    assert.equal(saved.customerId,ids.client);assert.deepEqual(saved.lines[0].catalogQuote.serviceIds,[]);assert.equal(saved.status,'pending');
+    assert.ok((await(await request('','ownerB')).json()).orders.some(o=>o.id===saved.id));
+    assert.equal((await(await request('','owner')).json()).orders.some(o=>o.id===saved.id),false);
+    response=await request('','owner',{type:'action',requestId:'foreign-http',orderId:saved.id,expectedRevision:1,command:{type:'status',status:'confirmed'}});assert.equal(response.status,403);
+    response=await request('','ownerB',{type:'action',requestId:'confirm-http',orderId:saved.id,expectedRevision:1,command:{type:'status',status:'confirmed'}});assert.equal(response.status,200);assert.equal((await response.json()).status,'confirmed');
+    assert.equal((await(await request('','client')).json()).orders.find(o=>o.id===saved.id).status,'confirmed');
+    response=await request('','client',op);assert.equal((await response.json()).id,saved.id);
+    assert.equal((await db.query('select count(*)::int n from go_pickup_private.orders where id=$1',[saved.id])).rows[0].n,1);
+    assert.equal((await request('','not-authorized')).status,401);
+   }finally{http.closeAllConnections();await new Promise(r=>http.close(r));}
+  });
 
   await check('fresh native connections recover orders/configuration; server SQL catalogue overrides client price/title',async()=>{
    const op=operation();op.draft.lines[0].estimateMinor=1;const saved=await execute(apiA,customer,op);
@@ -107,7 +151,7 @@ test('native PostgreSQL: common pickup engine, real persistence, RLS, concurrent
    assert.equal((await db.query('select count(*)::int n from go_pickup_private.outbox where order_id=$1',[a.id])).rows[0].n,1);
   });
   await check('RLS segregates customers and business owners; capacity reveals no private order fields',async()=>{
-   const foreign=(await apiA.read(customer)).orders[0];assert.ok(foreign);
+   const foreign=(await apiA.read(customer)).orders.find(o=>o.businessId===ids.business);assert.ok(foreign);
    assert.equal((await apiB.read(customerB)).orders.some(o=>o.id===foreign.id),false);
    assert.equal((await apiB.read(merchantB)).orders.some(o=>o.id===foreign.id),false);
    await assert.rejects(act(apiB,merchantB,foreign,{type:'status',status:'confirmed'}),e=>e.code==='FORBIDDEN');
@@ -190,6 +234,85 @@ test('native PostgreSQL: common pickup engine, real persistence, RLS, concurrent
    const usualSource=(await apiA.read(customer)).orders[0];const usual=await execute(apiA,customer,{type:'usual',requestId:'save-usual',id:'usual-1',title:'Synthetic usual',orderId:usualSource.id});
    const reopened=repository(),a=await reopened.actor('Bearer isolated-client');assert.deepEqual((await service(reopened).read(a)).usuals,[usual]);
   });
+  await check('legitimate Auth deletion minimises pickup history without blocking deletion or cascading orders',async()=>{
+   const person=randomUUID(),email='erase-me@example.invalid',token='Bearer isolated-erasure';tokens.set(token,person);
+   await db.query('insert into auth.users(id,email) values($1,$2)',[person,email]);
+   await db.query("insert into public.admin_memberships(user_id,level,permissions) values($1,'technical',array['admin.access','development'])",[person]);
+   const actor=await repoA.actor(token),op=operation();op.draft.notes=email;op.draft.lines=[{id:'private-line',title:email,quantity:'1',unit:'unit',approximate:false,preparation:email}];
+   const order=await execute(apiA,actor,op);await execute(apiA,actor,{type:'usual',requestId:'private-usual',id:'private-usual',title:email,orderId:order.id});
+   await act(apiA,merchant,order,{type:'message',message:email},'private-merchant-message');
+   const count=(await db.query('select count(*)::int n from go_pickup_private.orders')).rows[0].n;
+   // Existing ADMIN membership restriction is respected, never bypassed by pickup.
+   const beforeRejectedDeletion=await snapshot();
+   await assert.rejects(db.query('delete from auth.users where id=$1',[person]));
+   assert.deepEqual(await snapshot(),beforeRejectedDeletion,'a rejected parent deletion must not minimise history');
+   await db.query('delete from public.admin_memberships where user_id=$1',[person]);
+   await db.query('delete from auth.users where id=$1',[person]);
+   assert.equal((await db.query('select count(*)::int n from go_pickup_private.orders')).rows[0].n,count);
+   const archived=(await db.query('select customer_id,document from go_pickup_private.orders where id=$1',[order.id])).rows[0];
+   assert.equal(archived.customer_id,null);assert.equal(archived.document.erased,true);assert.equal(archived.document.status,'pending');
+   assert.doesNotMatch(JSON.stringify(await snapshot()),new RegExp(person+'|'+email.replace('.','\\.')));
+   const visible=(await apiA.read(merchant)).orders.find(o=>o.id===order.id);assert.equal(visible.erased,true);
+   await assert.rejects(act(apiA,merchant,visible,{type:'status',status:'confirmed'}),e=>e.code==='PICKUP_DATA_ERASED');
+   await assert.rejects(act(apiA,merchant,order,{type:'message',message:email},'private-merchant-message'),e=>e.code==='PICKUP_DATA_ERASED');
+  });
+  await check('legitimate business deletion keeps minimised orders but removes business references and private drafts',async()=>{
+   const b=randomUUID(),p=randomUUID();
+   await db.query("insert into public.businesses(id,owner_id,name,verified,booking_enabled,timezone,ui_metadata) values($1,$2,'ERASE BUSINESS',true,true,'UTC','{\"category\":\"restaurante\"}')",[b,ids.ownerB]);
+   await db.query("insert into public.availability(business_id,weekday,start_time,end_time,timezone) select $1,d,'09:00','21:00','UTC' from generate_series(0,6)d",[b]);
+   await db.query("insert into public.services(id,business_id,name,duration_minutes,price,currency,ui_metadata) values($1,$2,'ERASE PRODUCT',0,8,'EUR','{\"catalogKind\":\"product\"}')",[p,b]);
+   const owner=await repoB.actor('Bearer isolated-ownerB');await execute(apiB,owner,{type:'config',requestId:'erase-business-config',expectedRevision:0,config:config(b)});
+   const saved=await execute(apiA,customer,operation(draft(date(),b,p)));
+   await execute(apiA,customer,{type:'usual',requestId:'erase-business-usual',id:'erase-business-usual',title:'Private old shop',orderId:saved.id});
+   const count=(await db.query('select count(*)::int n from go_pickup_private.orders')).rows[0].n;
+   // A pre-existing external restriction can reject the parent operation. Even
+   // though the BEFORE hook ran, its changes roll back in the same transaction.
+   await db.query('create table public.synthetic_pickup_delete_guard(business_id uuid references public.businesses(id))');
+   await db.query('insert into public.synthetic_pickup_delete_guard values($1)',[b]);
+   const beforeRejectedDeletion=await snapshot();await assert.rejects(db.query('delete from public.businesses where id=$1',[b]),/foreign key/);
+   assert.deepEqual(await snapshot(),beforeRejectedDeletion);
+   await db.query('delete from public.synthetic_pickup_delete_guard');
+   await db.query('delete from public.businesses where id=$1',[b]);
+   assert.equal((await db.query('select count(*)::int n from go_pickup_private.orders')).rows[0].n,count);
+   const row=(await db.query('select business_id,document from go_pickup_private.orders where id=$1',[saved.id])).rows[0];assert.equal(row.business_id,null);assert.equal(row.document.erased,true);
+   assert.doesNotMatch(JSON.stringify(await snapshot()),new RegExp(b+'|ERASE PRODUCT|Private old shop'));
+   assert.equal((await db.query("select count(*)::int n from pg_constraint where connamespace='go_pickup_private'::regnamespace and confdeltype='c'")).rows[0].n,0);
+   assert.equal((await apiA.read(customer)).orders.find(o=>o.id===saved.id).id,saved.id);
+  });
+  await check('the existing catalogue motor resolves offers/extras, pickup channel and quantity without fake services',async()=>{
+   const extra=randomUUID(),association=randomUUID(),op=operation(),graph={version:1,revision:1,scope:{kind:'business',businessId:ids.business},
+    groups:[{id:'takeaway',name:'Synthetic group',order:0,archived:false,restrictions:{channels:['pickup'],maxQuantity:2}}],
+    subgroups:[{id:'dishes',groupId:'takeaway',name:'Synthetic dishes',order:0,archived:false}],memberships:[
+     {id:'offer-one',itemId:ids.product,subgroupId:'dishes',order:0,archived:false,priceOverride:{amountCents:1000,currency:'EUR'}},
+     {id:'offer-two',itemId:ids.product,subgroupId:'dishes',order:1,archived:false,priceOverride:{amountCents:1200,currency:'EUR'}}]};
+   await db.query('begin');await db.query("select set_config('request.jwt.claim.sub',$1,true)",[ids.owner]);
+   await db.query("insert into public.services(id,business_id,name,duration_minutes,price,currency,ui_metadata) values($1,$2,'SYNTHETIC EXTRA',0,2,'EUR','{\"catalogKind\":\"product\"}')",[extra,ids.business]);
+   await db.query("insert into go_catalog_private.associations(id,business_id,source_id,target_id,mode) values($1,$2,$3,$4,'optional')",[association,ids.business,ids.product,extra]);
+   await db.query('insert into go_catalog_private.editor_structures(scope_key,owner_id,revision,graph) values($1,$2,1,$3)',['business:'+ids.business,ids.owner,graph]);await db.query('commit');
+   try{
+    const preview=await repoA.quote(customer,ids.business,op.draft.lines[0]);assert.equal(preview.ready,false);assert.equal(preview.offerChoices.length,2);
+    await assert.rejects(execute(apiA,customer,op),e=>e.code==='CATALOG_SELECTION_REQUIRED');
+    op.draft.lines[0].selectedAssociationIds=[association];op.draft.lines[0].offerMembershipIds=['offer-one'];
+    const selected=await repoA.quote(customer,ids.business,op.draft.lines[0],op.draft.window.startsAt);assert.equal(selected.totalPrice,12);
+    const saved=await execute(apiA,customer,op);assert.equal(saved.lines[0].estimateMinor,2400);assert.deepEqual(saved.lines[0].catalogQuote.serviceIds,[]);
+    const invalid=operation();invalid.draft.lines[0]={...op.draft.lines[0],quantity:'3'};
+    await assert.rejects(execute(apiA,customer,invalid),e=>e.code==='CATALOG_OFFER_RESTRICTED');
+    graph.groups[0].restrictions.channels=['onsite'];await db.query('update go_catalog_private.editor_structures set graph=$1 where scope_key=$2',[graph,'business:'+ids.business]);
+    await assert.rejects(execute(apiA,customer,operation({...op.draft,window:draft().window})),e=>e.code==='CATALOG_OFFER_RESTRICTED');
+   }finally{
+    await db.query('begin');await db.query("select set_config('request.jwt.claim.sub',$1,true)",[ids.owner]);
+    await db.query('delete from go_catalog_private.associations where id=$1',[association]);await db.query('delete from go_catalog_private.editor_structures where scope_key=$1',['business:'+ids.business]);
+    await db.query('delete from public.services where id=$1',[extra]);await db.query('commit');
+   }
+  });
+  await check('catalogue eligibility is a reference filter; variable-price food keeps unknown amounts instead of inventing zero',async()=>{
+   const current=(await apiA.read(merchant)).businesses.find(b=>b.id===ids.business).config;
+   const disabled=await execute(apiA,merchant,{type:'config',requestId:'eligible-none',expectedRevision:current.revision,config:{...current,catalogIds:[]}});
+   await assert.rejects(execute(apiA,customer,operation()),e=>e.code==='PRODUCT_UNAVAILABLE');
+   const restored={...disabled};delete restored.catalogIds;await execute(apiA,merchant,{type:'config',requestId:'eligible-restore',expectedRevision:disabled.revision,config:restored});
+   const variable=randomUUID();await db.query("insert into public.services(id,business_id,name,duration_minutes,price,currency,ui_metadata) values($1,$2,'SYNTHETIC VARIABLE PRICE',0,null,'EUR','{\"catalogKind\":\"product\"}')",[variable,ids.businessB]);
+   const order=await execute(apiA,customer,operation(draft(date(),ids.businessB,variable)));assert.equal(order.lines[0].estimateMinor,null);assert.equal(order.totalMinor,null);
+  });
   await check('containment preserves all persisted data and reads; exact forward recovery re-enables writes',async()=>{
    const before=await snapshot(),aclSql="select relname,relacl from pg_class where relnamespace='go_pickup_private'::regnamespace and relkind='r' order by relname",grants=(await db.query(aclSql)).rows;
    await db.query(await readFile('supabase/recovery/go_pickup_persistence_v1_contain.sql','utf8'));
@@ -218,7 +341,7 @@ test('native PostgreSQL: common pickup engine, real persistence, RLS, concurrent
    const recovered=JSON.parse(envelope.payload);assert.equal(recovered.migrationHash,evidence.sha256);
    const target=await startRestaurantPostgres(binary),restored=await target.connect();
    try{
-    await prepareRestaurantSchema(restored,null);await restored.query(sql);
+    await prepare(restored);await restored.query(sql);
     // Independent synthetic dependencies: no real users or central data are copied.
     for(const r of (await db.query('select id,email from auth.users')).rows)await restored.query('insert into auth.users(id,email) values($1,$2)',[r.id,r.email]);
     for(const table of ['businesses','services','availability','business_settings'])for(const r of (await db.query('select to_jsonb(x) doc from public.'+table+' x')).rows)
@@ -237,6 +360,43 @@ test('native PostgreSQL: common pickup engine, real persistence, RLS, concurrent
    assert.equal((await db.query("select count(*)::int n from public.business_settings where payload=' {\"syntheticPreserved\":true}'::jsonb")).rows[0].n,3);
    const role=(await db.query("select rolcanlogin,rolsuper,rolcreaterole,rolbypassrls from pg_roles where rolname='go_pickup_executor'")).rows[0];assert.deepEqual(role,{rolcanlogin:false,rolsuper:false,rolcreaterole:false,rolbypassrls:false});
    assert.equal((await db.query("select count(*)::int n from pg_auth_members where roleid='go_pickup_executor'::regrole")).rows[0].n,0);
+  });
+  await check('a managed SQL owner without SUPERUSER/BYPASSRLS can apply, connect and minimise on authorised deletion',async()=>{
+   const target=await startRestaurantPostgres(binary),root=await target.connect(),clients=[];
+   try{
+    // Fixture provisioning only: create the baseline as this owner, then remove
+    // elevated setup rights BEFORE applying/testing the proposed migration.
+    await root.query('create role pickup_sql_operator login createrole noinherit superuser;set role pickup_sql_operator');
+    await prepare(root);await root.query('reset role;alter role pickup_sql_operator nosuperuser nobypassrls;alter database go_restaurant_table_test owner to pickup_sql_operator');
+    await root.query('set role pickup_sql_operator');await root.query(sql);await root.query('reset role');
+    const members=(await root.query("select distinct member::regrole::text member from pg_auth_members where roleid='go_pickup_executor'::regrole")).rows;
+    assert.deepEqual(members,[{member:'pickup_sql_operator'}]);
+    const owner=randomUUID(),client=randomUUID(),business=randomUUID(),product=randomUUID();
+    for(const id of [owner,client])await root.query('insert into auth.users(id,email) values($1,$2)',[id,id+'@example.invalid']);
+    await root.query("set go.admin_change_reason='Synthetic managed-role test'");
+    for(const id of [owner,client])await root.query("insert into public.admin_memberships(user_id,level,permissions) values($1,'technical',array['admin.access','development'])",[id]);
+    await root.query("insert into public.businesses(id,owner_id,name,verified,booking_enabled,timezone,ui_metadata) values($1,$2,'SYNTHETIC',true,true,'UTC','{\"category\":\"restaurante\"}')",[business,owner]);
+    await root.query("insert into public.availability(business_id,weekday,start_time,end_time,timezone) select $1,d,'09:00','21:00','UTC' from generate_series(0,6) d",[business]);
+    await root.query("insert into public.services(id,business_id,name,duration_minutes,price,currency,ui_metadata) values($1,$2,'SYNTHETIC',0,8.5,'EUR','{\"catalogKind\":\"product\"}')",[product,business]);
+    const managedPool={connect:async()=>{
+     const c=new Client({host:'127.0.0.1',port:target.port,user:'pickup_sql_operator',database:'go_restaurant_table_test'});await c.connect();
+     assert.equal((await c.query('select session_user actor')).rows[0].actor,'pickup_sql_operator');
+     return{query:(...args)=>c.query(...args),release(){clients.push(c.end());}};
+    }};
+    const repo=createPostgresPickupRepository({pool:managedPool,verifyBearer:async key=>({userId:key==='Bearer managed-owner'?owner:client}),resolveBusinesses});
+    const api=service(repo),merchant=await repo.actor('Bearer managed-owner'),customer=await repo.actor('Bearer managed-client');
+    await execute(api,merchant,{type:'config',requestId:'managed-config',expectedRevision:0,config:config(business)});
+    const saved=await execute(api,customer,operation(draft('2090-02-01',business,product)));
+    assert.equal((await api.read(merchant)).orders[0].id,saved.id);
+    await root.query("delete from public.admin_memberships where user_id=$1",[client]);
+    await root.query('delete from auth.users where id=$1',[client]);
+    const row=(await root.query('select document,customer_id from go_pickup_private.orders where id=$1',[saved.id])).rows[0];
+    assert.equal(row.customer_id,null);assert.equal(row.document.erased,true);assert.ok(!JSON.stringify(row.document).includes(client));
+    const executor=await managedPool.connect();try{await executor.query('begin;set local role go_pickup_executor');
+     await assert.rejects(executor.query("select go_pickup_private.erase_references('profiles',$1)",[owner]),/permission denied/);
+     await executor.query('rollback');
+    }finally{executor.release();}
+   }finally{await Promise.allSettled(clients);await root.end();target.stop();}
   });
   evidence.passed=evidence.cases.every(c=>c.passed);evidence.version=(await db.query('show server_version')).rows[0].server_version;
   await mkdir('../../.local/pickup-persistence-evidence',{recursive:true});await writeFile('../../.local/pickup-persistence-evidence/results.json',JSON.stringify(evidence,null,2));

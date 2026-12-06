@@ -18,6 +18,7 @@ import {
   validatePickupDraft,
   repeatPickupOrder,
   pricePickupLines,
+  pickupDecimal,
   type FoodPickupCategory,
   type PickupBusiness,
   type PickupDraft,
@@ -43,6 +44,8 @@ import {
   type PickupSnapshot,
 } from "@/data/pickup";
 import { PickupOrderCard } from "./PickupOrderCard";
+import { PickupCatalogSelection } from "./PickupCatalogSelection";
+import type { CatalogQuote } from "@/data/catalogAssociations";
 const empty: PickupSnapshot = { businesses: [], orders: [], usuals: [] };
 const money = (minor: number | null) =>
   minor === null
@@ -106,6 +109,7 @@ export function PickupScreen({
     [ready, setReady] = useState(false),
     [review, setReview] = useState(false),
     [showOrders, setShowOrders] = useState(false);
+  const [quotes,setQuotes] = useState<Record<string,CatalogQuote|null>>({});
   const [day, setDay] = useState(""),
     [from, setFrom] = useState(""),
     [to, setTo] = useState(""),
@@ -215,6 +219,7 @@ export function PickupScreen({
       if (generation.current !== version) return;
       store.current = ds;
       setBusiness(b);
+      setQuotes({});
       setDraft(
         saved?.pending
           ? saved.draft
@@ -476,6 +481,13 @@ export function PickupScreen({
   let reviewLines: ReturnType<typeof pricePickupLines> | null = null,priceError="";
   if(review&&draft&&business)try{reviewLines=pricePickupLines(draft.lines,business.config,business.products);}
   catch(cause){priceError=pickupErrorMessage(cause,"No se pudo comprobar el precio. Revisa los productos.");}
+  const catalogueIncomplete = !!draft?.lines.some(line=>business?.products.find(p=>p.id===line.productId)?.requiresQuote
+    && (!quotes[line.id]?.ready || quotes[line.id]?.businessId!==business.id));
+  if(reviewLines)reviewLines=reviewLines.map(line=>{
+    const q=quotes[line.id];return q?.ready?{...line,estimateMinor:Math.round(q.totalPrice*100*pickupDecimal(line.quantity)/1000)}:line;
+  });
+  let quoteStartsAt:string|undefined;
+  if(business&&day&&from&&to)try{quoteStartsAt=pickupLocalWindow(day,from,to,business.config.timezone).startsAt;}catch{/* Date fields remain editable. */}
   const reviewTotal = reviewLines&&reviewLines.every(line=>line.estimateMinor!==null)
     ? reviewLines.reduce((sum,line)=>sum+line.estimateMinor!,0):null;
   return (
@@ -696,6 +708,17 @@ export function PickupScreen({
                 {!!line.preparation && review && (
                   <Text style={s.hint}>{line.preparation}</Text>
                 )}
+                {business.products.find(p=>p.id===line.productId)?.requiresQuote && <View pointerEvents={review||pending?"none":"auto"}>
+                  <PickupCatalogSelection api={api} businessId={business.id} line={line} startsAt={quoteStartsAt}
+                    onChange={quote=>{
+                      setQuotes(old=>({...old,[line.id]:quote}));
+                      if(!quote||pending)return;
+                      const selectedAssociationIds=quote.selectedAssociationIds,offerMembershipIds=quote.editorOfferMembershipIds??[];
+                      if(JSON.stringify(line.selectedAssociationIds??[])!==JSON.stringify(selectedAssociationIds)
+                        ||JSON.stringify(line.offerMembershipIds??[])!==JSON.stringify(offerMembershipIds))
+                        editLine(i,{selectedAssociationIds,offerMembershipIds});
+                    }}/>
+                </View>}
               </View>
             ))}
             {!review && !pending && (
@@ -742,6 +765,7 @@ export function PickupScreen({
                   </View>
                 )}
                 {business.products
+                  .filter(product=>!business.config.catalogIds||business.config.catalogIds.includes(product.id))
                   .filter((p) => p.active)
                   .map((p) =>
                     button(
@@ -871,7 +895,7 @@ export function PickupScreen({
                     } else await send();
                   }),
                 "pickup-confirm",
-                !available && !prepareOnly && !preview || !pending&&!!priceError,
+                !available && !prepareOnly && !preview || !pending&&(!!priceError||catalogueIncomplete),
               )
             : button(
                 "Revisar encargo",
@@ -888,7 +912,7 @@ export function PickupScreen({
                     setReview(true);
                   }),
                 "pickup-review",
-                !draft.lines.length,
+                !draft.lines.length || catalogueIncomplete,
               )
           : button("Actualizar", () => guard(() => reload()), "pickup-reload")}
       </View>

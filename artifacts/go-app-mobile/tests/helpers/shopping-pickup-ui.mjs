@@ -20,7 +20,9 @@ export function shoppingPickupImports(h,native,f,scope,calls,navigationImports,g
   '@/lib/authSession':{readAuthSession:async()=>({user:{id:scope.userId}})},...navigationImports,
  };
  const order=h.load('components/booking/PickupOrderCard.tsx',imports,globals);
- const pickup=h.load('components/booking/PickupScreen.tsx',{...imports,'./PickupOrderCard':order},globals);
+ // This navigation rehearsal has no quoted catalogue products; selector behaviour
+ // is exercised by pickup-catalog-selection.test.mjs with the real component.
+ const pickup=h.load('components/booking/PickupScreen.tsx',{...imports,'./PickupOrderCard':order,'./PickupCatalogSelection':{PickupCatalogSelection:()=>null}},globals);
  const flow=h.load('components/notes/ShoppingPickupFlow.tsx',{...imports,'@/components/booking/PickupScreen':pickup},globals);
  return{'./ShoppingPickupFlow':flow};
 }

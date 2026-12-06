@@ -479,7 +479,7 @@
     },
     {
       "file": "components/booking/GoReservasConfigScreen.tsx",
-      "line": 863,
+      "line": 880,
       "tag": "Modal",
       "source": "@/components/debug/OwnerContextIndicator",
       "callback": "{() => setTodayListVisible(false)}",
@@ -488,7 +488,7 @@
     },
     {
       "file": "components/booking/GoReservasConfigScreen.tsx",
-      "line": 882,
+      "line": 899,
       "tag": "Modal",
       "source": "@/components/debug/OwnerContextIndicator",
       "callback": "{() => closeMonthPicker()}",
@@ -497,7 +497,7 @@
     },
     {
       "file": "components/booking/PickupScreen.tsx",
-      "line": 482,
+      "line": 494,
       "tag": "GoScreenCloseSurface",
       "source": "componente común",
       "callback": "{back}",
