@@ -25,7 +25,7 @@ export function landingCommandSlots(frame: HumanityRect) {
   const columns = 3;
   const width = (frame.width - (columns - 1) * 8) / columns;
   return Array.from({ length: 3 }, (_, index) => ({
-    x: index % columns * (width + 8), y: Math.max(0, frame.height - 46),
+    x: index % columns * (width + 8), y: frame.height >= 100 ? 0 : Math.max(0, frame.height - 46),
     width, height: 46,
   }));
 }

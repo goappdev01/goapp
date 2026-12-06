@@ -27,7 +27,11 @@ export function LandingPanelCommands({ frame, commands, actionsSlot }: { frame: 
     style={{ position: "absolute", left: container.x, top: container.y, width: container.width, height: container.height,
       zIndex: 7 }}>
     {ordered.map((command, index) => {
-      const slot = command.key === "actions" ? actionsSlot ? {...actionsSlot,x:actionsSlot.x-frame.x,y:actionsSlot.y-frame.y} : {...slots[0], y:ordered.length>1?0:Math.max(0,frame.height-46)} : slots[index];
+      const slot = command.key === "actions"
+        ? actionsSlot ? {...actionsSlot,x:actionsSlot.x-frame.x,y:actionsSlot.y-frame.y}
+          : {...slots[0], y:frame.height>=100?frame.height-46:Math.max(0,frame.height-46)}
+        : slots[index];
+      if (!slot) return null;
       return <View key={command.key} style={{ position: "absolute",
       left: frame.x-container.x+slot.x, top: frame.y-container.y+slot.y, width: slot.width, height: slot.height }}>
       <GoPressable testID={"landing-command-" + command.key} accessibilityRole="button"
@@ -42,7 +46,7 @@ export function LandingPanelCommands({ frame, commands, actionsSlot }: { frame: 
         {!!command.heading && <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}
           style={{ color: command.color, fontSize: 9, fontFamily: "Inter_900Black", fontWeight: "900", letterSpacing: 1.2 }}>{command.heading}</Text>}
         <Text numberOfLines={frame.width < 260 ? 2 : 1} adjustsFontSizeToFit minimumFontScale={0.8}
-          style={{ color: "#ffffff", fontSize: command.key === "actions" && actionsSlot ? 11 : 13, fontFamily: "Inter_900Black", fontWeight: "900", letterSpacing: 0.3, textAlign: "center" }}>{command.title}</Text>
+          style={{ color: "#ffffff", fontSize: command.key === "actions" && frame.height>=100 ? 11 : 13, fontFamily: "Inter_900Black", fontWeight: "900", letterSpacing: 0.3, textAlign: "center" }}>{command.title}</Text>
       </GoPressable>
       {(command.count > 1 || command.key === "actions" && command.count > 0) && <View pointerEvents="none" style={{ position: "absolute", top: -7, right: -4, width: 17, height: 17,
         borderRadius: 9, backgroundColor: command.color, alignItems: "center", justifyContent: "center", borderWidth: 1.5, borderColor: "rgba(0,0,0,0.55)" }}>

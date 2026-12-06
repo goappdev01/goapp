@@ -167,10 +167,14 @@ export function compactLandingOrbit(input: Omit<Input, "center" | "bounds"> & {
     const pad=(Math.max(44,input.helpSize)-input.helpSize)/2;
     return {key,x:visual.x-pad,y:visual.y-pad,width:visual.width+2*pad,height:visual.height+2*pad};
   };
-  const directTools=[exterior("reminder","bell","orbit-0"),exterior("calculator","contacts","orbit-4"),exterior("torch","orbit-2","map")]
+  const previousReminder=exterior("reminder","bell","orbit-0");
+  const reminder={...base.anchored.help,key:"reminder"};
+  const directTools=[reminder,exterior("calculator","contacts","orbit-4"),exterior("torch","orbit-2","map")]
     .filter((r):r is Rect & {key:string}=>!!r);
   const espacios=exterior("espacios","messages","orbit-5");
-  const footprint=[...base.obstacles,base.anchored.help,...directTools,...(espacios?[espacios]:[])];
+  // Keep the old envelope stable while the bell moves to AYUDA's former slot.
+  // The old reminder point is layout-only: it is not returned as a hit target.
+  const footprint=[...base.obstacles,base.anchored.help,...directTools,...(previousReminder?[previousReminder]:[]),...(espacios?[espacios]:[])];
   const minX=Math.min(...footprint.map(r=>r.x)),maxX=Math.max(...footprint.map(r=>r.x+r.width));
   const minY=Math.min(...footprint.map(r=>r.y)),maxY=Math.max(...footprint.map(r=>r.y+r.height));
   const dx=maxX>bounds.right?bounds.right-maxX:minX<bounds.left?bounds.left-minX:0;

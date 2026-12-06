@@ -7,30 +7,45 @@ export function placeLandingHelpQr({ width, height, insets, handedness, helpSize
   obstacles: readonly (HumanityRect & { circular?: boolean })[];
 }): { help: HumanityRect; qr: { x: number; y: number } } | null {
   const qrTouch = qrSize + 2 * qrHit;
-  const minY = Math.max(insets.top + 8, Math.floor(height * .55));
+  // Prefer the thumb zone because the scan starts at the safe bottom. Only if
+  // every lower position is blocked may it rise above the screen midpoint.
+  const minY = insets.top + 8;
   const maxY = height - Math.max(insets.bottom, 8) - helpSize;
   const gap = 2;
+  const minX = insets.left + 8 + qrTouch + gap;
+  const maxX = width - insets.right - 8 - helpSize;
+  const middleX = Math.floor(width / 2);
+  const xs: number[] = [];
+  // Prefer the configured hand side, then use the other half only if that
+  // corner has no safe pair because of the actual Landing controls.
+  if (handedness === "right") {
+    for (let x = maxX; x >= Math.max(minX, middleX); x--) xs.push(x);
+    for (let x = Math.min(maxX, middleX - 1); x >= minX; x--) xs.push(x);
+  } else {
+    for (let x = minX; x <= Math.min(maxX, middleX); x++) xs.push(x);
+    for (let x = Math.max(minX, middleX + 1); x <= maxX; x++) xs.push(x);
+  }
+  const obstacleClearance = 2;
   const clear = (rect: HumanityRect) => obstacles.every(other => other.circular
     ? Math.hypot(rect.x + rect.width / 2 - other.x - other.width / 2,
-        rect.y + rect.height / 2 - other.y - other.height / 2) >= (rect.width + other.width) / 2
-    : rect.x + rect.width <= other.x || rect.x >= other.x + other.width
-      || rect.y + rect.height <= other.y || rect.y >= other.y + other.height);
+        rect.y + rect.height / 2 - other.y - other.height / 2) >= (rect.width + other.width) / 2 + obstacleClearance
+    : rect.x + rect.width + obstacleClearance <= other.x || rect.x >= other.x + other.width + obstacleClearance
+      || rect.y + rect.height + obstacleClearance <= other.y || rect.y >= other.y + other.height + obstacleClearance);
   for (let y = maxY; y >= minY; y--) {
-    const edge = handedness === "right" ? width - insets.right - 8 - helpSize : insets.left + 8;
-    const limit = handedness === "right" ? Math.floor(width / 2) : Math.ceil(width / 2) - helpSize;
-    for (let x = edge; handedness === "right" ? x >= limit : x <= limit; x += handedness === "right" ? -1 : 1) {
+    for (const x of xs) {
       const help = { x, y, width: helpSize, height: helpSize };
-      const touch = { x: handedness === "right" ? x - qrTouch - gap : x + helpSize + gap,
+      const touch = { x: x - qrTouch - gap,
         y: y + Math.floor((helpSize - qrTouch) / 2), width: qrTouch, height: qrTouch };
       if (touch.x < insets.left + 8 || touch.x + touch.width > width - insets.right - 8
         || touch.y < insets.top + 8 || touch.y + touch.height > height - insets.bottom
         || !clear(help) || !clear(touch)) continue;
       // Lower each control independently, preserving its touch area and an 8pt physical edge margin.
-      let helpDrop = Math.min(10, Math.max(0, height - 8 - help.y - helpSize));
+      const safeBottom = height - Math.max(insets.bottom, 8);
+      let helpDrop = Math.min(10, Math.max(0, safeBottom - help.y - helpSize));
       while (helpDrop > 0 && !clear({ ...help, y: help.y + helpDrop })) helpDrop--;
-      let qrDrop = Math.min(27, Math.max(0, height - 8 - touch.y - qrTouch));
+      let qrDrop = Math.min(27, Math.max(0, safeBottom - touch.y - qrTouch));
       while (qrDrop > 0 && !clear({ ...touch, y: touch.y + qrDrop })) qrDrop--;
-      return { help: { ...help, y: help.y + helpDrop }, qr: { x: touch.x + qrHit, y: touch.y + 2 * qrHit + qrDrop } };
+      return { help: { ...help, y: help.y + helpDrop }, qr: { x: touch.x + qrHit, y: touch.y + qrHit + qrDrop } };
     }
   }
   return null;

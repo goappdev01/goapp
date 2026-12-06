@@ -8,7 +8,9 @@ for(const profile of ['ADMIN','BUSINESS','USER'])for(const preset of ['compacto'
  test(`${profile}/${preset}/${hand}: QR stays safe without colliding with controls`,()=>{
   for(const d of devices){
    const f=fixture(d,preset,profile,hand),button=f.render(),p=button.props.style,hit=button.props.hitSlop,host=f.host().props;
-   assert.equal(f.landingQrPosition.x,hand==='right'?d.insets.left+8+f.closeQrHit:d.width-d.insets.right-8-f.closeQrSize-f.closeQrHit);
+   assert.ok(f.pairedLandingQr,'QR and AYUDA fit without colliding controls '+JSON.stringify({d,profile,preset,hand}));
+   assert.deepEqual({...f.landingQrPosition},{...f.landingCornerPair.qr});
+   assert.ok(f.landingQrPosition.x+f.closeQrSize<=f.supportRect.x,'QR sits immediately left of AYUDA');
    const slop=typeof hit==='number'?{top:hit,bottom:hit,left:hit,right:hit}:hit;
    assert.equal(p.width,Math.round(32*f.scale));assert.equal(p.height,p.width);assert.equal(p.borderRadius,p.width/2);
    assert.ok(p.width+slop.left+slop.right>=44&&p.height+slop.top+slop.bottom>=44);
@@ -17,7 +19,7 @@ for(const profile of ['ADMIN','BUSINESS','USER'])for(const preset of ['compacto'
    assert.ok(visual.x!==f.closeQrX||visual.y!==f.closeQrY,'the former header location is not used');
    const touch={x:visual.x-slop.left,y:visual.y-slop.top,width:p.width+slop.left+slop.right,height:p.height+slop.top+slop.bottom};
    assert.ok(touch.x>=d.insets.left+8&&touch.x+touch.width<=d.width-d.insets.right-8);
-   assert.ok(touch.y>=d.insets.top+8&&touch.y+touch.height<=d.height-d.insets.bottom);
+   assert.ok(touch.y>=d.insets.top+8&&touch.y+touch.height<=d.height-d.insets.bottom,JSON.stringify({d,hand,touch,visual,position:f.landingQrPosition,help:f.supportRect,hit,paired:f.pairedLandingQr}));
    const root=r=>f.toLandingRootRect(r),move=r=>({...r,y:r.y+f.landingOffsetY});
    const commands=move(root(f.landingPanels.commands));
    const active=f.compactLandingGeometry.obstacles;
@@ -27,21 +29,22 @@ for(const profile of ['ADMIN','BUSINESS','USER'])for(const preset of ['compacto'
    for(const minimized of [true,false]){const other=fixture(d,preset,profile,hand,{nextAptMinimized:minimized,landingNextHeight:minimized?46:480,landingPendingHeight:400});assert.deepEqual({...other.landingQrPosition},{...f.landingQrPosition},'content/open panel cannot move QR or rings');}
   }
  });
-test('ADMIN keeps USER AYUDA in the approved USER-OTHER gap and QR clear of its extra satellites',()=>{
+test('ADMIN keeps AYUDA and QR clear of visible satellites when its pair fits',()=>{
  for(const d of devices.filter(device=>device.width>=375&&device.width<500))for(const hand of ['right','left']){
   const f=fixture(d,'estandar','ADMIN',hand),user=fixture(d,'estandar','USER',hand),h=f.supportRect,q=f.landingQrPosition;
-  assert.deepEqual(JSON.parse(JSON.stringify(relative(f,h))),JSON.parse(JSON.stringify(relative(user,user.supportRect))));
-  assert.deepEqual({...h},{...f.compactLandingGeometry.anchored.help});
-  assert.ok(hand==='right'?h.x<d.width/2:h.x>=d.width/2);
-  assert.ok(h.y>=d.height/2&&q.y>=d.height/2);
+  assert.ok(h.x>=d.insets.left&&h.x+h.width<=d.width-d.insets.right);
+  assert.ok(h.y>=d.insets.top&&h.y+h.height<=d.height-d.insets.bottom);
   assert.ok(!overlaps({x:q.x-f.closeQrHit,y:q.y-f.closeQrHit,width:f.closeQrSize+2*f.closeQrHit,height:f.closeQrSize+2*f.closeQrHit},h));
+  if(f.pairedLandingQr){
+   assert.deepEqual({...h},{...f.landingCornerPair.help});
+   assert.ok(q.x+f.closeQrSize<=h.x);
+  }
  }
 });
-test('the common Landing buttons and AYUDA retain the same geometry across profiles, scales and hands',()=>{
+test('common Landing buttons and orbit geometry stay fixed across profiles, scales and hands',()=>{
  const common=['bell','list','calendar','settings','mas'];
  for(const d of devices)for(const preset of ['compacto','estandar','grande'])for(const hand of ['right','left']){
   const user=fixture(d,preset,'USER',hand),admin=fixture(d,preset,'ADMIN',hand);
-  assert.deepEqual(JSON.parse(JSON.stringify(relative(admin,admin.supportRect))),JSON.parse(JSON.stringify(relative(user,user.supportRect))));
   assert.deepEqual(JSON.parse(JSON.stringify(admin.landingCenter)),JSON.parse(JSON.stringify(user.landingCenter)));
   const rows=f=>f.compactLandingGeometry.obstacles;
   for(const key of common){const u=rows(user).find(r=>r.key===key),a=rows(admin).find(r=>r.key===key);if(!u||!a)continue;
@@ -57,26 +60,30 @@ test('the photographed 393 x 852 Landing keeps QR fixed and AYUDA in its approve
   const qr={x:f.landingQrPosition.x-slop.left,y:f.landingQrPosition.y-slop.top,
     width:button.props.style.width+slop.left+slop.right,height:button.props.style.height+slop.top+slop.bottom};
   assert.ok(f.landingCornerPair,'both targets fit without moving an active orbit');
-  assert.deepEqual({...help},{...f.compactLandingGeometry.anchored.help});
-  assert.ok(hand==='right'?help.x<d.width/2:help.x>=d.width/2);
+  assert.deepEqual({...help},{...(f.pairedLandingQr?f.landingCornerPair.help:f.compactLandingGeometry.anchored.help)});
+  assert.ok(hand==='right'?help.x>=d.width/2:help.x<d.width/2);
   assert.ok(help.y>=d.height*.5&&qr.y>=d.height*.85);
   assert.ok(help.y+help.height<=d.height-d.insets.bottom,'AYUDA preserves the measured safe bottom');
-  assert.equal(f.landingQrPosition.y,780,'QR shares the measured safe floor');
+  assert.ok(f.landingQrPosition.y+button.props.style.height+slop.bottom<=d.height-d.insets.bottom,'QR preserves the measured safe bottom');
   assert.ok(help.y+help.height<=d.height-d.insets.bottom&&qr.y+qr.height<=d.height-d.insets.bottom);
   assert.ok(!overlaps(help,qr));
+  if(f.pairedLandingQr)assert.ok(qr.x+qr.width<=help.x,'AYUDA stays to the right of QR in both handedness modes');
   assert.deepEqual(JSON.parse(JSON.stringify(f.landingArrangement.offsets)),
     JSON.parse(JSON.stringify(fixture(d,'estandar','USER',hand).landingArrangement.offsets)));
  }
 });
-test('ADMIN and USER share the fixed QR corner without covering CONTACTOS',()=>{
+test('rendered QR stays clear of CONTACTOS for ADMIN and USER',()=>{
  const d={width:393,height:852,insets:{top:59,bottom:34,left:0,right:0}};
  for(const hand of ['right','left']){
-  const user=fixture(d,'estandar','USER',hand),admin=fixture(d,'estandar','ADMIN',hand),i=admin.cornerSatelliteKeys.indexOf('contacts');
-  const contact=admin.compactLandingGeometry.obstacles.find(r=>r.key==='contacts'),qr={x:admin.landingQrPosition.x-admin.closeQrHit,
-    y:admin.landingQrPosition.y-admin.closeQrHit,width:admin.closeQrSize+2*admin.closeQrHit,height:admin.closeQrSize+2*admin.closeQrHit};
-  assert.deepEqual(JSON.parse(JSON.stringify(relative(admin,admin.supportRect))),JSON.parse(JSON.stringify(relative(user,user.supportRect))));
-  assert.deepEqual({...admin.landingQrPosition},{...user.landingQrPosition});
-  assert.ok(!overlaps(qr,contact,2));
+  const user=fixture(d,'estandar','USER',hand),admin=fixture(d,'estandar','ADMIN',hand);
+  const contact=admin.compactLandingGeometry.obstacles.find(r=>r.key==='contacts');
+  for(const f of [user,admin]){
+   const button=f.render(),host=f.host().props,hit=button.props.hitSlop,slop=typeof hit==='number'?{top:hit,bottom:hit,left:hit,right:hit}:hit;
+   const qr={x:host.style.left+button.props.style.left-slop.left,y:host.style.top+button.props.style.top-slop.top,
+    width:button.props.style.width+slop.left+slop.right,height:button.props.style.height+slop.top+slop.bottom};
+   const target=f===admin?contact:f.compactLandingGeometry.obstacles.find(r=>r.key==='contacts');
+   if(target)assert.ok(!overlaps(qr,target,2),JSON.stringify({hand,profile:f.ctx.adminAccess.allowed?'ADMIN':'USER',qr,target}));
+  }
  }
 });
 test('the unique original QR keeps its appearance and exact action; overlays still hide it',()=>{
