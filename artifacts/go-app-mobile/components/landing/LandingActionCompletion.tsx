@@ -6,7 +6,9 @@ import {PanResponder, KeyboardAvoidingView, PixelRatio, Platform, ScrollView, Sw
 import type {useActionCompletion} from "@/hooks/useActionCompletion";
 import type {CompletionEntry} from "@/lib/goActionCompletion";
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
+import {GoPressable} from "@/components/ui/GoPressable";
 import {completionKey} from "@/lib/goActionCompletion";
+import type {PreventiveCalendarProposal} from "@/lib/goPreventiveActions";
 import {GO_DONE_ACTION_GREEN,GO_FOLLOW_UP_UNSELECTED_FINISH,GO_PENDING_ACTION_YELLOW,GO_PENDING_ACTION_TEXT_SHADOW} from "@/constants/colors";
 type Model=ReturnType<typeof useActionCompletion>;
 export type CompletionFrame={x:number;y:number;width:number;height:number};
@@ -43,15 +45,18 @@ export function completionDecisionLayout(width:number,fontScale=1){
  return {columns,gap,side:Math.max(44,(width-gap*2)/columns),height:Math.max(48,Math.round(48*Math.min(1.5,Math.max(1,fontScale))))};
 }
 /** This is a separate absolute information layer. It never participates in orbital/card layout. */
-export function LandingActionCompletion({model,frame,onPropose,onPendingList,lang="es",availableWidth,anchorAbove=false,onCompactHeight,visible}:{
+export function LandingActionCompletion({model,frame,onPropose,onPendingList,onAskAi,lang="es",availableWidth,anchorAbove=false,onCompactHeight,visible}:{
  visible?:boolean;
- model:Model;frame:CompletionFrame;onPropose:(e:CompletionEntry)=>boolean|void;onPendingList:()=>void;lang?:string;availableWidth?:number;anchorAbove?:boolean;onCompactHeight?:(height:number)=>void;
+ model:Model;frame:CompletionFrame;onPropose:(e:CompletionEntry)=>boolean|void;onPendingList:()=>void;onAskAi?:(proposal:PreventiveCalendarProposal)=>void;lang?:string;availableWidth?:number;anchorAbove?:boolean;onCompactHeight?:(height:number)=>void;
 }){
  const insets=useSafeAreaInsets();
  const [tab,setTab]=useState<"unresolved"|"pending">("unresolved"),[settings,setSettings]=useState(false),[expanded,setExpanded]=useState(false);
  const proposalAfterDismiss=useRef<CompletionEntry|null>(null);
  const [inlineContentHeight,setInlineContentHeight]=useState(0);
  const [hours,setHours]=useState("24"),[actionHours,setActionHours]=useState("24"),[duration,setDuration]=useState("60");
+ const [preventiveError,setPreventiveError]=useState("");
+ const preventive=model.preventiveProposals??[];
+ const unassessed=model.preventiveUnassessed??[];
  const en=lang==="en",label=(es:string,english:string)=>en?english:es;
  const rows=tab==="pending"?model.pending:model.unresolved;
  const index=Math.max(0,rows.findIndex(e=>e.id===model.selected)),entry=rows[index];
@@ -75,7 +80,7 @@ export function LandingActionCompletion({model,frame,onPropose,onPendingList,lan
  if(model.scope && model.error && !document)return <View pointerEvents="box-none" onLayout={event=>{if(anchorAbove)onCompactHeight?.(event.nativeEvent.layout.height);}} style={{position:"absolute",left:frame.x,...position,width:frame.width,zIndex:90}}>
   <Text accessibilityLiveRegion="polite" style={{color:"#facc15",fontSize:12}}>{label("No se pudieron leer las confirmaciones. No se ha modificado ningún dato.","Confirmations could not be read. No data has been changed.")}</Text>
  </View>;
- if(!document || !model.scope || !model.unresolved.length && !model.pending.length && !model.savingCount && !model.failedDecisions?.length)return null;
+ if(!document || !model.scope || !model.unresolved.length && !model.pending.length && !model.savingCount && !model.failedDecisions?.length && !preventive.length && !unassessed.length)return null;
  const fontScale=Math.max(1,PixelRatio?.getFontScale?.() ?? 1);
  const modalPadding=Math.max(18,insets.left,insets.right);
  const modalWidth=(availableWidth ?? frame.width)+insets.left+insets.right-modalPadding*2;
@@ -93,6 +98,37 @@ export function LandingActionCompletion({model,frame,onPropose,onPendingList,lan
     <TouchableOpacity accessibilityLabel={label("Acción siguiente","Next action")} disabled={index>=rows.length-1} onPress={()=>model.setSelected(rows[index+1].id)} style={{minHeight:44,width:22,alignItems:"center",justifyContent:"center",opacity:index>=rows.length-1?0.3:1}}><Text style={text}>›</Text></TouchableOpacity>
    </View>
   </View>
+  {!!preventive.length&&<View testID="preventive-proposal-list" style={{gap:7,padding:8,borderRadius:12,borderWidth:1,borderColor:"rgba(250,204,21,0.55)",backgroundColor:"rgba(120,83,10,0.16)"}}>
+   <Text style={{...text,color:"#fde68a",fontSize:12}}>{label("AVISO PREVENTIVO · ","PREVENTIVE ALERT · ")}{preventive.length}</Text>
+   {preventive.map(proposal=><View key={proposal.id} testID="preventive-proposal" style={{gap:5,paddingVertical:5,borderTopWidth:1,borderColor:"rgba(250,204,21,0.2)"}}>
+    <Text style={{...text,fontSize:13}}>{proposal.affectedEntry.notes||proposal.affectedEntry.intentLabel||label("Actividad","Activity")}</Text>
+    <Text style={{color:"#e5e7eb",fontSize:12,lineHeight:17}}>{proposal.reason} {label("Dato exacto de Agenda GO, revisado ahora.","Exact GO Calendar fact, checked now.")}</Text>
+    <Text style={{color:"#cbd5e1",fontSize:11,lineHeight:16}}>{proposal.consequence} {label("El desplazamiento no se estima sin ruta y modo autorizados.","Travel is not estimated without an authorized route and mode.")}</Text>
+    <Text style={{color:"#cbd5e1",fontSize:11,lineHeight:16}}>{label("Alternativa: revisar el horario habitual; no se cambia nada hasta confirmar.","Alternative: review the existing schedule; nothing changes until confirmed.")}</Text>
+    <Text style={{color:"#94a3b8",fontSize:10}}>{label("Fuente: Agenda GO · válido hasta que empiece la actividad · se recalcula al cambiar el horario.","Source: GO Calendar · valid until the activity starts · recalculated when the schedule changes.")}</Text>
+    <View style={{flexDirection:"row",flexWrap:"wrap",gap:6}}>
+     <GoPressable testID="preventive-review-change" accessibilityRole="button" accessibilityLabel={label("Revisar cambio de horario","Review schedule change")}
+      style={{...button,minHeight:44,borderRadius:9,borderWidth:1,borderColor:"#f59e0b",backgroundColor:"rgba(245,158,11,0.18)"}}
+      onPress={()=>{if(expanded&&Platform.OS==="ios"){proposalAfterDismiss.current=proposal.affectedEntry;setExpanded(false);}
+       else if(onPropose(proposal.affectedEntry)!==false)setExpanded(false);}}>
+      <Text style={{...text,color:"#fde68a"}}>{label("Revisar cambio","Review change")}</Text>
+     </GoPressable>
+     {onAskAi&&<GoPressable testID="preventive-ask-ai" accessibilityRole="button" accessibilityLabel={label("Pedir alternativa a GO IA","Ask GO AI for an alternative")}
+      style={{...button,minHeight:44,borderRadius:9,borderWidth:1,borderColor:"#60a5fa"}} onPress={()=>onAskAi(proposal)}>
+      <Text style={text}>{label("Pedir alternativa","Ask for an alternative")}</Text>
+     </GoPressable>}
+     <GoPressable testID="preventive-reject" accessibilityRole="button" accessibilityLabel={label("No volver a sugerir este conflicto","Do not suggest this conflict again")}
+      style={{...button,minHeight:44,borderRadius:9,borderWidth:1,borderColor:"#64748b"}}
+      onPress={()=>model.rejectPreventiveProposal(proposal.id)} onActionError={error=>setPreventiveError(error instanceof Error?error.message:label("No se guardó la decisión. Reintenta.","The decision was not saved. Retry."))}>
+      <Text style={text}>{label("No sugerir","Dismiss")}</Text>
+     </GoPressable>
+    </View>
+   </View>)}
+   {!!preventiveError&&<Text accessibilityLiveRegion="polite" style={{color:"#facc15",fontSize:12}}>{preventiveError}</Text>}
+  </View>}
+  {!!unassessed.length&&<Text testID="preventive-unassessed" accessibilityLiveRegion="polite" style={{color:"#fde68a",fontSize:11,lineHeight:16}}>
+   {label("Sin comprobar ","Not checked ")}{unassessed.length}{label(" actividad(es): falta duración u hora final guardada. No se estiman."," activity/activities: stored duration or end time is missing. No estimate was made.")}
+  </Text>}
   {entry?<><View key={entry.id} testID="completion-action-details" style={{gap:4,flexShrink:0}}>
     <Text testID="completion-action-identity" style={{...text,fontSize:13,lineHeight:18}}>{entry.notes || entry.intentLabel || label("Acción","Action")}{entry.contactName?" · "+entry.contactName:""}</Text>
     <Text style={{color:"#cbd5e1",fontSize:12,lineHeight:17}}>{entry.dateISO} · {entry.time}{entry.professionalName?" · "+entry.professionalName:""}</Text>
@@ -153,7 +189,7 @@ export function LandingActionCompletion({model,frame,onPropose,onPendingList,lan
  return <>
   <View testID="landing-action-completion" pointerEvents="box-none" onLayout={event=>{if(anchorAbove)onCompactHeight?.(event.nativeEvent.layout.height);}} style={{position:"absolute",left:frame.x,...position,width:frame.width,...(anchorAbove?{minHeight:44}:{height:Math.max(0,frame.height),justifyContent:"flex-end"}),zIndex:90}}>
    {compact?<TouchableOpacity accessibilityRole="button" style={{...button,minHeight:44,backgroundColor:"#141b29",borderColor:"#fb923c",borderWidth:1,borderRadius:12}}
-     onPress={()=>setExpanded(true)}><Text style={text}>{label("Confirma tus acciones","Confirm your actions")} · {model.unresolved.length+model.pending.length}</Text></TouchableOpacity>
+     onPress={()=>setExpanded(true)}><Text style={text}>{label("Centro de acciones","Action center")} · {model.unresolved.length+model.pending.length+preventive.length}</Text></TouchableOpacity>
     :<ScrollView testID="completion-inline-card" bounces={false} nestedScrollEnabled scrollEnabled={inlineContentHeight>frame.height+0.5} showsVerticalScrollIndicator={inlineContentHeight>frame.height+0.5} onContentSizeChange={(_width,height)=>setInlineContentHeight(old=>old===height?old:height)} style={{...card,maxHeight:frame.height,flexGrow:0}} contentContainerStyle={{padding:8}}>{controls()}</ScrollView>}
   </View>
   <Modal transparent visible={expanded} animationType="fade" onRequestClose={()=>setExpanded(false)} onDismiss={()=>{

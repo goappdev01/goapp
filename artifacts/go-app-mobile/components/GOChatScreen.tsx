@@ -12,7 +12,7 @@ import {CentralAssistant,type CentralDemoBookingContext,type CentralDeviceAction
 // Preserve the previous assistant for future reactivation; V1 exposes reservations and existing personal actions.
 export const GO_BOOKING_ASSISTANT_V1 = true;
 type ScopedDeviceActions = CentralDeviceActions & { reset?: () => void };
-export function GOChatScreen({spaceIncidentId,spaceWorkspace,boardId,onOpenBoard,demoBookings,deviceActions,organizerActions,onOpenCatalogueGeneration,...props}: BookingAssistantProps & {spaceIncidentId?:string|null;spaceWorkspace?:boolean;boardId?:string|null;onOpenBoard?:(id:string)=>void;demoBookings?:CentralDemoBookingContext;deviceActions?:ScopedDeviceActions;organizerActions?:ScopedDeviceActions;onOpenCatalogueGeneration?:()=>void}) {
+export function GOChatScreen({spaceIncidentId,spaceWorkspace,boardId,onOpenBoard,demoBookings,deviceActions,organizerActions,onOpenCatalogueGeneration,preventiveDraftRequest,...props}: BookingAssistantProps & {spaceIncidentId?:string|null;spaceWorkspace?:boolean;boardId?:string|null;onOpenBoard?:(id:string)=>void;demoBookings?:CentralDemoBookingContext;deviceActions?:ScopedDeviceActions;organizerActions?:ScopedDeviceActions;onOpenCatalogueGeneration?:()=>void;preventiveDraftRequest?:number}) {
   const admin=useAdminAccess();
   const authorized = admin.allowed && !!admin.userId && !admin.checking && !admin.unavailable && !props.consultation;
   useEffect(() => {
@@ -37,7 +37,7 @@ export function GOChatScreen({spaceIncidentId,spaceWorkspace,boardId,onOpenBoard
     };
   }, [organizerActions, deviceActions]);
   if(authorized&&admin.userId)
-    return <CentralAssistant key={admin.userId} {...props} userId={admin.userId} spaceIncidentId={spaceIncidentId} spaceWorkspace={spaceWorkspace} boardId={boardId} onOpenBoard={onOpenBoard} demoBookings={demoBookings} deviceActions={localActions} onOpenCatalogueGeneration={onOpenCatalogueGeneration}/>;
+    return <CentralAssistant key={admin.userId} {...props} userId={admin.userId} spaceIncidentId={spaceIncidentId} spaceWorkspace={spaceWorkspace} boardId={boardId} onOpenBoard={onOpenBoard} demoBookings={demoBookings} deviceActions={localActions} onOpenCatalogueGeneration={onOpenCatalogueGeneration} preventiveDraftRequest={preventiveDraftRequest}/>;
   return GO_BOOKING_ASSISTANT_V1 ? (
     <BookingAssistantScreen {...props} />
   ) : (
