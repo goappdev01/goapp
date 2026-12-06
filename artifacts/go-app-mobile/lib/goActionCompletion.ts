@@ -14,6 +14,8 @@ export type CompletionRecord = {
 };
 export type CompletionDocument = {
   version: 1; scope: CompletionScope; preferences: CompletionPreferences; records: Record<string, CompletionRecord>;
+  /** Scoped review decisions for derived preventive proposals; no new calendar or server schema. */
+  preventiveReviews?: Record<string, { decision: "rejected"; at: number }>;
 };
 export const COMPLETION_DEFAULTS: CompletionPreferences = { defaultDurationMinutes: 60, reminderMinutes: 1440, pendingAlerts: true };
 export const COMPLETION_GRACE_MS = 30 * 60000;

@@ -12,6 +12,8 @@ import { awaitingCompletion,pendingCompletion,completionDecision,completionDisca
 import { refreshActiveNativeTaskReminders,refreshNativeTaskReminders,registerActionCompletionRuntime,
  subscribeNativeReminderReports,getNativeReminderReports } from "@/lib/goTaskReminderRuntime";
 import { completionNotificationPolicy } from "@/lib/goActionCompletionNotifications";
+import { detectCalendarOverlapProposals, recordPreventiveRejection, visiblePreventiveProposals,
+ findUnassessedCalendarActivities,prunePreventiveRejections,type PreventiveDecisionDocument } from "@/lib/goPreventiveActions";
 
 type CompletionWrite = {
  id:string; scope:CompletionScope; entry:CompletionEntry; status:"done"|"pending"; explicit?:boolean; currentEntry?:()=>CompletionEntry|undefined;
@@ -66,6 +68,29 @@ export function useActionCompletion(entries:GoEntry[]) {
    }
    return [...byKey.values()];
  },[entries,state.scope?.userId,state.scope?.context,repo,demo.demo,revision]);
+ const preventiveCandidatesRef=useRef(candidates);preventiveCandidatesRef.current=candidates;
+ const preventiveDocumentRef=useRef(state.doc);preventiveDocumentRef.current=state.doc;
+ const preventiveProposals=useMemo(()=>{
+   const scope=state.scope;if(!scope||!state.doc)return[];
+   return visiblePreventiveProposals(detectCalendarOverlapProposals(candidates,scope,now,state.doc),state.doc as PreventiveDecisionDocument);
+ },[candidates,state.scope?.userId,state.scope?.context,state.doc,now]);
+ const preventiveUnassessed=useMemo(()=>state.scope?findUnassessedCalendarActivities(candidates,state.scope,now,state.doc??undefined):[],
+  [candidates,state.scope?.userId,state.scope?.context,now,state.doc]);
+ useEffect(()=>{
+   const scope=state.scope,doc=state.doc as PreventiveDecisionDocument|null;
+   if(!scope||!doc?.preventiveReviews)return;
+   const pruned=prunePreventiveRejections(doc,Date.now());if(pruned===doc)return;
+   void updateCompletionDocument(scope,()=>state.active(scope),current=>prunePreventiveRejections(current as PreventiveDecisionDocument,Date.now())).catch(()=>{});
+ },[state.scope?.userId,state.scope?.context,state.doc]);
+ const rejectPreventiveProposal=async(id:string)=>{
+   const scope=state.scope;if(!scope||!state.active(scope))throw new Error("La cuenta o el calendario han cambiado.");
+   const current=(document=preventiveDocumentRef.current)=>detectCalendarOverlapProposals(preventiveCandidatesRef.current,scope,Date.now(),document??undefined).some(proposal=>proposal.id===id);
+   if(!current())throw new Error("El conflicto cambió o caducó. Revisa de nuevo la agenda.");
+   await updateCompletionDocument(scope,()=>state.active(scope),doc=>{
+     if(!current(doc))throw new Error("El conflicto cambió o caducó. No se ha guardado la decisión.");
+     return recordPreventiveRejection(doc as PreventiveDecisionDocument,id,Date.now());
+   });
+ };
  useEffect(()=>{
    const s=state.scope;if(!s)return;
    setCompletionSource(s,candidates);
@@ -147,5 +172,6 @@ export function useActionCompletion(entries:GoEntry[]) {
    const job=state.scope?writes.current.get(writeKey(state.scope,e)):undefined;
    return job?.phase==="saving"?job.status:state.doc?completionDecision(e,state.doc)?.status:undefined;
  },[state.doc,scopeKey,writeRevision]);
- return {...state,now,candidates,unresolved,pending,selected,setSelected,decide,discard,retire,isRetired,trashEntries,isDiscarded,configure,status,alarmStatus,busy,feedback,isSaving,savingCount,failedDecisions,retryDecision};
+ return {...state,now,candidates,unresolved,pending,selected,setSelected,decide,discard,retire,isRetired,trashEntries,isDiscarded,configure,status,alarmStatus,busy,feedback,isSaving,savingCount,failedDecisions,retryDecision,
+  preventiveProposals,preventiveUnassessed,rejectPreventiveProposal};
 }

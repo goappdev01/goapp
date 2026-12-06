@@ -6,7 +6,7 @@ import {CentralVoiceSettings} from "./CentralVoiceSettings";
 import type { LocalCommunicationReply } from "@/lib/centralCommunicationActions";
 import {centralAssistantApi} from "@/lib/centralAssistant";
 import {onSessionChanged} from "@/lib/sessionEvents";
-import {takeCentralConsultationDraft,type CentralConsultationPrefill} from "@/lib/centralConsultationDraft";
+import {takeCentralConsultationDraft,takeCentralPreventiveDraft,type CentralConsultationPrefill} from "@/lib/centralConsultationDraft";
 import {useLanguage} from "@/contexts/LanguageContext";
 import {createDeviceSpeechRecognition,getDeviceSpeechRecognitionSupport} from "@/lib/deviceSpeechRecognition";
 import {createCentralVoiceDialogue,type VoiceDialogueState} from "@/lib/centralVoiceDialogue";
@@ -33,18 +33,26 @@ export type CentralDeviceActions = { key: string; run: (text: string, signal?:Ab
 export type PersonalGoActions = { key: string; title: string; introduction: string; run: (text: string) => Promise<string> };
 
 /** Reuses the existing chat/composer/voice lifecycle in read-only consultation mode. */
-export function CentralAssistant({userId,spaceIncidentId,spaceWorkspace,boardId,onOpenBoard,demoBookings,personal,deviceActions,onOpenCatalogueGeneration,...props}:BookingAssistantProps&{userId:string;spaceIncidentId?:string|null;spaceWorkspace?:boolean;boardId?:string|null;onOpenBoard?:(id:string)=>void;demoBookings?:CentralDemoBookingContext;personal?:PersonalGoActions;deviceActions?:CentralDeviceActions;onOpenCatalogueGeneration?:()=>void}){
+export function CentralAssistant({userId,spaceIncidentId,spaceWorkspace,boardId,onOpenBoard,demoBookings,personal,deviceActions,onOpenCatalogueGeneration,preventiveDraftRequest,...props}:BookingAssistantProps&{userId:string;spaceIncidentId?:string|null;spaceWorkspace?:boolean;boardId?:string|null;onOpenBoard?:(id:string)=>void;demoBookings?:CentralDemoBookingContext;personal?:PersonalGoActions;deviceActions?:CentralDeviceActions;onOpenCatalogueGeneration?:()=>void;preventiveDraftRequest?:number}){
   const {locale}=useLanguage();
   const [cancelRequest,setCancelRequest]=useState(0);
   const [composerPrefill,setComposerPrefill]=useState<CentralConsultationPrefill>();
   const composerScope=useRef<string|null>(null);
   useEffect(()=>{
-    if(!props.visible||personal||boardId||(!spaceWorkspace&&!spaceIncidentId)){composerScope.current=null;setComposerPrefill(undefined);return;}
+    if(!props.visible||personal||boardId){composerScope.current=null;setComposerPrefill(undefined);return;}
+    if(preventiveDraftRequest!==undefined){
+      const scope=JSON.stringify([userId,"preventive",preventiveDraftRequest]);
+      if(composerScope.current!==scope){composerScope.current=scope;setComposerPrefill(undefined);}
+      const draft=takeCentralPreventiveDraft(userId);
+      if(draft)setComposerPrefill(draft);
+      return;
+    }
+    if(!spaceWorkspace&&!spaceIncidentId){composerScope.current=null;setComposerPrefill(undefined);return;}
     const scope=JSON.stringify([userId,spaceIncidentId??null,!!spaceWorkspace]);
     if(composerScope.current!==scope){composerScope.current=scope;setComposerPrefill(undefined);}
     const draft=takeCentralConsultationDraft(userId,{spaceWorkspace,spaceIncidentId});
     if(draft)setComposerPrefill(draft);
-  },[userId,props.visible,spaceWorkspace,spaceIncidentId,boardId,personal?.key]);
+  },[userId,props.visible,spaceWorkspace,spaceIncidentId,boardId,personal?.key,preventiveDraftRequest]);
   const [,render]=useReducer(n=>n+1,0),[cloudError,setCloudError]=useState("");
   const model=useMemo(()=>centralConversationFor(userId,locale),[userId,locale]);
   useEffect(()=>{

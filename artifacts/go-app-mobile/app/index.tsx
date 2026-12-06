@@ -46,6 +46,8 @@ import { LocalTransportPanel } from "@/components/LocalTransportPanel";
 import type { LocalTransportKind } from "@/data/localTransport";
 import { checkCurrentMessagePermission, readCurrentMessagePlace, readDeviceLocation, offerLocationSettings } from "@/lib/deviceLocation";
 import { completionKey, ownedCompletionEntry, completionEligible, completionHideEligible, completionSchedule, mergeCompletionEntries, type CompletionEntry } from "@/lib/goActionCompletion";
+import { buildPreventiveAiPrompt, type PreventiveCalendarProposal } from "@/lib/goPreventiveActions";
+import { stageCentralPreventiveDraft } from "@/lib/centralConsultationDraft";
 import { bindAttachedNoteReminder, effectiveNoteReminderEntry, goNoteReminderMinutes, hasAttachedNoteReminder, isGoNoteReminderTarget, noteReminderLabel, type NoteReminderDraft } from "@/lib/goNoteTools";
 import { saveGoNoteReminder, changeGoNoteReminder, confirmAttachedGoNoteReminder } from "@/lib/goNoteReminder";
 import { GoMinuteInput } from "@/components/ui/GoMinuteInput";
@@ -2937,6 +2939,7 @@ function HomeScreenContent() {
   const [modeOpen, setModeOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [goChatOpen, setGoChatOpen] = useState(false);
+  const [preventiveDraftRequest, setPreventiveDraftRequest] = useState<number | undefined>(undefined);
   const pendingCatalogueGeneration = useRef<{ owner: string; business: string } | null>(null);
   const finishCatalogueGeneration = () => {
     const target = pendingCatalogueGeneration.current;
@@ -14499,12 +14502,27 @@ function HomeScreenContent() {
       return true;
     } catch (error) { showBookingChangeError(error as Error); return false; }
   };
+  const askPreventiveAi = (proposal: PreventiveCalendarProposal) => {
+    const userId=completionIdentity.scope?.userId;
+    if(!completionIdentity.ready||!userId||!adminAccess.allowed||adminAccess.userId!==userId||adminAccess.checking||adminAccess.unavailable){
+      showToast(lang==="en"?"GO IA is unavailable for this account.":"GO IA no está disponible para esta cuenta.","warning");return;
+    }
+    try{
+      // One-shot, in-memory, account-scoped and expired after five minutes. It
+      // only pre-fills the existing central assistant; sending still requires
+      // its explicit consent and central budget checks.
+      const request=stageCentralPreventiveDraft(userId,buildPreventiveAiPrompt(proposal));
+      setPreventiveDraftRequest(request);setGoChatListenRequest(undefined);setSpaceAiIncidentId(null);spaceAiHomeOriginRef.current=false;
+      setLandingActionsOpen(false);setGoChatOpen(true);
+    }catch(error){showToast(error instanceof Error?error.message:"No se pudo preparar la consulta.","error");}
+  };
   const renderLandingActionCompletion = (frame: CompletionFrame) =>
     !anyOverlayOpen && !rutasMode && !goAuthOpen && authBootstrapComplete && <LandingActionCompletion
         model={actionCompletion} lang={lang} availableWidth={screen.width-insets.left-insets.right}
         frame={frame} visible={landingActionsOpen}
         onPendingList={()=>{setLandingActionsOpen(false);setListFilter("pendiente");setListOpen(true);}}
-        onPropose={openCompletionChange}/>;
+        onPropose={openCompletionChange}
+        onAskAi={adminAccess.allowed&&!!completionIdentity.scope?.userId&&adminAccess.userId===completionIdentity.scope.userId&&!adminAccess.checking&&!adminAccess.unavailable?askPreventiveAi:undefined}/>;
 
   const openAdminBusinessModule = async (key: string): Promise<boolean> => {
     const review = ADMIN_MODULE_REVIEW[key], userId = adminAccess.userId;
@@ -14645,6 +14663,7 @@ function HomeScreenContent() {
   }
 
   const goChatScreen = (<GOChatScreen
+        preventiveDraftRequest={preventiveDraftRequest}
         onOpenCatalogueGeneration={goView.isAdminView && adminAccess.isOwner && ownerDemo.loaded && ownerDemo.demo
           && !calOpen && !directLandingExit && !messagesOpen && !calculatorOpen && !remindOpen
           ? () => {

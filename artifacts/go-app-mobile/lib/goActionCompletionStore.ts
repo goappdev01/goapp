@@ -21,6 +21,10 @@ export async function readCompletionDocument(scope:CompletionScope):Promise<Comp
   const validDecision=(d:unknown)=>!!d && typeof d==="object" && ["done","pending"].includes((d as {status:string}).status)
     && typeof (d as {schedule:string}).schedule==="string" && Number.isFinite((d as {at:number}).at);
   if(doc.version!==1 || !sameCompletionScope(doc.scope,scope) || !doc.records || Array.isArray(doc.records)
+    || doc.preventiveReviews!==undefined && (!doc.preventiveReviews || typeof doc.preventiveReviews!=="object"
+      || Array.isArray(doc.preventiveReviews) || Object.keys(doc.preventiveReviews).length>200
+      || Object.entries(doc.preventiveReviews).some(([id,review])=>!id.startsWith("calendar-overlap:")
+        || id.length>8000 || !review || review.decision!=="rejected" || !Number.isFinite(review.at)))
     || !positiveMinutes(doc.preferences?.defaultDurationMinutes) || !positiveMinutes(doc.preferences?.reminderMinutes)
     || typeof doc.preferences.pendingAlerts!=="boolean"
     || Object.values(doc.records).some(r=>!r || !Array.isArray(r.history) || r.history.some(d=>!validDecision(d))
