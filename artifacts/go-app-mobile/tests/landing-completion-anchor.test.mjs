@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {createRequire} from 'node:module';
-const require=createRequire(import.meta.url),{React,createRoot,document,evaluate,rn}=require('./helpers/react-lifecycle.cjs'),ts=require('typescript');
+const require=createRequire(import.meta.url),{React,createRoot,document,evaluate,rn}=require('./helpers/react-lifecycle.cjs'),{load}=require('./helpers/landing-qr-fixture.cjs'),ts=require('typescript');
 const policy=evaluate('components/landing/landingPanels.ts');
+const responsiveLayout=load('components/landing/landingResponsiveLayout.ts');
 const source=fs.readFileSync('app/index.tsx','utf8'),ast=ts.createSourceFile('home.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
 function find(n,p){if(p(n))return n;let result;ts.forEachChild(n,c=>{if(!result)result=find(c,p)});return result;}
 const command=find(ast,n=>ts.isJsxSelfClosingElement(n)&&n.tagName.getText(ast)==='LandingPanelCommands');
@@ -15,7 +16,7 @@ const close=find(ast,n=>ts.isIfStatement(n)&&n.expression.getText(ast)==='!nextA
 async function mountSelectors(){
  const buttons=new Map();let state,clean;
  const native={...rn,TouchableOpacity:p=>{buttons.set(p.testID,p);return React.createElement('button',{},p.children)}};
- const ui=evaluate('components/landing/LandingPanelCommands.tsx',{'react-native':native,'./landingPanels':policy});
+ const ui=evaluate('components/landing/LandingPanelCommands.tsx',{'react-native':native,'./landingPanels':policy,'./landingResponsiveLayout':responsiveLayout});
  const ctx={exports:{},React,useState:React.useState,LandingPanelCommands:ui.LandingPanelCommands,lang:'es',
   actionCompletion:{unresolved:[{id:'a'},{id:'b'}],pending:[]},landingHasActionSelector:true,
   nextGroups:{visit:[{g:{id:'v'}}],task:[{g:{id:'t'}}]},allPendientes:[{kind:'cambio',g:{id:'c'}}],
@@ -79,7 +80,7 @@ test('only one action panel renderer remains, with no old bar or extra height re
  assert.doesNotMatch(source,/landingCompletionHeight|landingCompletionAnchored|confirmationHeight: landingHasCompletion/);
 });
 
-const orbital=evaluate('components/landing/landingLowerArc.ts'),responsive=evaluate('components/landing/landingResponsiveLayout.ts');
+const orbital=evaluate('components/landing/landingLowerArc.ts',{'./landingResponsiveLayout':responsiveLayout,'./landingEspaciosPlacement':load('components/landing/landingEspaciosPlacement.ts')}),responsive=responsiveLayout;
 test('actual orbital footprints remain clear of selectors across profiles, sizes, hands and orientation',()=>{
  for(const profile of ['USER','ADMIN','BUSINESS'])for(const preset of ['compacto','estandar','grande'])for(const alignment of ['left','center','right'])
  for(const [width,height] of [[320,568],[390,822],[430,910],[844,368]]){
@@ -98,7 +99,10 @@ test('actual orbital footprints remain clear of selectors across profiles, sizes
   const space=policy.landingScrollPanelSpace({panel:panels.region,frame:{virtual:false},insets,titleBottom:insets.top,
    controls:[{x:18,y:insets.top+8,width:44,height:44}]});
   const floor=panels.region.y+panels.region.height;
-  if(floor>insets.top+60)assert.ok(floor-space.availableHeight>=insets.top+60,'header gear stays free');
+  if(floor>insets.top+60){
+   assert.equal(space.headerObstacles.length,1,'the top gear is tracked as a header obstruction');
+   assert.ok(space.bodyAvailableHeight<space.availableHeight,'scroll body starts below the gear hit area');
+  }
  }
 });
 
@@ -109,11 +113,30 @@ test('the narrow landscape decision row fits three accessible targets without ov
 
 test('relocated ACCIONES remains inside its native hit-testing parent and keeps its handler',async()=>{
  let hosts=[],pressed=0;const native={...rn,View:p=>{hosts.push(p);return React.createElement('div',{},p.children)},TouchableOpacity:p=>{hosts.push(p);return React.createElement('button',{},p.children)}};
- const ui=evaluate('components/landing/LandingPanelCommands.tsx',{'react-native':native,'./landingPanels':policy});
- const root=createRoot(document.createElement('div'));
+ const ui=evaluate('components/landing/LandingPanelCommands.tsx',{'react-native':native,'./landingPanels':policy,'./landingResponsiveLayout':responsiveLayout});
+ const container=document.createElement('div'),root=createRoot(container);
  try{await React.act(()=>root.render(React.createElement(ui.LandingPanelCommands,{frame:{x:18,y:400,width:354,height:46},actionsSlot:{x:25,y:460,width:100,height:44},commands:[{key:'changes',heading:'CAMBIOS',title:'PROPUESTOS',color:'#f97316',count:2,expanded:false,onPress(){}},{key:'actions',heading:'',title:'ACCIONES',color:'#f97316',count:3,expanded:false,onPress(){pressed++}}]})));
   const parent=hosts.find(p=>p.testID==='landing-panel-commands').style,button=hosts.find(p=>p.testID==='landing-command-actions');
   assert.ok(parent.top+parent.height>=504);assert.ok(parent.left<=25);assert.equal(button.style.height,44);await React.act(()=>button.onPress());assert.equal(pressed,1);
+ }finally{await React.act(()=>root.unmount())}
+});
+
+test('default selector layout places ACCIONES under CAMBIOS without an external floating slot',async()=>{
+ let hosts=[];const native={...rn,View:p=>{hosts.push(p);return React.createElement('div',{'data-testid':p.testID,'data-layout':JSON.stringify(p.style)},p.children)},TouchableOpacity:p=>React.createElement('button',{'data-testid':p.testID},p.children)};
+ const ui=evaluate('components/landing/LandingPanelCommands.tsx',{'react-native':native,'./landingPanels':policy,'./landingResponsiveLayout':responsiveLayout,'@/components/ui/GoPressable':{GoPressable:native.TouchableOpacity}});
+ const container=document.createElement('div'),root=createRoot(container);
+ try{
+  await React.act(()=>root.render(React.createElement(ui.LandingPanelCommands,{frame:{x:18,y:400,width:354,height:100},commands:[
+   {key:'changes',heading:'CAMBIOS',title:'PROPUESTOS',color:'#f97316',count:2,expanded:false,onPress(){}},
+   {key:'visit',heading:'PRÓXIMA',title:'VISITA',color:'#60a5fa',count:1,expanded:false,onPress(){}},
+   {key:'task',heading:'PRÓXIMA',title:'TAREA',color:'#a855f7',count:1,expanded:false,onPress(){}},
+   {key:'actions',heading:'',title:'ACCIONES',color:'#f97316',count:3,available:true,expanded:false,onPress(){}}
+  ]})));
+  const walk=node=>node?[node,...[...node.childNodes].flatMap(walk)]:[],byId=id=>walk(container).find(n=>n.attributes?.['data-testid']===id);
+  const actions=byId('landing-command-actions'),changes=byId('landing-command-changes');assert.ok(actions&&changes);
+  const actionBox=JSON.parse(actions.parentNode.attributes['data-layout']),changeBox=JSON.parse(changes.parentNode.attributes['data-layout']);
+  assert.equal(actionBox.left,0);assert.equal(actionBox.top,54);assert.equal(changeBox.left,0);assert.equal(changeBox.top,0);
+  assert.equal(actions.parentNode.parentNode.attributes['data-testid'],'landing-panel-commands');
  }finally{await React.act(()=>root.unmount())}
 });
 

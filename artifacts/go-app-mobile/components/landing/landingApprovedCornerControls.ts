@@ -1,11 +1,11 @@
 type Rect = { x: number; y: number; width: number; height: number };
 type Point = { x: number; y: number };
 /** Independent corner controls only; never reads or transforms the orbital group. */
-export function landingApprovedCornerControls({preset,qr,admin,qrSize,qrHit,physicalBottom,leftEdge}:{
-  preset:string;qr:Point;admin:Rect|null;qrSize:number;qrHit:number;physicalBottom:number;leftEdge?:number;
+export function landingApprovedCornerControls({preset,qr,admin,qrSize,qrHit,physicalBottom,leftEdge,preserveQrPosition=false}:{
+  preset:string;qr:Point;admin:Rect|null;qrSize:number;qrHit:number;physicalBottom:number;leftEdge?:number;preserveQrPosition?:boolean;
 }):{qr:Point;admin:Rect|null}{
   const touchBottom=qr.y+qrSize+qrHit;
-  const drop=preset==="grande"?Math.min(8,Math.max(0,physicalBottom-8-touchBottom)):0;
+  const drop=preset==="grande"&&!preserveQrPosition?Math.min(8,Math.max(0,physicalBottom-8-touchBottom)):0;
   const nextQr=drop?{...qr,y:qr.y+drop}:qr;
   if(!admin)return {qr:nextQr,admin:null};
   const axis=leftEdge===undefined?qr.x+qrSize/2:leftEdge+(qrSize+2*qrHit)/2;

@@ -42,6 +42,7 @@ import { useGoNoteVoice } from "@/hooks/useGoNoteVoice";
 import { useAssistantZoneScope } from "@/hooks/useAssistantZoneScope";
 import { useActionCompletion } from "@/hooks/useActionCompletion";
 import { LandingActionCompletion, type CompletionFrame } from "@/components/landing/LandingActionCompletion";
+import { LandingVisitAddressDisclosure } from "@/components/landing/LandingVisitAddressDisclosure";
 import { LocalTransportPanel } from "@/components/LocalTransportPanel";
 import type { LocalTransportKind } from "@/data/localTransport";
 import { checkCurrentMessagePermission, readCurrentMessagePlace, readDeviceLocation, offerLocationSettings } from "@/lib/deviceLocation";
@@ -191,13 +192,14 @@ import { anchorLandingHelp, placeLandingHelpQr, placeLandingQr } from "@/compone
 import { LandingContentViewport, LandingCardContents, LandingCompactBody } from "@/components/landing/LandingContentViewport";
 import { LandingVisitOutline, LandingEntryOutline, LANDING_VISIT_FRAME, LANDING_ENTRY_FRAME, LANDING_VISIT_VISUAL } from "@/components/landing/LandingVisitOutline";
 import { reservationCardPolicy, GO_ENTRY_COLORS as ENTRY_COLORS } from "@/data/reservationCardPolicy";
+import { canCancelLandingVisit } from "@/data/landingVisitPolicy";
 import { ListEntryHeader, ListadosTools } from "@/components/listados/ListadosControls";
 import { GoEntryDetailsSheet, GoEntryQuickActions, GoEntryMicroActions, GoListActionRow } from "@/components/GoEntryDetails";
 import { entryHeading, entryIdentity, entryIsReservation, entryRestaurantBookingSummary, entryMapsUrl, lateArrivalNotice, entryMessageContext, entryIsInternal, entryPhone, internalEntryCommand, openEntryMaps } from "@/data/goEntryPresentation";
 import { changeTask } from "@/lib/goTaskManagement";
 import { LandingPanelCommands } from "@/components/landing/LandingPanelCommands";
 import { compactLandingOrbit, landingOrbitSafeBounds, redistributeLandingLowerArc } from "@/components/landing/landingLowerArc";
-import { splitLandingAppointments, landingPaintedBell, landingBellPanelFrames, landingPanelFrames, landingActionPanelFrames, landingActionsBesideNote, landingScrollPanelSpace, placeLandingClose, landingCurrentEntry } from "@/components/landing/landingPanels";
+import { splitLandingAppointments, landingPaintedBell, landingBellPanelFrames, landingPanelFrames, landingActionPanelFrames, landingScrollPanelSpace, placeLandingClose, landingCurrentEntry } from "@/components/landing/landingPanels";
 import { fitLandingScale, landingPresetScale, landingDockBounds, landingContentFrame,
   landingContentWidth, landingActionGrid, landingContentBottom, clampLandingControlBottom, LANDING_SATELLITE_DEGREES, landingShoppingShortcut, landingFourthLevelSize, landingShoppingPreferred, fitLandingShoppingShortcut } from "@/components/landing/landingResponsiveLayout";
 import { LandingShoppingCart } from "@/components/landing/LandingShoppingCart";
@@ -9185,7 +9187,10 @@ function HomeScreenContent() {
     setRemindTitle("");setRemindText("");setRemindTime("");setRemindPreset(null);
     setRemindDateISO(formatISODate(getToday()));setRemindDateLabel(formatDayLabel(getToday()));setRemindOpen(true);
   };
-  const openLandingCalculator=async()=>{if(!await openNativeGoCalculator())setCalculatorOpen(true);};
+  const openLandingCalculator=async()=>{
+    if(!authBootstrapComplete||goAuthOpen||!adminAccess.userId||!adminAccess.allowed||adminAccess.checking||adminAccess.unavailable||!goView.isAdminView)return;
+    if(!await openNativeGoCalculator())setCalculatorOpen(true);
+  };
   const reminderSaveLock = useRef(false);
   const createReminder = async () => {
     if (reminderSaveLock.current) return;
@@ -13647,6 +13652,63 @@ function HomeScreenContent() {
           .then(() => setLandingDetailsId(null)).catch(error => Alert.alert("GO", error.message));
       } }]);
   };
+  const cancelLandingVisit = (entry: GoEntry): Promise<void> => new Promise(resolve => {
+    let finished = false;
+    const finish = () => { if (!finished) { finished = true; resolve(); } };
+    const run = async () => {
+      try {
+        if (!entryIsInternal(entry) && entry.customerBooking) {
+          const booking = customerBookings.entries.find(candidate => candidate.id === entry.id);
+          if (!booking) throw new Error(lang === "en" ? "The reservation could not be verified. Refresh the list and try again." : "No se pudo verificar la reserva. Actualiza la lista e inténtalo de nuevo.");
+          await customerBookings.mutate(booking, "cancel");
+          showToast(lang === "en" ? "Reservation cancelled" : "Reserva cancelada", "success");
+        } else if (!entryIsInternal(entry) && entry.businessBooking) {
+          const bookingId = String(entry.bookingId ?? entry.reservationId ?? "");
+          const context = bookingContextRef.current;
+          if (!entry.ownerUserId || context.view !== "BUSINESS" || context.businessId !== entry.businessId || !bookingId) {
+            throw new Error(lang === "en" ? "The company reservation could not be verified. Refresh and try again." : "No se pudo verificar la reserva de empresa. Actualiza e inténtalo de nuevo.");
+          }
+          if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(bookingId)) {
+            await negotiateRealBooking(bookingId, "cancel", { expectedRevision: entry.bookingChangeRevision ?? 0 }, entry.ownerUserId);
+          } else {
+            const repository = proposalRepository(entry, "business");
+            if (!repository || repository.businessId !== entry.businessId) throw new Error(lang === "en" ? "The company reservation repository is unavailable." : "El repositorio de reservas de empresa no está disponible.");
+            const exists = (await repository.getPersistedBookings(entry.ownerUserId)).some(booking => booking.id === bookingId);
+            if (!exists) throw new Error(lang === "en" ? "The reservation could not be verified. Refresh and try again." : "No se pudo verificar la reserva. Actualiza e inténtalo de nuevo.");
+            await repository.cancelBooking(bookingId);
+          }
+          const relatedIds = new Set([`go_booking_cli_${bookingId}`, `go_booking_prv_${bookingId}`, `go_booking_${bookingId}`]);
+          setGoLog(previous => {
+            const next = previous.map(item => relatedIds.has(item.id)
+              ? { ...item, deleted: true, estado: "rechazado" as const, bookingStatus: "cancelada" as const }
+              : item);
+            persistLog(next);
+            return next;
+          });
+          showToast(lang === "en" ? "Reservation cancelled" : "Reserva cancelada", "success");
+        } else if (!entryIsInternal(entry)) await softDeleteGo(entry.id);
+        else {
+          const owner = entry.ownerUserId;
+          if (!owner) { showToast(lang === "en" ? "The task owner cannot be verified." : "No se puede verificar el propietario de la tarea.", "error"); return; }
+          await changeTask({ owner, command: internalEntryCommand("delete"), entries: [entry] }, entry, undefined, true);
+          setLandingDetailsId(null);
+        }
+      } catch (error) {
+        if (entry.customerBooking || entry.businessBooking) showBookingChangeError(error as Error);
+        else Alert.alert("GO", (error as Error).message || (lang === "en" ? "The activity could not be cancelled." : "No se pudo cancelar la actividad."));
+      } finally { finish(); }
+    };
+    const title = lang === "en" ? "Cancel activity" : "Cancelar actividad";
+    const message = entry.customerBooking
+      ? lang === "en" ? "Cancel this reservation? No automatic refund is issued." : "¿Cancelar esta reserva? No se realizará una devolución automática."
+      : entry.businessBooking
+        ? lang === "en" ? "Cancel this company reservation? The booking service will confirm the change." : "¿Cancelar esta reserva de empresa? El motor de reservas confirmará el cambio."
+      : lang === "en" ? "Cancel or discard this activity?" : "¿Cancelar o descartar esta actividad?";
+    Alert.alert(title, message, [
+      { text: lang === "en" ? "Back" : "Volver", style: "cancel", onPress: finish },
+      { text: lang === "en" ? "Cancel" : "Cancelar", style: "destructive", onPress: () => { void run(); } },
+    ], { cancelable: true, onDismiss: finish });
+  });
   const canResolveEntry=(entry:GoEntry)=>canReadBoardTask(entry)&&!!actionCompletion.scope&&actionCompletion.active(actionCompletion.scope)&&ownedCompletionEntry(entry,actionCompletion.scope)&&completionHideEligible(entry);
   const resolveEntry=(entry:GoEntry,status:"done"|"pending"|"discard",current?:()=>GoEntry|undefined)=>{
     if(!canResolveEntry(entry) || status!=="discard"&&!completionEligible(entry))return;
@@ -14219,6 +14281,10 @@ function HomeScreenContent() {
     surface: { ...screen, ...landingSurfaceOrigin }, viewport: landingWindow, insets,
     calibration: 0,
   });
+  const landingQrReservation = { x: landingControlHand === "left"
+    ? compactLandingBounds.right - 8 - closeQrSize - 2 * closeQrHit : compactLandingBounds.left + 8,
+    y: compactLandingBounds.bottom - closeQrSize - 2 * closeQrHit,
+    width: closeQrSize + 2 * closeQrHit, height: closeQrSize + 2 * closeQrHit };
   const compactLandingGeometry = compactLandingOrbit({
     functional:true, directTools:true,
     goSize, orbitRadius, orbitSize: orbitBtnSize, orbitCount: INTENTS.length + 1, orbitVisible: true,
@@ -14230,9 +14296,7 @@ function HomeScreenContent() {
     // are laid out AFTER this footprint and must not push it upwards.
     obstacles: [...closeHeaderObstacles,
       ...(landingInlineHumanity ? [inlineHumanityRect] : []),
-      { x: landingControlHand === "left" ? compactLandingBounds.right - 8 - closeQrSize - 2 * closeQrHit : compactLandingBounds.left + 8,
-        y: compactLandingBounds.bottom - closeQrSize - 2 * closeQrHit,
-        width: closeQrSize + 2 * closeQrHit, height: closeQrSize + 2 * closeQrHit }],
+      landingQrReservation],
     preferredCenterX: landingAlignment === "center" && landingBaseFrame.virtual
       ? landingBaseFrame.left + landingBaseFrame.width / 2 < screen.width / 2
         ? (toLandingRootRect(landingPanels.commands).x + landingPanels.commands.width + 2 + screen.width - insets.right - 4) / 2
@@ -14247,13 +14311,13 @@ function HomeScreenContent() {
   // Selectors follow the actual rendered footprint; none of these values feed orbital placement.
   const landingSelectorFloor = landingBaseFrame.virtual ? undefined
     : (compactLandingActive ? compactLandingGeometry.frame.y - landingOffsetY : landingOrbitTop) - 8;
-  const landingActionsRootRect = compactLandingActive && !landingBaseFrame.virtual
-    ? landingActionsBesideNote([...compactLandingGeometry.obstacles,{...compactLandingGeometry.help,key:"help"}],compactLandingBounds,compactLandingGeometry.mirrored) : null;
-  const landingActionsSlot = landingActionsRootRect ? {...landingActionsRootRect,
-    x:landingActionsRootRect.x-(landingBaseFrame.virtual?landingBaseFrame.left:0),
-    y:landingActionsRootRect.y-landingOffsetY-(landingBaseFrame.virtual?landingBaseFrame.top:0)} : undefined;
+  // ACCIONES is now the second row directly below CAMBIOS PROPUESTOS.
+  // Keep the legacy references null so layout and close placement reserve no phantom control.
+  const landingActionsRootRect: HumanityRect | null = null;
+  const landingActionsSlot: HumanityRect | undefined = undefined;
+  const landingNeedsActionsRow = landingHasActionSelector && (landingHasNext || landingHasChanges);
   const landingProvisionalPanels = landingActionPanelFrames(landingPanels, landingSelectorFloor,
-    !landingActionsSlot && landingHasActionSelector && (landingHasNext || landingHasChanges));
+    landingNeedsActionsRow);
   const landingLowerOffsets = landingArrangement.offsets;
   const landingDisplayCloseRect = landingArrangement.closeRect;
   const landingAdminAuthorized = authBootstrapComplete && !goAuthOpen && !!adminAccess.userId
@@ -14321,8 +14385,7 @@ function HomeScreenContent() {
   // Actual exterior shortcuts may extend above the main ring on narrow devices.
   // Raise only the existing information rows enough to clear those painted controls.
   const landingFixedLayoutPanels = (() => {
-    const panels=landingActionPanelFrames(landingPanels,landingSelectorFloor,
-      !landingActionsSlot && landingHasActionSelector && (landingHasNext || landingHasChanges));
+    const panels=landingActionPanelFrames(landingPanels,landingSelectorFloor,landingNeedsActionsRow);
     const bell=compactLandingActive ? (compactLandingGeometry.obstacles.find(rect=>rect.key==='reminder') ?? compactLandingGeometry.obstacles.find(rect=>rect.key==='bell')) : null;
     if(!bell)return panels;
     return landingBellPanelFrames(panels,{bell,frame:landingFrame,screenHeight:screen.height,
@@ -14353,18 +14416,21 @@ function HomeScreenContent() {
   const sharedCornerKeys = new Set(visibleLandingSatelliteKeys(Object.keys(LANDING_SATELLITE_DEGREES), true));
   const sharedCornerObstacles = supportObstacles.filter((_, index) => index === 0
     || index > 8 && (index >= 9 + cornerSatelliteKeys.length || sharedCornerKeys.has(cornerSatelliteKeys[index - 9])));
-  const adminOnlyCornerObstacles = Object.entries(LANDING_SATELLITE_DEGREES)
-    .filter(([key]) => !sharedCornerKeys.has(key) && key !== "payment")
-    .map(([, degrees]) => { const size = Math.max(44, microSz), angle = degrees * Math.PI / 180;
-      return { x: landingCenter.x + Math.cos(angle) * microR - size / 2,
-        y: landingCenter.y + landingOffsetY + Math.sin(angle) * microR - size / 2,
-        width: size, height: size, circular: true };
-    });
+  const adminOnlyCornerObstacles = compactLandingGeometry.obstacles
+    .filter(rect => !!rect.key && LANDING_SATELLITE_DEGREES[rect.key] !== undefined
+      && !sharedCornerKeys.has(rect.key) && rect.key !== "payment")
+    .map(rect => ({ ...rect }));
   const allCornerHelpObstacles = [...sharedCornerObstacles, ...adminOnlyCornerObstacles];
   // The eight quiet orbit shells are decorative. Keep GO, common satellites, cards and navigation clear.
+  const actualCornerObstacles = [
+    ...compactLandingGeometry.obstacles,
+    ...compactLandingGeometry.fixedObstacles.filter(rect => rect !== landingQrReservation),
+    ...supportObstacles.filter(rect => !("circular" in rect && rect.circular)),
+  ];
   const landingCornerPair = placeLandingHelpQr({ width: screen.width, height: screen.height, insets, handedness,
     helpSize: Math.max(44, screen.width < 440 ? 48 : 60), qrSize: closeQrSize, qrHit: closeQrHit,
-    obstacles: [...sharedCornerObstacles,
+    obstacles: [...actualCornerObstacles,
+      ...adminOnlyCornerObstacles,
       { x: landingDisplayCloseRect.x - 8, y: landingDisplayCloseRect.y - 8,
         width: landingDisplayCloseRect.width + 16, height: landingDisplayCloseRect.height + 16 }],
   });
@@ -14376,15 +14442,16 @@ function HomeScreenContent() {
   const legacySupportRect = helpOverlapsAdminSatellite
     ? supportOrbitRect(screen.width, screen.height, insets, handedness, 44, allCornerHelpObstacles)
     : sharedHelpCandidate;
-  const supportRect = compactLandingActive ? compactLandingGeometry.anchored.help : landingContentGeometry
+  const supportRect = compactLandingActive ? (landingCornerPair && !helpOverlapsAdminSatellite ? landingCornerPair.help : compactLandingGeometry.anchored.help) : landingContentGeometry
     ? { ...landingContentGeometry.help, y: landingContentGeometry.help.y + landingArrangement.offsetY }
     : legacySupportRect;
   const toggleLandingHelp = () => setSupportMode(active => !active);
   const adminQrObstacles = [...supportObstacles.filter((_, index) => index === 0 || index > 8),
     { x: landingDisplayCloseRect.x - 8, y: landingDisplayCloseRect.y - 8,
       width: landingDisplayCloseRect.width + 16, height: landingDisplayCloseRect.height + 16 }];
-  const pairedLandingQr = isUserV1Surface && !helpOverlapsAdminSatellite && !!landingCornerPair?.qr;
-  const landingQrPosition = { x: landingControlHand === "left" ? compactLandingBounds.right - 8 - closeQrSize - closeQrHit : compactLandingBounds.left + 8 + closeQrHit,
+  const pairedLandingQr = !helpOverlapsAdminSatellite && !!landingCornerPair?.qr;
+  const landingQrPosition = pairedLandingQr ? landingCornerPair!.qr : {
+    x: landingControlHand === "left" ? compactLandingBounds.right - 8 - closeQrSize - closeQrHit : compactLandingBounds.left + 8 + closeQrHit,
     y: compactLandingBounds.bottom - closeQrSize - closeQrHit };
 
   const landingCornerAdminSlot = compactLandingActive && shoppingShortcutVisible ? placeLandingAdminCorner({
@@ -14403,7 +14470,8 @@ function HomeScreenContent() {
 
   const landingHumanityFixedRect=landingHumanityCorner({...landingSurfaceOrigin,width:screen.width,height:screen.height},landingWindow,insets);
   const landingFixedControlAnchors=landingApprovedCornerControls({preset:uiScale,qr:landingQrPosition,admin:landingAdminRect,
-    qrSize:closeQrSize,qrHit:closeQrHit,physicalBottom:landingWindow.height-landingSurfaceOrigin.y,leftEdge:compactLandingBounds.left+8});
+    qrSize:closeQrSize,qrHit:closeQrHit,physicalBottom:landingWindow.height-landingSurfaceOrigin.y,leftEdge:compactLandingBounds.left+8,
+    preserveQrPosition:pairedLandingQr});
   const [copyingLandingPosition,setCopyingLandingPosition]=useState(false);
   const landingPositionCopyLock=useRef(false);
   const copyLandingPositions=async()=>{
@@ -14444,8 +14512,7 @@ function HomeScreenContent() {
   });
 
   const landingDisplayPanels = (() => {
-    const panels=landingActionPanelFrames(landingPanels,landingSelectorFloor,
-      !landingActionsSlot && landingHasActionSelector && (landingHasNext || landingHasChanges));
+    const panels=landingActionPanelFrames(landingPanels,landingSelectorFloor,landingNeedsActionsRow);
     const bell=compactLandingActive ? landingPaintedBell(compactLandingGeometry.directTools,fourthLevel.visualSize,landingOrbitDrag.position) : null;
     if(!bell)return panels;
     return landingBellPanelFrames(panels,{bell,frame:landingFrame,screenHeight:screen.height,
@@ -14504,7 +14571,11 @@ function HomeScreenContent() {
         model={actionCompletion} lang={lang} availableWidth={screen.width-insets.left-insets.right}
         frame={frame} visible={landingActionsOpen}
         onPendingList={()=>{setLandingActionsOpen(false);setListFilter("pendiente");setListOpen(true);}}
+        onCreateReminder={openDirectReminder}
         onPropose={openCompletionChange}/>;
+  const openLandingActionCenter = async () => {
+    setNextAptMinimized(true); setCambiosOpen(false); setLandingActionsOpen(true);
+  };
 
   const openAdminBusinessModule = async (key: string): Promise<boolean> => {
     const review = ADMIN_MODULE_REVIEW[key], userId = adminAccess.userId;
@@ -15400,7 +15471,7 @@ function HomeScreenContent() {
           width:landingDisplayPanels.region.width,height});
       })()}
       {!anyOverlayOpen && !isActivelyCreating && !rutasMode && kbHeight === 0 && (
-        <LandingPanelCommands frame={landingDisplayPanels.commands} actionsSlot={landingActionsSlot} commands={[
+        <LandingPanelCommands frame={landingDisplayPanels.commands} commands={[
           { key: "visit", heading: t('next_fem'), title: t('word_visit').toUpperCase(),
             color: LANDING_VISIT_VISUAL.color, count: nextGroups.visit.length,
             expanded: !cambiosOpen && !nextAptMinimized && nextPanelKind === "visit",
@@ -16001,7 +16072,15 @@ function HomeScreenContent() {
                         );
                       })()}
                     </View>
-                    <View testID="landing-date-status" style={{flexShrink:0,alignItems:"flex-end"}}>{renderEntryQuickActions(g,true,true,undefined,undefined,true)}</View>
+                    <View testID="landing-date-status" style={{flexShrink:0,flexDirection:"row",alignItems:"center",gap:6}}>
+                      {canCancelLandingVisit(g) && <GoPressable testID="landing-visit-cancel" accessibilityRole="button"
+                        accessibilityLabel={lang === "en" ? "Cancel activity" : "Cancelar actividad"}
+                        onPress={() => cancelLandingVisit(g)}
+                        style={{minHeight:30,paddingHorizontal:8,borderRadius:8,borderWidth:1,borderColor:"rgba(255,255,255,0.22)",backgroundColor:"#D92D32",alignItems:"center",justifyContent:"center"}}>
+                        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={{color:"#fff",fontSize:10,fontWeight:"800"}}>{lang === "en" ? "CANCEL" : "CANCELAR"}</Text>
+                      </GoPressable>}
+                      {renderEntryQuickActions(g,true,true,undefined,undefined,true)}
+                    </View>
                   </View>
                   {!!restaurantBookingSummary && <Text testID="landing-restaurant-booking-summary" numberOfLines={1} ellipsizeMode="tail"
                     style={{ color: "#cfcfcf", fontSize: Math.round(12 * uiScaleFactor), fontWeight: "600" }}>{restaurantBookingSummary}</Text>}
@@ -16015,7 +16094,7 @@ function HomeScreenContent() {
                     </Text>
                   ) },
                   { key: "professional", content: !!entryIdentity(g.professionalName) && <Text style={{color:"#cfcfcf",fontSize:Math.round(11*uiScaleFactor)}}>{lang === "en" ? "Professional: " : "Profesional: "}{g.professionalName}</Text> },
-                  { key: "place", content: !!g.place && <Text style={{ color: "#9a9a9a", fontSize: Math.round(12 * uiScaleFactor), fontWeight: "500" }}>{g.place}</Text> },
+                  { key: "place", content: !!g.place && <LandingVisitAddressDisclosure address={g.place} userId={noteIdentity.scope?.userId} lang={lang} scale={uiScaleFactor} /> },
                   { key: "countdown", content: (() => {
                     if (!g.time) return null;
                     const mLeft = Math.round((dt.getTime() - receptionNowMs) / 60_000);
@@ -16045,7 +16124,7 @@ function HomeScreenContent() {
                     );
                   })() },
                 ]}
-                actions={renderEntryQuickActions(g, false, true)}
+                actions={null}
               />
 
               {/* Botones de acción — cuadrícula dinámica (2 o 3 cols)
@@ -19433,10 +19512,11 @@ function HomeScreenContent() {
                 label={lang === "en" ? "Flashlight" : "Linterna"}
                 onError={message => showToast(message, "info")} />;
             }
+            if (rect.key === "calculator" && !(landingAdminAuthorized && goView.isAdminView)) return null;
             const isReminder = rect.key === "reminder";
             return <LandingQuickTool {...shortcut} key={rect.key} kind={isReminder ? "reminder" : "calculator"}
               label={isReminder ? (lang === "en" ? "Reminder" : "Recordatorio") : (lang === "en" ? "Calculator" : "Calculadora")}
-              onPress={isReminder ? openDirectReminder : openLandingCalculator} />;
+              onPress={isReminder ? openLandingActionCenter : openLandingCalculator} />;
           })}
           {landingSocialRect && <LandingSpecialShortcut testID="landing-social-shortcut" label={t('orbit_social')} icon="share-2"
             touchSize={fourthLevel.touchSize} visualSize={fourthLevel.visualSize}
@@ -24983,7 +25063,7 @@ function HomeScreenContent() {
 
       {!anyOverlayOpen && !goAuthOpen && !empresaOpen && !adminDashOpen && !rutasMode && kbHeight === 0 && (
         <Reanimated.View testID="landing-support-orbit" style={[{position:"absolute",left:supportRect.x,top:supportRect.y,width:supportRect.width,height:supportRect.height,alignItems:"center",justifyContent:"center",zIndex:100,
-          paddingTop:!compactLandingActive&&!supportMode&&landingCornerPair?1:0}, compactLandingActive ? landingOrbitDrag.helpStyle : undefined]}>
+          paddingTop:!compactLandingActive&&!supportMode&&landingCornerPair?1:0}]}>
           {supportMode ? <GoCloseButton level="container" preserveTouchSize touchSize={supportRect.width} accessibilityLabel="Salir del modo ayuda" onPress={toggleLandingHelp}/> : (
             <LandingSpecialShortcut testID="landing-help-button" label="AYUDA" icon="message-circle"
               left={0} top={0} touchSize={supportRect.width} visualSize={fourthLevel.visualSize} onPress={toggleLandingHelp}/>

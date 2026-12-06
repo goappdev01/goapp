@@ -3,6 +3,7 @@ import { GoPageTurnFrame, useGoPageTurn } from "./GoPageTurn";
 import React,{useEffect,useState,useRef} from "react";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {PanResponder, KeyboardAvoidingView, PixelRatio, Platform, ScrollView, Switch, Text, TextInput, TouchableOpacity, View} from "react-native";
+import { GoPressable } from "@/components/ui/GoPressable";
 import type {useActionCompletion} from "@/hooks/useActionCompletion";
 import type {CompletionEntry} from "@/lib/goActionCompletion";
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
@@ -43,13 +44,15 @@ export function completionDecisionLayout(width:number,fontScale=1){
  return {columns,gap,side:Math.max(44,(width-gap*2)/columns),height:Math.max(48,Math.round(48*Math.min(1.5,Math.max(1,fontScale))))};
 }
 /** This is a separate absolute information layer. It never participates in orbital/card layout. */
-export function LandingActionCompletion({model,frame,onPropose,onPendingList,lang="es",availableWidth,anchorAbove=false,onCompactHeight,visible}:{
+export function LandingActionCompletion({model,frame,onPropose,onPendingList,onCreateReminder,lang="es",availableWidth,anchorAbove=false,onCompactHeight,visible}:{
  visible?:boolean;
  model:Model;frame:CompletionFrame;onPropose:(e:CompletionEntry)=>boolean|void;onPendingList:()=>void;lang?:string;availableWidth?:number;anchorAbove?:boolean;onCompactHeight?:(height:number)=>void;
+ onCreateReminder?:()=>void|Promise<void>;
 }){
  const insets=useSafeAreaInsets();
  const [tab,setTab]=useState<"unresolved"|"pending">("unresolved"),[settings,setSettings]=useState(false),[expanded,setExpanded]=useState(false);
  const proposalAfterDismiss=useRef<CompletionEntry|null>(null);
+ const reminderAfterDismiss=useRef(false);
  const [inlineContentHeight,setInlineContentHeight]=useState(0);
  const [hours,setHours]=useState("24"),[actionHours,setActionHours]=useState("24"),[duration,setDuration]=useState("60");
  const en=lang==="en",label=(es:string,english:string)=>en?english:es;
@@ -132,6 +135,11 @@ export function LandingActionCompletion({model,frame,onPropose,onPendingList,lan
    <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}><Text style={text}>{label("Avisar de acciones PENDIENTES","Remind me about PENDING actions")}</Text><Switch value={document.preferences.pendingAlerts} onValueChange={pendingAlerts=>void model.configure({pendingAlerts})}/></View>
    {entry&&<View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}><Text style={text}>{label("Avisos de esta acción","Reminders for this action")}</Text><Switch value={document.records[completionKey(entry)]?.alerts!==false} onValueChange={alerts=>void model.configure({},entry,undefined,alerts)}/></View>}
    <TouchableOpacity disabled={model.busy} style={{...button,borderWidth:1,borderColor:"#ffffff",borderRadius:8}} onPress={()=>void model.configure({defaultDurationMinutes:Number(duration.replace(",",".")),reminderMinutes:Number(hours.replace(",","."))*60},entry,Number(actionHours.replace(",","."))*60)}><Text style={text}>{label("GUARDAR","SAVE")}</Text></TouchableOpacity>
+   {onCreateReminder && <GoPressable testID="action-completion-create-reminder" accessibilityRole="button"
+    style={{...button,borderWidth:1,borderColor:"#64748b",borderRadius:8,alignItems:"center"}}
+    onPress={async()=>{if(expanded&&Platform.OS==="ios"){reminderAfterDismiss.current=true;setExpanded(false);return;}setSettings(false);await onCreateReminder();}}>
+    <Text style={text}>{label("Crear recordatorio","Create reminder")}</Text>
+   </GoPressable>}
    {!!entry && !!document.records[completionKey(entry)]?.history.length && <View style={{gap:4}}>
     <Text style={text}>{label("Historial personal","Your response history")}</Text>
     {document.records[completionKey(entry)].history.map((d,i)=><Text key={i} style={{color:"#cbd5e1",fontSize:11}}>
@@ -157,6 +165,7 @@ export function LandingActionCompletion({model,frame,onPropose,onPendingList,lan
     :<ScrollView testID="completion-inline-card" bounces={false} nestedScrollEnabled scrollEnabled={inlineContentHeight>frame.height+0.5} showsVerticalScrollIndicator={inlineContentHeight>frame.height+0.5} onContentSizeChange={(_width,height)=>setInlineContentHeight(old=>old===height?old:height)} style={{...card,maxHeight:frame.height,flexGrow:0}} contentContainerStyle={{padding:8}}>{controls()}</ScrollView>}
   </View>
   <Modal transparent visible={expanded} animationType="fade" onRequestClose={()=>setExpanded(false)} onDismiss={()=>{
+    if(reminderAfterDismiss.current){reminderAfterDismiss.current=false;setSettings(false);void onCreateReminder?.();return;}
     const entry=proposalAfterDismiss.current;proposalAfterDismiss.current=null;
     if(entry && onPropose(entry)===false)setExpanded(true);
   }}>
