@@ -286,7 +286,7 @@ function createLocalDemoBookingRepository(store: BusinessDemoStore, options: Rep
     usesServerBookings: (id:string) => { requireBusiness(id); return store.serverBookings === true; },
     // Use the same resource/schedule/occupancy checks as the local slot query.
     // These are dates with verified bookable slots, never an invented date range.
-    getAvailableDates: async (id:string, serviceIds:string[], date:string, professional:string|undefined, days:number, peopleCount = 1): Promise<string[]> => {
+    getAvailableDates: async (id:string, serviceIds:string[], date:string, professional:string|undefined, days:number, peopleCount = 1, exactElementId?:string): Promise<string[]> => {
       requireBusiness(id);
       if (!dateValid(date) || !Number.isInteger(days) || days < 1 || days > 90) throw new Error("El intervalo de fechas no es válido.");
       const data = await store.load();
@@ -294,7 +294,7 @@ function createLocalDemoBookingRepository(store: BusinessDemoStore, options: Rep
       const cursor = new Date(date + "T12:00:00"), available: string[] = [];
       for (let offset = 0; offset < days; offset++) {
         const day = [cursor.getFullYear(), String(cursor.getMonth()+1).padStart(2,"0"), String(cursor.getDate()).padStart(2,"0")].join("-");
-        if (slotsFor(data,serviceIds[0],day,professional,serviceIds,peopleCount).some(slot => slot.isAvailable)) available.push(day);
+        if (slotsFor(data,serviceIds[0],day,professional,serviceIds,peopleCount,exactElementId).some(slot => slot.isAvailable)) available.push(day);
         cursor.setDate(cursor.getDate()+1);
       }
       return available;
@@ -373,6 +373,7 @@ export function createDemoBookingRepository(store:BusinessDemoStore,options:Repo
       requireRegisteredResourceMapping(exactElementId);
       return registered.getAllSlots(id,item,date,professional,serviceIds,peopleCount);
     },
+    getAvailableDates:(id,services,date,staff,days,people,exactElementId)=>{requireRegisteredResourceMapping(exactElementId);return registered.getAvailableDates(id,services,date,staff,days,people);},
     createHold:(input,exactElementId)=>{requireRegisteredResourceMapping(exactElementId);return registered.createHold(input);},
     claimSlot:(input,exactElementId)=>{requireRegisteredResourceMapping(exactElementId);return registered.claimSlot(input);},
   };
@@ -400,7 +401,7 @@ export function createDemoCatalogBookingRepository(catalog: import("./businessDe
     getCatalogItems: id => forBusiness(id).getCatalogItems(id),
     quoteCatalog: (id, roots, selected) => forBusiness(id).quoteCatalog(id, roots, selected),
     getAllSlots: (id, item, date, professional, serviceIds, peopleCount,exactElementId) => forBusiness(id).getAllSlots(id, item, date, professional, serviceIds, peopleCount,exactElementId),
-    getAvailableDates: async (id,services,date,professional,days,peopleCount) => forBusiness(id).getAvailableDates(id,services,date,professional,days,peopleCount),
+    getAvailableDates: async (id,services,date,professional,days,peopleCount,exactElementId) => forBusiness(id).getAvailableDates(id,services,date,professional,days,peopleCount,exactElementId),
     changeBooking: (id,businessId,actor,operation,input) => forBusiness(businessId).changeBooking(id,businessId,actor,operation,input),
     createHold: (input,exactElementId) => forBusiness(input.businessId).createHold(input,exactElementId), claimSlot: (input,exactElementId) => forBusiness(input.businessId).claimSlot(input,exactElementId),
     cancelBooking: async id => (await forBooking(id)).cancelBooking(id),

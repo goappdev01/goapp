@@ -56,22 +56,23 @@ async function fixture({privateModel=false,delaySpaces=false,adminAllowed=true,o
   return React.createElement('div',{'data-native':name},typeof props.children==='function'?props.children({pressed:false}):props.children);
  };
  const native={...life.rn,...Object.fromEntries(['View','Text','TextInput','ScrollView','KeyboardAvoidingView','ActivityIndicator','Pressable','Switch'].map(name=>[name,host(name)])),
-  Keyboard:{dismiss:()=>calls.push('keyboard-dismiss')},Alert:{alert:(title,message,buttons)=>alerts.push({title,message,buttons})},Platform:{OS:'ios'},StyleSheet:{create:x=>x},useWindowDimensions:()=>({width:390,height:844,fontScale:1,scale:3})};
+  Keyboard:{dismiss:()=>calls.push('keyboard-dismiss'),addListener:()=>({remove(){}})},Alert:{alert:(title,message,buttons)=>alerts.push({title,message,buttons})},Platform:{OS:'ios'},StyleSheet:{create:x=>x},useWindowDimensions:()=>({width:390,height:844,fontScale:1,scale:3})};
  const actionApi=pure('components/ui/goPressAction.ts');
  const pressable=compile('components/ui/GoPressable.tsx',{'react-native':native,'./goPressAction':actionApi});
  const contractUi=compile('components/booking/RealisticContractSection.tsx',{'react-native':native,'../ui/GoPressable':pressable,'../espacios/commercialDemo':commercial,'../../data/realisticBookingContract':pure('data/realisticBookingContract.ts')});
  const hand=React.createContext('right');
  const gateway={loadPrivateCaptureSpaces:async()=>{network++;if(spacesGate)await spacesGate;return [{id:'old-private',name:'Old private space'}];},loadSpaceReconstructionJobs:async()=>privateModel?[{id:'private-job',created_at:'2026-12-05T10:00:00Z',state:'review',result_media_id:'private-file'}]:[],openSpaceReconstructionModel:async()=>{if(!privateModel)throw Error('No private file fixture configured');return{spaceId:'old-private',jobId:'private-job',versionId:'private-version',modelUrl:'https://synthetic.invalid/private.glb'};}};
- const imports={'react-native':native,'@react-native-async-storage/async-storage':{default:storage,__esModule:true},'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:44,bottom:20})},
+ const imports={'@/components/espacios/SpaceOrbitWheel':{SpaceOrbitWheel:props=>React.createElement(native.View,null,...props.actions.map(a=>React.createElement(pressable.GoPressable,{key:a.id,onPress:()=>props.onAction(a.id)},React.createElement(native.Text,null,a.label))))},'./BookingSearchOverlay':{BookingSearchOverlay:props=>{views.set('shared-booking',props);return React.createElement(native.View,null,'Motor transversal de reservas');}},'react-native':native,'@react-native-async-storage/async-storage':{default:storage,__esModule:true},'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:44,bottom:20})},
   '@/components/ui/GoPressable':pressable,'@/components/ui/GoScreenModal':{GoScreenModal:({children})=>React.createElement(native.View,null,children)},
   '@/components/ui/GoNavigationFloating':{GoNavigationFloating:({children})=>React.createElement(native.View,null,children)},'@/components/ui/GoNavigationHand':{GoNavigationHand:hand},
-  '@/components/ui/GoCloseButton':{GoCloseButton:props=>React.createElement(pressable.GoPressable,props)},'@/contexts/GoAdminAccessContext':{useAdminAccess:()=>auth},'@/contexts/GoViewContext':{useGoView:()=>goView},
+  '@/components/ui/GoCloseButton':{GoCloseButton:props=>React.createElement(pressable.GoPressable,props,React.createElement(native.Text,null,props.accessibilityLabel))},'@/contexts/GoAdminAccessContext':{useAdminAccess:()=>auth},'@/contexts/GoViewContext':{useGoView:()=>goView},
   '@/contexts/GoBusinessConfigContext':{useBusinessConfig:()=>({demo:auth.allowed?currentDemo:undefined,config:auth.allowed?currentDemo.getSnapshot().config:initial})},'@/data/demoBookingRepository':repositoryApi,'@/data/realisticBookingAdapter':adapterApi,
   '@/data/realisticBookingStore':storeApi,'@/data/realisticBookingContract':pure('data/realisticBookingContract.ts'),'@/components/espacios/goSpaceGateway':gateway,'@/components/espacios/SpaceCapturePanel':{SpaceCapturePanel:props=>{views.set('capture',props);return React.createElement(native.View,null);}},
   './PlanoEmpresaScreen':{PlanoEmpresaScreen:props=>{planProps=props;return React.createElement(native.View,null,'Plano de prueba');}},
   '@/data/realisticBookingDevFixture':{realisticBookingDevSourceUrl:()=> 'data:model/gltf-binary;base64,SYNTHETIC'},
   './RealisticResourceView':{RealisticResourceView:props=>{viewerProps=props;return React.createElement(native.View,null,'Visor nativo sustituido explícitamente en esta prueba');}},'./RealisticContractSection':contractUi};
  const panel=compile('components/booking/RealisticBookingPanel.tsx',imports);
+ const adminUi=compile('components/booking/RealisticTariffAdmin.tsx',{...imports,'./RealisticContractSection':contractUi,'@/contexts/OwnerBusinessDemoContext':{useOwnerBusinessDemo:()=>({demo:currentDemo,catalog:{ownerUserId:owner,getCompanies:()=>[{id:'a',name:'Empresa A',archived:false}],select:async()=>{}}})}});
  const container=document.createElement('div'),root=createRoot(container);
  const render=async()=>{buttons.clear();fields.clear();switches.clear();await settle(()=>root.render(React.createElement(panel.RealisticBookingPanel,{onClose:()=>calls.push('close')})));};
  const idle=()=>settle();
@@ -80,7 +81,7 @@ async function fixture({privateModel=false,delaySpaces=false,adminAllowed=true,o
  const toggle=async(label,value)=>{const props=switches.get(label);assert.ok(props,'Switch exists '+label);await settle(()=>props.onValueChange(value));};
  await render();
  return {root,container,buttons,fields,alerts,calls,memory,auth,goView,storage,render,idle,tap,input,toggle,makeBusiness,views,network:()=>network,
-  get demo(){return currentDemo;},get viewer(){return viewerProps;},get plan(){return planProps;},
+  async renderAdmin(){await settle(()=>root.render(React.createElement(adminUi.RealisticTariffAdmin)));},get demo(){return currentDemo;},get viewer(){return viewerProps;},get plan(){return planProps;},
   async changeBusiness(demo){currentDemo=demo;await render();},releaseSpaces:()=>releaseSpaces?.(),
   async close(){await settle(()=>root.unmount());}};
 }
@@ -89,11 +90,16 @@ const anchor=model=>({spaceId:model.spaceId,versionId:model.versionId,roomId:nul
 test('real panel press flow configures simulated contract, preserves exact resource points and confirms one shared calendar booking',async()=>{
  const f=await fixture();try{
   assert.equal(f.goView.view,'BUSINESS');assert.equal(f.goView.isBusinessPreview,true);assert.equal(f.goView.isAdminView,false);
-  await f.tap('Configurar tarifas DEV');
-  for(const [label,value]of [['Modalidad','Tarifa sintética'],['Desde m²','1'],['Hasta m² · opcional','100'],['Inicial · €','0'],['Mensual · €','0']])await f.input(label,value);
-  await f.toggle('Modalidad disponible en prueba',true);await f.tap('Guardar tarifa de prueba');
+  for(const name of ['Servicio','Modelos','Recursos','Vista cliente'])assert.ok(f.buttons.has(name));
+  await f.tap('Servicio');assert.ok(!f.buttons.has('Configurar tarifas DEV'));
+  const adminStore=storeApi.createRealisticBookingStore({scope:{ownerUserId:f.auth.userId,businessId:f.demo.businessId},storage:f.storage,canUse:()=>f.auth.allowed,isAdmin:()=>f.goView.isAdminView});
+  const contract=pure('data/realisticBookingContract.ts');
+  const tariff={id:'synthetic-plan',label:'Tarifa sintética',minM2:1,maxM2:100,setupCents:0,monthlyCents:0,annualCents:0,conditions:'Prueba sin cobros',published:true,components:contract.emptyRealisticPriceComponents()};
+  await adminStore.load();await assert.rejects(adminStore.savePlan(tariff,0),/ADMIN/);
+  Object.assign(f.goView,ownerView('ADMIN'));await f.render();await adminStore.savePlan(tariff,0);
+  Object.assign(f.goView,ownerView('BUSINESS'));await f.render();if(f.buttons.has('Servicio'))await f.tap('Servicio');
   await f.tap('Tarifa sintética');await f.input('Superficie de prueba en metros cuadrados','30');await f.tap('Confirmar prueba sin cargo');
-  assert.match(f.container.textContent,/Contratación simulada confirmada/);
+  assert.match(f.container.textContent,/Contratación simulada confirmada/);await f.tap('Atrás');
   await f.tap('Modelos');await f.tap('Geometría sintética para probar recursos');
   const draft=f.viewer.model;assert.equal(draft.authorized,false);assert.equal(draft.assetRef,'test-room-v1');
   for(const id of ['original-0','original-1']){
@@ -102,14 +108,18 @@ test('real panel press flow configures simulated contract, preserves exact resou
   }
   await f.tap('Autorizar versión para prueba cliente');const consent=f.alerts.at(-1);assert.match(consent.message,/No publica archivos en Internet/);
   await settle(()=>consent.buttons.find(b=>b.text==='Autorizar prueba').onPress());
-  await f.tap('Vista cliente');assert.equal(f.viewer.model.versionId,draft.versionId);assert.equal(f.viewer.model.authorized,true);
+  await f.tap('Atrás');await f.tap('Vista cliente');assert.equal(f.viewer.model.versionId,draft.versionId);assert.equal(f.viewer.model.authorized,true);
   assert.equal(f.viewer.bindings.length,2);assert.equal(f.viewer.mode,'customer');
-  await f.input('Fecha YYYY-MM-DD','2030-01-07');await f.tap('Mesa 1');await f.tap('10:00');await f.tap('Mesa 2');await f.tap('Mesa 1');await f.tap('Retener horario');
-  assert.equal(f.demo.getSnapshot().bookings.length,1);assert.equal(f.demo.getSnapshot().bookings[0].status,'HOLD');
-  await f.tap('Confirmar reserva de prueba');const snapshot=f.demo.getSnapshot();
-  assert.equal(snapshot.bookings.length,1);assert.equal(snapshot.bookings[0].status,'CONFIRMED');assert.equal(snapshot.bookings[0].elementId,'original-0');
-  assert.equal(snapshot.reservations.length,1);assert.equal(snapshot.entries.length,1);assert.equal(snapshot.entries[0].reservationId,snapshot.reservations[0].id);assert.equal(repositoryApi.createDemoBookingRepository(f.demo).getCustomerEntries()[0].bookingId,snapshot.bookings[0].id);
-  assert.match(f.container.textContent,/Reserva de prueba confirmada/);
+  await settle(()=>f.viewer.onSelectResource('original-0'));await f.tap('Disponibilidad y reserva');
+  const ui=f.views.get('shared-booking');assert.equal(ui.initialBusinessId,f.demo.businessId);
+  const item=(await ui.demoRepository.getBookableItems(f.demo.businessId))[0];
+  const slots=await ui.demoRepository.getAllSlots(f.demo.businessId,item.id,'2030-01-07',undefined,undefined,1);
+  const slot=slots.find(s=>s.isAvailable);assert.ok(slot);
+  const hold=await ui.demoRepository.createHold({businessId:f.demo.businessId,customerId:f.auth.userId,bookableItemId:item.id,startDatetime:slot.startDatetime,endDatetime:slot.endDatetime,peopleCount:1,unitsReserved:1});
+  assert.equal(hold.ok,true);assert.equal(hold.booking.elementId,'original-0');
+  const confirmed=await ui.demoRepository.claimSlot({...hold.booking,status:'CONFIRMED'});assert.equal(confirmed.ok,true);
+  assert.equal(f.demo.getSnapshot().bookings.length,1);assert.equal(f.demo.getSnapshot().reservations.length,1);assert.equal(f.demo.getSnapshot().entries.length,1);
+  await settle(()=>ui.onBookingConfirmed(confirmed.booking));await settle(()=>ui.onClose());
   await f.tap('Plano convencional');assert.equal(f.plan.businessId,f.demo.businessId);assert.equal(f.plan.resourceSelection.selectedId,'original-0');
   const stored=[...f.memory.values()].map(v=>{try{return JSON.parse(v);}catch{return null;}}).find(v=>v?.schemaVersion===1&&v?.environment==='development');
   assert.equal(stored.contract.simulation,true);assert.equal(stored.contract.realEntitlement,false);assert.equal(stored.bindings.length,2);
@@ -194,3 +204,10 @@ test('a private owner-library model is not assigned to a business without explic
   const linked=records.find(v=>v.versions.length);assert.equal(linked.scope.businessId,f.demo.businessId);assert.equal(linked.versions[0].versionId,'private-version');
  }finally{await f.close();}
 });
+
+test('ADMIN tariff editor is separate and a stale save cannot write after switching to Empresa',async()=>{const f=await fixture();try{
+ Object.assign(f.goView,ownerView('ADMIN'));await f.renderAdmin();await f.tap('Configurar tarifas DEV');
+ for(const [label,value]of [['Modalidad','Solo ADMIN'],['Desde m²','1'],['Inicial · €','0'],['Mensual · €','0']])await f.input(label,value);
+ const save=f.buttons.get('Guardar tarifa de prueba');assert.ok(save);const before=JSON.stringify([...f.memory]);
+ Object.assign(f.goView,ownerView('BUSINESS'));await f.renderAdmin();await settle(()=>save.onPress());assert.equal(JSON.stringify([...f.memory]),before);assert.doesNotMatch(f.container.textContent,/Configurar tarifas DEV|Solo ADMIN/);
+ }finally{await f.close();}});
