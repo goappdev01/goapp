@@ -67,6 +67,12 @@
           "barcodeScannerEnabled": true
         }
       ],
+      [
+        "expo-sensors",
+        {
+          "motionPermission": "GO necesita detectar el movimiento de tu móvil para guiarte durante la grabación"
+        }
+      ],
       "expo-asset"
     ],
     "experiments": {
