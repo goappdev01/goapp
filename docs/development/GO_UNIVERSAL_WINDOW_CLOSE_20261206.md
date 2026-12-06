@@ -199,4 +199,6 @@ AGENTS.md exige GoScreenModal/GoScreenCloseSurface/GoToolPanel. scripts/check-go
 
 ## Resultado automatizado final
 
-268/268 pruebas integradas correctas, 12/12 reglas de arquitectura y 17/17 salvaguardas. TypeScript móvil y bibliotecas correcto. Verificador: 129 puntos, cero infracciones. Bundle y SHA servido se registran después de publicar el commit y preparar 8089. Comprobación física pendiente.
+Suite integrada 268/268 correcta; tras la protección adicional, 64/64 pruebas de cierre correctas, incluida la nueva regresión, 12/12 reglas de arquitectura y 17/17 salvaguardas. TypeScript móvil y bibliotecas correcto. Verificador: 129 puntos, cero infracciones. Bundle y SHA servido se registran después de publicar el commit y preparar 8089. Comprobación física pendiente.
+
+Protección adicional reproducida: una superficie hija temporalmente deshabilitada sigue reservando la titularidad frente al presentador automático. Antes del ajuste, una prueba de guardado crítico permitía cerrar desde el padre (1 cierre indebido); tras el ajuste no puede hacerlo. No se alteran los estados de negocio ni la acción de la flecha.

@@ -75,15 +75,15 @@ export function GoScreenCloseSurface({
       });
   }, []);
   const registration = useMemo(() => ({ register }), [register]);
-  const available =
+  const present =
     active &&
-    enabled &&
     props.pointerEvents !== "none" &&
     StyleSheet.flatten?.(props.style)?.display !== "none";
+  const available = present && enabled;
   const effective = available && descendants.size === 0;
   useLayoutEffect(
-    () => (available ? parent?.register(id.current) : undefined),
-    [parent, available],
+    () => (present ? parent?.register(id.current) : undefined),
+    [parent, present],
   );
   const guide = useRef<CloseGuideBounds | null>(null),
     live = useRef({
