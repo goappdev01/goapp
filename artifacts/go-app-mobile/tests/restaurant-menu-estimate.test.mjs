@@ -42,7 +42,7 @@ async function fixture({allowed=false,hand='right',readError,empty=false}={}){
   './CatalogPhotoView':{CatalogItemPhoto:host('CatalogPhoto')}});
  const container=document.createElement('div'),root=createRoot(container);
  const settle=async run=>React.act(async()=>{await run?.();for(let i=0;i<8;i++)await new Promise(resolve=>setImmediate(resolve));});
- const props={businessId:'biz',advanceSelectionAllowed:allowed,onContinue:async value=>{continued.push(value);if(f.state.continuePending)await f.state.continuePending.promise;},onSkipEmptyMenu:()=>{emptySkips++;}};
+ const props={businessId:'biz',estimateEnabled:allowed,onContinue:async value=>{continued.push(value);if(f.state.continuePending)await f.state.continuePending.promise;},onSkipEmptyMenu:()=>{emptySkips++;}};
  const render=()=>root.render(React.createElement(RestaurantMenuEstimate,props));await settle(render);
  const all=()=>{const out=[];const walk=node=>{if(node.props)out.push(node);for(const child of node.childNodes??[])walk(child);};walk(container);return out;};
  const find=id=>{const node=all().find(n=>n.props.testID===id);assert.ok(node,'Missing '+id);return node;};

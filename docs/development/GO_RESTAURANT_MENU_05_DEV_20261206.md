@@ -37,13 +37,22 @@ autorización de Nelson/propietario.
   existentes, categorías, nombres, descripciones/precios, posibilidad permanente
   de continuar sin platos, salto del paso vacío por callback de navegación,
   error/reintento, estimación visible separada de pedido/pago, acciones inferiores
-  con espacio lateral según lateralidad. Selección desactivada por defecto hasta
-  recibir autorización efectiva del contrato servidor. Cambios de sesión y
-  negocio invalidan resultados anteriores; los controles bloquean duplicados.
-- La superficie **no está conectada al flujo publicado** ni crea reservas/pedidos.
-  Se conserva la reserva por mesa operativa mientras se resuelve su escritura
-  conjunta. `onContinue` solo entrega una estimación; nunca implica una escritura
-  ni autorización de pedido/pago.
+  con espacio lateral según lateralidad. Permite calcular un presupuesto personal
+  mediante el quote común; eso no habilita selección anticipada para el negocio.
+  Cambios de sesión y negocio invalidan resultados anteriores; los controles
+  bloquean duplicados. Al volver desde el resumen conserva los productos elegidos
+  para cálculo y vuelve a consultar sus precios, sin reutilizar un total antiguo.
+- En esta rama, `RestaurantTableFlow` conecta mesa → carta opcional → resumen.
+  Si no hay productos publicados salta la carta; si falla permite reintentar o
+  seguir sin platos. Atrás conserva la mesa y evita bucles ante carta vacía/fallo.
+  El presupuesto aparece como **solo orientativo; no se enviará al restaurante**.
+  La confirmación llama al motor previo solo con los parámetros de mesa. No se
+  añaden productos, cotización, notas de pedido ni importes al comando de escritura.
+  La reserva sigue siendo únicamente de mesa, sin cobrar ni encargar platos.
+- La rama **no está integrada en desarrollo ni servida por los Metros**. La
+  selección anticipada comunicada/persistida con el negocio continúa pendiente
+  del contrato SQL revisado. No se declara cumplida esa parte ni terminada #929.
+  La reserva por mesa publicada de #928 sigue operativa sin esta ampliación.
 
 ## Contrato de activación que falta
 
@@ -70,21 +79,32 @@ Revisar con Nelson una ampliación versionada del motor compartido que:
 6. Preserve el motor anterior con servicios para peluquería y otros sectores;
    ningún producto adquiere duración ni profesional ficticio.
 
-Tras autorizar y probar el contrato: conectar el componente entre mesa y resumen,
-saltar carta inexistente, permitir continuar sin selección, persistir únicamente
-el snapshot no vinculante autorizado, recuperar la misma reserva/selección y
+Tras autorizar y probar el contrato: habilitar la selección anticipada según la
+autorización efectiva del restaurante, persistir únicamente el snapshot no
+vinculante autorizado, recuperar la misma reserva/selección y
 probar carrera de precio/disponibilidad/doble confirmación en PostgreSQL aislado.
 No activar centralmente esta fase mientras falte ese contrato revisado.
 
 ## Pruebas y límites
 
-13 pruebas móviles correctas: siete nuevas de modelo/React y seis vigentes de
-entrada única GO IA. Cubren filtrado por empresa/publicación, orden, cotización
-común, rechazo de servicios/IDs ajenos, carta sin selección, ausencia de carta,
-error/reintento, total del servidor, distinción estimación/pedido/pago, sesión,
-duplicados y lateralidad. Hardware, transporte y proveedor IA sustituidos en los
-fixtures; no equivalen a importación ni reserva real desde iPhone. Sin inferencias
-de pago, imágenes generadas, escrituras DEV o datos reales.
+84 pruebas móviles correctas, sin omitidos, en la selección dirigida de esta rama.
+La ampliación añade pruebas del recorrido React padre real, además de las del
+componente/modelo: mesa → carta → presupuesto → resumen, salto de carta ausente,
+fallo/reintento/salto, Atrás/X, conservación de mesa/selección, recálculo de precios
+al volver, sesión reemplazada durante escritura y rechazo de respuestas tardías.
+Verifican que el comando de reserva mantiene únicamente sus parámetros canónicos
+de mesa y no recibe un pedido/cotización disfrazados. Se conservan las pruebas de
+entrada única GO IA, catálogo público autenticado y timeline/otros sectores.
+
+Hardware, transporte y proveedor IA están sustituidos en los fixtures; estas
+pruebas no equivalen a importación, reserva autenticada ni QA física desde iPhone.
+Sin inferencias pagadas, imágenes generadas, escrituras DEV ni datos reales.
+
+Desde `artifacts/go-app-mobile`:
+
+```powershell
+node --experimental-vm-modules --test tests/restaurant-table-flow.test.mjs tests/restaurant-menu-estimate.test.mjs tests/catalog-unified-intake.test.mjs tests/booking-public-catalog-auth.test.mjs tests/booking-timeline-ui.test.mjs
+```
 
 TypeScript móvil y `git diff --check` correctos. La entrada única GO IA existente
 para cámara/galería/PDF y procesamiento explícito de URL/instrucciones queda
@@ -93,3 +113,17 @@ conservada; no se reactiva OCR ni se repiten las pruebas físicas ya aprobadas.
 Pendientes: revisión/autorización del contrato SQL anterior, integración completa,
 pruebas centrales y comprobación física. Esta PR de continuidad no declara #929
 terminada ni cambia los Metros. Fábrica parada.
+
+## Consulta de arquitectura y activación
+
+El 06/12 se registró la consulta dirigida al miembro verificado Nelson
+`@nelsonrodriguez86` en el comentario vigente de
+[la tarjeta #929](https://trello.com/c/oULwF8E3), conservando el prompt y la
+descripción vacía. Se solicita acordar contrato y almacenamiento antes de
+implementar/aplicar SQL. No se asume aprobación por silencio ni por la autorización
+anterior de CHECK/NOT NULL de #928.
+
+No se cambia el estado de esta PR a lista ni se integra la fase completa mientras
+esté pendiente la decisión. Si se autoriza publicar por separado solo la consulta
+y cálculo personal, revisar explícitamente ese alcance: no equivale a habilitar
+comida anticipada ni crea un pedido o pago.
