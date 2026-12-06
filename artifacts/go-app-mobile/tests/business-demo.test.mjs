@@ -261,6 +261,7 @@ function uiFixture(data, { authorized = true, businessPreview = authorized, admi
     resetToSubActivity: (sectorId,subId) => data.store.transformConfig(config => ({ ...config, sectorId, subId })),
   });
   const imports = {
+    "./RestaurantTableFlow": { RestaurantTableFlow: "RestaurantTableFlow" },
     "@workspace/api-zod": {...pickup,...modulePublicationPolicy,...loadPure("../../lib/api-zod/src/catalog-classification.ts")},
     "@/lib/businessSpaceLayout": loadPure("lib/businessSpaceLayout.ts"),
     "@/hooks/useBookingModulePublication": loadModulePublicationHook(React, { context: "BUSINESS", owner: authorized }),
@@ -2575,6 +2576,14 @@ test("business recovery issues stay inside Empresa with an actionable retry, no 
  assert.equal(component(tree,'EmpresaConfigScreen'),undefined);assert.equal(ui.alerts.length,0);
  const retry=button(tree,'Reintentar sincronización');assert.ok(retry);await retry.props.onPress();assert.equal(retried,1);
  f.syncProblem=false;tree=ui.render(Panel,props);assert.equal(nodes(tree).some(n=>n.props.testID==='business-sync-problem'),false);assert.ok(component(tree,'EmpresaConfigScreen'));
+});
+
+
+test('restaurant table conditions survive the shared configuration store and a fresh instance',async()=>{
+ const f=dataFixture();await f.store.load();const conditions={version:1,durationMinutes:105,bufferMinutes:15,shifts:[{from:'14:00',to:'16:00'}]};
+ await f.store.updateConfig({sectorId:'restauracion',subId:'restaurante',restaurantBooking:conditions});
+ const fresh=f.make();await fresh.load();assert.deepEqual(plain(fresh.getSnapshot().config.restaurantBooking),conditions);
+ const other=dataFixture('88888888-8888-4888-8888-888888888888',f.shared);await other.store.load();assert.equal(other.store.getSnapshot().config.restaurantBooking,undefined);
 });
 
 test('food pickup has optional products and no staff/floor-plan requirement; beauty keeps service duration',()=>{

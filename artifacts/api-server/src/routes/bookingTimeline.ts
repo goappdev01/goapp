@@ -1,5 +1,6 @@
 import { prepareBookingDesignNotes } from "../lib/bookingDesignSelections";
 import {requireBookingGapPolicy} from "../lib/bookingGapPolicy";
+import { requireAdmin } from "../middleware/requireAdmin";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { bearerHeader, supabaseRequest } from "../lib/supabase";
 
@@ -24,6 +25,9 @@ async function rpc(req: Request, res: Response, name: string, args: Record<strin
     if (upstream.ok && body) { res.status(created ? 201 : 200).json(created ? [body] : body); return; }
     const code = typeof body?.code === "string" ? body.code : "";
     if (["PGRST202", "42883", "42703"].includes(code)) {
+      if (["go_restaurant_tables", "go_create_restaurant_table_booking"].includes(name)) {
+        res.status(501).json({code:"RESTAURANT_TABLES_UNAVAILABLE",error:"Las reservas por mesa todavía no están habilitadas en este servidor. No se ha creado ninguna reserva."});return;
+      }
       res.status(501).json({ code: "BOOKING_TIMELINE_UNAVAILABLE", error: "La agenda por fases requiere la revisión del servidor. No se ha creado ni cambiado ninguna reserva." }); return;
     }
     const status = ["23P01", "23505", "40P01", "40001"].includes(code) ? 409
@@ -33,6 +37,10 @@ async function rpc(req: Request, res: Response, name: string, args: Record<strin
     const message = typeof body?.message === "string" && /^(BOOKING|RESTAURANT)_[A-Z_]+$/.test(body.message) ? body.message : "BOOKING_OPERATION_FAILED";
     res.status(status).json({ code: message, error: message === "RESTAURANT_TABLES_UNCONFIGURED"
       ? "El restaurante todavía no ha configurado sus mesas para reservas reales."
+      : message === "RESTAURANT_DURATION_UNCONFIGURED" ? "El restaurante debe configurar la duración de las reservas."
+      : message === "RESTAURANT_TABLE_UNAVAILABLE" ? "Esa mesa ya no está disponible. Elige otra mesa u hora."
+      : message === "RESTAURANT_TABLE_CAPACITY" ? "La mesa no tiene capacidad para estos comensales."
+      : message === "RESTAURANT_PAYMENT_REQUIRES_CONFIGURATION" ? "Esta reserva requiere condiciones de pago que todavía no están habilitadas. No se ha realizado ningún cobro."
       : message === "RESTAURANT_CAPACITY_UNAVAILABLE" ? "No hay mesa ni aforo disponible para ese número de comensales."
       : message === "RESTAURANT_PARTY_REQUIRED" ? "Indica el número de comensales antes de reservar."
       : status === 409 ? "Ese horario o recurso ya no está disponible. Actualiza la agenda." : "No se pudo comprobar la agenda. Revisa la selección." });
@@ -43,6 +51,34 @@ async function rpc(req: Request, res: Response, name: string, args: Record<strin
 
 router.get("/booking-gap-policy",(req,res)=>rpc(req,res,"go_booking_gap_policy_version",{}));
 router.get("/booking-phase-policy",(req,res)=>rpc(req,res,"go_booking_phase_policy_version",{}));
+
+// ADMIN pilot only. Same JWT, booking table, compiler and transaction as all
+// other reservations; no service or professional placeholder is accepted.
+router.get("/restaurant-tables", requireAdmin, async (req, res) => {
+  const q = req.query, party = Number(q.party_size);
+  if (!id(q.business_id) || typeof q.dateISO !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(q.dateISO)
+    || !Number.isInteger(party) || party < 1 || party > 40 || q.starts_at != null && !instant(q.starts_at)
+    || Object.keys(q).some(key => !["business_id", "dateISO", "party_size", "starts_at"].includes(key))) {
+    res.status(400).json({ code: "RESTAURANT_INVALID_RANGE", error: "Revisa comensales, fecha y hora." }); return;
+  }
+  await rpc(req, res, "go_restaurant_tables", { p_business_id: q.business_id, p_date_iso: q.dateISO,
+    p_party_size: party, p_starts_at: q.starts_at ?? null });
+});
+
+router.post("/bookings/restaurant-table", requireAdmin, async (req, res) => {
+  const b = req.body;
+  if (!b || !id(b.business_id) || !Number.isInteger(b.party_size) || b.party_size < 1 || b.party_size > 40
+    || typeof b.table_id !== "string" || !b.table_id.trim() || b.table_id.length > 100 || !instant(b.starts_at)
+    || typeof b.request_key !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(b.request_key)
+    || !b.expected_plan || b.expected_plan.kind !== "restaurant-table" || b.expected_plan.tableId !== b.table_id
+    || b.expected_plan.partySize !== b.party_size || b.notes != null && (typeof b.notes !== "string" || b.notes.length > 4000)
+    || Object.keys(b).some(key => !["business_id", "party_size", "table_id", "starts_at", "request_key", "expected_plan", "notes"].includes(key))) {
+    res.status(400).json({ code: "RESTAURANT_INVALID_COMMAND", error: "Revisa la mesa y sus condiciones antes de confirmar." }); return;
+  }
+  await rpc(req, res, "go_create_restaurant_table_booking", { p_business_id: b.business_id, p_party_size: b.party_size,
+    p_table_id: b.table_id, p_starts_at: b.starts_at, p_request_key: b.request_key,
+    p_expected_plan: b.expected_plan, p_notes: b.notes ?? null }, true);
+});
 
 router.get("/booking-availability", async (req, res) => {
   if (!/^Bearer \S+$/.test(req.header("authorization") ?? "")) { res.status(401).json({ error: "Authentication required" }); return; }

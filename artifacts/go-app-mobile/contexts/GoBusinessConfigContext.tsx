@@ -99,6 +99,8 @@ export type StaffScheduleConfig = {
 export type PaymentMethodId = "card" | "bank" | "stripe" | "tpv" | "other";
 
 export type BusinessConfig = {
+  /** Internal seating conditions, never catalogue services or professionals. */
+  restaurantBooking?: { version: 1; durationMinutes: number; bufferMinutes: number; shifts?: {from: string; to: string}[] };
   /** Owner-only layout; live occupancy is derived from canonical bookings. */
   floorPlan?: import("@/data/floorPlan").FloorPlan;
   catalogProducts?: import("@/data/booking").BookableItem[];

@@ -2,6 +2,7 @@ import { BookingScreenBoundary } from "./BookingScreenBoundary";
 import { GoScreenModal as Modal } from "@/components/ui/GoScreenModal";
 import { PickupScreen } from "./PickupScreen";
 import {GoPressable} from "@/components/ui/GoPressable";
+import { RestaurantTableFlow } from "./RestaurantTableFlow";
 import {GoNavigationFloating} from "@/components/ui/GoNavigationFloating";
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
 import {GoNavigationHand} from "@/components/ui/GoNavigationHand";
@@ -1375,6 +1376,17 @@ export function BookingSearchOverlay({
       <Text style={compactServices ? s.servicesSaveText : s.serviceTitle}>{t("save")}</Text>
     </TouchableOpacity>
   );
+
+  if (visible && internalAccess && !demoRepository && !changeSelection && selectedBusiness
+    && canonicalBookingActivity(selectedBusiness.category) === "restaurante") {
+    return <Modal visible presentationStyle="fullScreen" animationType="none" onRequestClose={handleDismissAll}>
+      <BookingScreenBoundary resetKey={visible} onBack={handleDismissAll}>
+      <RestaurantTableFlow key={selectedBusiness.id} business={selectedBusiness}
+        onBack={() => {setSelectedBusiness(null);setSelectedItem(null);setSelectedServiceIds([]);setStep("search");}}
+        onClose={handleDismissAll}/>
+      </BookingScreenBoundary>
+    </Modal>;
+  }
 
   // Common pickup intent never creates a service HOLD.
   if (selectedCategory === "alimentacion" && remoteInternalAccess) return (

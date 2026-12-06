@@ -1,6 +1,12 @@
 /** Server-owned occupancy snapshot. These helpers format results; they never decide availability. */
 export type BookingTimeline = {
   version: 1;
+  kind?: "restaurant-table";
+  approvalRequired?: boolean;
+  tableId?: string;
+  partySize?: number;
+  latestDeparture?: string | null;
+  restaurantTerms?: { version: 1; durationMinutes: number; bufferMinutes?: number; shifts?: {from: string; to: string}[] };
   phasePolicyVersion?: 1;
   releasedWaitMinutes?: number;
   occupiedMinutes?: number;

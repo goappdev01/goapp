@@ -609,7 +609,7 @@ interface FloorElementViewProps {
   statusColorOverride?: string;
 }
 
-function FloorElementView({
+export function FloorElementView({
   el, selected, isEditorMode, canvasScale, canvasMaxW, canvasMaxH,
   onSelect, onDoubleTap, onDragEnd, onResizeEnd, businessIcon, immediateSelection = false, statusColorOverride,
 }: FloorElementViewProps) {
