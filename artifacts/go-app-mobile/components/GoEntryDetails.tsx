@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { GoEntry } from "./AgendaOperativa";
-import { entryCommunication, entryDurationLabel, entryHeading, entryIdentity, entryIsInternal, entryIsReservation, entryMapsUrl, entryProposalPending, formatBookingLocalDate, openEntryMaps } from "@/data/goEntryPresentation";
+import { entryCommunication, entryDurationLabel, entryHeading, entryIdentity, entryIsInternal, entryIsReservation, entryMapsUrl, entryProposalPending, entryRestaurantBookingSummary, formatBookingLocalDate, openEntryMaps } from "@/data/goEntryPresentation";
 import { reservationCardPolicy, GO_ENTRY_COLORS as C } from "@/data/reservationCardPolicy";
 import { GoCloseButton } from "./ui/GoCloseButton";
 import { landingCurrentEntry } from "./landing/landingPanels";
@@ -202,6 +202,8 @@ export function GoEntryContract({ entry }: { entry: GoEntry }) {
   const { lang } = useLanguage();
   const quote = entry.bookingCatalog;
   const services = entry.bookingServices ?? entry.bookingTimeline?.serviceDetails;
+  const restaurantSummary = entry.bookingCategory === "restaurante" ? entryRestaurantBookingSummary(entry, lang) : null;
+  const serviceFreeRestaurantTable = !!restaurantSummary && !quote && !services?.length;
   const money = (amount: number, currency?: string) => `${amount.toFixed(2)} ${currency || ""}`.trim();
   const total = bookingTotal(entry);
   const currency = quote?.currency ?? entry.bookingTimeline?.currency ?? entry.bookingCurrency;
@@ -216,11 +218,11 @@ export function GoEntryContract({ entry }: { entry: GoEntry }) {
   const agreedMoney = (cents:number) => new Intl.NumberFormat(lang==="en"?"en-GB":"es-ES",{style:"currency",currency:currency||"EUR"}).format(cents/100);
   const paidPercent = totalCents ? Math.round(confirmedCents * 100 / totalCents) : 0;
   return <View testID="entry-contract" style={{ gap: accepted ? 4 : 8 }}>
-    {entry.bookingCategory === "restaurante" && entry.bookingPartySize != null && <Text testID="entry-restaurant-party-size" style={s.text}>{entry.bookingPartySize} {lang === "en" ? (entry.bookingPartySize === 1 ? "diner" : "diners") : (entry.bookingPartySize === 1 ? "comensal" : "comensales")}</Text>}
-    {(entry.customerBooking || entry.businessBooking || entry.bookingPerspective || services?.length || quote) && <Text style={s.label}>{lang === "en" ? "Booked services" : "Servicios contratados"}</Text>}
+    {!!restaurantSummary && <Text testID="entry-restaurant-table-summary" style={s.text}>{restaurantSummary}</Text>}
+    {!serviceFreeRestaurantTable && (entry.customerBooking || entry.businessBooking || entry.bookingPerspective || services?.length || quote) && <Text style={s.label}>{lang === "en" ? "Booked services" : "Servicios contratados"}</Text>}
     {quote ? quote.lines.map(line => <Text key={line.itemId} style={s.text}>{line.name} · {line.included ? (lang === "en" ? "Included" : "Incluido") : money(line.charge, line.currency)}</Text>)
       : services?.length ? services.map((service, index) => <Text key={`${service.id}-${index}`} style={s.text}>{service.title}{(!("priceKnown" in service) || service.priceKnown !== false) && service.price != null ? " · " + money(service.price, service.currency) : ""}</Text>)
-      : !!entryIdentity(entry.notes || entry.intentLabel) && <Text style={s.text}>{entryIdentity(entry.notes || entry.intentLabel)}</Text>}
+      : !serviceFreeRestaurantTable && !!entryIdentity(entry.notes || entry.intentLabel) && <Text style={s.text}>{entryIdentity(entry.notes || entry.intentLabel)}</Text>}
     {totalCents !== undefined && <View testID="entry-contract-total-row" style={{flexDirection:"row",flexWrap:"wrap",alignItems:"center",justifyContent:"space-between",gap:8,marginTop:accepted?4:0}}>
       <Text style={[s.label,{flexShrink:1,minWidth:0}]}>{accepted ? (lang==="en"?"Total · ":"Total · ")+agreedMoney(totalCents) : "Total: "+money(total!, currency)}</Text>
       {mapsBesideAcceptedTotal(entry) && <GoEntryMapsAction entry={entry} compact/>}
