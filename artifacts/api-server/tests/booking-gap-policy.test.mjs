@@ -133,6 +133,17 @@ test('change availability forwards only the booking ID, selection and caller JWT
  const bad=f.request();bad.query={...req.query,change_booking_id:'foreign-local-id'};const denied=f.response();
  await f.route('bookingTimeline','get','/booking-availability')(bad,denied);assert.equal(denied.statusCode,400);
 });
+test('table-only change availability accepts no service, staff or party input and keeps the original booking as authority',async()=>{
+ const f=fixture(),req=f.request();req.query={business_id:id,service_ids:'',dateISO:'2035-01-08',change_booking_id:id,datesOnly:'true'};
+ const res=f.response();await f.route('bookingTimeline','get','/booking-availability')(req,res);
+ assert.equal(res.statusCode,200);assert.deepEqual(JSON.parse(f.calls.at(-1).init.body),{
+  p_booking_id:id,p_service_ids:[],p_staff_id:null,p_date_iso:'2035-01-08',p_days:1,p_dates_only:true,p_step_minutes:1,
+ });
+ for(const patch of [{change_booking_id:undefined},{party_size:'4'},{staff_id:id}]){
+  const invalid=f.request();invalid.query={...req.query,...patch};const rejected=f.response();await f.route('bookingTimeline','get','/booking-availability')(invalid,rejected);
+  assert.equal(rejected.statusCode,400);assert.equal(f.calls.length,1);
+ }
+});
 test('changed selection reaches the negotiation RPC without a client-chosen exclusion',async()=>{
  const f=fixture(),selection={serviceIds:[id],staffId:null,durationMinutes:30,catalogSnapshot:{rootIds:[id],selectedAssociationIds:[]}};
  const req=f.request({operation:'propose',expectedRevision:0,dateISO:'2035-01-08',time:'10:00',selection,acceptFinancialTerms:true});

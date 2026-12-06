@@ -12,6 +12,7 @@ function walk(n){nodes.push(n);ts.forEachChild(n,walk)}walk(ast);
 const attribute=(node,name)=>node.openingElement.attributes.properties.find(p=>p.name?.getText(ast)===name)?.initializer?.expression;
 const cards=nodes.filter(n=>ts.isJsxElement(n)&&n.openingElement.tagName.getText(ast)==='LandingCardContents');
 const next=cards.find(n=>attribute(n,'footer')?.getText(ast)==='operations.content'),proposal=cards.find(n=>n!==next);
+const restaurantSummary=nodes.find(n=>ts.isVariableDeclaration(n)&&n.name.getText(ast)==='restaurantBookingSummary').getText(ast);
 const compile=code=>ts.transpileModule(code,{compilerOptions:{ esModuleInterop: false, alwaysStrict: false,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React}}).outputText;
 const dom=node=>node?[node,...node.childNodes.flatMap(dom)]:[];
 const byId=(root,id)=>dom(root).find(n=>n.attributes?.['data-testid']===id);
@@ -31,7 +32,7 @@ test('visits/tasks and changes share bounded scroll sizing and retain full detai
  const panelStyle=attribute(next.parent,'style').getText(ast);assert.ok(panelStyle.includes('bottom: contentBottom('));assert.ok(!panelStyle.includes('maxHeight'),'no outer cap may silently reinstate the old full-width header reservation');assert.ok(!/margin|translateY|paddingTop/.test(panelStyle));
 });
 
-async function fixture(profile,{bodyHeight=40,availableHeight=348,scale=1,place='Calle de Murcia, Molina de Segura, Murcia',entryType='GO_BOOKING',notes=''}={}){
+async function fixture(profile,{bodyHeight=40,availableHeight=348,scale=1,place='Calle de Murcia, Molina de Segura, Murcia',entryType='GO_BOOKING',notes='',bookingFields={}}={}){
  let change;const propsById=new Map(),actions=[],measures=[];
  const headerHeight=34,footerHeight=2*Math.round(Math.min(80,Math.max(56,64*scale)))+Math.round(6*scale);
  function View(props){
@@ -46,7 +47,7 @@ async function fixture(profile,{bodyHeight=40,availableHeight=348,scale=1,place=
  function ScrollView(props){const [offset,setOffset]=React.useState(0);propsById.set('scroll',props);propsById.set('drag',setOffset);return React.createElement('div',{'data-testid':props.testID,'data-native':'ScrollView','data-offset':offset,'data-style':JSON.stringify(props.style)},props.children);}
  const native={...rn,View,ScrollView,Pressable:View,TouchableOpacity:View};
  const shared=evaluate('components/landing/LandingContentViewport.tsx',{'react-native':native});
- const scope={React,View,GoPageTurnFrame:View,nextPageTurn:{},changesPageTurn:{},Animated:{View},Pressable:View,TouchableOpacity:View,Text:rn.Text,Feather:()=>null,entryIdentity:e=>e||'',renderEntryQuickActions,renderEntryMicroActions,entryIsReservation,entryIsInternal:presentation.entryIsInternal,lang:'es',
+ const scope={React,View,GoPageTurnFrame:View,nextPageTurn:{},changesPageTurn:{},Animated:{View},Pressable:View,TouchableOpacity:View,Text:rn.Text,Feather:()=>null,entryIdentity:e=>e||'',renderEntryQuickActions,renderEntryMicroActions,entryIsReservation,entryIsInternal:presentation.entryIsInternal,entryRestaurantBookingSummary:presentation.entryRestaurantBookingSummary,lang:'es',
   nextCardPanRef:{panHandlers:{onMoveShouldSetResponder:()=>false}},nextCardSlideAnim:0,nextCardDeleteConfirm:null,nextCardDeleteTimerRef:{current:null},
   setNextCardDeleteConfirm(){},Haptics:{impactAsync:()=>Promise.resolve(),ImpactFeedbackStyle:{Light:'light',Medium:'medium'}},startRelatedGoAction:g=>actions.push('long:'+g.id),
   aChange:{fn:()=>actions.push('open')},setLandingDetailsId:()=>actions.push('open'),nextSwipeHintAnim:{interpolate:()=>0},nextSwipeHintStage:0,
@@ -56,10 +57,10 @@ async function fixture(profile,{bodyHeight=40,availableHeight=348,scale=1,place=
   PANEL_ACTION_GAP:Math.round(12*scale),PANEL_W:354,headerObstacles:[],nextCardAvailableHeight:availableHeight,LandingCompactBody:shared.LandingCompactBody,LandingCardContents:shared.LandingCardContents};
  vm.createContext(scope);
  // Compile a function so subsequent native measurements/entry changes use current scope values.
- vm.runInContext(compile('exportsRender = () => ('+next.getText(ast)+');'),scope);
+ vm.runInContext(compile('exportsRender = () => { const '+restaurantSummary+'; return ('+next.getText(ast)+'); };'),scope);
  let current={bodyHeight,availableHeight,place,entryType,notes,opened:true};
  function Root(){const [state,set]=React.useState(current);current=state;change=set;
-  scope.g={id:'same-appointment',contactName:'Contacto completo',place:state.place,dateISO:'2032-10-16',time:'14:00',type:state.entryType,notes:state.notes};
+  scope.g={id:'same-appointment',contactName:'Contacto completo',place:state.place,dateISO:'2032-10-16',time:'14:00',type:state.entryType,notes:state.notes,...bookingFields};
   scope.cardLabel=entryIsReservation(scope.g)?scope.g.contactName.toUpperCase():'TAREA';
   scope.landingPanels={next:{height:state.availableHeight}};scope.nextCardAvailableHeight=state.availableHeight;
   return React.createElement(View,{testID:'bottom-anchored-panel',style:{position:'absolute',bottom:300}},state.opened&&scope.exportsRender());}
@@ -67,6 +68,17 @@ async function fixture(profile,{bodyHeight=40,availableHeight=348,scale=1,place=
  return{container,propsById,actions,headerHeight,footerHeight,scale,get state(){return current;},
   async update(values){await settle(()=>change(old=>({...old,...values})))},async drag(value){await settle(()=>propsById.get('drag')(value))},async press(long=false){await settle(()=>propsById.get('landing-information-frame')[long?'onLongPress':'onPress']())},async close(){await settle(()=>root.unmount())}};
 }
+
+test('the shared visit card shows diners and an assigned table while preserving its existing controls and address',async()=>{
+ const f=await fixture('USER',{bookingFields:{customerBooking:true,bookingRestaurantTableId:'internal-resource',bookingPartySize:3},bodyHeight:68});
+ try{
+  assert.equal(byId(f.container,'landing-restaurant-booking-summary').textContent,'Mesa · 3 comensales');
+  assert.ok(f.container.textContent.includes(f.state.place));
+  assert.equal(byId(f.container,'landing-compact-time').textContent,'14:00');
+  assert.ok(byId(f.container,'landing-card-operations'));
+  assert.doesNotMatch(f.container.textContent,/internal-resource|Profesional:/);
+ }finally{await f.close();}
+});
 
 for(const profile of profiles)for(const [label,height]of [['two lines',36],['three lines',56],['multiline location',68]])
  test(profile+' / '+label+': natural content remains intrinsic inside one bounded scroller',async()=>{

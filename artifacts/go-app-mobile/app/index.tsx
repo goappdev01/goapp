@@ -11,7 +11,8 @@ import {GoPressable} from "@/components/ui/GoPressable";
 import {GoCalculator} from "@/components/landing/GoCalculator";
 import {GoReminderFields} from "@/components/landing/GoReminderFields";
 import {LandingQuickTool} from "@/components/landing/LandingQuickTool";
-import {createGoTorchController,deviceTorchPort,openNativeGoCalculator} from "@/lib/goDeviceTools";
+import {LandingTorchShortcut} from "@/components/landing/LandingTorchShortcut";
+import {openNativeGoCalculator} from "@/lib/goDeviceTools";
 import {SwipeableRow} from "@/components/ui/SwipeableRow";
 import { useGoDockPreference, writeGoDockPreference } from "@/hooks/useGoDockPreference";
 import {GoNavigationFloating} from "@/components/ui/GoNavigationFloating";
@@ -3015,11 +3016,6 @@ function HomeScreenContent() {
   const [remindSaving, setRemindSaving] = useState(false);
   const [calculatorOpen, setCalculatorOpen] = useState(false);
   const [socialOpen,setSocialOpen]=useState(false);
-  const torchController=useMemo(()=>createGoTorchController(deviceTorchPort()),[]);
-  const [torchActive,setTorchActive]=useState(false);
-  const toggleLandingTorch=async()=>{try{setTorchActive(await torchController.toggle());}catch(error){setTorchActive(torchController.active);showToast((error as Error).message,"info");}};
-  useEffect(()=>{const sub=AppState.addEventListener("change",state=>{if(state!=="active")void torchController.stop().then(()=>setTorchActive(false)).catch(()=>showToast("Comprueba la linterna en los controles del dispositivo.","info"));});
-    return()=>{sub.remove();void torchController.stop().catch(()=>{});};},[torchController]);
   const [remindPreset, setRemindPreset] = useState<"15min" | "1h" | "tarde" | "manana" | null>(null);
   const [remindTime, setRemindTime] = useState("");
   const [remindDateISO, setRemindDateISO] = useState("");
@@ -4306,8 +4302,7 @@ function HomeScreenContent() {
     return { key: scope.userId + ":" + scope.context, ...createCentralOrganizerActions(scope, active) };
   }, [noteIdentity.scope?.userId, noteIdentity.scope?.context]);
   useEffect(()=>{setRemindOpen(false);setRemindTitle("");setRemindText("");setRemindTime("");setCalculatorOpen(false);setSocialOpen(false);
-    void torchController.stop().then(()=>setTorchActive(false)).catch(()=>{});
-  },[noteIdentity.scope?.userId,noteIdentity.scope?.context,torchController]);
+  },[noteIdentity.scope?.userId,noteIdentity.scope?.context]);
   useEffect(() => {
     if (!notesOpen) { setNoteReminderPickerOpen(false); }
     if (notesOpen) noteStartLockRef.current = false;
@@ -6397,8 +6392,6 @@ function HomeScreenContent() {
     humanityOpen ||
     sportsEventsOpen;
 
-  useEffect(()=>{if(anyOverlayOpen)void torchController.stop().then(()=>setTorchActive(false)).catch(()=>showToast("Comprueba la linterna en los controles del dispositivo.","info"));},[anyOverlayOpen,torchController]);
-
   const userLandingVariant = resolveUserLandingVariant(goView.view, landingVisual.ready,
     !anyOverlayOpen && !goAuthOpen && !empresaOpen && !adminDashOpen && !rutasMode,
     landingVisual.active, landingVisual.preview);
@@ -7955,6 +7948,14 @@ function HomeScreenContent() {
   const persistBookingProposal = async (entry:GoEntry,input:Parameters<typeof customerBookings.mutate>[2],actor:"customer"|"business") => {
     const repository=proposalRepository(entry,actor);
     if(actor==="customer")await customerBookings.mutate(entry as CustomerBookingEntry,"propose",input);
+    else if(entry.businessBooking && entry.bookingTimeline?.kind==="restaurant-table") {
+      const bookingId=String(entry.reservationId ?? "");
+      if(!entry.ownerUserId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(bookingId)
+        || bookingContextRef.current.view!=="BUSINESS" || bookingContextRef.current.businessId!==entry.businessId) {
+        throw Error(lang==="en"?"The restaurant booking context changed. The original reservation remains unchanged.":"Ha cambiado el contexto de la reserva. La reserva original se mantiene.");
+      }
+      await negotiateRealBooking(bookingId,"propose",{...input,expectedRevision:entry.bookingChangeRevision??0,proposalId:entry.changeProposal?.id},entry.ownerUserId);
+    }
     else if(repository && bookingContextRef.current.view==="BUSINESS" && bookingContextRef.current.businessId===entry.businessId)
       await repository.changeBooking(String(entry.reservationId),String(entry.businessId),"business","propose",input);
     else if(entry.businessBooking && entry.ownerUserId && bookingContextRef.current.view==="BUSINESS" && bookingContextRef.current.businessId===entry.businessId)
@@ -7969,7 +7970,7 @@ function HomeScreenContent() {
 
     const input={dateISO:draft.slot.startDatetime.slice(0,10),date:draft.slot.startDatetime.slice(0,10),time:draft.slot.startDatetime.slice(11,16),
       startsAt:draft.slot.startInstant,acceptFinancialTerms:true,
-      ...(!timeOnlyBookingProposal(context,draft)?{selection:draft.selection}:{})};
+      ...(!timeOnlyBookingProposal(context,draft) && draft.selection ? {selection:draft.selection} : {})};
     await persistBookingProposal(entry,input,actor);
   };
   const openBookingProposal = (entry:GoEntry,actor:"customer"|"business"="customer",initial?:{dateISO:string;time:string}) => {
@@ -19417,12 +19418,26 @@ function HomeScreenContent() {
             left={orbitWrapSize/2+compactLandingGeometry.anchored.reservations.x-compactLandingGeometry.center.x}
             top={orbitWrapSize/2+compactLandingGeometry.anchored.reservations.y-compactLandingGeometry.center.y}
             onPress={()=>{setOtrosOpen(false);openCalendarReservation();}}/>}
-          {compactLandingActive && !supportMode && shoppingShortcutVisible && compactLandingGeometry.directTools.map(rect=><LandingQuickTool
-            key={rect.key} kind={rect.key as "reminder"|"calculator"|"torch"} onAskAi={()=>openAi()}
-            label={rect.key==="reminder"?(lang==="en"?"Reminder":"Recordatorio"):rect.key==="calculator"?(lang==="en"?"Calculator":"Calculadora"):(lang==="en"?"Flashlight":"Linterna")}
-            touchSize={fourthLevel.touchSize} visualSize={fourthLevel.visualSize} active={rect.key==="torch"&&torchActive}
-            left={orbitWrapSize/2+rect.x-compactLandingGeometry.center.x} top={orbitWrapSize/2+rect.y-compactLandingGeometry.center.y}
-            onPress={rect.key==="reminder"?openDirectReminder:rect.key==="calculator"?openLandingCalculator:toggleLandingTorch}/>)}
+          {compactLandingActive && !supportMode && shoppingShortcutVisible && compactLandingGeometry.directTools.map(rect => {
+            const shortcut = {
+              onAskAi: () => openAi(),
+              touchSize: fourthLevel.touchSize,
+              visualSize: fourthLevel.visualSize,
+              left: orbitWrapSize / 2 + rect.x - compactLandingGeometry.center.x,
+              top: orbitWrapSize / 2 + rect.y - compactLandingGeometry.center.y,
+            };
+            if (rect.key === "torch") {
+              if (qrOpen || cartaOpen || goAuthOpen || empresaOpen || verificacionOpen || adminDashOpen || goChatOpen) return null;
+              return <LandingTorchShortcut {...shortcut}
+                key={JSON.stringify([rect.key, noteIdentity.scope?.userId, noteIdentity.scope?.context])}
+                label={lang === "en" ? "Flashlight" : "Linterna"}
+                onError={message => showToast(message, "info")} />;
+            }
+            const isReminder = rect.key === "reminder";
+            return <LandingQuickTool {...shortcut} key={rect.key} kind={isReminder ? "reminder" : "calculator"}
+              label={isReminder ? (lang === "en" ? "Reminder" : "Recordatorio") : (lang === "en" ? "Calculator" : "Calculadora")}
+              onPress={isReminder ? openDirectReminder : openLandingCalculator} />;
+          })}
           {landingSocialRect && <LandingSpecialShortcut testID="landing-social-shortcut" label={t('orbit_social')} icon="share-2"
             touchSize={fourthLevel.touchSize} visualSize={fourthLevel.visualSize}
             left={orbitWrapSize/2+landingSocialRect.x-compactLandingGeometry.center.x}

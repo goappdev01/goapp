@@ -6,7 +6,7 @@ import { RestaurantBookingEntry } from "./RestaurantBookingEntry";
 import {GoNavigationFloating} from "@/components/ui/GoNavigationFloating";
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
 import {GoNavigationHand} from "@/components/ui/GoNavigationHand";
-import React, { useCallback, useContext, useEffect, useRef, useState } from "react";
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { LinearGradient } from "expo-linear-gradient";
 import {
@@ -451,6 +451,7 @@ export function BookingSearchOverlay({
   const serverBookings = demoRepository && selectedBusiness ? demoRepository.usesServerBookings(selectedBusiness.id) : !!demoRepository?.store.serverBookings;
   const restaurantBooking = !serverBookings && canonicalBookingActivity(selectedBusiness?.category) === "restaurante";
   const partySize = restaurantBooking ? (changeSelection?.peopleCount ?? Number(partyText)) : 1;
+  const restaurantTableTimeChange = changeSelection?.isRestaurantTable === true;
   const validPartySize = Number.isInteger(partySize) && partySize >= 1 && partySize <= 40;
   const [recentBizs, setRecentBizs] = useState<Business[]>([]);
   const [items, setItems] = useState<BookableItem[]>([]);
@@ -469,7 +470,7 @@ export function BookingSearchOverlay({
   const [staffList, setStaffList] = useState<Staff[]>([]);
   const [selectedStaff, setSelectedStaff] = useState<Staff | null | "none">(null);
   const [selectedDate, setSelectedDate] = useState(isValidBookingDateISO(initialDateISO) ? initialDateISO : formatISODate(getToday()));
-  const selectionScope = `${selectedBusiness?.id ?? ""}|${selectedServiceIds.join(",")}|${selectedStaff && selectedStaff !== "none" ? selectedStaff.id : "any"}|${restaurantBooking ? partySize : ""}`;
+  const selectionScope = `${selectedBusiness?.id ?? ""}|${selectedServiceIds.join(",")}|${selectedStaff && selectedStaff !== "none" ? selectedStaff.id : "any"}|${restaurantBooking ? partySize : ""}|${changeSelection?.bookingId ?? ""}|${changeSelection?.restaurantTableId ?? ""}`;
   const slotScope = `${selectionScope}|${selectedServices.map(service=>service.id).join(",")}|${catalogQuote?.selectedAssociationIds.join(",") ?? ""}|${catalogQuote?.totalPrice ?? ""}|${selectedDate}|${visible}|${step}|${JSON.stringify(designSelections)}`;
   const currentSlotScope = useRef(""); currentSlotScope.current = slotScope;
   const [slots, setSlots] = useState<SlotWithStatus[]>([]);
@@ -486,7 +487,7 @@ export function BookingSearchOverlay({
   // Anti-doble-reserva: true cuando claimSlot o isSlotOccupied detectan conflicto
   const [slotTakenError, setSlotTakenError] = useState(false);
 
-  const availabilityDays = getDaysRange(21, demoRepository && !serverBookings ? undefined : selectedBusiness?.timezone);
+  const availabilityDays = useMemo(() => getDaysRange(21, demoRepository && !serverBookings ? undefined : selectedBusiness?.timezone), [demoRepository, serverBookings, selectedBusiness?.timezone]);
   const daysWithInitialDate = withSelectedBookingDate(availabilityDays, isValidBookingDateISO(initialDateISO) ? initialDateISO : "");
   const days = withSelectedBookingDate(daysWithInitialDate, selectedDate);
 
@@ -527,7 +528,9 @@ export function BookingSearchOverlay({
       if (changeSelection) {
         setSelectedBusiness(changeSelection.business); setSelectedItem(null);
         setDesignSelections(changeSelection.designSelections??[]);setSelectedServices(changeSelection.services); setSelectedServiceIds(changeSelection.rootIds ?? changeSelection.services.map(service => service.id));
-        setSelectedStaff(changeSelection.staff ?? "none"); setSlots([]); setStep("item");
+        setSelectedStaff(changeSelection.isRestaurantTable ? null : changeSelection.staff ?? "none"); setSlots([]);
+        const nextStep: Step = changeSelection.isRestaurantTable ? "slots" : "item";
+        currentStep.current = nextStep; setStep(nextStep);
       } else if (demoRepository) {
         demoRepository.getActiveBusinesses().then(all => {
           if (!current) return;
@@ -624,6 +627,7 @@ export function BookingSearchOverlay({
     if (!selectedBusiness) return;
     let current = true;
     setItems([]); setStaffList([]);
+    if (changeSelection?.isRestaurantTable) return () => { current = false; };
     (demoRepository ? demoRepository.getBookableItems(selectedBusiness.id) : getBookableItems(selectedBusiness.id, true)).then((its) => {
       if (current) {
         const available=its.filter(i=>i.active&&i.visible);setItems(available);
@@ -661,7 +665,7 @@ export function BookingSearchOverlay({
   }, [selectedBusiness, demoRepository, changeSelection]);
 
   const loadSlots = useCallback(async () => {
-    if (!selectedBusiness || !selectedItem || currentHold.current || slotScope !== currentSlotScope.current) return;
+    if (!selectedBusiness || !selectedItem && !restaurantTableTimeChange || currentHold.current || slotScope !== currentSlotScope.current) return;
     const generation = ++slotGeneration.current;
     const scope = slotScope;
     // Preserve a failed revalidation's explanation when returning from review.
@@ -672,14 +676,16 @@ export function BookingSearchOverlay({
     // windows automatically when no staff windows are found for that day.
     const staffId = selectedStaff && selectedStaff !== "none" ? selectedStaff.id : undefined;
     console.log("[loadSlots] businessId →", selectedBusiness.id,
-      "| itemId →", selectedItem.id,
+      "| itemId →", selectedItem?.id ?? (restaurantTableTimeChange ? "restaurant-table-change" : "(none)"),
       "| date →", selectedDate,
       "| staffId usado →", staffId ?? "(sin profesional)");
     try {
     if (restaurantBooking && !validPartySize) throw new Error("Indica entre 1 y 40 comensales.");
-    const raw = demoRepository ? await demoRepository.getAllSlots(
+    const raw = restaurantTableTimeChange
+      ? await getTimelineAvailability(selectedBusiness.id, [], selectedDate, undefined, { changeBookingId:changeSelection!.bookingId }).then(result=>result.slots)
+      : demoRepository ? await demoRepository.getAllSlots(
       selectedBusiness.id,
-      selectedItem.id,
+      selectedItem!.id,
       selectedDate,
       staffId,
       selectedServices.map(service => service.id),
@@ -688,7 +694,7 @@ export function BookingSearchOverlay({
       ? (await getTimelineAvailability(selectedBusiness.id, selectedServices.map(service => service.id), selectedDate, staffId, { changeBookingId:changeSelection.bookingId, ...(restaurantBooking?{partySize}:{}) })).slots
       : restaurantBooking
       ? (await getTimelineAvailability(selectedBusiness.id, selectedServices.map(service => service.id), selectedDate, staffId, { partySize })).slots
-      : await getAllSlots(selectedBusiness.id, selectedItem.id, selectedDate, staffId, selectedServices.map(service => service.id));
+      : await getAllSlots(selectedBusiness.id, selectedItem!.id, selectedDate, staffId, selectedServices.map(service => service.id));
     if (generation !== slotGeneration.current || scope !== currentSlotScope.current) return;
     console.log("[loadSlots] slots totales →", raw.length,
       "| disponibles →", raw.filter(s => s.isAvailable).length,
@@ -710,19 +716,21 @@ export function BookingSearchOverlay({
         setSlots([]); setSlotError(error instanceof Error ? error.message : "No se pudo consultar la disponibilidad.");
       }
     } finally { if (generation === slotGeneration.current && scope === currentSlotScope.current) setLoadingSlots(false); }
-  }, [selectedBusiness, selectedItem, selectedDate, selectedStaff, selectedServices, demoRepository, changeSelection, restaurantBooking, partySize, validPartySize, lang, slotScope]);
+  }, [selectedBusiness, selectedItem, selectedDate, selectedStaff, selectedServices, demoRepository, changeSelection, restaurantTableTimeChange, restaurantBooking, partySize, validPartySize, lang, slotScope]);
 
   useEffect(() => {
     let current = true;
     setAvailableDates(null);
-    if (!visible || step !== "slots" || !selectedBusiness || !selectedItem) return;
+    if (!visible || step !== "slots" || !selectedBusiness || !selectedItem && !restaurantTableTimeChange) return;
     const staffId = selectedStaff && selectedStaff !== "none" ? selectedStaff.id : undefined;
     if (restaurantBooking && !validPartySize) return;
-    void Promise.resolve().then(() => demoRepository ? demoRepository.getAvailableDates(selectedBusiness.id, selectedServices.map(service => service.id), availabilityDays[0], staffId, availabilityDays.length, restaurantBooking ? partySize : undefined).then(availableDates=>({availableDates})) : getTimelineAvailability(selectedBusiness.id, selectedServices.map(service => service.id), availabilityDays[0], staffId, { days: availabilityDays.length, datesOnly: true, ...(restaurantBooking ? { partySize } : {}), ...(changeSelection?{changeBookingId:changeSelection.bookingId}:{}) }))
+    void Promise.resolve().then(() => restaurantTableTimeChange
+      ? getTimelineAvailability(selectedBusiness.id, [], availabilityDays[0], undefined, { days: availabilityDays.length, datesOnly: true, changeBookingId:changeSelection!.bookingId })
+      : demoRepository ? demoRepository.getAvailableDates(selectedBusiness.id, selectedServices.map(service => service.id), availabilityDays[0], staffId, availabilityDays.length, restaurantBooking ? partySize : undefined).then(availableDates=>({availableDates})) : getTimelineAvailability(selectedBusiness.id, selectedServices.map(service => service.id), availabilityDays[0], staffId, { days: availabilityDays.length, datesOnly: true, ...(restaurantBooking ? { partySize } : {}), ...(changeSelection?{changeBookingId:changeSelection.bookingId}:{}) }))
       .then(result => { if (current) setAvailableDates(result.availableDates); })
       .catch(error => { if (current) { setAvailableDates([]); setSlotError(error instanceof Error ? error.message : "No se pudo consultar la disponibilidad."); } });
     return () => { current = false; };
-  }, [visible, step, selectionScope, demoRepository]);
+  }, [visible, step, selectionScope, demoRepository, selectedBusiness, selectedItem, restaurantTableTimeChange, changeSelection, selectedDate, selectedStaff, selectedServices, restaurantBooking, partySize, availabilityDays]);
 
   useEffect(() => {
     if (step === "slots") loadSlots();
@@ -808,7 +816,7 @@ export function BookingSearchOverlay({
   };
   const reviewingSlot = useRef(false);
   const handleSelectSlot = async (slot: AvailableSlot) => {
-    if (!selectedBusiness || !selectedItem || reviewingSlot.current || currentStep.current !== "slots"
+    if (!selectedBusiness || (!selectedItem && !restaurantTableTimeChange) || reviewingSlot.current || currentStep.current !== "slots"
       || slotScope !== currentSlotScope.current || (!changeSelection && currentHold.current)) return;
     reviewingSlot.current = true;
     const scope = slotScope;
@@ -818,16 +826,23 @@ export function BookingSearchOverlay({
         setSlotTakenError(false);setSlotError("");
         // "No preference" can return a different professional on every read.
         // Revalidate the chosen plan, rather than asking for another assignment.
-        const staffId=selectedStaff && selectedStaff!=="none"?selectedStaff.id:slot.staffId;
-        const fresh=demoRepository
-          ? await demoRepository.getAllSlots(selectedBusiness.id,selectedItem.id,selectedDate,staffId,selectedServices.map(service=>service.id),restaurantBooking?partySize:undefined)
+        const staffId=restaurantTableTimeChange?undefined:selectedStaff && selectedStaff!=="none"?selectedStaff.id:slot.staffId;
+        const fresh=restaurantTableTimeChange
+          ? (await getTimelineAvailability(selectedBusiness.id,[],selectedDate,undefined,{changeBookingId:changeSelection.bookingId})).slots
+          : demoRepository
+          ? await demoRepository.getAllSlots(selectedBusiness.id,selectedItem!.id,selectedDate,staffId,selectedServices.map(service=>service.id),restaurantBooking?partySize:undefined)
           : (await getTimelineAvailability(selectedBusiness.id,selectedServices.map(service=>service.id),selectedDate,staffId,{...(restaurantBooking?{partySize}:{}),changeBookingId:changeSelection.bookingId})).slots;
         if(scope!==currentSlotScope.current)return;
         setSlots(fresh);
         const selected=fresh.find(candidate=>candidate.isAvailable&&!candidate.isBlocked
           && (candidate.startInstant??candidate.startDatetime)===(slot.startInstant??slot.startDatetime)
-          && candidate.staffId===slot.staffId && candidate.endDatetime===slot.endDatetime);
+          && candidate.staffId===slot.staffId && candidate.endDatetime===slot.endDatetime
+          && (!restaurantTableTimeChange || candidate.timingSnapshot?.kind==="restaurant-table"
+            && candidate.timingSnapshot.tableId===changeSelection.restaurantTableId
+            && candidate.timingSnapshot.partySize===changeSelection.peopleCount));
         if(!selected){setSlotError(lang==="en"?"That slot is no longer available. Choose another.":"Esta franja ya no está disponible. Elige otra.");return;}
+        if(restaurantTableTimeChange){setProposalReview({slot:selected});goToStep("hold","forward");return;}
+        if(!selectedItem)throw new Error("No se pudo identificar el servicio original; la reserva se mantiene sin cambios.");
         if(!catalogQuote?.ready)throw Error("Revisa los servicios y el precio antes de proponer.");
         const quote=useCatalogOfferPricing&&selected.startInstant?await quoteBookingDiscount(catalogQuote,selected.startInstant,staffId,restaurantBooking?partySize:undefined):catalogQuote;
         if(scope!==currentSlotScope.current)return;
@@ -838,6 +853,7 @@ export function BookingSearchOverlay({
         goToStep("hold","forward");
         return;
       }
+      if(!selectedItem)throw new Error("No se pudo identificar el servicio original; no se ha creado ninguna reserva.");
       const staffId = slot.staffId ?? (selectedStaff && selectedStaff !== "none" ? selectedStaff.id : undefined);
       console.log("[BOOKING_CHECK_INPUT] handleSelectSlot →", {
         businessId:    selectedBusiness.id,
@@ -893,18 +909,23 @@ export function BookingSearchOverlay({
 
   const handleConfirm = async () => {
     if(changeSelection){
-      if(!proposalReview || !selectedBusiness || !selectedItem || confirmInFlight.current)return;
+      if(!proposalReview || !selectedBusiness || (!selectedItem && !restaurantTableTimeChange) || confirmInFlight.current)return;
       const scope=currentSlotScope.current;confirmInFlight.current=true;setConfirming(true);setSlotError("");
       try {
-        const staffId=proposalReview.selection.staffId;
-        const fresh=demoRepository
-          ? await demoRepository.getAllSlots(selectedBusiness.id,selectedItem.id,selectedDate,staffId,selectedServices.map(service=>service.id),restaurantBooking?partySize:undefined)
+        const staffId=proposalReview.selection?.staffId;
+      const fresh=restaurantTableTimeChange
+          ? (await getTimelineAvailability(selectedBusiness.id,[],selectedDate,undefined,{changeBookingId:changeSelection.bookingId})).slots
+          : demoRepository
+          ? await demoRepository.getAllSlots(selectedBusiness.id,selectedItem!.id,selectedDate,staffId,selectedServices.map(service=>service.id),restaurantBooking?partySize:undefined)
           : (await getTimelineAvailability(selectedBusiness.id,selectedServices.map(service=>service.id),selectedDate,staffId,{...(restaurantBooking?{partySize}:{}),changeBookingId:changeSelection.bookingId})).slots;
         if(scope!==currentSlotScope.current)return;
         const slot=proposalReview.slot;
         if(!fresh.some(candidate=>candidate.isAvailable&&!candidate.isBlocked
           && (candidate.startInstant??candidate.startDatetime)===(slot.startInstant??slot.startDatetime)
-          && candidate.staffId===slot.staffId&&candidate.endDatetime===slot.endDatetime)){
+          && candidate.staffId===slot.staffId&&candidate.endDatetime===slot.endDatetime
+          && (!restaurantTableTimeChange || candidate.timingSnapshot?.kind==="restaurant-table"
+            && candidate.timingSnapshot.tableId===changeSelection.restaurantTableId
+            && candidate.timingSnapshot.partySize===changeSelection.peopleCount))){
           setSlotTakenError(true);setProposalReview(null);setSlots(fresh);
           setSlotError(lang==="en"?"That slot is no longer available. Choose another.":"Esta franja ya no está disponible. Elige otra.");
           goToStep("slots","back");return;
@@ -1065,6 +1086,7 @@ export function BookingSearchOverlay({
   const handleBack = () => {
     if(changeSelection){
       if(step==="hold"){setProposalReview(null);goToStep("slots","back");return;}
+      if(step==="slots" && restaurantTableTimeChange){onClose();return;}
       if(step==="slots"){goToStep("professional","back");return;}
       if(step==="professional"){goToStep("item","back");return;}
       onClose();return;
@@ -1181,7 +1203,7 @@ export function BookingSearchOverlay({
   const servicesFooterVisible = step === "item" && compactServices && items.length > 0;
   const proposalBusinessName = (selectedBusiness?.name || changeSelection?.business.name || "").trim().toLocaleUpperCase(lang);
   const reviewedSlot = proposalReview?.slot ?? activeHold;
-  const reviewedQuote = proposalReview?.selection.catalogSnapshot ?? activeHold?.catalogSnapshot;
+  const reviewedQuote = proposalReview?.selection?.catalogSnapshot ?? activeHold?.catalogSnapshot;
   // Only the local booking adapter can preserve these terms today. Cloud bookings
   // must wait for a server-owned immutable payment snapshot before showing a split.
   const paymentTerms = confirmedBooking ? confirmedBooking.paymentTermsSnapshot
@@ -1193,7 +1215,9 @@ export function BookingSearchOverlay({
     title: (confirmedBooking?.catalogSnapshot ?? reviewedQuote)?.lines.map(line => line.name).join(" + ") || reviewedPlan.serviceDetails.map(service => service.title).join(" + "),
     durationMinutes: reviewedPlan.totalClientMinutes,
     price: (confirmedBooking?.catalogSnapshot ?? reviewedQuote)?.totalPrice ?? reviewedPlan.totalPrice ?? selectedItem.price,
-  } : selectedItem && proposalReview ? {...selectedItem,price:reviewedQuote?.totalPrice ?? selectedItem.price,durationMinutes:proposalReview.selection.durationMinutes} : selectedItem;
+  } : selectedItem && proposalReview ? {...selectedItem,price:reviewedQuote?.totalPrice ?? selectedItem.price,durationMinutes:proposalReview.selection?.durationMinutes ?? selectedItem.durationMinutes} : selectedItem;
+  const reviewedDurationMinutes = summaryItem?.durationMinutes ?? reviewedPlan?.totalClientMinutes ?? changeSelection?.durationMinutes;
+  const reviewedPartySize = restaurantTableTimeChange ? changeSelection?.peopleCount : partySize;
   const discountDetails = reviewedQuote?.originalTotal !== undefined && (() => {
     const quote = reviewedQuote;
     const money = new Intl.NumberFormat(lang === "en" ? "en-GB" : "es-ES", { style: "currency", currency: quote.currency });
@@ -1919,7 +1943,7 @@ export function BookingSearchOverlay({
 
             {step==="confirmed"&&confirmedBooking&&<BookingDesignPhotos businessId={confirmedBooking.businessId} designSelections={confirmedBooking.designSelections} services={confirmedBooking.services}/>}
             {/* ── STEP: HOLD ── */}
-            {step === "hold" && reviewedSlot && selectedBusiness && selectedItem && (
+            {step === "hold" && reviewedSlot && selectedBusiness && (selectedItem || restaurantTableTimeChange) && (
               <View style={s.stepWrap}>
                 <ScrollView
                   testID="booking-review-scroll"
@@ -1939,16 +1963,18 @@ export function BookingSearchOverlay({
                       <Text style={[s.summaryBizLabel, { color: accentColor }]}>
                         {selectedBusiness.name}
                       </Text>
-                      {restaurantBooking && <View style={s.summaryRow} testID="restaurant-review-party-size">
+                      {(restaurantBooking || restaurantTableTimeChange) && <View style={s.summaryRow} testID="restaurant-review-party-size">
                         <Feather name="users" size={15} color="#FFFFFF" />
                         <Text style={[s.summaryRowText, { color: "#FFFFFF" }]}>
-                          {partySize} {lang === "en" ? (partySize === 1 ? "diner" : "diners") : (partySize === 1 ? "comensal" : "comensales")}
+                          {reviewedPartySize} {lang === "en" ? (reviewedPartySize === 1 ? "diner" : "diners") : (reviewedPartySize === 1 ? "comensal" : "comensales")}
                         </Text>
                       </View>}
-                      {!simpleHairConfirmation && <Text style={s.summaryServiceName}>{trSector(summaryItem!.title, lang)}</Text>}
+                      {restaurantTableTimeChange
+                        ? <Text style={s.summaryServiceName}>{lang === "en" ? "Table reservation" : "Reserva de mesa"}</Text>
+                        : !simpleHairConfirmation && summaryItem && <Text style={s.summaryServiceName}>{trSector(summaryItem.title, lang)}</Text>}
                       {reviewedQuote && <CatalogQuoteBreakdown quote={reviewedQuote} showTotal={!simpleHairConfirmation} individual={simpleHairConfirmation} accentColor={accentColor} />}
                       {simpleHairConfirmation && !reviewedQuote && <View testID="booking-review-service-lines" style={{ gap: 4 }}>
-                        {(reviewedPlan?.serviceDetails?.length ? reviewedPlan.serviceDetails : [selectedItem]).map(service =>
+                        {(reviewedPlan?.serviceDetails?.length ? reviewedPlan.serviceDetails : [selectedItem!]).map(service =>
                           <View key={service.id} style={{ flexDirection: "row", justifyContent: "space-between", gap: 10 }}>
                             <Text style={{ color: "#FFFFFF", fontSize: 15, fontWeight: "600", flex: 1, minWidth: 0 }}>{service.title}</Text>
                             <Text style={{ color: "#FFFFFF", fontSize: 15, fontWeight: "700" }}>
@@ -1974,7 +2000,7 @@ export function BookingSearchOverlay({
                         <Text style={s.summaryRowText}>{lang === "en" ? "Total outstanding" : "Total pendiente"} · {(paymentTerms.totalCents / 100).toFixed(2)} €</Text>
                       </View>}
                       {!simpleHairConfirmation && discountDetails}
-                      <BookingDesignPhotos businessId={selectedBusiness.id} designSelections={proposalReview?designSelections:activeHold?.designSelections} services={selectedServices}/>
+                      {!restaurantTableTimeChange && <BookingDesignPhotos businessId={selectedBusiness.id} designSelections={proposalReview?designSelections:activeHold?.designSelections} services={selectedServices}/>}
                       {/* Profesional — siempre visible si fue elegido */}
                       {proLabel && (
                         <View style={[s.summaryRow, { marginTop: 6 }]}>
@@ -1993,10 +2019,10 @@ export function BookingSearchOverlay({
                         <Feather name="clock" size={15} color="rgba(255,255,255,0.40)" />
                         <Text style={[s.summaryRowText, simpleHairConfirmation && { color: "#FFFFFF" }]}>
                           {formatTime(reviewedSlot.startDatetime)} — {formatTime(reviewedSlot.endDatetime)}
-                          {"  ·  "}{summaryItem!.durationMinutes} min
+                          {reviewedDurationMinutes ? `  ·  ${reviewedDurationMinutes} min` : ""}
                         </Text>
                       </View>
-                      {!simpleHairConfirmation && summaryItem!.price > 0 && (
+                      {!restaurantTableTimeChange && !simpleHairConfirmation && summaryItem && summaryItem.price > 0 && (
                         <View style={s.summaryRow}>
                           <Feather name="tag" size={15} color="rgba(255,255,255,0.40)" />
                           <Text style={[s.summaryRowText, { color: accentColor, fontWeight: "800" }]}>

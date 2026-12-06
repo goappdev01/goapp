@@ -24,7 +24,7 @@ export function SpaceDateControl({ label, value, onChange, open, onToggle, onClo
         onPress={onToggle} style={{ flex: 1, minHeight: 48, borderRadius: 10, borderWidth: 1,
           borderColor: open ? "#83b8ed" : "#cfdeeb", backgroundColor: "#fff",
           paddingHorizontal: 12, flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-        <Text style={{ color: "#29465e", fontSize: 15 }}>{value ? noteDateLabel(value) : "Sin fecha"}</Text>
+        <Text style={{ color: "#29465e", fontSize: 15, flexShrink: 1 }}>{value ? noteDateLabel(value) : "Sin fecha"}</Text>
         <Feather name="calendar" size={19} color="#316b9a" />
       </Pressable>
       {optional && !!value && <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${label}`}

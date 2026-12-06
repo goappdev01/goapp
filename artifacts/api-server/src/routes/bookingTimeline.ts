@@ -83,15 +83,17 @@ router.post("/bookings/restaurant-table", requireAdmin, async (req, res) => {
 router.get("/booking-availability", async (req, res) => {
   if (!/^Bearer \S+$/.test(req.header("authorization") ?? "")) { res.status(401).json({ error: "Authentication required" }); return; }
   const query = req.query;
-  const selected = typeof query.service_ids === "string" ? query.service_ids.split(",") : [];
+  const selected = typeof query.service_ids === "string" && query.service_ids.length ? query.service_ids.split(",") : [];
   const days = query.days == null ? 1 : Number(query.days);
   const step = query.step_minutes == null ? 1 : Number(query.step_minutes);
   const partySize = query.party_size == null ? undefined : Number(query.party_size);
   const changeBookingId = query.change_booking_id;
+  const tableOnlyChange = changeBookingId != null && selected.length === 0
+    && partySize === undefined && query.staff_id == null;
   if(query.gap_policy_version!=null && String(query.gap_policy_version)!=="1"){res.status(400).json({code:"BOOKING_INVALID_GAP_POLICY"});return;}
   if(query.phase_policy_version!=null && String(query.phase_policy_version)!=="1"){res.status(400).json({code:"BOOKING_INVALID_PHASE_POLICY"});return;}
   const local = typeof query.dateISO === "string" && /^\d{4}-\d{2}-\d{2}$/.test(query.dateISO);
-  if (!id(query.business_id) || !serviceIds(selected) || query.staff_id != null && !id(query.staff_id)
+  if (!id(query.business_id) || (!serviceIds(selected) && !tableOnlyChange) || query.staff_id != null && !id(query.staff_id)
     || changeBookingId != null && (!id(changeBookingId) || !local)
     || !Number.isInteger(days) || days < 1 || days > 31 || !Number.isInteger(step) || step < 1 || step > 60
     || partySize !== undefined && (!Number.isInteger(partySize) || partySize < 1 || partySize > 40)

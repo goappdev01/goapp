@@ -19,9 +19,12 @@ test('real PostgreSQL table reservations use the common booking engine without f
   await db.exec("create role anon;create role authenticated;create role service_role;create schema auth;create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz default now(),raw_user_meta_data jsonb default '{}');create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;grant usage on schema auth to authenticated,anon;");
   for(const name of (await readdir('supabase/migrations')).filter(n=>n.endsWith('.sql')&&n<'202611').sort())await db.exec(await readFile('supabase/migrations/'+name,'utf8'));
   for(const name of drafts)await db.exec(await readFile('supabase/drafts/'+name,'utf8'));
-  for(const name of ['20261126105540_go_restaurant_bookings_v1.sql','20261201121733_go_owner_business_documents.sql','20261201131559_restaurant_group_capacities.sql'])await db.exec(await readFile('supabase/migrations/'+name,'utf8'));
+  for(const name of ['20261126105540_go_restaurant_bookings_v1.sql','20261126155047_go_booking_change_selection_v1.sql','20261201121733_go_owner_business_documents.sql','20261201131559_restaurant_group_capacities.sql'])await db.exec(await readFile('supabase/migrations/'+name,'utf8'));
   const migration=(await readdir('supabase/migrations')).find(n=>n.endsWith('_restaurant_table_selection_v1.sql'));
   await db.exec(await readFile('supabase/migrations/'+migration,'utf8'));
+  const changeAvailabilityMigration=(await readdir('supabase/migrations')).find(n=>n.endsWith('_restaurant_table_change_availability_v1.sql'));
+  assert.ok(changeAvailabilityMigration,'table change availability migration is required');
+  await db.exec(await readFile('supabase/migrations/'+changeAvailabilityMigration,'utf8'));
   for(const actor of [owner,customer,second,stranger])await db.query('insert into auth.users(id,email) values($1,$2)',[actor,`${actor}@example.invalid`]);
   await db.query('select go_admin_private.bootstrap_owner($1,$2)',[customer,'Isolated restaurant table test']);
   const as=async(actor,fn)=>{await db.exec('begin;set local role authenticated');try{await db.query("select set_config('request.jwt.claim.sub',$1,true)",[actor]);const result=await fn();await db.exec('commit');return result;}catch(e){await db.exec('rollback');throw e;}};
@@ -36,6 +39,7 @@ test('real PostgreSQL table reservations use the common booking engine without f
   await as(owner,()=>db.query('insert into public.business_settings(business_id,payload) values($1,$2)',[business,config]));
   const tables=(actor=customer,time='14:00',party=2,biz=business)=>as(actor,async()=>(await db.query('select public.go_restaurant_tables($1,$2,$3,$4) result',[biz,day,party,time?at(time):null])).rows[0].result);
   const reserve=(actor,key,plan,table=plan.tableId,party=plan.partySize)=>as(actor,async()=>(await db.query('select public.go_create_restaurant_table_booking($1,$2,$3,$4,$5,$6) result',[business,party,table,plan.startsAt,key,plan])).rows[0].result);
+  const changeAvailability=(actor,booking,serviceIds=[],date=day,days=1,datesOnly=false,step=15)=>as(actor,async()=>(await db.query('select public.go_booking_change_availability($1,$2,$3,null,$4,$5,$6) result',[booking,serviceIds,date,days,datesOnly,step])).rows[0].result);
   let first,initial;
   await t.test('today skips elapsed slots instead of aborting the whole availability request',async()=>{
    const today=(await db.query('select current_date::text as date_iso')).rows[0].date_iso;
@@ -60,6 +64,15 @@ test('real PostgreSQL table reservations use the common booking engine without f
    const other=await reserve(second,'other-table',current.tables.find(t=>t.id==='small').plan);assert.notEqual(other.id,first.id);
    assert.equal((await tables(customer,'16:00')).tables.find(t=>t.id==='large').available,true);
   });
+  await t.test('table-only change preview preserves saved table, party, terms and shift boundaries',async()=>{
+   const preview=await changeAvailability(customer,first.id);assert.equal(preview.availableDates.includes(day),true);
+   const slots=preview.slots.filter(plan=>plan.kind==='restaurant-table');assert.ok(slots.length>0);
+   assert.ok(slots.every(plan=>plan.tableId==='large'&&plan.partySize===2&&plan.totalClientMinutes===105&&plan.serviceIds.length===0));
+   assert.ok(slots.some(plan=>Date.parse(plan.startsAt)===Date.parse(at('16:00'))),'exact shift boundary is offered');
+   assert.ok(!slots.some(plan=>Date.parse(plan.startsAt)===Date.parse(at('15:00'))),'a time whose duration crosses the shift boundary is excluded');
+   await assert.rejects(changeAvailability(customer,first.id,[service]),/BOOKING_SERVICE_UNAVAILABLE/,'table-only booking cannot acquire a service from another business');
+   await assert.rejects(as(customer,()=>db.query('select public.go_booking_change_availability($1,$2,$3,$4,1,false,15)',[first.id,[],day,randomUUID()])),/BOOKING_INVALID_RANGE/,'a table reservation cannot acquire a professional');
+  });
   await t.test('capacity, stale criteria, stale policy and retries cannot change the confirmed destination',async()=>{
    const future=(await tables(customer,'16:00')).tables.find(t=>t.id==='large').plan;
    await assert.rejects(reserve(customer,'wrong-party',future,'large',4),/RESTAURANT_TABLE_SELECTION_REQUIRED/);
@@ -75,16 +88,21 @@ test('real PostgreSQL table reservations use the common booking engine without f
    assert.equal((await as(stranger,()=>db.query('select id from public.bookings where business_id=$1',[business]))).rows.length,0);
   });
   await t.test('shared negotiation preserves identity, table and accepted terms until acceptance',async()=>{
-   const proposal=await as(customer,()=>db.query("select public.go_negotiate_booking(p_booking_id=>$1,p_operation=>'propose',p_request_id=>$2,p_expected_revision=>0,p_date_iso=>$3,p_time=>'16:00',p_financial_consent=>true) result",[first.id,randomUUID(),day]));
+   const proposal=await as(customer,()=>db.query("select public.go_negotiate_booking_selection(p_booking_id=>$1,p_operation=>'propose',p_request_id=>$2,p_expected_revision=>0,p_date_iso=>$3,p_time=>'16:00',p_financial_consent=>true,p_selection=>null) result",[first.id,randomUUID(),day]));
    const before=await db.query('select * from public.bookings where id=$1',[first.id]);assert.equal(Date.parse(before.rows[0].starts_at),Date.parse(at('14:00')));
-   const accepted=await as(owner,()=>db.query("select public.go_negotiate_booking(p_booking_id=>$1,p_operation=>'accept',p_request_id=>$2,p_expected_revision=>1,p_proposal_id=>$3,p_financial_consent=>true) result",[first.id,randomUUID(),proposal.rows[0].result.change_proposal.id]));
+   const competingPlan=(await tables(second,'16:00')).tables.find(table=>table.id==='large').plan;
+   const competitor=await reserve(second,'competing-change-target',competingPlan);
+   await assert.rejects(as(owner,()=>db.query("select public.go_negotiate_booking_selection(p_booking_id=>$1,p_operation=>'accept',p_request_id=>$2,p_expected_revision=>1,p_proposal_id=>$3,p_financial_consent=>true,p_selection=>null) result",[first.id,randomUUID(),proposal.rows[0].result.change_proposal.id])),/RESTAURANT_TABLE_UNAVAILABLE/);
+   assert.equal(Date.parse((await db.query('select starts_at from public.bookings where id=$1',[first.id])).rows[0].starts_at),Date.parse(at('14:00')),'a concurrent claim leaves the original reservation in place');
+   await as(second,()=>db.query("select public.go_negotiate_booking_selection(p_booking_id=>$1,p_operation=>'cancel',p_request_id=>$2,p_expected_revision=>0,p_selection=>null)",[competitor.id,randomUUID()]));
+   const accepted=await as(owner,()=>db.query("select public.go_negotiate_booking_selection(p_booking_id=>$1,p_operation=>'accept',p_request_id=>$2,p_expected_revision=>1,p_proposal_id=>$3,p_financial_consent=>true,p_selection=>null) result",[first.id,randomUUID(),proposal.rows[0].result.change_proposal.id]));
    assert.equal(accepted.rows[0].result.id,first.id);assert.equal(accepted.rows[0].result.restaurant_table_id,'large');assert.equal(Date.parse(accepted.rows[0].result.starts_at),Date.parse(at('16:00')));
    assert.equal(accepted.rows[0].result.timing_snapshot.restaurantTerms.durationMinutes,105);
    await assert.rejects(as(stranger,()=>db.query("select public.go_negotiate_booking(p_booking_id=>$1,p_operation=>'cancel',p_request_id=>$2,p_expected_revision=>2)",[first.id,randomUUID()])),/BOOKING_NOT_FOUND|BOOKING_FORBIDDEN/);
   });
   await t.test('common receipt/history, cancellation and ownership use the same persistent row',async()=>{
    const receipt=await as(customer,()=>db.query('select public.go_booking_receipts() result'));assert.ok(receipt.rows[0].result.some(row=>row.id===first.id));
-   assert.equal((await as(owner,()=>db.query('select id from public.bookings where business_id=$1',[business]))).rows.length,2);
+   assert.equal((await as(owner,()=>db.query("select id from public.bookings where business_id=$1 and status in ('PENDING','CONFIRMED')",[business]))).rows.length,2);
    await as(customer,()=>db.query("update public.bookings set status='CANCELLED' where id=$1",[first.id]));
    assert.equal((await tables(second)).tables.find(t=>t.id==='large').available,true);
   });
@@ -95,7 +113,7 @@ test('real PostgreSQL table reservations use the common booking engine without f
   });
   await t.test('manual acceptance stays pending and payment policies cannot be bypassed',async()=>{
    const manual={...config,approvalPolicy:1};await as(owner,()=>db.query('update public.business_settings set payload=$1 where business_id=$2',[manual,business]));
-   const plan=(await tables(customer,'16:00')).tables.find(t=>t.id==='large').plan;
+   const plan=(await tables(customer,'16:00')).tables.find(t=>t.id==='small').plan;
    const pending=await reserve(customer,'manual-approval',plan);assert.equal(pending.status,'PENDING');
    await as(owner,()=>db.query('update public.business_settings set payload=$1 where business_id=$2',[{...manual,paymentPolicy:1},business]));
    await assert.rejects(tables(customer,'16:00'),/RESTAURANT_PAYMENT_REQUIRES_CONFIGURATION/);
