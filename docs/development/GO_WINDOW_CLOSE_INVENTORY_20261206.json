@@ -1,0 +1,1166 @@
+{
+  "windows": [
+    {
+      "file": "app/index.tsx",
+      "line": 15064,
+      "tag": "GoScreenCloseSurface",
+      "source": "componente común",
+      "callback": "{closeTopLayer}",
+      "guard": "{!calOpen&&(otrosOpen||activeSatCtx!==null||orbitSecondLevel!==null||marketplaceCheckout!==null||respondOpen||aiOpen||contactOpen||modeOpen||mapOpen||genericMode||otroSelected)}",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 16408,
+      "tag": "GoScreenCloseSurface",
+      "source": "componente común",
+      "callback": "{()=>setLateSheetGo(null)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 19618,
+      "tag": "BottomSheet",
+      "source": "componente común",
+      "callback": "{saveContact}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 20323,
+      "tag": "BottomSheet",
+      "source": "componente común",
+      "callback": "{() => setSilencedOpen(false)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 20383,
+      "tag": "BottomSheet",
+      "source": "componente común",
+      "callback": "{() => setBlockedOpen(false)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 20474,
+      "tag": "BottomSheet",
+      "source": "componente común",
+      "callback": "{() => setQrOpen(false)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 20705,
+      "tag": "Modal",
+      "source": "@/components/debug/OwnerContextIndicator",
+      "callback": "{() => setCartaOpen(false)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 20768,
+      "tag": "BottomSheet",
+      "source": "componente común",
+      "callback": "{() => setMapOpen(false)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 20817,
+      "tag": "Modal",
+      "source": "@/components/debug/OwnerContextIndicator",
+      "callback": "{() => {\n          if (calendarLayerBackRef.current?.()) return;\n          if (calendarTaskContextRef.current && fieldSelectorOpen) {\n            closeFieldSelectorPanel();\n            return;\n          }\n          if (calQuickCreateOpen) {\n            closeCalendarTaskPanel();\n            return;\n          }\n          // RUTA 2: dismiss during move flow = cancel (no save, no Landing update)\n          if (pendingMoveCtxRef.current) {\n            cancelMoveFlow();\n          } else if (spaceCalendarOriginRef.current) {\n            returnToSpaceCalendarOrigin();\n          } else {\n            saveCal();\n          }\n        }}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 20843,
+      "tag": "GoScreenHost",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": null,
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 21959,
+      "tag": "Modal",
+      "source": "@/components/debug/OwnerContextIndicator",
+      "callback": "{commitAndCloseClock}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 22049,
+      "tag": "BottomSheet",
+      "source": "componente común",
+      "callback": "{()=>setSocialOpen(false)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 22053,
+      "tag": "BottomSheet",
+      "source": "componente común",
+      "callback": "{()=>{if(goChatOpen)setGoChatOpen(false);else setCalculatorOpen(false);}}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 22054,
+      "tag": "GoScreenHost",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": null,
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 22059,
+      "tag": "BottomSheet",
+      "source": "componente común",
+      "callback": "{() => { if(goChatOpen){setGoChatOpen(false);return;}setRemindOpen(false); setRemindTitle(\"\"); setRemindText(\"\"); setRemindTime(\"\"); setRemindPreset(null); }}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 22062,
+      "tag": "GoScreenHost",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": null,
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 22109,
+      "tag": "BottomSheet",
+      "source": "componente común",
+      "callback": "{() => { if(listToolsOpen){setListToolsOpen(false);return;}if(listNoteLayerBackRef.current?.())return;setListOpen(false); setLlamadasListOpen(false); setListMinimized(false); }}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 22114,
+      "tag": "GoScreenHost",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": null,
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 23067,
+      "tag": "BottomSheet",
+      "source": "componente común",
+      "callback": "{() => {\n          stopRecognition();\n          resetAudio();\n          setAiListening(false);\n          setAiOpen(false);\n        }}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 23144,
+      "tag": "BottomSheet",
+      "source": "componente común",
+      "callback": "{cancelAiSummary}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 23708,
+      "tag": "Modal",
+      "source": "@/components/debug/OwnerContextIndicator",
+      "callback": "{closeMode}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 23866,
+      "tag": "Modal",
+      "source": "@/components/debug/OwnerContextIndicator",
+      "callback": "{() => setOtroInputVisible(false)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 23952,
+      "tag": "Modal",
+      "source": "@/components/debug/OwnerContextIndicator",
+      "callback": "{() => setRespondOpen(false)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 24016,
+      "tag": "Modal",
+      "source": "@/components/debug/OwnerContextIndicator",
+      "callback": "{() => setReceivedDetailOpen(false)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 24191,
+      "tag": "Modal",
+      "source": "@/components/debug/OwnerContextIndicator",
+      "callback": "{() => setFullMsgOpen(false)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 24234,
+      "tag": "Modal",
+      "source": "@/components/debug/OwnerContextIndicator",
+      "callback": "{() => setSuggestOpen(false)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 24344,
+      "tag": "Modal",
+      "source": "@/components/debug/OwnerContextIndicator",
+      "callback": "{() => setCancelOpen(false)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 24393,
+      "tag": "Modal",
+      "source": "@/components/debug/OwnerContextIndicator",
+      "callback": "{() => setCancelSuccessOpen(false)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 25614,
+      "tag": "Modal",
+      "source": "@/components/debug/OwnerContextIndicator",
+      "callback": "{()=>{if(swipeStepDown&&swipeStepDown.value===0&&onSwipeStepDown)onSwipeStepDown();else onClose();}}",
+      "guard": "{!blockPan&&!screenOverlay}",
+      "exception": null
+    },
+    {
+      "file": "app/index.tsx",
+      "line": 25823,
+      "tag": "Modal",
+      "source": "@/components/debug/OwnerContextIndicator",
+      "callback": "{onClose}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/AgendaOperativa.tsx",
+      "line": 3483,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{() => { setBookingMsgEntry(null); setBookingMsgDraft(\"\"); }}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/CalendarSearchSheet.tsx",
+      "line": 41,
+      "tag": "GoScreenModal",
+      "source": "./ui/GoScreenModal",
+      "callback": "{close}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/ErrorFallback.tsx",
+      "line": 103,
+      "tag": "Modal",
+      "source": "react-native",
+      "callback": "{() => setIsModalVisible(false)}",
+      "guard": "Ventana activa",
+      "exception": "Recuperación tras error de JavaScript: no depende de la capa potencialmente averiada; conserva cierre nativo explícito."
+    },
+    {
+      "file": "components/GOChatLegacyScreen.tsx",
+      "line": 131,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{handleClose}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/GoEntryDetails.tsx",
+      "line": 335,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{dismiss}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/GoEntryDetails.tsx",
+      "line": 337,
+      "tag": "GoScreenCloseSurface",
+      "source": "componente común",
+      "callback": "{dismiss}",
+      "guard": "{!closing}",
+      "exception": null
+    },
+    {
+      "file": "components/HumanityScreen.tsx",
+      "line": 89,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{onClose}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/LocalTransportPanel.tsx",
+      "line": 60,
+      "tag": "GoScreenModal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{onClose}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/MessagesScreen.tsx",
+      "line": 629,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{onClose}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/MessagesScreen.tsx",
+      "line": 630,
+      "tag": "GoScreenCloseSurface",
+      "source": "componente común",
+      "callback": "{()=>view===\"thread\"?backToList():onClose()}",
+      "guard": "{visible && !assistant}",
+      "exception": null
+    },
+    {
+      "file": "components/MessagesScreen.tsx",
+      "line": 848,
+      "tag": "GoToolPanel",
+      "source": "componente común",
+      "callback": "{()=>setToolsOpen(false)}",
+      "guard": "{toolsOpen&&!attachments.busy}",
+      "exception": null
+    },
+    {
+      "file": "components/OrderTrackingScreen.tsx",
+      "line": 206,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{onClose}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/ResiduosPanel.tsx",
+      "line": 280,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{onClose}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/auth/LoginRegisterPanel.tsx",
+      "line": 466,
+      "tag": "Modal",
+      "source": "@/components/debug/OwnerContextIndicator",
+      "callback": "{onClose}",
+      "guard": "{!authBusy&&!viewBusy}",
+      "exception": null
+    },
+    {
+      "file": "components/auth/VerificacionEmpresaPanel.tsx",
+      "line": 195,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{onClose}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/boards/GoBoardsPanel.tsx",
+      "line": 193,
+      "tag": "Modal",
+      "source": "@/components/debug/OwnerContextIndicator",
+      "callback": "{close}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/booking/BookingDesignPhotos.tsx",
+      "line": 15,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{()=>setOpen(false)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/booking/BookingSearchOverlay.tsx",
+      "line": 1352,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{handleDismissAll}",
+      "guard": "{!confirming}",
+      "exception": null
+    },
+    {
+      "file": "components/booking/BookingSearchOverlay.tsx",
+      "line": 1363,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{() => setSelectedCategory(null)}",
+      "guard": "{!confirming}",
+      "exception": null
+    },
+    {
+      "file": "components/booking/BookingSearchOverlay.tsx",
+      "line": 1369,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{()=>handleBackRef.current()}",
+      "guard": "{!confirming}",
+      "exception": null
+    },
+    {
+      "file": "components/booking/CatalogPhotoView.tsx",
+      "line": 96,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{() => setExpanded(false)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/booking/GoBookingScreen.tsx",
+      "line": 1194,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{() => setShowPlano(false)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/booking/GoProveedorReservaSheet.tsx",
+      "line": 1377,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{handleClose}",
+      "guard": "{!saving}",
+      "exception": null
+    },
+    {
+      "file": "components/booking/GoReservasConfigScreen.tsx",
+      "line": 863,
+      "tag": "Modal",
+      "source": "@/components/debug/OwnerContextIndicator",
+      "callback": "{() => setTodayListVisible(false)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/booking/GoReservasConfigScreen.tsx",
+      "line": 882,
+      "tag": "Modal",
+      "source": "@/components/debug/OwnerContextIndicator",
+      "callback": "{() => closeMonthPicker()}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/booking/PlanoEmpresaScreen.tsx",
+      "line": 1479,
+      "tag": "Modal",
+      "source": "@/components/debug/OwnerContextIndicator",
+      "callback": "{onClose}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/booking/PlanoEmpresaScreen.tsx",
+      "line": 1532,
+      "tag": "Modal",
+      "source": "@/components/debug/OwnerContextIndicator",
+      "callback": "{onClose}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/booking/RealisticBookingPanel.tsx",
+      "line": 161,
+      "tag": "GoScreenModal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{onClose}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/booking/RealisticBookingPanel.tsx",
+      "line": 162,
+      "tag": "GoScreenModal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{onClose}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/booking/RealisticBookingPanel.tsx",
+      "line": 209,
+      "tag": "GoScreenModal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{()=>setCapture(false)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/booking/RealisticBookingPanel.tsx",
+      "line": 210,
+      "tag": "GoScreenModal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{()=>setPlan(false)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/booking/ReservationVerificationPanel.tsx",
+      "line": 53,
+      "tag": "Presenter",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{onClose}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/booking-assistant/BookingAssistantScreen.tsx",
+      "line": 375,
+      "tag": "ScreenSurface",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{() => consultation?consultationBack():(toolsOpen ? closeTools() : close())}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/booking-assistant/BookingAssistantScreen.tsx",
+      "line": 392,
+      "tag": "GoScreenCloseSurface",
+      "source": "componente común",
+      "callback": "{() => consultation?consultationBack():close()}",
+      "guard": "{visible && !saving}",
+      "exception": null
+    },
+    {
+      "file": "components/booking-assistant/BookingAssistantScreen.tsx",
+      "line": 753,
+      "tag": "GoToolPanel",
+      "source": "componente común",
+      "callback": "{closeTools}",
+      "guard": "{toolsOpen&&!saving}",
+      "exception": null
+    },
+    {
+      "file": "components/booking-assistant/BookingAssistantScreen.tsx",
+      "line": 771,
+      "tag": "GoToolPanel",
+      "source": "componente común",
+      "callback": "{closeTools}",
+      "guard": "{toolsOpen&&!saving}",
+      "exception": null
+    },
+    {
+      "file": "components/catalog/CatalogueGenerationScreen.tsx",
+      "line": 38,
+      "tag": "GoScreenCloseSurface",
+      "source": "componente común",
+      "callback": "{back}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/catalog/CatalogueGenerationScreen.tsx",
+      "line": 126,
+      "tag": "GoScreenCloseSurface",
+      "source": "componente común",
+      "callback": "{back}",
+      "guard": "{!busy}",
+      "exception": null
+    },
+    {
+      "file": "components/catalog/GoVisualPlayground.tsx",
+      "line": 81,
+      "tag": "GoScreenCloseSurface",
+      "source": "componente común",
+      "callback": "{closePage}",
+      "guard": "{!chat}",
+      "exception": null
+    },
+    {
+      "file": "components/debug/OwnerContextIndicator.tsx",
+      "line": 53,
+      "tag": "NativeModal",
+      "source": "react-native",
+      "callback": "Propagado por props",
+      "guard": "Ventana activa",
+      "exception": "Únicamente Calendario aprobado: mantiene su presentador y el mismo motor común."
+    },
+    {
+      "file": "components/debug/OwnerContextIndicator.tsx",
+      "line": 55,
+      "tag": "GoScreenModal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "Propagado por props",
+      "guard": "Ventana activa",
+      "exception": "Únicamente Calendario aprobado: mantiene su presentador y el mismo motor común."
+    },
+    {
+      "file": "components/dev/GoBookingDiagPanel.tsx",
+      "line": 98,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{onClose}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/dev/GoDevPanel.tsx",
+      "line": 239,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{onClose}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/empresa/ActivacionCobrosScreen.tsx",
+      "line": 115,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{handleClose}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/empresa/CatalogCategoryOrganizer.tsx",
+      "line": 195,
+      "tag": "GoScreenModal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{cancel}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/empresa/CatalogPhotoButton.tsx",
+      "line": 27,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{onClose}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/empresa/CatalogPhotoButton.tsx",
+      "line": 94,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{()=>setOpen(false)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/empresa/CatalogUniversalEditor.tsx",
+      "line": 118,
+      "tag": "GoScreenModal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{cancel}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/empresa/CatalogUniversalEditor.tsx",
+      "line": 243,
+      "tag": "GoScreenModal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{onCancel}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/empresa/EmpresaConfigScreen.tsx",
+      "line": 962,
+      "tag": "Modal",
+      "source": "@/components/debug/OwnerContextIndicator",
+      "callback": "{() => setPlanoEditorOpen(false)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/empresa/EmpresaConfigScreen.tsx",
+      "line": 2752,
+      "tag": "Modal",
+      "source": "@/components/debug/OwnerContextIndicator",
+      "callback": "{() => setStaffEmojiPicker(null)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/empresa/EmpresaPanel.tsx",
+      "line": 460,
+      "tag": "Modal",
+      "source": "@/components/debug/OwnerContextIndicator",
+      "callback": "{gradientBack}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/empresa/GoAdminDashboard.tsx",
+      "line": 362,
+      "tag": "Modal",
+      "source": "@/components/debug/OwnerContextIndicator",
+      "callback": "{()=>{if(!moduleLayerBack.current?.())gradientBack();}}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/empresa/GoAdminDashboard.tsx",
+      "line": 619,
+      "tag": "Modal",
+      "source": "@/components/debug/OwnerContextIndicator",
+      "callback": "{() => setInfoPanel(null)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/empresa/GoAdminDashboard.tsx",
+      "line": 663,
+      "tag": "GoScreenHost",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": null,
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/empresa/GoOcrImportSheet.tsx",
+      "line": 501,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{()=>{if(cameraMode)onCameraClose?.();else if(!saving)onClose();}}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/empresa/GoRoadmapScreen.tsx",
+      "line": 1083,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{onClose}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/empresa/GoRoadmapScreen.tsx",
+      "line": 1451,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{() => setEticaModule(null)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/espacios/CommercialDemoPanel.tsx",
+      "line": 111,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{back}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/espacios/GoEspaciosScreen.tsx",
+      "line": 752,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{() => { cancel(); }}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/espacios/GoEspaciosScreen.tsx",
+      "line": 886,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{() => { setListOpen(false); }}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/espacios/GoEspaciosScreen.tsx",
+      "line": 964,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{() => { setDocumentsOpen(false); }}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/espacios/GoEspaciosScreen.tsx",
+      "line": 1016,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{() => { setNoticesOpen(false); }}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/espacios/GuidedRoomCapture.tsx",
+      "line": 348,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{() => { if (!closeDisabled) onClose(); }}",
+      "guard": "{!closeDisabled}",
+      "exception": null
+    },
+    {
+      "file": "components/espacios/SectorTemplatesPanel.tsx",
+      "line": 160,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{back}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/financial/FinancialUI.tsx",
+      "line": 57,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{close}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/financial/FinancialUI.tsx",
+      "line": 67,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{close}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/herramientas/HerramientasPanel.tsx",
+      "line": 626,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{onClose}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/landing/LandingActionCompletion.tsx",
+      "line": 159,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{()=>setExpanded(false)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/landing/LandingSupport.tsx",
+      "line": 223,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{back}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/landing/LandingSupport.tsx",
+      "line": 224,
+      "tag": "GoScreenHost",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": null,
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/landing/SupportAdminPanel.tsx",
+      "line": 114,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{back}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/landing/SupportAdminPanel.tsx",
+      "line": 120,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{back}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/landing/SupportTeamPanel.tsx",
+      "line": 267,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{back}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/marketplace/MarketplaceHistorialScreen.tsx",
+      "line": 499,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{onClose}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/notes/GoNoteEditor.tsx",
+      "line": 369,
+      "tag": "GoScreenModal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{back}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/notes/GoNoteEditor.tsx",
+      "line": 371,
+      "tag": "GoScreenCloseSurface",
+      "source": "componente común",
+      "callback": "{back}",
+      "guard": "{!busy&&!toolFinishing&&!attachmentBusy&&!closingSaved}",
+      "exception": null
+    },
+    {
+      "file": "components/notes/GoNoteEditor.tsx",
+      "line": 423,
+      "tag": "GoToolPanel",
+      "source": "componente común",
+      "callback": "{back}",
+      "guard": "{toolsOpen&&!busy&&!toolFinishing&&!attachmentBusy&&!openingTool}",
+      "exception": null
+    },
+    {
+      "file": "components/notes/GoShoppingNote.tsx",
+      "line": 418,
+      "tag": "GoScreenModal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{()=>pickupNavigation.current?.back()}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/notes/GoShoppingNote.tsx",
+      "line": 421,
+      "tag": "GoScreenModal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{navigateBack}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/notes/GoShoppingNote.tsx",
+      "line": 647,
+      "tag": "GoScreenModal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{()=>{if(!busy)setRecoveryOpen(false);}}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/notes/GoTaskScheduleStep.tsx",
+      "line": 30,
+      "tag": "GoScreenCloseSurface",
+      "source": "componente común",
+      "callback": "{back}",
+      "guard": "{!pending}",
+      "exception": null
+    },
+    {
+      "file": "components/perfil/PerfilPanel.tsx",
+      "line": 198,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{gradientBack}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/pilots/PilotLabPanel.tsx",
+      "line": 30,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{close}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/quality/GoQualitySheet.tsx",
+      "line": 150,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{() => animClose()}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/solutions/IncidentSolutionsPanel.tsx",
+      "line": 194,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{() => { void back(); }}",
+      "guard": "{!busy}",
+      "exception": null
+    },
+    {
+      "file": "components/sports/SportsEventsAdminPanel.tsx",
+      "line": 130,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{onClose}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/sports/SportsEventsDemo.tsx",
+      "line": 820,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{onClose}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/ui/GoScreenModal.tsx",
+      "line": 63,
+      "tag": "GoScreenCloseSurface",
+      "source": "componente común",
+      "callback": "{onClose}",
+      "guard": "{enabled}",
+      "exception": "Único presentador nativo del contenedor transversal."
+    },
+    {
+      "file": "components/ui/GoScreenModal.tsx",
+      "line": 272,
+      "tag": "NativeModal",
+      "source": "react-native",
+      "callback": "{(event) => {\n        if (!nestedBack.current?.()) onRequestClose?.(event);\n      }}",
+      "guard": "Ventana activa",
+      "exception": "Único presentador nativo del contenedor transversal."
+    },
+    {
+      "file": "components/ui/GoTimePicker.tsx",
+      "line": 168,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{cancel}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/ui/GoToolRail.tsx",
+      "line": 55,
+      "tag": "GoScreenCloseSurface",
+      "source": "componente común",
+      "callback": "{onGradientClose}",
+      "guard": "{closeGestureEnabled}",
+      "exception": null
+    },
+    {
+      "file": "components/espacios/sectors/SectorWorkspace.tsx",
+      "line": 622,
+      "tag": "SpaceAsyncBoundary",
+      "source": "componente común",
+      "callback": "{() => setAreaView(false)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/espacios/sectors/SectorWorkspace.tsx",
+      "line": 747,
+      "tag": "SpaceAsyncBoundary",
+      "source": "componente común",
+      "callback": "{() => setSpatial(null)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/espacios/sectors/SectorWorkspace.tsx",
+      "line": 897,
+      "tag": "Modal",
+      "source": "@/components/ui/GoScreenModal",
+      "callback": "{() => setEditor(null)}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/espacios/sectors/SpaceAsyncBoundary.tsx",
+      "line": 18,
+      "tag": "GoScreenCloseSurface",
+      "source": "componente común",
+      "callback": "{this.props.onBack}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/espacios/sectors/SpaceAsyncBoundary.tsx",
+      "line": 20,
+      "tag": "GoScreenCloseSurface",
+      "source": "componente común",
+      "callback": "{this.props.onBack}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/espacios/sectors/SpaceSectorEntry.tsx",
+      "line": 143,
+      "tag": "SpaceAsyncBoundary",
+      "source": "componente común",
+      "callback": "{backFromOriginal}",
+      "guard": "Ventana activa",
+      "exception": null
+    },
+    {
+      "file": "components/espacios/sectors/SpaceSectorEntry.tsx",
+      "line": 217,
+      "tag": "SpaceAsyncBoundary",
+      "source": "componente común",
+      "callback": "{() => setSector(null)}",
+      "guard": "Ventana activa",
+      "exception": null
+    }
+  ],
+  "violations": []
+}

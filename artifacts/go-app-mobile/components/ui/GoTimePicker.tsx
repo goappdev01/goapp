@@ -1,3 +1,4 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 /**
  * GoTimePicker — Sistema universal de selección de hora para GO.
  *
@@ -18,18 +19,7 @@
  *   1   → arrastre libre (uso avanzado)
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Animated,
-  Keyboard,
-  KeyboardAvoidingView,
-  Platform,
-  Modal,
-  Pressable,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import {Animated, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TouchableOpacity, View} from "react-native";
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { GoMinuteInput } from "./GoMinuteInput";

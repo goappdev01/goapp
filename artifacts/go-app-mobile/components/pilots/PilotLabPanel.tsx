@@ -1,5 +1,6 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 import React, {useEffect,useRef,useState} from 'react';
-import {Modal,View,Text,TextInput,TouchableOpacity,ScrollView,StyleSheet,KeyboardAvoidingView,Platform,Keyboard} from 'react-native';
+import {View, Text, TextInput, TouchableOpacity, ScrollView, StyleSheet, KeyboardAvoidingView, Platform, Keyboard} from "react-native";
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {useAdminAccess} from '@/contexts/GoAdminAccessContext';

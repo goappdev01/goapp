@@ -1,5 +1,6 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 import React, { useEffect, useRef, useState } from "react";
-import { Modal, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions, type TextStyle } from "react-native";
+import {SafeAreaView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions, type TextStyle} from "react-native";
 export const financeStyles = StyleSheet.create({
  root:{flex:1,backgroundColor:"#F7F8FA"}, content:{padding:16,paddingBottom:110,gap:12}, card:{backgroundColor:"#FFFFFF",borderRadius:16,padding:16,gap:10,borderWidth:1,borderColor:"#E2E6EB"},
  activityRow:{flexDirection:"row",justifyContent:"space-between",alignItems:"center",gap:10},

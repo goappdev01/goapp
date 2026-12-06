@@ -297,40 +297,7 @@ export function LoginRegisterPanel({
     _resetEdge();
   };
 
-  const rightSwipePan = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: (e) => {
-        if (e.nativeEvent.pageX >= SW * 0.75) {
-          longPressArmedRef.current = false;
-          if (longPressTimerRef.current !== null) clearTimeout(longPressTimerRef.current);
-          edgeChargeAnim.stopAnimation();
-          Animated.timing(edgeChargeAnim, { toValue: 1, duration: 700, useNativeDriver: true }).start();
-          longPressTimerRef.current = setTimeout(() => {
-            longPressArmedRef.current = true;
-            longPressTimerRef.current = null;
-            Animated.spring(edgeArmedAnim, { toValue: 1, useNativeDriver: true }).start();
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-          }, 700);
-        } else {
-          _cancelLP();
-        }
-        return false;
-      },
-      onMoveShouldSetPanResponderCapture: (e, g) => {
-        if (!longPressArmedRef.current) {
-          if (Math.abs(g.dy) > 15 || Math.abs(g.dx) > 15) _cancelLP();
-          return false;
-        }
-        if (Math.abs(g.dy) <= 20 || Math.abs(g.dy) <= Math.abs(g.dx)) return false;
-        return e.nativeEvent.pageX >= SW * 0.75;
-      },
-      onPanResponderRelease: (_e, g) => {
-        _cancelLP();
-        if (g.dy > 80) onCloseRef.current();
-      },
-      onPanResponderTerminate: () => { _cancelLP(); },
-    })
-  ).current;
+
 
   const handleSelectRole = (role: AccountRole) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
@@ -500,10 +467,10 @@ export function LoginRegisterPanel({
       visible={visible}
       animationType="slide"
       transparent={false}
-      onRequestClose={onClose}
+      closeGestureEnabled={!authBusy&&!viewBusy} onRequestClose={onClose}
     >
       <StatusBar style="dark" />
-      <View style={[s.root, { paddingTop: insets.top }]} {...rightSwipePan.panHandlers}>
+      <View style={[s.root, { paddingTop: insets.top }]} >
 
         {/* Zona de cierre — brillo derecho durante long-press */}
         <Animated.View pointerEvents="none" style={{

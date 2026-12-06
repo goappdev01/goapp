@@ -329,6 +329,7 @@ export function GoAdminDashboard({ visible, onClose, onOpenContext, onOpenTools,
     }
   };
 
+  function gradientBack() {if(financialView&&financeKeyboard.isActive())void financeKeyboard.dismiss();else handleBack();}
   const currentSec = SECTIONS.find(s => s.key === section);
 
   const financialView = section === "roadmap" && roadmapStack[roadmapStack.length - 1]?.key === "plan_financiero_y_proyecciones";
@@ -347,7 +348,7 @@ export function GoAdminDashboard({ visible, onClose, onOpenContext, onOpenTools,
   if (!adminAccess.allowed || !goView.isAdminView) return null;
 
   const navigationButtons = <>
-    <GoCloseButton level="panel" activeOpacity={0.8} keyboardVisible={financialView&&financeKeyboard.visible} onPress={()=>{if(financialView&&financeKeyboard.isActive())void financeKeyboard.dismiss();else handleBack();}} hitSlop={8} accessibilityLabel={financialView&&financeKeyboard.visible?"Ocultar teclado":lang === 'en' ? "Go back one step" : "Volver al paso anterior"} style={s.fabBtn}/>
+    <GoCloseButton level="panel" activeOpacity={0.8} keyboardVisible={financialView&&financeKeyboard.visible} onPress={gradientBack} hitSlop={8} accessibilityLabel={financialView&&financeKeyboard.visible?"Ocultar teclado":lang === 'en' ? "Go back one step" : "Volver al paso anterior"} style={s.fabBtn}/>
     <GoCloseButton level="container" activeOpacity={0.8} onPress={onClose} hitSlop={8} accessibilityLabel={lang === 'en' ? "Return to GO Landing" : "Volver al Landing GO"} style={s.fabBtn}/>
   </>;
   const roadmap = <GoRoadmapScreen
@@ -358,7 +359,7 @@ export function GoAdminDashboard({ visible, onClose, onOpenContext, onOpenTools,
   />;
 
   return (
-    <Modal visible={visible} animationType="slide" transparent={false} onRequestClose={() => { if (!moduleLayerBack.current?.()) onClose(); }} supportedOrientations={financialView && visible ? ["portrait", "landscape-left", "landscape-right"] : ["portrait"]}>
+    <Modal onGradientClose={()=>{if(!moduleLayerBack.current?.())gradientBack();}} visible={visible} animationType="slide" transparent={false} onRequestClose={() => { if (!moduleLayerBack.current?.()) onClose(); }} supportedOrientations={financialView && visible ? ["portrait", "landscape-left", "landscape-right"] : ["portrait"]}>
       <StatusBar style={financialView ? "dark" : "light"} />
       <SafeAreaView pointerEvents={moduleOverlay ? "none" : "auto"} accessibilityElementsHidden={!!moduleOverlay} importantForAccessibility={moduleOverlay ? "no-hide-descendants" : "auto"} style={[s.root, financialView && { backgroundColor: "#FFFFFF" }]}>
 

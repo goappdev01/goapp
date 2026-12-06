@@ -1,6 +1,7 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 import {SpaceSolutionsHeading} from '../espacios/SpaceSingleLineText';
 import React, { useContext, useEffect, useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Linking, Modal, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import {Alert, KeyboardAvoidingView, Linking, Platform, StyleSheet, Text, TextInput, View} from "react-native";
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 import { KeyboardAwareScrollViewCompat as ScrollView } from '../KeyboardAwareScrollViewCompat';
@@ -190,7 +191,7 @@ export function IncidentSolutionsPanel({ scope, incident, onStatus, onClose, onE
       multiline={multiline} maxLength={multiline ? 6000 : 500} placeholderTextColor="#607b91" style={[styles.input, multiline && { minHeight: 86, textAlignVertical: 'top' }]} /></View>;
   const state = incidentPresentation(incident.status);
   const cardStyle=page==='materials'?[styles.card,styles.resourceCard]:styles.card;
-  return <Modal visible animationType="slide" onRequestClose={() => { void back(); }}>
+  return <Modal closeGestureEnabled={!busy} visible animationType="slide" onRequestClose={() => { void back(); }}>
     {shoppingOpen&&<GoShoppingNote visible scope={{userId:scope.userId,context:'live:ADMIN'}} ready={ready} handedness={hand}
       initialListId={shoppingId} onClose={()=>setShoppingOpen(false)}/>}
     <KeyboardAvoidingView style={[styles.screen, { paddingTop: insets.top + 12, paddingBottom: insets.bottom }]}

@@ -6,6 +6,9 @@ on:
       - 'artifacts/go-app-mobile/**'
       - 'artifacts/api-server/src/**'
       - 'docs/compliance/**'
+      - 'scripts/check-go-window-close.mjs'
+      - 'scripts/go-calendar-close-reference.json'
+      - 'scripts/tests/go-window-close-policy.test.mjs'
       - 'scripts/check-go-compliance.mjs'
       - 'scripts/tests/go-compliance.test.mjs'
       - '.github/workflows/go-compliance.yml'
@@ -29,3 +32,10 @@ jobs:
           package-manager-cache: false
       - run: node scripts/check-go-compliance.mjs
       - run: node --experimental-strip-types --experimental-vm-modules --test scripts/tests/go-compliance.test.mjs
+
+      - name: Install isolated window audit parser
+        run: npm install --prefix "$RUNNER_TEMP/go-window-close-check" --ignore-scripts --no-audit --no-fund --no-save typescript@5.9.3
+      - name: Enforce common window close architecture
+        env:
+          GO_WINDOW_TYPESCRIPT_MODULE: ${{ runner.temp }}/go-window-close-check/node_modules/typescript/lib/typescript.js
+        run: node scripts/check-go-window-close.mjs

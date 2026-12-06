@@ -750,7 +750,7 @@ export function BookingAssistantScreen({
             </View>
           )}
           {visible&&!consultation && <View pointerEvents="box-none" style={{position:"absolute",left:12,right:12,top:0,bottom:navigationHeight}}>
-            {toolsOpen && <GoToolPanel handedness={handedness} testID="assistant-tools-panel"
+            {toolsOpen && <GoToolPanel onGradientClose={closeTools} closeGestureEnabled={toolsOpen&&!saving} scrollRefs={[scroll,panelScroll]} handedness={handedness} testID="assistant-tools-panel"
               style={{width:a.panel?Math.min(toolBounds.width,Math.max(288,Math.ceil(toolBounds.width*.78))):Math.ceil(toolBounds.width*.56),height:a.panel?toolBounds.height:Math.min(toolBounds.height,Math.max(144,Math.round(toolBounds.height*.60)))}}>
               {a.panel ? <BookingAssistantPanels embedded handedness={handedness} scrollRef={panelScroll} a={panelState} go={go} bottom={0} dock={null}
                 viewport={toolBounds} saving={saving} onClosePanel={() => { if (!saving) a.setPanel(null); }}
@@ -768,7 +768,7 @@ export function BookingAssistantScreen({
               onPress={() => { if(toolsOpen)closeTools();else setToolsOpen(true); }}/>
           </View>}
           {visible&&consultation?.settings&&toolsOpen&&<View testID="central-ai-settings-layer" style={{position:"absolute",left:12,right:12,top:0,bottom:0,zIndex:90}}>
-            <GoToolPanel handedness={handedness} testID="central-ai-settings-panel" style={{width:"100%",height:"100%",backgroundColor:"#F8FAFC",overflow:"hidden"}}>
+            <GoToolPanel onGradientClose={closeTools} closeGestureEnabled={toolsOpen&&!saving} scrollRefs={[scroll,panelScroll]} handedness={handedness} testID="central-ai-settings-panel" style={{width:"100%",height:"100%",backgroundColor:"#F8FAFC",overflow:"hidden"}}>
               <ScrollView ref={panelScroll} keyboardShouldPersistTaps="handled" contentContainerStyle={{padding:12,paddingBottom:24}}>
                 <Text accessibilityRole="header" style={{fontSize:18,fontWeight:"700",color:"#183955",marginBottom:12}}>Configuración de GO IA</Text>
                 {consultation.settings}

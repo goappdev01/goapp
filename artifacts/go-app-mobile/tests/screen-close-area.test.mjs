@@ -1,3 +1,4 @@
+import presenterImports from "./helpers/screen-close-presenter.cjs";
 import fs from 'node:fs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import lifecycle from './helpers/react-lifecycle.cjs';
@@ -11,7 +12,7 @@ async function fixture(width=390,height=844,hand='right'){
  const rootRect={x:11,y:61,width:width-22,height:height-160};
  function View(p){React.useImperativeHandle(p.ref,()=>({measureInWindow:callback=>callback(rootRect.x,rootRect.y,rootRect.width,rootRect.height)}),[]);if(p.testID)props.set(p.testID,p);return React.createElement('div',{'data-testid':p.testID},p.children);}
  const native={...rn,View,StyleSheet:{absoluteFill:{position:'absolute',top:0,right:0,bottom:0,left:0}},PanResponder:actual};
- const screen=evaluate('components/ui/GoScreenModal.tsx',{'react-native':{...native,Modal:p=>p.children}});
+ const screen=evaluate('components/ui/GoScreenModal.tsx',{'react-native':{...native,Modal:p=>p.children},...presenterImports({...native,Modal:p=>p.children})});
  const guide=evaluate('components/ui/CalendarCloseGuide.tsx',{'expo-linear-gradient':{LinearGradient:View}}),surface=screenCloseSurface(native,ownership,guide,screen);
  let state,update;const calls={detail:0,messages:0,ia:0};
  function Layer({name,children}){return React.createElement(surface.GoScreenCloseSurface,{testID:name,handedness:hand,onClose:()=>{calls[name]++;update(s=>({...s,[name]:false}));},scrollRefs:[{current:scroll}]},React.createElement('input',{'data-thread':'draft preserved',defaultValue:'Mensaje sin enviar'}),React.createElement(surface.GoScreenCloseGuide,{testID:name+'-guide'}),children);}

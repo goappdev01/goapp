@@ -1,6 +1,7 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 import React, { useEffect, useRef, useState } from "react";
 import type { TextInputInstance } from "react-native";
-import { Modal, View, Text, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, Keyboard, Platform, StyleSheet, Image, Linking } from "react-native";
+import {View, Text, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, Keyboard, Platform, StyleSheet, Image, Linking} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";

@@ -1,18 +1,10 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
 import {GoNavigationFloating} from "@/components/ui/GoNavigationFloating";
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import React, { useEffect, useRef } from "react";
-import {
-  Animated,
-  Dimensions,
-  Modal,
-  PanResponder,
-  Platform,
-  StyleSheet,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import {Animated, Dimensions, PanResponder, Platform, StyleSheet, TouchableOpacity, View} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 // ─── Props ────────────────────────────────────────────────────────────────────
@@ -91,18 +83,7 @@ export function HumanityScreen({ visible, onClose }: HumanityScreenProps) {
 
   // ── Zona derecha (≥75%) — mismo sistema que Calendario ───────────────
   const screenW = Dimensions.get("window").width;
-  const closePan = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponderCapture: (e, g) => {
-        if (Math.abs(g.dy) <= 12 || Math.abs(g.dy) <= Math.abs(g.dx)) return false;
-        return e.nativeEvent.pageX >= screenW * 0.75;
-      },
-      onPanResponderRelease: (_e, g) => {
-        if (g.dy > 120) onCloseRef.current();
-      },
-      onPanResponderTerminate: () => {},
-    }),
-  ).current;
+
 
   return (
     <Modal
@@ -115,7 +96,7 @@ export function HumanityScreen({ visible, onClose }: HumanityScreenProps) {
       <Animated.View style={[styles.backdrop, { opacity: fadeAnim }]} />
       <Animated.View
         style={[styles.container, { transform: [{ translateY: slideAnim }] }]}
-        {...closePan.panHandlers}
+
       >
 
         {/* iframe with real teso_humanity system */}

@@ -627,7 +627,7 @@ export function MessagesScreen({
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose} onDismiss={onDismiss}>
-      <GoScreenCloseSurface testID="messages-close-surface" handedness={handedness} enabled={visible && !assistant} onClose={onClose} scrollRefs={[threadScrollRef, listScrollRef]} style={[s.root, { paddingTop: insets.top }]}>
+      <GoScreenCloseSurface testID="messages-close-surface" handedness={handedness} enabled={visible && !assistant} onClose={()=>view==="thread"?backToList():onClose()} scrollRefs={[threadScrollRef, listScrollRef]} style={[s.root, { paddingTop: insets.top }]}>
         {/* Pure black background — no blue gradient */}
         <View style={[StyleSheet.absoluteFill, { backgroundColor: C.bg }]} pointerEvents="none" />
         {loadingMessages&&<Text testID="go-message-loading" accessibilityLiveRegion="polite" style={{color:C.textSub,paddingHorizontal:16,paddingVertical:10}}>{lang==="en"?"Loading conversation…":"Cargando conversación…"}</Text>}
@@ -845,7 +845,7 @@ export function MessagesScreen({
                     <MessageAttachmentPreview items={attachments.items} onRemove={attachments.remove} onShare={attachments.share}/>
                   </ScrollView>
                   <View pointerEvents="box-none" style={{ position: "absolute", top: 0, left: 12, right: 12, bottom: navigationSpace }}>
-                    <GoToolPanel handedness={handedness} testID="message-tools-panel" pointerEvents={toolsOpen ? "auto" : "none"}
+                    <GoToolPanel onGradientClose={()=>setToolsOpen(false)} closeGestureEnabled={toolsOpen&&!attachments.busy} scrollRefs={[threadScrollRef,listScrollRef]} handedness={handedness} testID="message-tools-panel" pointerEvents={toolsOpen ? "auto" : "none"}
                       accessibilityElementsHidden={!toolsOpen} importantForAccessibility={toolsOpen ? "auto" : "no-hide-descendants"}
                       style={{ display: toolsOpen ? "flex" : "none", width: Math.min(Math.max(0,chatArea.width-24), toolSection === "menu" ? 280 : 360), ...(toolSection !== "menu" && { height: toolHeight }) }}>
                       {toolSection === "menu" && toolsOpen && <MessageAttachmentMenu

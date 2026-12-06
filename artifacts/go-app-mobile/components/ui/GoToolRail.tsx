@@ -1,3 +1,4 @@
+import {GoScreenCloseSurface} from "@/components/ui/GoScreenCloseSurface";
 import React, { useCallback, useRef } from "react";
 import { StyleSheet, Text, TouchableOpacity, View, type ViewProps } from "react-native";
 import { Feather } from "@expo/vector-icons";
@@ -50,8 +51,8 @@ export function GoToolRailToggle({ bounds, handedness, open, onPress, disabled, 
   </DraggableFAB>;
 }
 
-export function GoToolPanel({ handedness, style, ...props }: ViewProps & { handedness: "left" | "right" }) {
-  return <View {...props} style={[goToolRailStyles.panel, handedness === "right" ? { right: 0 } : { left: 0 }, style]} />;
+export function GoToolPanel({ handedness, style, onGradientClose, closeGestureEnabled, scrollRefs, ...props }: ViewProps & { handedness: "left" | "right";onGradientClose:()=>void;closeGestureEnabled:boolean;scrollRefs?:readonly {current:unknown}[] }) {
+  return <GoScreenCloseSurface {...props} automatic handedness={handedness} onClose={onGradientClose} enabled={closeGestureEnabled} scrollRefs={scrollRefs} style={[goToolRailStyles.panel, handedness === "right" ? { right: 0 } : { left: 0 }, style]} />;
 }
 
 export function GoToolAction({ label, icon, onPress, disabled = false }: {

@@ -1,10 +1,10 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 import { compatibleIncident } from './incidentCompatibility';
 import {SpaceSolutionsHeading} from './SpaceSingleLineText';
 import {useSpaceGoActivity} from '@/hooks/useSpaceGoActivity';
 import {SpaceIncidentStages,incidentStage,type IncidentStage} from './SpaceIncidentStages';
 import React, { useCallback, useEffect, useMemo, useRef, useState, useContext, useTransition } from "react";
-import { Alert, Image, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet,
-  Text, TextInput, View } from "react-native";
+import {Alert, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View} from "react-native";
 import { GoPressable as Pressable } from "@/components/ui/GoPressable";
 import { Feather } from "@expo/vector-icons";
 import { router, useLocalSearchParams, useFocusEffect } from "expo-router";

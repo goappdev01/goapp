@@ -1,3 +1,5 @@
+import {GoScreenModal,type GoScreenModalProps} from "@/components/ui/GoScreenModal";
+import {GoScreenLayerActive,useGoNativePresentation} from "@/components/ui/GoScreenLayerContext";
 import React, { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
 import { Modal as NativeModal, View, Image, StyleSheet, type ModalProps } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
@@ -41,12 +43,16 @@ export function OwnerContextSurface({ children }: { children: React.ReactNode })
   </LandingBackground.Provider>;
 }
 /** Existing modal behavior and background, without decorative environment layers. */
-export function OwnerContextModal({ children, calendarWatermark: _calendarWatermark = false, ...props }: ModalProps & { calendarWatermark?: boolean }) {
+export function OwnerContextModal({ children, calendarWatermark = false, ...props }: GoScreenModalProps & { calendarWatermark?: boolean }) {
   const ownerPresentation = useOwnerPresentation();
-  if (!ownerPresentation) return <NativeModal {...props}>{children}</NativeModal>;
-  return <NativeModal {...props}><View style={styles.surface}>
-    {children}
-  </View></NativeModal>;
+  const nativeActive = useGoNativePresentation(calendarWatermark && props.visible !== false);
+  const content = ownerPresentation ? <View style={styles.surface}>{children}</View> : children;
+  if (calendarWatermark) {
+    // Calendar keeps its original native presenter and recognizer; only foreground ownership is shared.
+    const {closeGesture,closeGestureEnabled,onGradientClose,closeGestureReason,...nativeProps}=props;
+    return <GoScreenLayerActive.Provider value={nativeActive}><NativeModal {...nativeProps}>{content}</NativeModal></GoScreenLayerActive.Provider>;
+  }
+  return <GoScreenModal {...props}>{content}</GoScreenModal>;
 }
 const styles = StyleSheet.create({
   surface: { flex: 1, backgroundColor: "#0a0a0f" },

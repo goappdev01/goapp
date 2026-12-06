@@ -1,3 +1,4 @@
+import {GoScreenModal as Modal} from "@/components/ui/GoScreenModal";
 import {GoCloseButton} from "@/components/ui/GoCloseButton";
 /**
  * VerificacionEmpresaPanel
@@ -5,16 +6,7 @@ import {GoCloseButton} from "@/components/ui/GoCloseButton";
  * Architecture ready for future OCR auto-validation.
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Modal,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import {ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View} from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { DraggableFAB } from "../DraggableFAB";
 import * as DocumentPicker from "expo-document-picker";
